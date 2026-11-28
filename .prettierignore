@@ -1,0 +1,14 @@
+# Generated / vendored
+pnpm-lock.yaml
+**/build/
+**/.svelte-kit/
+**/test-results/
+**/playwright-report/
+
+# Legal texts are kept byte-for-byte as written.
+LEGAL.md
+LICENSE
+NOTICE
+
+# Prose is hand-formatted.
+**/*.md

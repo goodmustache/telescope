@@ -1,0 +1,85 @@
+# Telescope
+
+Telescope is a free, no-tracking, static single-page app for **Starfinder Second Edition** players: build characters, a play aid that computes every value with a modifier breakdown, Starfinder Society chronicle tracking, and upgrading characters as new data releases. It is published on GitHub Pages at <https://goodmustache.github.io/telescope/> and loads game data at runtime from <https://goodmustache.github.io/sf2e-data/>.
+
+## Layout
+
+| Path | What lives there |
+|---|---|
+| `apps/web` | SvelteKit (Svelte 5 runes) UI **only**: routes, components, styling. Static SPA via `adapter-static`, hash routing, CSP in `apps/web/csp.ts`, SvelteKit config in `apps/web/vite.config.ts` (Kit 3 has no `svelte.config.js`). App-internal imports use `#lib/*`. |
+| `packages/ruleset`, `packages/character`, `packages/society` | Pure TypeScript engines (`@telescope/*`). They must **never** import Svelte, SvelteKit, DOM APIs or app code. Enforced by `lib: ["ES2024"]`, ESLint `no-restricted-imports` and `tests/architecture.test.ts` (ARCH-001). No runtime dependencies. |
+| `tests/` | Repo-level vitest tests (architecture, privacy, legal). |
+| `apps/web/e2e` | Playwright tests against the production build served by `vite preview` under `/telescope`. |
+| `docs/specs` | Living specs (source of truth for behavior). `docs/roadmap.md` is the cross-repo roadmap. |
+| `LEGAL.md` | CUP and ORC notices. Rendered by the app's footer and `/legal` page. Never edit without explicit approval. |
+
+## Commands
+
+```sh
+pnpm install            # Node 26+, pnpm 12
+pnpm dev                # SvelteKit dev server
+pnpm guard              # repo hygiene (no PDFs, legal notices present)
+pnpm spec:check         # spec <-> test traceability
+pnpm lint               # ESLint + Prettier check   (pnpm format to fix)
+pnpm typecheck          # tsc (TS 7) for engines + tests/, svelte-check for apps/web
+pnpm test               # vitest: every package, then repo-level tests/
+BASE_PATH=/telescope pnpm build
+pnpm test:e2e           # Playwright (Chromium); builds with BASE_PATH=/telescope and runs vite preview
+```
+
+First time only: `pnpm --filter @telescope/web exec playwright install chromium`.
+
+## TypeScript 7 and the Svelte toolchain
+
+TypeScript 7.0 (native compiler) ships no JavaScript compiler API, and its package only provides a `tsc` binary (there is no `tsgo` binary in 7.0.2). SvelteKit 3 (`typescript ^6` peer), svelte-check (`^5 || ^6`) and typescript-eslint (`<6.1`) all need that API, so:
+
+- **Engine packages** depend on `typescript@7.0.2`; their `typecheck` is `tsc -p tsconfig.json` (TS 7).
+- **Root** depends on `typescript@6` (resolved by typescript-eslint) plus `typescript7` (an npm alias of `typescript@7.0.2`). `pnpm typecheck` checks `tests/` with `node node_modules/typescript7/bin/tsc`.
+- **apps/web** depends on `typescript@6`; it is type-checked by `svelte-check`, which uses TS 6.
+
+Revisit when SvelteKit, svelte-check and typescript-eslint support TS 7's API (typescript-eslint already has an optional `@typescript/native` peer for 7.1+).
+
+## Project family
+
+| Repo | Role |
+|---|---|
+| [telescope](https://github.com/goodmustache/telescope) | The SvelteKit SPA, plus pure-TypeScript engines (`ruleset`, `character`, `society`) |
+| [sf2e-schema](https://github.com/goodmustache/sf2e-schema) | The data model: Protobuf as source of truth, plus generated TypeScript and JSON Schema |
+| [sf2e-data](https://github.com/goodmustache/sf2e-data) | Versioned game data (YAML), grouped by source and release date, licensed under ORC |
+
+The cross-repo roadmap is in `telescope/docs/roadmap.md`.
+
+## How work is done: Spec-Driven Development (mandatory)
+
+Every feature and every bug fix follows this loop, using the **Superpowers** plugin:
+
+1. **Brainstorm** with the `superpowers:brainstorming` skill. The design doc goes in `docs/superpowers/specs/` and must name the requirement IDs it adds, changes or removes.
+2. **Update the living spec first.** Edit `docs/specs/<capability>.md` (conventions are in `docs/specs/README.md`) before writing any code.
+3. **Plan** with `superpowers:writing-plans`. The plan goes in `docs/superpowers/plans/`. The last task of every plan is "update living specs and run spec-gap-audit".
+4. **Implement with TDD** (`superpowers:test-driven-development`, `superpowers:subagent-driven-development`). Tests cite requirement IDs as `[AREA-NNN]`.
+5. **Verify.** Run `node scripts/spec-check.mjs`, the `spec-gap-audit` skill (or the `spec-auditor` agent), and `node scripts/repo-guard.mjs`. Run `legal-check` when game data, UI text, branding, network calls or dependencies change.
+
+**Bugs.** Classify each bug before fixing it: *spec missing*, *spec wrong* or *code violates spec*. Fix the spec where needed, then add a regression test that cites the ID.
+
+**Cross-repo changes.** A schema change starts as an sf2e-schema spec and gets a semver tag. Consumers pin schema versions, and each consumer repo treats a version bump as its own spec.
+
+## Hard rules
+
+- **Never commit source PDFs** or raw extraction output (`*.pdf`, `raw/`). The user's books live outside the repos, at `~/Downloads/Starfinder PDFs`. A hook and CI both enforce this.
+- **Legal.**
+  - Keep the Paizo Community Use Policy (CUP) notice verbatim, along with the ORC notice and attribution in `LEGAL.md`. In telescope, the app's footer and `/legal` page also carry them.
+  - Game *mechanics* text may be reproduced verbatim under ORC, with attribution.
+  - Reserved Material can't be copied. That covers proper nouns, lore, flavor, story, dialogue, art and trade dress.
+  - Proper nouns may appear only as names and descriptive references.
+  - Don't use Paizo art, logos or trade dress.
+- **Free, with no tracking.** No analytics, telemetry, ads, accounts, gates, third-party fonts or CDNs. Don't add network origins beyond `'self'` and `goodmustache.github.io`.
+- **Companion, not a game engine.**
+  - Telescope fully calculates the character's numbers. It applies every bonus and penalty from equipment, boons, feats, spell effects, conditions and so on, follows the stacking rules, and shows breakdowns.
+  - It tracks state the player enters.
+  - It doesn't adjudicate outcomes against the GM's numbers, and it doesn't run encounters or NPCs.
+  - An optional dice roller is planned for later.
+- **No force-pushes**, and only push when the user asks you to.
+
+## Tooling
+- Node 26+, pnpm, TypeScript 7 (native compiler, invoked as `tsc`), and buf for the schema.
+- Run `scripts/setup-claude.sh` once per clone to install the Claude Code plugins enabled in `.claude/settings.json` (Superpowers and the TypeScript LSP).

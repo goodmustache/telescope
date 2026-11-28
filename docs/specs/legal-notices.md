@@ -1,0 +1,14 @@
+---
+status: implemented
+owner: goodmustache
+---
+# Legal notices
+
+Telescope uses Paizo's trademarks and game mechanics under the Paizo Community Use Policy (CUP) and the ORC License. Both require notices to be visible to users, and the CUP forbids using Paizo's artwork, logos and trade dress. `LEGAL.md` at the repository root is the single source of truth for the notice text; the app shows it in a footer on every page and in full on the Legal page.
+
+## Requirements
+
+- **[LEGAL-001]** Every page renders a footer containing the CUP notice exactly as written in `LEGAL.md` (with "Telescope" as the project name).
+- **[LEGAL-002]** The footer states that game mechanics are used under the ORC License, states that Telescope is not affiliated with Paizo Inc., links to the Legal page (`/legal`), and links to the contact address `https://github.com/goodmustache/telescope/issues`.
+- **[LEGAL-003]** The Legal page (`/legal`) renders the full content of `LEGAL.md`, bundled at build time, including the ORC notice, the attribution list, the Reserved Material statement and the Expressly Designated Licensed Material statement. It renders Markdown without injecting raw HTML.
+- **[LEGAL-004]** The repository contains no Paizo artwork or logos: the only image assets are the project's own icons (currently `apps/web/static/favicon.svg`).

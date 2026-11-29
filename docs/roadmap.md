@@ -11,9 +11,9 @@ Each row is one Superpowers cycle: brainstorm, then design doc, then living-spec
 | S4 | telescope | Character file format: YAML read and write, validation, migrations | |
 | S5 | telescope | Builder engine for level 1: ancestry, heritage, background, class and subclass, boosts, skills, feats, 150 credits of gear. Modifier pipeline with stacking rules | |
 | S6 | telescope | Builder UI, source picker, `/legal` page driven by the loaded sources | |
-| S7a | sf2e-data | Extraction toolchain: PyMuPDF text spans, Docling tables, Vision or Tesseract OCR, action-icon matching, Claude-assisted structuring | |
-| S7b | sf2e-data | `aon-check` validator, which compares our data against Archives of Nethys (AoN), and finding errata and FAQ changes from AoN diffs | |
-| S7c | sf2e-data | Player Core ingestion (ancestries, then classes, feats, equipment, spells), followed by errata and FAQ releases | |
+| S7a | sf2e-data | Extraction toolchain: PyMuPDF text spans, Docling tables, Vision or Tesseract OCR, action-icon matching, Claude-assisted structuring. Emits candidate book text per mechanics block, with its page | |
+| S7b | sf2e-data | `aon-check`, which compares each extracted block with Archives of Nethys (AoN) after normalizing layout artifacts and cross-reference wording. Where they match, the block is confirmed for storage as `VERBATIM_ORC` from AoN's clean rendering. Where they differ, the book text is kept and the difference is flagged as a possible errata or FAQ change. Reports `VERBATIM_ORC` coverage per release. Its spec turns the "use as much official text as possible" rule in sf2e-data's CLAUDE.md into requirements | |
+| S7c | sf2e-data | Player Core ingestion (ancestries, then classes, feats, equipment, spells), storing every `aon-check`-confirmed mechanics block verbatim, followed by errata and FAQ releases | |
 | S8 | telescope | Leveling from 2 to 20, including partial boosts and the Free Archetype toggle | |
 | S9 | telescope | Play aid: reference sheet, values with breakdowns, resources, rests, inventory and Bulk, spells | |
 | S10 | telescope | Combat aid: quick values for strikes, saves and AC; manual HP, condition and action trackers; reminders for active effects | |

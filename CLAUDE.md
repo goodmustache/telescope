@@ -10,7 +10,7 @@ Telescope is a free, no-tracking, static single-page app for **Starfinder Second
 | `packages/ruleset`, `packages/character`, `packages/society` | Pure TypeScript engines (`@telescope/*`). They must **never** import Svelte, SvelteKit, DOM APIs or app code. Enforced by `lib: ["ES2024"]`, ESLint `no-restricted-imports` and `tests/architecture.test.ts` (ARCH-001). No runtime dependencies. |
 | `tests/` | Repo-level vitest tests (architecture, privacy, legal). |
 | `apps/web/e2e` | Playwright tests against the production build served by `vite preview` under `/telescope`. |
-| `docs/specs` | Living specs (source of truth for behavior). `docs/roadmap.md` is the cross-repo roadmap. |
+| `docs/specs` | Living specs (source of truth for behavior). The cross-repo roadmap is the GitHub Project [goodmustache #1](https://github.com/orgs/goodmustache/projects/1). |
 | `LEGAL.md` | CUP and ORC notices. Rendered by the app's footer and `/legal` page. Never edit without explicit approval. |
 
 ## Commands
@@ -47,7 +47,7 @@ Revisit when SvelteKit, svelte-check and typescript-eslint support TS 7's API (t
 | [sf2e-schema](https://github.com/goodmustache/sf2e-schema) | The data model: Protobuf as source of truth, plus generated TypeScript and JSON Schema |
 | [sf2e-data](https://github.com/goodmustache/sf2e-data) | Versioned game data (YAML), grouped by source and release date, licensed under ORC |
 
-The cross-repo roadmap is in `telescope/docs/roadmap.md`.
+The cross-repo roadmap is the GitHub Project [goodmustache #1](https://github.com/orgs/goodmustache/projects/1): one draft item per Superpowers cycle (S0, S1, …), with `Step`, `Repos` and `Status` fields. When a step's brainstorm starts, set its item's Status to In progress; when its living spec reaches `status: implemented`, set it to Done (`gh project item-edit`, which needs the `project` token scope).
 
 ## How work is done: Spec-Driven Development (mandatory)
 

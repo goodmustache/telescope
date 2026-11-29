@@ -48,4 +48,4 @@ Pushes to `main` run CI and deploy the app to GitHub Pages.
 2. Work **specs first**: brainstorm the change, update the living spec in `docs/specs/` before writing code, then write tests that cite the requirement IDs (`[AREA-NNN]`) and implement with TDD. Finish with `pnpm spec:check` and the `spec-gap-audit` skill.
 3. Bug fixes are classified first (spec missing, spec wrong, or code violates spec) and get a regression test that cites the requirement ID.
 
-See [docs/specs/README.md](docs/specs/README.md) for the spec conventions, [docs/roadmap.md](docs/roadmap.md) for what is planned, and [CLAUDE.md](CLAUDE.md) for the rules Claude Code follows in this repo.
+See [docs/specs/README.md](docs/specs/README.md) for the spec conventions, the [roadmap Project](https://github.com/orgs/goodmustache/projects/1) for what is planned, and [CLAUDE.md](CLAUDE.md) for the rules Claude Code follows in this repo.

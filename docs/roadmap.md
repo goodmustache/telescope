@@ -5,7 +5,7 @@ Each row is one Superpowers cycle: brainstorm, then design doc, then living-spec
 | # | Repo | Spec | Status |
 |---|---|---|---|
 | S0 | all | Setup: legal first commits, scaffolding, CI, SDD and Claude config | done |
-| S1 | sf2e-schema | Core model v0: Source and Release (with attribution and trademark notice), Entity envelope, parameterized traits, graded item variants, Override, the Effect and Predicate DSL, Chronicle and Boon. Codegen for TS and JSON Schema | |
+| S1 | sf2e-schema | Core model v0: Source and Release (with attribution and trademark notice), Entity envelope with typed bodies, parameterized traits, graded item variants, Override, ReleaseBundle and Manifest, the Effect, Predicate and Expr tree, and progression and variant entities. Codegen for TS and JSON Schema (sf2e-schema #1) | done |
 | S2 | sf2e-data | Authoring format, validator (including Reserved-term flags and `text_origin`), bundler, Pages manifest, fixture source, generated ATTRIBUTION.md | |
 | S3 | telescope | Ruleset resolution: choosing sources, ordering releases by date, folding overrides, tracking provenance | |
 | S4 | telescope | Character file format: YAML read and write, validation, migrations | |
@@ -17,7 +17,7 @@ Each row is one Superpowers cycle: brainstorm, then design doc, then living-spec
 | S8 | telescope | Leveling from 2 to 20, including partial boosts and the Free Archetype toggle | |
 | S9 | telescope | Play aid: reference sheet, values with breakdowns, resources, rests, inventory and Bulk, spells | |
 | S10 | telescope | Combat aid: quick values for strikes, saves and AC; manual HP, condition and action trackers; reminders for active effects | |
-| S11 | sf2e-data + telescope | Society: ingest the Guide to Organized Play, scenario chronicle data, chronicle log, XP and credits, boon unlocks applied to the character | |
+| S11 | sf2e-data + sf2e-schema + telescope | Society: Chronicle and Boon messages in sf2e-schema (moved from S1, reusing the Effect model), ingest the Guide to Organized Play, scenario chronicle data, chronicle log, XP and credits, boon unlocks applied to the character | |
 | S12 | telescope | Upgrade mode: compare the pinned releases with the latest, show the diff, guide fixes | |
 | S13 | telescope | PWA and offline support, accessibility pass | |
 | S14 | telescope | Dice-rolling assist driven by roll specs. The player and GM still adjudicate | |

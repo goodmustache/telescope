@@ -3,7 +3,7 @@ import { reflect, type ReflectMessage } from "@bufbuild/protobuf/reflect";
 import { type Entity, EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 
 /** The `Entity` fields along a path whose segments are `key` names, outermost first. */
-function fieldsOf(path: string, key: "name" | "jsonName"): DescField[] {
+export function fieldsOf(path: string, key: "name" | "jsonName"): DescField[] {
   const fields: DescField[] = [];
   for (const segment of path.split(".")) {
     const parent = fields.at(-1);

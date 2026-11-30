@@ -265,6 +265,13 @@ importers:
         version: 5.1.2(@types/node@26.6.11)(vite@8.4.0(@types/node@26.6.11))
 
   packages/ruleset:
+    dependencies:
+      '@bufbuild/protobuf':
+        specifier: ^2.17.0
+        version: 2.17.0
+      '@goodmustache/sf2e-schema':
+        specifier: github:goodmustache/sf2e-schema#v0.2.0
+        version: https://codeload.github.com/goodmustache/sf2e-schema/tar.gz/8e2fed8376b7eb974d25b3626b88eec1e82ef67e
     devDependencies:
       typescript:
         specifier: 7.0.2
@@ -283,6 +290,9 @@ importers:
         version: 5.1.2(@types/node@26.6.11)(vite@8.4.0(@types/node@26.6.11))
 
 packages:
+
+  '@bufbuild/protobuf@2.17.0':
+    resolution: {integrity: sha512-hcPkSz6D7MiTU/5VBBhK+kxaYDoOdQ6yJRFJ3kS8Nydp+VZXfg1vrpABKPNod8bXMufsVCmiUJVIKFzCzta4uw==}
 
   '@cacheable/memory@2.2.0':
     resolution: {integrity: sha512-CTLKqLItRCEixEAewD3/j9DB3/o96gpTPD4eJ1v+DGOlxZRZncRQkGYqqnAGCscYd6RNeXfGeiuCphsPtqyIfQ==}
@@ -328,6 +338,11 @@ packages:
   '@eslint/plugin-kit@0.7.3':
     resolution: {integrity: sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=24}
+
+  '@goodmustache/sf2e-schema@https://codeload.github.com/goodmustache/sf2e-schema/tar.gz/8e2fed8376b7eb974d25b3626b88eec1e82ef67e':
+    resolution: {gitHosted: true, integrity: sha512-GbN48ocfz6XLifFLVOqEzFcfCniXE3P+iQCK4CcvWVpq6HSlSowp3n4RrX+miyp/7hvzElFqfnBIZ3CwZ8M12A==, tarball: https://codeload.github.com/goodmustache/sf2e-schema/tar.gz/8e2fed8376b7eb974d25b3626b88eec1e82ef67e}
+    version: 0.2.0
+    engines: {node: '>=26'}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -1465,6 +1480,8 @@ packages:
 
 snapshots:
 
+  '@bufbuild/protobuf@2.17.0': {}
+
   '@cacheable/memory@2.2.0':
     dependencies:
       '@cacheable/utils': 2.5.0
@@ -1510,6 +1527,10 @@ snapshots:
     dependencies:
       '@eslint/core': 1.2.1
       levn: 0.4.1
+
+  '@goodmustache/sf2e-schema@https://codeload.github.com/goodmustache/sf2e-schema/tar.gz/8e2fed8376b7eb974d25b3626b88eec1e82ef67e':
+    dependencies:
+      '@bufbuild/protobuf': 2.17.0
 
   '@humanfs/core@0.19.2':
     dependencies:

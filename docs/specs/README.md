@@ -21,13 +21,13 @@ owner: <github handle or team>
 
 ## Requirements
 
-- **[RULESET-001]** Releases are applied in ascending `release_date` order.
-- **[RULESET-002]** When two releases define the same entity id, the later release wins.
+- **[EXAMPLE-001]** Releases are applied in ascending `release_date` order.
+- **[EXAMPLE-002]** When two releases define the same entity id, the later release wins.
 ```
 
 - Each **requirement ID** is `<AREA>-<NNN>`, where AREA is uppercase (sub-areas are allowed, e.g. `CHAR-BUILD-012`). IDs are never reused or renumbered. If you remove a requirement, keep a strikethrough line with `(removed YYYY-MM-DD: reason)` and leave the bold-bracket ID markup off it.
 - `status: implemented` means every requirement in the file has at least one test. `scripts/spec-check.mjs` enforces this in CI.
-- **Tests** cite requirements by putting the ID in brackets in the test name, e.g. `it("[RULESET-002] later release wins", …)`.
+- **Tests** cite requirements by putting the ID in brackets in the test name, e.g. `it("[EXAMPLE-002] later release wins", …)`.
 
 ## Workflow
 

@@ -10,6 +10,10 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
+    "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.2.0"
+  },
   "devDependencies": {
     "typescript": "7.0.2",
     "vitest": "5.1.2"

@@ -7,7 +7,7 @@ Telescope is a free, no-tracking, static single-page app for **Starfinder Second
 | Path | What lives there |
 |---|---|
 | `apps/web` | SvelteKit (Svelte 5 runes) UI **only**: routes, components, styling. Static SPA via `adapter-static`, hash routing, CSP in `apps/web/csp.ts`, SvelteKit config in `apps/web/vite.config.ts` (Kit 3 has no `svelte.config.js`). App-internal imports use `#lib/*`. |
-| `packages/ruleset`, `packages/character`, `packages/society` | Pure TypeScript engines (`@telescope/*`). They must **never** import Svelte, SvelteKit, DOM APIs or app code. Enforced by `lib: ["ES2024"]`, ESLint `no-restricted-imports` and `tests/architecture.test.ts` (ARCH-001). No runtime dependencies. |
+| `packages/ruleset`, `packages/character`, `packages/society` | Pure TypeScript engines (`@telescope/*`). They must **never** import Svelte, SvelteKit, DOM APIs or app code. Enforced by `lib: ["ES2024"]`, ESLint `no-restricted-imports` and `tests/architecture.test.ts` (ARCH-001). The only runtime dependencies allowed are `@bufbuild/protobuf` and `@goodmustache/sf2e-schema`. |
 | `tests/` | Repo-level vitest tests (architecture, privacy, legal). |
 | `apps/web/e2e` | Playwright tests against the production build served by `vite preview` under `/telescope`. |
 | `docs/specs` | Living specs (source of truth for behavior). The cross-repo roadmap is the GitHub Project [goodmustache #1](https://github.com/orgs/goodmustache/projects/1). |

@@ -31,15 +31,7 @@
       "Bash(gh run list *)",
       "Bash(gh run view *)"
     ],
-    "ask": [
-      "Bash(git push *)",
-      "Edit(LEGAL.md)",
-      "Edit(LICENSE)",
-      "Edit(NOTICE)",
-      "Write(LEGAL.md)",
-      "Write(LICENSE)",
-      "Write(NOTICE)"
-    ],
+    "ask": ["Bash(git push *)", "Edit(LEGAL.md)", "Edit(LICENSE)", "Edit(NOTICE)"],
     "deny": [
       "Bash(git push --force *)",
       "Bash(git push -f *)",

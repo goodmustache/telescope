@@ -11,7 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { ROOT } from "./helpers.ts";
+import { testEnv } from "./helpers/env.ts";
+import { root } from "./helpers/repo.ts";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -24,8 +25,8 @@ afterAll(() => {
  */
 const CLAUDE_STUB = `#!/usr/bin/env bash
 d=$(dirname "$0")
-if [ "$1 $2 $3" = "plugin list --json" ]; then cat "$d/list.json"; exit "$(cat "$d/list-rc")"; fi
-if [ "$1 $2" = "plugin install" ]; then shift 2; echo "$*" >> "$d/installs.log"; exit "$(cat "$d/install-rc")"; fi
+if [ "$#" -eq 3 ] && [ "$*" = "plugin list --json" ]; then cat "$d/list.json"; exit "$(cat "$d/list-rc")"; fi
+if [ "$1" = plugin ] && [ "$2" = install ]; then shift 2; echo "$*" >> "$d/installs.log"; exit "$(cat "$d/install-rc")"; fi
 exit 2
 `;
 
@@ -35,7 +36,7 @@ function setup(installed: unknown, installRc = 0, listRc = 0) {
   const bin = mkdtempSync(join(tmpdir(), "setup-claude-bin-"));
   dirs.push(repo, bin);
   mkdirSync(join(repo, "scripts"));
-  copyFileSync(join(ROOT, "scripts/setup-claude.sh"), join(repo, "scripts/setup-claude.sh"));
+  copyFileSync(join(root, "scripts/setup-claude.sh"), join(repo, "scripts/setup-claude.sh"));
   writeFileSync(join(bin, "claude"), CLAUDE_STUB);
   writeFileSync(join(bin, "typescript-language-server"), "#!/bin/sh\n");
   for (const f of ["claude", "typescript-language-server"]) chmodSync(join(bin, f), 0o755);
@@ -49,7 +50,7 @@ function setup(installed: unknown, installRc = 0, listRc = 0) {
   const res = spawnSync("bash", [join(repo, "scripts/setup-claude.sh")], {
     cwd: repo,
     encoding: "utf8",
-    env: { PATH: `${bin}:${process.env["PATH"]}` },
+    env: testEnv({ PATH: `${bin}:${process.env["PATH"]}` }),
   });
   const installs = readFileSync(join(bin, "installs.log"), "utf8").split("\n").filter(Boolean);
   return { res, installs };

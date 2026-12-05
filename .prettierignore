@@ -12,3 +12,15 @@ NOTICE
 
 # Prose is hand-formatted.
 **/*.md
+
+# Copied from sf2e-data and kept in its formatting, so a diff against the source stays readable.
+scripts/cli.mjs
+scripts/cli.d.mts
+tests/cli.test.ts
+tests/env.test.ts
+tests/regexp.test.ts
+tests/source.test.ts
+tests/helpers/env.ts
+tests/helpers/env-scan.ts
+tests/helpers/regexp-scan.ts
+tests/helpers/source.ts

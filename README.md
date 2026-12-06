@@ -29,7 +29,7 @@ pnpm lint                         # ESLint + Prettier (pnpm format to fix)
 pnpm typecheck                    # TypeScript 7 for the engines, svelte-check for the app
 pnpm test                         # unit and repo-level tests (vitest)
 pnpm spec:check                   # every implemented requirement has a test
-pnpm guard                        # no source PDFs; legal notices present
+pnpm guard                        # no source PDFs or raw/ output tracked; legal notices present
 BASE_PATH=/telescope pnpm build   # static build in apps/web/build, as deployed to GitHub Pages
 pnpm --filter @telescope/web exec playwright install chromium   # once
 pnpm test:e2e                     # Playwright tests against the production build
@@ -44,7 +44,7 @@ Pushes to `main` run CI and deploy the app to GitHub Pages.
 
 ## Contributing with Claude Code
 
-1. Run `scripts/setup-claude.sh` once per clone. It installs the Claude Code plugins this repo enables (Superpowers and the TypeScript LSP).
+1. Run `scripts/setup-claude.sh` once per clone. It sets `core.hooksPath` to `.githooks`, whose hooks refuse a commit or a branch update that would add a PDF or `raw/` output, and installs the Claude Code plugins this repo enables (Superpowers and the TypeScript LSP).
 2. Work **specs first**: brainstorm the change, update the living spec in `docs/specs/` before writing code, then write tests that cite the requirement IDs (`[AREA-NNN]`) and implement with TDD. Finish with `pnpm spec:check` and the `spec-gap-audit` skill.
 3. Bug fixes are classified first (spec missing, spec wrong, or code violates spec) and get a regression test that cites the requirement ID.
 

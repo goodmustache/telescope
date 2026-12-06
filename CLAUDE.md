@@ -18,7 +18,7 @@ Telescope is a free, no-tracking, static single-page app for **Starfinder Second
 ```sh
 pnpm install            # Node 26+, pnpm 12
 pnpm dev                # SvelteKit dev server
-pnpm guard              # repo hygiene (no PDFs, legal notices present)
+pnpm guard              # no PDFs/raw tracked, legal notices present
 pnpm spec:check         # spec <-> test traceability
 pnpm lint               # ESLint + Prettier check   (pnpm format to fix)
 pnpm typecheck          # tsc (TS 7) for engines + tests/, svelte-check for apps/web
@@ -57,7 +57,7 @@ Every feature and every bug fix follows this loop, using the **Superpowers** plu
 2. **Update the living spec first.** Edit `docs/specs/<capability>.md` (conventions are in `docs/specs/README.md`) before writing any code.
 3. **Plan** with `superpowers:writing-plans`. The plan goes in `docs/superpowers/plans/`. The last task of every plan is "update living specs and run spec-gap-audit".
 4. **Implement with TDD** (`superpowers:test-driven-development`, `superpowers:subagent-driven-development`). Tests cite requirement IDs as `[AREA-NNN]`.
-5. **Verify.** Run `node scripts/spec-check.mjs`, the `spec-gap-audit` skill (or the `spec-auditor` agent), and `node scripts/repo-guard.mjs`. Run `legal-check` when game data, UI text, branding, network calls or dependencies change.
+5. **Verify.** Run `node scripts/spec-check.mjs`, the `spec-gap-audit` skill (or the `spec-auditor` agent), and `node scripts/repo-guard.mjs`. CodeQL code scanning runs on every PR; it must report no open alert in the PR's diff. Run `legal-check` when game data, UI text, branding, network calls or dependencies change.
 
 **Bugs.** Classify each bug before fixing it: *spec missing*, *spec wrong* or *code violates spec*. Fix the spec where needed, then add a regression test that cites the ID.
 
@@ -65,7 +65,7 @@ Every feature and every bug fix follows this loop, using the **Superpowers** plu
 
 ## Hard rules
 
-- **Never commit source PDFs** or raw extraction output (`*.pdf`, `raw/`). The user's books live outside the repos, at `~/Downloads/Starfinder PDFs`. A hook and CI both enforce this.
+- **Never commit source PDFs** or raw extraction output (`*.pdf`, `raw/`). The user's books live outside the repos, at `~/Downloads/Starfinder PDFs`. The pre-commit and reference-transaction hooks in `.githooks/` refuse a commit or a branch update that would add them, a Claude Code hook blocks commands that would add them or turn those hooks off, and CI, which checks the tree and every commit a push or pull request brings, is the gate.
 - **Legal.**
   - Keep the Paizo Community Use Policy (CUP) notice verbatim, along with the ORC notice and attribution in `LEGAL.md`. In telescope, the app's footer and `/legal` page also carry them.
   - Game *mechanics* text may be reproduced verbatim under ORC, with attribution.
@@ -81,5 +81,5 @@ Every feature and every bug fix follows this loop, using the **Superpowers** plu
 - **No force-pushes**, and only push when the user asks you to.
 
 ## Tooling
-- Node 26+, pnpm, TypeScript 7 (native compiler, invoked as `tsc`), and buf for the schema.
-- Run `scripts/setup-claude.sh` once per clone to install the Claude Code plugins enabled in `.claude/settings.json` (Superpowers and the TypeScript LSP).
+- Node 26+, pnpm, `bash` (setup-claude and the guard tests run it), `git`, and TypeScript 7 (native compiler, invoked as `tsc`).
+- Run `scripts/setup-claude.sh` once per clone. It sets `core.hooksPath` to `.githooks` (the pre-commit and reference-transaction hooks; the Claude Code hook blocks commits and branch moves until it is set) and installs the Claude Code plugins enabled in `.claude/settings.json` (Superpowers and the TypeScript LSP).

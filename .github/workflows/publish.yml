@@ -1,0 +1,593 @@
+# Publishes the delta and semver channels (docs/specs/release.md).
+name: Publish
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Channel to publish
+        type: choice
+        options: [delta, semver]
+        default: delta
+        required: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Loaded by every run block that calls gh or jq, with eval "$GH_HELPERS". Each call goes through run_gh or run_jq, so the
+  # log gets what the tool wrote to stderr as one escaped line (RELEASE-009).
+  GH_HELPERS: |
+    # escape_jq: a jq filter that writes its input string as escapeForLog in scripts/cli.mjs writes it.
+    escape_jq='@json | gsub("#"; "\\u0023") | gsub("\u2028"; "\\u2028") | gsub("\u2029"; "\\u2029")'
+    # id_jq: defines id, a jq filter that writes an id as checkId in scripts/delta.mjs reads it: a positive safe
+    # integer, in decimal. Anything else is written as "invalid " and its JSON, which the ^[1-9][0-9]*$ check after it
+    # rejects. JSON alone would pass it for an integer above the safe ones, which jq keeps exact.
+    id_jq='def id: if type == "number" and . >= 1 and . <= 9007199254740991 and . == floor then floor | tostring else "invalid " + tojson end;'
+    # relay <tool>: ends the step with what <tool> wrote to stderr, escaped, without its trailing line breaks. jq reads
+    # the file itself, so a NUL or a long report reaches the log whole.
+    relay() {
+      echo "::error::$1 failed: $(jq -Rrs 'sub("\n+\\z"; "") | '"$escape_jq" "$RUNNER_TEMP/stderr")" >&2
+      exit 1
+    }
+    # run_gh <allowed> <arg>...: 0 when gh succeeds, 1 when it fails with stderr holding a line of <allowed>. Any other
+    # failure ends the step, even in a condition.
+    run_gh() {
+      local allowed=$1
+      shift
+      if gh "$@" 2> "$RUNNER_TEMP/stderr"; then return 0; fi
+      if [ -n "$allowed" ] && grep -qF -- "$allowed" "$RUNNER_TEMP/stderr"; then return 1; fi
+      relay gh
+    }
+    # run_jq <arg>...: jq, ending the step when it fails.
+    run_jq() {
+      if jq "$@" 2> "$RUNNER_TEMP/stderr"; then return 0; fi
+      relay jq
+    }
+
+jobs:
+  plan-delta:
+    if: github.ref == 'refs/heads/main' && inputs.channel != 'semver'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Decide whether to build delta
+        id: plan
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          SF2E_SCHEMA_REPO: ${{ vars.SF2E_SCHEMA_REPO }}
+        run: node scripts/delta.mjs plan --event "$GITHUB_EVENT_NAME" --head "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+  build-delta:
+    needs: plan-delta
+    if: github.ref == 'refs/heads/main' && needs.plan-delta.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install the schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SF2E_SCHEMA_REPO: ${{ vars.SF2E_SCHEMA_REPO }}
+          SF2E_SCHEMA_VERSION: ${{ vars.SF2E_SCHEMA_VERSION }}
+        run: node scripts/upstream.mjs install --channel delta --out "$RUNNER_TEMP/upstreams.json"
+
+      - name: Repo guard
+        run: pnpm guard
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - uses: actions/configure-pages@v6
+        id: pages
+
+      - name: Build the site
+        env:
+          BASE_PATH_INPUT: ${{ steps.pages.outputs.base_path }}
+          SF2E_DATA_URL: ${{ vars.SF2E_DATA_URL }}
+        run: |
+          set -euo pipefail
+          node scripts/build-site.mjs --channel delta --commit "$GITHUB_SHA" --upstreams "$RUNNER_TEMP/upstreams.json" --base-path "$BASE_PATH_INPUT" --out _site
+          mkdir _out
+          tar -C _site -czf _out/site.tar.gz .
+          cp _site/version.json _out/version.json
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: delta
+          path: _out
+          if-no-files-found: error
+          overwrite: true
+
+  publish-delta:
+    needs: build-delta
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: delta
+      queue: max
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      # Name of a build's asset, as scripts/delta.mjs parses it.
+      BUILD_ASSET: '\A(?<kind>site|version)-(?<commit>[0-9a-f]{40})-(?<run>0|[1-9][0-9]*)-(?<attempt>0|[1-9][0-9]*)\.(?<extension>tar\.gz|json)\z'
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: delta
+          path: assets
+
+      - name: Compare with main and the published delta
+        id: current
+        run: |
+          set -euo pipefail
+          eval "$GH_HELPERS"
+          # fetch <file> <path>: 0 when found, 1 on HTTP 404. Any other failure ends the step.
+          fetch() {
+            run_gh '(HTTP 404)' api "$2" > "$RUNNER_TEMP/$1"
+          }
+          # compare <base> <head>: sets status, which is empty when there is nothing to compare.
+          compare() {
+            status=""
+            if fetch compare.json "repos/$GH_REPO/compare/$1...$2?per_page=1"; then
+              status=$(run_jq -er .status "$RUNNER_TEMP/compare.json")
+            fi
+          }
+          bad() {
+            echo "::error::$1" >&2
+            exit 1
+          }
+          skip() {
+            echo "::notice::$GITHUB_SHA is $1, so it isn't published"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          compare main "$GITHUB_SHA"
+          if [ "$status" != identical ] && [ "$status" != behind ]; then skip "not on main"; fi
+          previous=""
+          if fetch ref.json "repos/$GH_REPO/git/ref/tags/delta"; then
+            type=$(run_jq -er .object.type "$RUNNER_TEMP/ref.json")
+            previous=$(run_jq -er .object.sha "$RUNNER_TEMP/ref.json")
+            if [ "$type" != commit ] && [ "$type" != tag ]; then bad "the delta tag's object must be a commit or a tag"; fi
+            if ! [[ $previous =~ ^[0-9a-f]{40}$ ]]; then bad "the delta tag's object has no sha"; fi
+            # As deltaCommit in scripts/delta.mjs: at most 5 nested tag objects.
+            depth=0
+            while [ "$type" = tag ]; do
+              if [ "$depth" -eq 5 ]; then bad "the delta tag is an annotated tag nested more than 5 levels"; fi
+              depth=$((depth + 1))
+              run_gh '' api "repos/$GH_REPO/git/tags/$previous" > "$RUNNER_TEMP/tag.json"
+              type=$(run_jq -er .object.type "$RUNNER_TEMP/tag.json")
+              previous=$(run_jq -er .object.sha "$RUNNER_TEMP/tag.json")
+              if [ "$type" != commit ] && [ "$type" != tag ]; then bad "the delta tag's object must be a commit or a tag"; fi
+              if ! [[ $previous =~ ^[0-9a-f]{40}$ ]]; then bad "the delta tag's object has no sha"; fi
+            done
+            compare main "$previous"
+            if [ "$status" = identical ] || [ "$status" = behind ]; then
+              compare "$previous" "$GITHUB_SHA"
+              if [ "$status" = behind ]; then skip "behind delta ($previous)"; fi
+            fi
+          fi
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+
+      - name: Find the current build
+        id: builds
+        if: steps.current.outputs.publish == 'true'
+        env:
+          PREVIOUS: ${{ steps.current.outputs.previous }}
+        run: |
+          set -euo pipefail
+          eval "$GH_HELPERS"
+          run_gh '' api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          release=$(run_jq -r "$id_jq"'first(.[][] | select(.draft != true and .tag_name == "delta") | .id | id)' "$RUNNER_TEMP/releases.json")
+          echo '[]' > "$RUNNER_TEMP/assets.json"
+          if [ -n "$release" ] && ! [[ $release =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::the delta release has no id" >&2
+            exit 1
+          fi
+          if [ -n "$release" ]; then
+            run_gh '' api --paginate --slurp "repos/$GH_REPO/releases/$release/assets?per_page=100" > "$RUNNER_TEMP/assets.json"
+          fi
+          # As latestBuild in scripts/delta.mjs. Numbers are compared by length, then digits, so any size is exact.
+          previous=$(run_jq -r --arg name "$BUILD_ASSET" --arg commit "$PREVIOUS" '
+            [ .[][]
+              | select(.state == null or .state == "uploaded")
+              | .name
+              | capture($name)
+              | select((.kind == "version") == (.extension == "json") and .commit == $commit) ]
+            | group_by([.run, .attempt])
+            | map(select((map(.kind) | unique | length) == 2) | .[0])
+            | max_by([(.run | length), .run, (.attempt | length), .attempt])
+            | if . == null then "" else "\(.commit)-\(.run)-\(.attempt)" end' "$RUNNER_TEMP/assets.json")
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+
+      # The names hold the attempt, so a re-run of this job alone doesn't collide with assets it uploaded before.
+      - name: Upload the assets
+        if: steps.current.outputs.publish == 'true'
+        env:
+          RELEASE: ${{ steps.builds.outputs.release }}
+        run: |
+          set -euo pipefail
+          eval "$GH_HELPERS"
+          run_jq -r "$id_jq"'.[][] | select(.draft == true and .tag_name == "delta") | .id | id' "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/drafts"
+          while read -r id; do
+            if ! [[ $id =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::a draft release has no id" >&2
+              exit 1
+            fi
+            run_gh '' api -X DELETE "repos/$GH_REPO/releases/$id" --silent
+          done < "$RUNNER_TEMP/drafts"
+          build="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          files=("assets/site-$build.tar.gz" "assets/version-$build.json")
+          mv assets/site.tar.gz "${files[0]}"
+          mv assets/version.json "${files[1]}"
+          if [ -z "$RELEASE" ]; then
+            # gh publishes the release, which creates a missing tag, after its assets are uploaded.
+            run_gh '' release create delta "${files[@]}" --prerelease --latest=false --target "$GITHUB_SHA" --title delta \
+              --notes "Built from the latest main. The delta tag moves with every publish, and assets are named by commit and run." > /dev/null
+          else
+            run_gh '' release upload delta "${files[@]}" > /dev/null
+          fi
+
+      - name: Move the tag
+        if: steps.current.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          eval "$GH_HELPERS"
+          if ! run_gh $'Reference does not exist (HTTP 422)\n(HTTP 404)' api -X PATCH "repos/$GH_REPO/git/refs/tags/delta" -f sha="$GITHUB_SHA" -F force=true --silent; then
+            run_gh '' api -X POST "repos/$GH_REPO/git/refs" -f ref=refs/tags/delta -f sha="$GITHUB_SHA" --silent
+          fi
+
+      # The tag has moved, so a failure here must not stop the deploy. The next publish prunes what is left.
+      - name: Prune old assets
+        if: steps.current.outputs.publish == 'true'
+        continue-on-error: true
+        env:
+          PREVIOUS: ${{ steps.builds.outputs.previous }}
+        run: |
+          set -euo pipefail
+          eval "$GH_HELPERS"
+          run_gh '' api "repos/$GH_REPO/releases/tags/delta" > "$RUNNER_TEMP/release.json"
+          release=$(run_jq -er "$id_jq"'.id | id' "$RUNNER_TEMP/release.json")
+          if ! [[ $release =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::the delta release has no id" >&2
+            exit 1
+          fi
+          run_gh '' api --paginate --slurp "repos/$GH_REPO/releases/$release/assets?per_page=100" > "$RUNNER_TEMP/assets.json"
+          new="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          run_jq -r --arg name "$BUILD_ASSET" --arg new "$new" --arg previous "$PREVIOUS" "$id_jq"'
+            .[][]
+            | (.id | id) as $id
+            | .name
+            | capture($name)
+            | select((.kind == "version") == (.extension == "json"))
+            | "\(.commit)-\(.run)-\(.attempt)"
+            | select(. != $new and . != $previous)
+            | $id' "$RUNNER_TEMP/assets.json" > "$RUNNER_TEMP/old"
+          while read -r id; do
+            if ! [[ $id =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::an asset has no id" >&2
+              exit 1
+            fi
+            run_gh '' api -X DELETE "repos/$GH_REPO/releases/assets/$id" --silent
+          done < "$RUNNER_TEMP/old"
+
+  plan-semver:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.channel == 'semver')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      rebuild: ${{ steps.plan.outputs.rebuild }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - name: Decide whether to release
+        id: plan
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            node scripts/release.mjs plan --event push --before "$BEFORE" >> "$GITHUB_OUTPUT"
+          else
+            node scripts/release.mjs plan --event manual >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: steps.plan.outputs.release == 'true' || steps.plan.outputs.rebuild == 'true'
+        with:
+          name: notes
+          path: notes.md
+          if-no-files-found: error
+          overwrite: true
+
+  build-semver:
+    needs: plan-semver
+    if: github.ref == 'refs/heads/main' && (needs.plan-semver.outputs.release == 'true' || needs.plan-semver.outputs.rebuild == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan-semver.outputs.rebuild == 'true' && format('refs/tags/{0}', needs.plan-semver.outputs.tag) || github.sha }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install the schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SF2E_SCHEMA_REPO: ${{ vars.SF2E_SCHEMA_REPO }}
+          SF2E_SCHEMA_VERSION: ${{ vars.SF2E_SCHEMA_VERSION }}
+        run: node scripts/upstream.mjs install --channel semver --out "$RUNNER_TEMP/upstreams.json"
+
+      - name: Repo guard
+        run: pnpm guard
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - uses: actions/configure-pages@v6
+        id: pages
+
+      - name: Build the site
+        env:
+          BASE_PATH_INPUT: ${{ steps.pages.outputs.base_path }}
+          SF2E_DATA_URL: ${{ vars.SF2E_DATA_URL }}
+        run: |
+          set -euo pipefail
+          commit=$(git rev-parse HEAD)
+          node scripts/build-site.mjs --channel semver --commit "$commit" --upstreams "$RUNNER_TEMP/upstreams.json" --base-path "$BASE_PATH_INPUT" --out _site
+          mkdir _out
+          tar -C _site -czf _out/site.tar.gz .
+          cp _site/version.json _out/version.json
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: semver
+          path: _out
+          if-no-files-found: error
+          overwrite: true
+
+  publish-semver:
+    needs: [plan-semver, build-semver]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: semver
+      queue: max
+    env:
+      GH_REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.plan-semver.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: semver
+          path: assets
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: notes
+          path: notes
+
+      - name: Check the build, the tag and the notes
+        id: check
+        env:
+          REBUILD: ${{ needs.plan-semver.outputs.rebuild }}
+        run: |
+          set -euo pipefail
+          eval "$GH_HELPERS"
+          fail() {
+            echo "::error::$1" >&2
+            exit 1
+          }
+          commit=$(run_jq -r .commit assets/version.json)
+          version=$(run_jq -r .version assets/version.json)
+          if ! [[ $commit =~ ^[0-9a-f]{40}$ ]]; then fail "version.json has no commit"; fi
+          if ! [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then fail "version.json has no version"; fi
+          if [ "v$version" != "$TAG" ]; then fail "the build is version $version, but the tag is $TAG"; fi
+
+          tagged=false
+          if run_gh '(HTTP 404)' api "repos/$GH_REPO/git/ref/tags/$TAG" > "$RUNNER_TEMP/ref.json"; then
+            tagged=true
+            type=$(run_jq -er .object.type "$RUNNER_TEMP/ref.json")
+            sha=$(run_jq -er .object.sha "$RUNNER_TEMP/ref.json")
+            if [ "$type" != commit ] && [ "$type" != tag ]; then fail "$TAG's object must be a commit or a tag"; fi
+            if ! [[ $sha =~ ^[0-9a-f]{40}$ ]]; then fail "$TAG's object has no sha"; fi
+            depth=0
+            while [ "$type" = tag ]; do
+              if [ "$depth" -eq 5 ]; then fail "$TAG is an annotated tag nested more than 5 levels"; fi
+              depth=$((depth + 1))
+              run_gh '' api "repos/$GH_REPO/git/tags/$sha" > "$RUNNER_TEMP/tag.json"
+              type=$(run_jq -er .object.type "$RUNNER_TEMP/tag.json")
+              sha=$(run_jq -er .object.sha "$RUNNER_TEMP/tag.json")
+              if [ "$type" != commit ] && [ "$type" != tag ]; then fail "$TAG's object must be a commit or a tag"; fi
+              if ! [[ $sha =~ ^[0-9a-f]{40}$ ]]; then fail "$TAG's object has no sha"; fi
+            done
+            if [ "$sha" != "$commit" ]; then fail "$TAG is at $sha, but the build is from $commit"; fi
+          fi
+
+          run_gh '' api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          published=$(run_jq --arg tag "$TAG" 'any(.[][]; .draft != true and .tag_name == $tag)' "$RUNNER_TEMP/releases.json")
+          if [ "$published" = false ] && ! grep -q '[^[:space:]]' notes/notes.md; then
+            fail "CHANGELOG.md on main has no \"## $version\" section, so $TAG has no release notes"
+          fi
+          # A commit that a force-push discarded isn't released. A rebuild's tag may be off main.
+          if [ "$published" = false ] && [ "$REBUILD" != true ]; then
+            status=""
+            if run_gh '(HTTP 404)' api "repos/$GH_REPO/compare/main...$commit?per_page=1" > "$RUNNER_TEMP/compare.json"; then
+              status=$(run_jq -er .status "$RUNNER_TEMP/compare.json")
+            fi
+            if [ "$status" != identical ] && [ "$status" != behind ]; then fail "$commit is not on main, so $TAG isn't released"; fi
+          fi
+          site=$(run_jq --arg tag "$TAG" '
+            any(.[][] | select(.draft != true and .tag_name == $tag) | .assets[];
+              (.state == null or .state == "uploaded")
+              and (.name | test("\\Asite(-(0|[1-9][0-9]*)-(0|[1-9][0-9]*))?\\.tar\\.gz\\z")))' "$RUNNER_TEMP/releases.json")
+
+          # A version's order: each number by length, then digits, so any size is exact.
+          version_key='def key: capture("\\Av(?<x>0|[1-9][0-9]*)\\.(?<y>0|[1-9][0-9]*)\\.(?<z>0|[1-9][0-9]*)\\z")
+            | [.x, .y, .z] | map([length, .]);'
+          previous=""
+          if [ "$published" = false ]; then
+            run_gh '' api --paginate --slurp "repos/$GH_REPO/git/matching-refs/tags/v?per_page=100" > "$RUNNER_TEMP/tags.json"
+            previous=$(run_jq -r --arg tag "$TAG" "$version_key"'
+              ($tag | key) as $this
+              | [.[][].ref | ltrimstr("refs/tags/") | {tag: ., key: key} | select(.key < $this)]
+              | max_by(.key)
+              | .tag // ""' "$RUNNER_TEMP/tags.json")
+          fi
+          higher=$(run_jq --arg tag "$TAG" "$version_key"'
+            ($tag | key) as $this
+            | any(.[][] | select(.draft != true and .prerelease != true) | .tag_name | key; . > $this)' "$RUNNER_TEMP/releases.json")
+          echo "site=$site" >> "$GITHUB_OUTPUT"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          echo "higher=$higher" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "tagged=$tagged" >> "$GITHUB_OUTPUT"
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the release
+        env:
+          COMMIT: ${{ steps.check.outputs.commit }}
+          HIGHER: ${{ steps.check.outputs.higher }}
+          PREVIOUS: ${{ steps.check.outputs.previous }}
+          PUBLISHED: ${{ steps.check.outputs.published }}
+          REBUILD: ${{ needs.plan-semver.outputs.rebuild }}
+          SITE: ${{ steps.check.outputs.site }}
+          TAGGED: ${{ steps.check.outputs.tagged }}
+        run: |
+          set -euo pipefail
+          eval "$GH_HELPERS"
+          if [ "$PUBLISHED" = true ] && [ "$REBUILD" != true ] && [ "$SITE" = true ]; then
+            echo "::notice::$TAG is already published with a site"
+            exit 0
+          fi
+          run_jq -r --arg tag "$TAG" "$id_jq"'.[][] | select(.draft == true and .tag_name == $tag) | .id | id' "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/drafts"
+          while read -r id; do
+            if ! [[ $id =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::a draft release has no id" >&2
+              exit 1
+            fi
+            run_gh '' api -X DELETE "repos/$GH_REPO/releases/$id" --silent
+          done < "$RUNNER_TEMP/drafts"
+          if [ "$PUBLISHED" = true ]; then
+            site="assets/site-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.tar.gz"
+            mv assets/site.tar.gz "$site"
+            run_gh '' release upload "$TAG" "$site" > /dev/null
+            exit 0
+          fi
+          args=(--title "$TAG" --notes-file notes/notes.md)
+          if [ "$TAGGED" = true ]; then args+=(--verify-tag); else args+=(--target "$COMMIT"); fi
+          if [ -n "$PREVIOUS" ]; then args+=(--generate-notes --notes-start-tag "$PREVIOUS"); fi
+          if [ "$HIGHER" = true ]; then args+=(--latest=false); fi
+          run_gh '' release create "$TAG" assets/site.tar.gz assets/version.json "${args[@]}" > /dev/null
+
+  deploy:
+    needs: [publish-delta, publish-semver]
+    if: github.ref == 'refs/heads/main' && !cancelled() && (needs.publish-delta.result == 'success' || needs.publish-semver.result == 'success' || github.event_name == 'schedule')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - uses: actions/configure-pages@v6
+
+      - name: Assemble the site
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/pages.mjs --out _site
+
+      # deploy-pages fails if two artifacts in a run share a name, so a re-run needs its own.
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

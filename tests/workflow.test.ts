@@ -31,7 +31,7 @@ const uses = (job: Job, action: string) =>
 
 describe("workflow hygiene [REPO-004]", () => {
   it("[REPO-004] checks exactly the workflows there are", () => {
-    expect(WORKFLOWS).toEqual(["ci.yml", "pages.yml"]);
+    expect(WORKFLOWS).toEqual(["ci.yml", "publish.yml"]);
   });
 
   describe.each(WORKFLOWS)("%s", (file) => {
@@ -45,18 +45,6 @@ describe("workflow hygiene [REPO-004]", () => {
       }
     });
 
-    it("[REPO-004] lets no job or step continue on error", () => {
-      for (const [name, job] of jobs) {
-        expect(job["continue-on-error"], name).toBeUndefined();
-        for (const step of job.steps) {
-          expect(
-            step["continue-on-error"],
-            `${name}: ${step.name ?? step.uses ?? step.run}`,
-          ).toBeUndefined();
-        }
-      }
-    });
-
     it("[REPO-004] keeps no credentials from any checkout", () => {
       const checkouts = jobs.flatMap(([, job]) => uses(job, "actions/checkout"));
       expect(checkouts.length).toBeGreaterThan(0);
@@ -64,6 +52,19 @@ describe("workflow hygiene [REPO-004]", () => {
         expect(checkout.with?.["persist-credentials"]).toBe(false);
       }
     });
+  });
+
+  it("[REPO-004] lets only pruning continue on error, in any workflow", () => {
+    // Kills continue-on-error on any other job or step, and losing it on the prune, which must not stop the deploy.
+    const tolerant = WORKFLOWS.flatMap((file) =>
+      Object.entries(loadWorkflow(file).jobs).flatMap(([name, job]) => {
+        expect(job, `${file}: ${name}`).not.toHaveProperty("continue-on-error");
+        return job.steps
+          .filter((s) => "continue-on-error" in s)
+          .map((s) => [name, s.name, s["continue-on-error"]]);
+      }),
+    );
+    expect(tolerant).toEqual([["publish-delta", "Prune old assets", true]]);
   });
 
   it("[REPO-004] runs ci.yml steps in bash", () => {
@@ -76,7 +77,7 @@ describe("workflow hygiene [REPO-004]", () => {
   it("[REPO-004] checks the tracked YAML files there are", () => {
     expect(yamls).toEqual([
       ".github/workflows/ci.yml",
-      ".github/workflows/pages.yml",
+      ".github/workflows/publish.yml",
       "pnpm-lock.yaml",
       "pnpm-workspace.yaml",
     ]);
@@ -914,5 +915,68 @@ describe("the test harness runs a job's configure-pages step [RELEASE-004]", () 
     });
     expect(base.ok).toBe(true);
     expect(base.output).toBe("base=[/telescope]\n");
+  });
+});
+
+describe("CI's jobs [REPO-001] [RELEASE-006] [ARCH-002]", () => {
+  const runs = (job: Job) => job.steps.filter((s) => s.run !== undefined);
+  const UPSTREAM = {
+    name: "Install the schema",
+    env: {
+      GH_TOKEN: "${{ github.token }}",
+      SF2E_SCHEMA_REPO: "${{ vars.SF2E_SCHEMA_REPO }}",
+      SF2E_SCHEMA_VERSION: "${{ vars.SF2E_SCHEMA_VERSION }}",
+    },
+    run: 'node scripts/upstream.mjs install --channel semver --out "$RUNNER_TEMP/upstreams.json"',
+  };
+
+  it("[ARCH-002] has exactly the check and e2e-delta jobs", () => {
+    // Kills renaming check, which the main ruleset requires, and dropping e2e-delta.
+    expect(Object.keys(ci.jobs)).toEqual(["check", "e2e-delta"]);
+  });
+
+  it.each(["check", "e2e-delta"])("gives %s a 20-minute timeout", (name) => {
+    expect(ci.jobs[name]!["timeout-minutes"]).toBe(20);
+  });
+
+  it("[REPO-001] runs the per-commit guard as check's first run step", () => {
+    // Kills moving the schema install, which runs the commits' own code, before the guard.
+    expect(runs(ci.jobs["check"]!)[0]!.name).toBe("Every commit adds no forbidden file");
+  });
+
+  it("[RELEASE-006] installs the semver schema as check's next run step", () => {
+    expect(runs(ci.jobs["check"]!)[1]).toEqual(UPSTREAM);
+  });
+
+  it("[ARCH-002] builds and runs e2e under the delta base in e2e-delta", () => {
+    // Kills skipping or dropping a step, the delta base on either step, and the install after the build.
+    const job = ci.jobs["e2e-delta"]!;
+    expect(job.if).toBeUndefined();
+    const BASE = { BASE_PATH: "/telescope/delta" };
+    expect(job.steps).toEqual([
+      {
+        uses: "actions/checkout@v7",
+        with: { "fetch-depth": 0, "persist-credentials": false },
+      },
+      { uses: "pnpm/action-setup@v6" },
+      { uses: "actions/setup-node@v7", with: { "node-version": 26, cache: "pnpm" } },
+      UPSTREAM,
+      { name: "Build", run: "pnpm build", env: BASE },
+      {
+        name: "Install Playwright Chromium",
+        run: "pnpm --filter @telescope/web exec playwright install --with-deps chromium",
+      },
+      { name: "End-to-end tests", run: "pnpm test:e2e", env: BASE },
+      {
+        name: "Upload Playwright report",
+        if: "failure()",
+        uses: "actions/upload-artifact@v7",
+        with: {
+          name: "playwright-report-delta",
+          path: "apps/web/playwright-report/",
+          "retention-days": 7,
+        },
+      },
+    ]);
   });
 });

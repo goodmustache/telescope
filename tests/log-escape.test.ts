@@ -18,6 +18,8 @@ import { testEnv } from "./helpers/env.ts";
 import { root, scannedFiles } from "./helpers/repo.ts";
 import { lex } from "./helpers/source.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
+import { rmSync } from "node:fs";
+import { checkVersion, compareVersions, planPush } from "../scripts/release.mjs";
 
 const HOSTILE = "h\n::error::x##[error]y";
 
@@ -380,6 +382,7 @@ describe("entry points [RELEASE-009]", () => {
     expect(entryPoints).toEqual([
       ".claude/hooks/guard-git.mjs",
       ".claude/hooks/stop-spec-check.mjs",
+      "scripts/release.mjs",
       "scripts/repo-guard.mjs",
       "scripts/spec-check.mjs",
     ]);
@@ -419,6 +422,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
   const ENTRY_POINTS = [
     ".claude/hooks/guard-git.mjs",
     ".claude/hooks/stop-spec-check.mjs",
+    "scripts/release.mjs",
     "scripts/repo-guard.mjs",
     "scripts/spec-check.mjs",
   ];
@@ -474,6 +478,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
         "Blocked by .claude/hooks/guard-git.mjs: guard-git failed, so this git command is blocked: ",
       ],
       [".claude/hooks/stop-spec-check.mjs", "{}", 1, "stop-spec-check: "],
+      ["scripts/release.mjs", "", 1, "release: "],
       ["scripts/repo-guard.mjs", "", 1, "repo-guard: "],
       ["scripts/spec-check.mjs", "", 1, "spec-check: "],
     ])(
@@ -703,5 +708,317 @@ describe("guard-git.mjs log escaping [RELEASE-009]", () => {
     expect(r.stderr).toBe(
       `${BLOCKED}could not read core.hooksPath ("spawnSync git ENOENT"), so the git hooks in .githooks/ that refuse PDFs and raw/ output would not run. Run scripts/setup-claude.sh first.\n`,
     );
+  });
+});
+
+const scripts = join(root, "scripts");
+const SHA = "a".repeat(40);
+const GIT_ENV = testEnv({ HOME: tempDir("log-home-") }) as Record<string, string>;
+
+function node(
+  script: string,
+  args: string[],
+  cwd: string,
+  vars: Record<string, string | undefined>,
+) {
+  return spawnSync(process.execPath, [join(scripts, script), ...args], {
+    cwd,
+    env: testEnv(vars),
+    encoding: "utf8",
+    timeout: 20000,
+  });
+}
+
+/** The run failed, printed `value` through escapeForLog, and printed no line that could start a workflow command. */
+function expectEscaped(r: { status: number | null; stderr: string }, value: string): void {
+  expect(r.status, r.stderr).toBe(1);
+  expect(r.stderr).toContain(escapeForLog(value));
+  expect(r.stderr).not.toContain(value);
+  for (const line of r.stderr.split("\n")) expect(line.startsWith("::"), line).toBe(false);
+  expect(r.stderr).not.toContain("##[");
+  expect(r.stderr.trimEnd().split("\n")).toHaveLength(1);
+}
+
+/** The run failed with a message that starts `prefix` and quotes the rest, and printed no line that could start a workflow command. */
+function expectQuotedMessage(r: { status: number | null; stderr: string }, prefix: string): void {
+  expect(r.status, r.stderr).toBe(1);
+  expect(r.stderr.startsWith(prefix), r.stderr).toBe(true);
+  for (const line of r.stderr.split("\n")) expect(line.startsWith("::"), line).toBe(false);
+  expect(r.stderr).not.toContain("##[");
+  expect(r.stderr.trimEnd().split("\n")).toHaveLength(1);
+}
+
+/** A non-JSON text whose parse error repeats a hostile line. */
+const NOT_JSON = "x\n::error::p##[e]";
+
+describe("release.mjs log escaping [RELEASE-009]", () => {
+  function repo(version: string): string {
+    const dir = tempDir("log-release-");
+    spawnSync("git", ["init", "-q", "-b", "main"], { cwd: dir, env: GIT_ENV });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "x", version }));
+    writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n");
+    const git = (...args: string[]) =>
+      spawnSync(
+        "git",
+        [
+          "-c",
+          "commit.gpgsign=false",
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@example.com",
+          ...args,
+        ],
+        { cwd: dir, env: GIT_ENV },
+      );
+    git("add", ".");
+    git("commit", "-q", "-m", "c");
+    return dir;
+  }
+  const run = (version: string, ...args: string[]) =>
+    node("release.mjs", ["plan", ...args], repo(version), GIT_ENV);
+
+  it("[RELEASE-009] prints a rejected event escaped", () => {
+    expectEscaped(run("1.0.0", "--event", HOSTILE), HOSTILE);
+  });
+
+  it("[RELEASE-009] prints a rejected before escaped", () => {
+    expectEscaped(run("1.0.0", "--event", "push", "--before", HOSTILE), HOSTILE);
+  });
+
+  it("[RELEASE-009] prints a rejected version escaped", () => {
+    expectEscaped(
+      run(`1.0.0${HOSTILE}`, "--event", "push", "--before", "0".repeat(40)),
+      `1.0.0${HOSTILE}`,
+    );
+  });
+
+  it("[RELEASE-009] prints a rejected version escaped in a manual plan", () => {
+    expectEscaped(run(`1.0.0${HOSTILE}`, "--event", "manual"), `1.0.0${HOSTILE}`);
+  });
+
+  it("[RELEASE-009] release.mjs prints a rejected positional argument escaped", () => {
+    expectEscaped(run("1.0.0", "--event", "push", HOSTILE), HOSTILE);
+  });
+
+  it("[RELEASE-009] prints a package.json that is not JSON escaped in release:check", () => {
+    const dir = tempDir("log-release-");
+    writeFileSync(join(dir, "package.json"), NOT_JSON);
+    expectQuotedMessage(
+      node("release.mjs", ["check"], dir, GIT_ENV),
+      'release: package.json is not valid JSON: "',
+    );
+  });
+
+  it("[RELEASE-009] prints a rejected version escaped in release:check", () => {
+    const dir = repo(`1.0.0${HOSTILE}`);
+    expectEscaped(node("release.mjs", ["check"], dir, GIT_ENV), `1.0.0${HOSTILE}`);
+  });
+});
+
+describe("relayed git stderr [RELEASE-009]", () => {
+  /** A `git` stub that fails `failing` subcommands with RELAYED on stderr and succeeds (empty) otherwise. */
+  function stubGit(failing: Record<string, number>): string {
+    const stub = tempDir("log-git-");
+    const git = join(stub, "git");
+    const script = `#!/usr/bin/env node\nconst f = ${JSON.stringify(failing)};\nconst c = f[process.argv[2]];\nif (c === undefined) process.exit(0);\nprocess.stderr.write(${JSON.stringify(RELAYED)} + "\\n");\nprocess.exit(c);\n`;
+    writeFileSync(git, script);
+    chmodSync(git, 0o755);
+    return stub;
+  }
+  function repo(): string {
+    const dir = tempDir("log-rel-");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "x", version: "1.0.0" }));
+    writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n");
+    return dir;
+  }
+  const run = (failing: Record<string, number>, args: string[]) =>
+    node("release.mjs", args, repo(), { PATH: `${stubGit(failing)}${delimiter}${GIT_ENV.PATH}` });
+  const expectRelayed = (r: { status: number | null; stderr: string }) => {
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toContain(escapeForLog(RELAYED));
+    for (const line of r.stderr.split("\n")) expect(line.startsWith("::"), line).toBe(false);
+    expect(r.stderr).not.toContain("##[");
+  };
+
+  it("[RELEASE-009] release.mjs prints a failed git tag escaped", () => {
+    expectRelayed(run({ tag: 2 }, ["check"]));
+  });
+
+  it("[RELEASE-009] release.mjs prints a failed git merge-base escaped", () => {
+    const r = run({ "merge-base": 2 }, ["plan", "--event", "push", "--before", SHA]);
+    expectRelayed(r);
+    expect(r.stderr).toContain(`git merge-base failed for before ${escapeForLog(SHA)}: `);
+  });
+
+  it("[RELEASE-009] release.mjs prints a failed git rev-parse escaped", () => {
+    expectRelayed(run({ "rev-parse": 2 }, ["plan", "--event", "push", "--before", "0".repeat(40)]));
+  });
+});
+
+describe("quoted fixed values and Node errors [RELEASE-009]", () => {
+  /** A directory without any program on it, as a PATH. */
+  const emptyBin = () => tempDir("log-bin-");
+  const lines = (r: { stderr: string }) => r.stderr.trimEnd().split("\n");
+  /** A program on PATH, run by the current node whatever PATH holds. */
+  function stub(name: string, body: string): string {
+    const dir = tempDir("log-stub-");
+    writeFileSync(join(dir, name), `#!${process.execPath}\n${body}\n`);
+    chmodSync(join(dir, name), 0o755);
+    return dir;
+  }
+  function releaseProject(): string {
+    const dir = tempDir("log-proj-");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "x", version: "1.0.0" }));
+    writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n");
+    return dir;
+  }
+
+  describe("release.mjs messages", () => {
+    it("[RELEASE-009] compareVersions quotes a malformed version", () => {
+      expect(() => compareVersions(`x${HOSTILE}`, "1.0.0")).toThrow(
+        new Error(`malformed version ${escapeForLog(`x${HOSTILE}`)}`),
+      );
+    });
+
+    it("[RELEASE-009] checkVersion quotes the version and the latest tag", () => {
+      expect(checkVersion({ version: "1.0.0", latest: "v2.0.0", changelog: "" })).toBe(
+        'version "1.0.0" is below the latest tag "v2.0.0"',
+      );
+    });
+
+    it("[RELEASE-009] checkVersion quotes the version of a missing changelog section", () => {
+      expect(checkVersion({ version: "2.0.0", latest: "v1.0.0", changelog: "" })).toBe(
+        'CHANGELOG.md has no section for version "2.0.0"',
+      );
+    });
+
+    it("[RELEASE-009] planPush quotes the version of a missing changelog section when it re-releases the highest tag", () => {
+      expect(() =>
+        planPush({
+          version: "1.0.0",
+          before: "0.9.0",
+          tags: ["v1.0.0"],
+          merged: ["v1.0.0"],
+          changelog: "",
+          head: SHA,
+          tagged: SHA,
+        }),
+      ).toThrow(new Error('CHANGELOG.md has no section for version "1.0.0"'));
+    });
+
+    it("[RELEASE-009] release.mjs quotes the before of a force-push", () => {
+      const git = stub("git", "process.exit(process.argv[2] === 'cat-file' ? 1 : 0);");
+      const r = node(
+        "release.mjs",
+        ["plan", "--event", "push", "--before", SHA],
+        releaseProject(),
+        {
+          PATH: git,
+        },
+      );
+      expect(r.status, r.stderr).toBe(1);
+      expect(r.stderr).toBe(
+        `release: before ${escapeForLog(SHA)} is not an ancestor of HEAD, so main was force-pushed. A manual semver run of publish.yml releases the version if it has no tag\n`,
+      );
+    });
+
+    it("[RELEASE-009] release.mjs prints a failed tag lookup escaped", () => {
+      const git = stub(
+        "git",
+        `if (process.argv[2] === "rev-parse" && process.argv.includes("--verify")) { process.stderr.write(${JSON.stringify(RELAYED)}); process.exit(2); }\nif (process.argv[2] === "rev-parse") process.stdout.write("${"b".repeat(40)}\\n");`,
+      );
+      const r = node(
+        "release.mjs",
+        ["plan", "--event", "push", "--before", "0".repeat(40)],
+        releaseProject(),
+        { PATH: git },
+      );
+      expect(r.status, r.stderr).toBe(1);
+      expect(r.stderr).toContain(
+        `git rev-parse failed for ${escapeForLog("v1.0.0")}: ${escapeForLog(RELAYED)}`,
+      );
+    });
+
+    it("[RELEASE-009] release.mjs quotes the message of a git that cannot start", () => {
+      const r = node("release.mjs", ["check"], releaseProject(), { PATH: emptyBin() });
+      expect(r.stderr).toMatch(/^release: git tag failed: "spawnSync git ENOENT"$/m);
+      expect(lines(r)).toHaveLength(1);
+    });
+
+    it("[RELEASE-009] release.mjs quotes a file system error", () => {
+      const dir = releaseProject();
+      rmSync(join(dir, "CHANGELOG.md"));
+      mkdirSync(join(dir, "CHANGELOG.md"));
+      const r = node("release.mjs", ["plan", "--event", "manual"], dir, { PATH: GIT_ENV.PATH });
+      expect(r.stderr).toMatch(/^release: "EISDIR/m);
+      expect(lines(r)).toHaveLength(1);
+    });
+  });
+});
+
+describe("values read from tool output are validated before use [RELEASE-009]", () => {
+  describe("release.mjs commits", () => {
+    /** A `git` that answers rev-parse HEAD and the tag lookup as given, and nothing else. */
+    function git(head: string, tagged: string | undefined): string {
+      const dir = tempDir("log-git-");
+      const body = `const a = process.argv.slice(2);\nif (a[0] === "rev-parse" && a.includes("HEAD")) process.stdout.write(${JSON.stringify(head)});\nelse if (a[0] === "rev-parse") { ${tagged === undefined ? "process.exit(1)" : `process.stdout.write(${JSON.stringify(tagged)})`}; }\nelse if (a[0] === "show") process.exit(1);`;
+      writeFileSync(join(dir, "git"), `#!${process.execPath}\n${body}\n`);
+      chmodSync(join(dir, "git"), 0o755);
+      return dir;
+    }
+    function releasedProject(): string {
+      const dir = tempDir("log-proj-");
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "x", version: "1.0.0" }));
+      writeFileSync(join(dir, "CHANGELOG.md"), "# Changelog\n\n## 1.0.0\n\n- x\n");
+      return dir;
+    }
+    const plan = (g: string) =>
+      node("release.mjs", ["plan", "--event", "push", "--before", SHA], releasedProject(), {
+        PATH: `${g}${delimiter}${GIT_ENV.PATH}`,
+      });
+
+    it("[RELEASE-009] rejects a tagged commit that is not a sha before it can reach the plan's warning", () => {
+      const r = plan(git(SHA, RELAYED));
+      expectEscaped(r, RELAYED);
+      expect(r.stderr).toContain(`git rev-parse returned ${escapeForLog(RELAYED)}, not a commit`);
+      expect(r.stdout).toBe("");
+      expect(r.stderr).not.toContain("::warning::");
+    });
+
+    it("[RELEASE-009] rejects a head that is not a sha", () => {
+      const r = plan(git(RELAYED, undefined));
+      expectEscaped(r, RELAYED);
+      expect(r.stderr).toContain(`git rev-parse returned ${escapeForLog(RELAYED)}, not a commit`);
+      expect(r.stdout).toBe("");
+    });
+
+    it("[RELEASE-009] planPush quotes a tagged commit that is not a sha", () => {
+      expect(() =>
+        planPush({
+          version: "1.0.0",
+          before: "0.0.0",
+          tags: [],
+          merged: [],
+          changelog: "## 1.0.0\n",
+          head: SHA,
+          tagged: RELAYED,
+        }),
+      ).toThrow(new Error(`tagged commit ${escapeForLog(RELAYED)} is not a commit`));
+    });
+
+    it("[RELEASE-009] planPush quotes a head that is not a sha", () => {
+      expect(() =>
+        planPush({
+          version: "1.0.0",
+          before: "0.0.0",
+          tags: [],
+          merged: [],
+          changelog: "## 1.0.0\n",
+          head: RELAYED,
+          tagged: SHA,
+        }),
+      ).toThrow(new Error(`head ${escapeForLog(RELAYED)} is not a commit`));
+    });
   });
 });

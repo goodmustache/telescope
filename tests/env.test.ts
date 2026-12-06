@@ -463,3 +463,12 @@ describe("the stub gh's record of env names [RELEASE-010]", () => {
     }
   });
 });
+
+describe("the script functions that take an env [RELEASE-010]", () => {
+  it("[RELEASE-010] SCRIPT_FUNCTIONS lists exactly latestTag and releaseTags, each with its env position", () => {
+    expect([...SCRIPT_FUNCTIONS]).toEqual([
+      ["latestTag", 1],
+      ["releaseTags", 1],
+    ]);
+  });
+});

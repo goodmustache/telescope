@@ -22,6 +22,7 @@ import { rmSync } from "node:fs";
 import { checkVersion, compareVersions, planPush } from "../scripts/release.mjs";
 import { existsSync } from "node:fs";
 import { BAD_IDS, BAD_SHAS, GOOD_IDS, nestedTag, type GitObject } from "./helpers/workflow.ts";
+import { readdirSync } from "node:fs";
 
 const HOSTILE = "h\n::error::x##[error]y";
 
@@ -373,12 +374,17 @@ function catchesAndPrints(source: string): boolean {
   return false;
 }
 
-describe("entry points [RELEASE-009]", () => {
-  const entryPoints = scannedFiles().filter(
+/** The executable scripts and hooks: the tracked `.mjs` files there that start with a shebang. */
+function scannedEntryPoints(): string[] {
+  return scannedFiles().filter(
     (f) =>
       /^(?:scripts|\.claude\/hooks)\/[^/]+\.mjs$/.test(f) &&
       readFileSync(join(root, f), "utf8").startsWith("#!"),
   );
+}
+
+describe("entry points [RELEASE-009]", () => {
+  const entryPoints = scannedEntryPoints();
 
   it("[RELEASE-009] the entry points are every executable script and hook", () => {
     expect(entryPoints).toEqual([
@@ -386,6 +392,7 @@ describe("entry points [RELEASE-009]", () => {
       ".claude/hooks/stop-spec-check.mjs",
       "scripts/build-site.mjs",
       "scripts/delta.mjs",
+      "scripts/pages.mjs",
       "scripts/release.mjs",
       "scripts/repo-guard.mjs",
       "scripts/spec-check.mjs",
@@ -429,6 +436,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
     ".claude/hooks/stop-spec-check.mjs",
     "scripts/build-site.mjs",
     "scripts/delta.mjs",
+    "scripts/pages.mjs",
     "scripts/release.mjs",
     "scripts/repo-guard.mjs",
     "scripts/spec-check.mjs",
@@ -477,19 +485,32 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
 
   const GIT = JSON.stringify({ tool_input: { command: "git commit -n -m x" } });
 
+  /** Each entry point, the input it reads, the status it fails with and the prefix of its error line. */
+  const LOADS: [string, string, number, string][] = [
+    [
+      ".claude/hooks/guard-git.mjs",
+      GIT,
+      2,
+      "Blocked by .claude/hooks/guard-git.mjs: guard-git failed, so this git command is blocked: ",
+    ],
+    [".claude/hooks/stop-spec-check.mjs", "{}", 1, "stop-spec-check: "],
+    ["scripts/build-site.mjs", "", 1, "build-site: "],
+    ["scripts/delta.mjs", "", 1, "delta: "],
+    ["scripts/pages.mjs", "", 1, "pages: "],
+    ["scripts/release.mjs", "", 1, "release: "],
+    ["scripts/repo-guard.mjs", "", 1, "repo-guard: "],
+    ["scripts/spec-check.mjs", "", 1, "spec-check: "],
+    ["scripts/upstream.mjs", "", 1, "upstream: "],
+  ];
+
+  it("[RELEASE-009] the copied and load-tested entry points are exactly the executable scripts and hooks", () => {
+    const scanned = scannedEntryPoints();
+    expect(ENTRY_POINTS).toEqual(scanned);
+    expect(LOADS.map(([f]) => f)).toEqual(scanned);
+  });
+
   describe.each(["missing", "broken"] as const)("with scripts/cli.mjs %s", (cli) => {
-    it.each([
-      [
-        ".claude/hooks/guard-git.mjs",
-        GIT,
-        2,
-        "Blocked by .claude/hooks/guard-git.mjs: guard-git failed, so this git command is blocked: ",
-      ],
-      [".claude/hooks/stop-spec-check.mjs", "{}", 1, "stop-spec-check: "],
-      ["scripts/release.mjs", "", 1, "release: "],
-      ["scripts/repo-guard.mjs", "", 1, "repo-guard: "],
-      ["scripts/spec-check.mjs", "", 1, "spec-check: "],
-    ])(
+    it.each(LOADS)(
       "[RELEASE-009] [REPO-003] %s prints the error as one escaped line and fails",
       (f, input, status, prefix) => {
         const dir = copy(cli);
@@ -1020,6 +1041,78 @@ describe("quoted fixed values and Node errors [RELEASE-009]", () => {
       expectQuotedMessage(r, 'delta: the asset listing is not valid JSON: "');
     });
   });
+
+  describe("pages.mjs", () => {
+    const release = {
+      tag_name: "v1.0.0",
+      draft: false,
+      prerelease: false,
+      assets: [{ name: "site.tar.gz", state: "uploaded" }],
+    };
+    /** A `gh` body that answers the delta tag and the releases listing, then runs `rest` for any other call. */
+    const ghBody = (rest: string) =>
+      `const a = process.argv.slice(2).join(" ");\nif (a.includes("git/ref/tags/delta")) process.stdout.write(JSON.stringify({ object: { type: "commit", sha: "${SHA}" } }));\nelse if (a.includes("--slurp")) process.stdout.write(JSON.stringify([[${JSON.stringify(release)}]]));\nelse { ${rest} }`;
+    const gh = () => stub("gh", ghBody(""));
+    const run = (vars: Record<string, string>) =>
+      node("pages.mjs", ["--out", join(tempDir("log-out-"), "site")], tempDir("log-cwd-"), {
+        GH_REPO: "o/r",
+        GH_TOKEN: "t",
+        ...vars,
+      });
+
+    it("[RELEASE-009] prints a releases listing that is not JSON escaped", () => {
+      const stubbed = stub(
+        "gh",
+        `const a = process.argv.slice(2).join(" ");\nif (a.includes("git/ref/tags/delta")) process.stdout.write(JSON.stringify({ object: { type: "commit", sha: "${SHA}" } }));\nelse process.stdout.write(${JSON.stringify(NOT_JSON)});`,
+      );
+      expectQuotedMessage(
+        run({ PATH: stubbed }),
+        'pages: the releases listing is not valid JSON: "',
+      );
+    });
+
+    it("[RELEASE-009] prints what a failed gh release download writes to stderr escaped", () => {
+      const stubbed = stub(
+        "gh",
+        ghBody(`process.stderr.write(${JSON.stringify(RELAYED)}); process.exit(1);`),
+      );
+      const r = run({ PATH: stubbed });
+      expectEscaped(r, RELAYED);
+      expect(r.stderr).toContain(`pages: gh ${escapeForLog("release download")} failed (exit 1): `);
+    });
+
+    it("[RELEASE-009] quotes the error of a gh that cannot start for the download", () => {
+      // The stub removes itself once it has listed the releases, so only the download's spawn fails.
+      const stubbed = stub(
+        "gh",
+        `const a = process.argv.slice(2).join(" ");\nif (a.includes("git/ref/tags/delta")) process.stdout.write(JSON.stringify({ object: { type: "commit", sha: "${SHA}" } }));\nelse if (a.includes("--slurp")) { process.stdout.write(JSON.stringify([[${JSON.stringify(release)}]])); require("node:fs").rmSync(process.argv[1]); }`,
+      );
+      const r = run({ PATH: stubbed });
+      expect(r.status, r.stderr).toBe(1);
+      expect(r.stderr).toBe('pages: gh failed: "spawnSync gh ENOENT"\n');
+    });
+
+    it("[RELEASE-009] quotes the error of a tar that cannot start", () => {
+      const r = run({ PATH: gh() });
+      expect(r.stderr).toMatch(/^pages: tar failed: "spawnSync tar ENOENT"$/m);
+    });
+
+    it("[RELEASE-009] prints what a failed tar writes to stderr escaped", () => {
+      const tar = stub("tar", `process.stderr.write(${JSON.stringify(RELAYED)}); process.exit(2);`);
+      const r = run({ PATH: `${gh()}${delimiter}${tar}` });
+      expectEscaped(r, RELAYED);
+      expect(r.stderr).toMatch(/^pages: tar "-xzf [^"\n]*\/site\.tar\.gz" failed \(exit 2\): "/);
+    });
+
+    it("[RELEASE-009] prints a file system error escaped", () => {
+      const r = run({ PATH: gh(), TMPDIR: join(tempDir("log-tmp-"), `missing${HOSTILE}`) });
+      expect(r.status, r.stderr).toBe(1);
+      expect(r.stderr).toMatch(/^pages: "ENOENT/);
+      expect(r.stderr).not.toContain("##[");
+      for (const line of r.stderr.split("\n")) expect(line.startsWith("::"), line).toBe(false);
+      expect(lines(r)).toHaveLength(1);
+    });
+  });
 });
 
 describe("values read from tool output are validated before use [RELEASE-009]", () => {
@@ -1124,12 +1217,22 @@ describe("values read from tool output are validated before use [RELEASE-009]", 
       GH_TOKEN: "t",
     });
 
+  const pages = (path: string) =>
+    node("pages.mjs", ["--out", join(tempDir("log-out-"), "site")], tempDir("log-cwd-"), {
+      PATH: path,
+      GH_REPO: "o/r",
+      GH_TOKEN: "t",
+    });
+
   describe("the delta tag's object", () => {
     for (const [what, sha] of [
       ["a hostile sha", U],
       ["a path", "../../x"],
     ] as const) {
-      for (const [script, run] of [["delta.mjs", plan]] as const) {
+      for (const [script, run] of [
+        ["delta.mjs", plan],
+        ["pages.mjs", pages],
+      ] as const) {
         it(`[RELEASE-009] ${script} rejects an annotated tag with ${what} before calling gh again`, () => {
           const g = gh([["git/ref/tags/delta", { object: { type: "tag", sha } }]]);
           (sha === U ? expectEscaped : expectQuoted)(run(g.path), sha);
@@ -1213,7 +1316,10 @@ describe("values read from tool output are validated before use [RELEASE-009]", 
         .split("\n")
         .filter((l) => l.includes("git/tags/"));
 
-    for (const [script, run] of [["delta.mjs", plan]] as const) {
+    for (const [script, run] of [
+      ["delta.mjs", plan],
+      ["pages.mjs", pages],
+    ] as const) {
       it.each([1, 5])(
         `[RELEASE-009] ${script} peels an annotated tag nested %i levels, as the workflow does`,
         (levels) => {
@@ -1228,7 +1334,9 @@ describe("values read from tool output are validated before use [RELEASE-009]", 
         const g = gh(nested(6, { type: "commit", sha: SHA }));
         const r = run(g.path);
         expect(r.status).toBe(1);
-        expect(r.stderr).toContain("the delta tag is an annotated tag nested more than 5 levels");
+        expect(r.stderr).toBe(
+          `${script.replace(".mjs", "")}: the delta tag is an annotated tag nested more than 5 levels\n`,
+        );
         expect(tagCalls(g)).toHaveLength(5);
       });
 
@@ -1238,7 +1346,9 @@ describe("values read from tool output are validated before use [RELEASE-009]", 
           const g = gh(nested(levels, { type: "blob", sha: SHA }));
           const r = run(g.path);
           expect(r.status).toBe(1);
-          expect(r.stderr).toContain("the delta tag's object must be a commit or a tag");
+          expect(r.stderr).toBe(
+            `${script.replace(".mjs", "")}: the delta tag's object must be a commit or a tag, got ${escapeForLog("blob")}\n`,
+          );
           expect(g.calls()).not.toContain(SHA);
         },
       );
@@ -1251,15 +1361,18 @@ describe("values read from tool output are validated before use [RELEASE-009]", 
         ["a peeled commit", nested(1, { type: "commit", sha: bad })],
         ["a peeled tag", nested(1, { type: "tag", sha: bad })],
       ];
-      for (const [script, run] of [["delta.mjs", plan]] as const) {
+      for (const [script, run] of [
+        ["delta.mjs", plan],
+        ["pages.mjs", pages],
+      ] as const) {
         it.each(states)(
           `[RELEASE-009] ${script} refuses it in %s before any call uses it`,
           (_w, routes) => {
             const g = gh(routes);
             const r = run(g.path);
             expectQuotedMessage(r, `${script.replace(".mjs", "")}: `);
-            expect(r.stderr).toContain(
-              `the delta tag's object must have a 40-hex sha, got ${escapeForLog(bad)}`,
+            expect(r.stderr).toBe(
+              `${script.replace(".mjs", "")}: the delta tag's object must have a 40-hex sha, got ${escapeForLog(bad)}\n`,
             );
             expect(g.calls()).not.toContain(bad.trim());
           },
@@ -1392,6 +1505,29 @@ describe("values read from tool output are validated before use [RELEASE-009]", 
       const r = plan(g.path);
       expect(r.status, r.stderr).toBe(0);
       expect(g.calls()).toContain("releases/assets/11 ");
+    });
+  });
+
+  describe("a working directory that is gone", () => {
+    it("[RELEASE-009] pages.mjs quotes the error of a working directory that is gone", () => {
+      const dir = tempDir("log-gone-");
+      const r = spawnSync(
+        "sh",
+        ["-c", `cd "$D" && rmdir "$D" && exec "$NODE" "$SCRIPT" --out site`],
+        {
+          encoding: "utf8",
+          env: testEnv({
+            D: dir,
+            GH_REPO: "o/r",
+            GH_TOKEN: "t",
+            NODE: process.execPath,
+            SCRIPT: join(scripts, "pages.mjs"),
+          }),
+        },
+      );
+      expect(r.status, r.stderr).toBe(1);
+      expect(r.stderr).toMatch(/^pages: "ENOENT: process\.cwd failed/);
+      expect(r.stderr.trimEnd().split("\n")).toHaveLength(1);
     });
   });
 });
@@ -1544,5 +1680,60 @@ describe("build-site.mjs log escaping [RELEASE-009]", () => {
       run(["--channel", "delta", "--commit", SHA, "--out", out()], { GITHUB_REPOSITORY: HOSTILE }),
       HOSTILE,
     );
+  });
+});
+
+describe("pages.mjs GH_REPO [RELEASE-009]", () => {
+  const REPO = `o/r${HOSTILE}`;
+
+  it("[RELEASE-009] pages.mjs rejects a malformed GH_REPO before calling gh", () => {
+    const dir = tempDir("log-gh-");
+    const calls = join(dir, "calls");
+    writeFileSync(
+      join(dir, "gh"),
+      `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(calls)}, "x\\n");\nprocess.stderr.write("boom");\nprocess.exit(1);\n`,
+    );
+    chmodSync(join(dir, "gh"), 0o755);
+    const r = node("pages.mjs", ["--out", join(tempDir("log-out-"), "site")], tempDir("log-cwd-"), {
+      PATH: `${dir}${delimiter}${GIT_ENV.PATH}`,
+      GH_REPO: REPO,
+      GH_TOKEN: "t",
+    });
+    expectEscaped(r, REPO);
+    expect(readdirSync(dir)).toEqual(["gh"]);
+  });
+});
+
+describe("pages.mjs log escaping [RELEASE-009]", () => {
+  function run(args: string[], repo: string) {
+    const stub = tempDir("log-gh-");
+    const gh = join(stub, "gh");
+    writeFileSync(
+      gh,
+      `#!${process.execPath}\nprocess.stderr.write("gh: Not Found (HTTP 404)\\n");\nprocess.exit(1);\n`,
+    );
+    chmodSync(gh, 0o755);
+    return node("pages.mjs", args, tempDir("log-cwd-"), {
+      PATH: `${stub}${delimiter}${GIT_ENV.PATH}`,
+      GH_REPO: repo,
+      GH_TOKEN: "t",
+    });
+  }
+
+  it("[RELEASE-009] pages.mjs prints a rejected positional argument escaped", () => {
+    expectEscaped(run(["--out", join(tempDir("log-out-"), "site"), HOSTILE], "o/r"), HOSTILE);
+  });
+
+  it("[RELEASE-009] prints a missing repository through escapeForLog", () => {
+    const r = run(["--out", join(tempDir("log-out-"), "site")], "o/r");
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stderr).toBe(`pages: repository ${escapeForLog("o/r")} not found\n`);
+  });
+
+  it("[RELEASE-009] prints a rejected output directory escaped", () => {
+    const busy = join(tempDir("log-out-"), `busy${HOSTILE}`);
+    mkdirSync(busy);
+    writeFileSync(join(busy, "f"), "x");
+    expectEscaped(run(["--out", busy], "o/r"), busy);
   });
 });

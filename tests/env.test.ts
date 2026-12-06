@@ -14,6 +14,10 @@ import { ghEnvs, writeGhStub } from "./helpers/gh.ts";
 const SCRIPT_FUNCTIONS = new Map([
   ["latestTag", 1],
   ["releaseTags", 1],
+  ["api", 1],
+  ["tagCommit", 2],
+  ["deltaCommit", 1],
+  ["buildVersionText", 3],
 ]);
 
 describe("child process environments in scripts, hooks, configs and tests [RELEASE-010]", () => {
@@ -465,10 +469,14 @@ describe("the stub gh's record of env names [RELEASE-010]", () => {
 });
 
 describe("the script functions that take an env [RELEASE-010]", () => {
-  it("[RELEASE-010] SCRIPT_FUNCTIONS lists exactly latestTag and releaseTags, each with its env position", () => {
+  it("[RELEASE-010] SCRIPT_FUNCTIONS lists exactly release's and delta's functions that take an env, each with its env position", () => {
     expect([...SCRIPT_FUNCTIONS]).toEqual([
       ["latestTag", 1],
       ["releaseTags", 1],
+      ["api", 1],
+      ["tagCommit", 2],
+      ["deltaCommit", 1],
+      ["buildVersionText", 3],
     ]);
   });
 });

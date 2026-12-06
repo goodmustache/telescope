@@ -20,6 +20,8 @@ import { lex } from "./helpers/source.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 import { rmSync } from "node:fs";
 import { checkVersion, compareVersions, planPush } from "../scripts/release.mjs";
+import { existsSync } from "node:fs";
+import { BAD_IDS, BAD_SHAS, GOOD_IDS, nestedTag, type GitObject } from "./helpers/workflow.ts";
 
 const HOSTILE = "h\n::error::x##[error]y";
 
@@ -382,9 +384,11 @@ describe("entry points [RELEASE-009]", () => {
     expect(entryPoints).toEqual([
       ".claude/hooks/guard-git.mjs",
       ".claude/hooks/stop-spec-check.mjs",
+      "scripts/delta.mjs",
       "scripts/release.mjs",
       "scripts/repo-guard.mjs",
       "scripts/spec-check.mjs",
+      "scripts/upstream.mjs",
     ]);
   });
 
@@ -422,9 +426,11 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
   const ENTRY_POINTS = [
     ".claude/hooks/guard-git.mjs",
     ".claude/hooks/stop-spec-check.mjs",
+    "scripts/delta.mjs",
     "scripts/release.mjs",
     "scripts/repo-guard.mjs",
     "scripts/spec-check.mjs",
+    "scripts/upstream.mjs",
   ];
   /** The name of the copy's directory: it ends up in a missing module's message. */
   const NAME = `${HOSTILE}\u2028\u2029\u007f`;
@@ -955,6 +961,63 @@ describe("quoted fixed values and Node errors [RELEASE-009]", () => {
       expect(lines(r)).toHaveLength(1);
     });
   });
+
+  describe("parseOptions messages", () => {
+    const delta = (...args: string[]) =>
+      node("delta.mjs", ["plan", ...args], planCwd(), { PATH: GIT_ENV.PATH });
+
+    it("[RELEASE-009] quotes a flag given twice", () => {
+      expect(delta("--event", "push", "--event", "push").stderr).toContain('"--event" given twice');
+    });
+
+    it("[RELEASE-009] quotes the flag that lacks a value", () => {
+      expect(delta("--event", "push", "--head").stderr).toContain('missing value for "--head"');
+    });
+
+    it("[RELEASE-009] quotes the flag and the value that looks like a flag", () => {
+      expect(delta("--event", "--head", "--head", SHA).stderr).toContain(
+        'missing value for "--event", got "--head"',
+      );
+    });
+  });
+
+  describe("programs that cannot start", () => {
+    it("[RELEASE-009] delta.mjs quotes the error of a gh that cannot start", () => {
+      const r = node("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
+        PATH: emptyBin(),
+        GH_REPO: "o/r",
+        GH_TOKEN: "t",
+      });
+      expect(r.stderr).toMatch(/^delta: gh failed: "spawnSync gh ENOENT"$/m);
+    });
+
+    it("[RELEASE-009] delta.mjs quotes the path of a gh api output that is not JSON", () => {
+      const gh = stub("gh", 'process.stdout.write("not json");');
+      const r = node("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
+        PATH: gh,
+        GH_REPO: "o/r",
+        GH_TOKEN: "t",
+      });
+      expect(r.stderr).toContain(
+        'gh api "repos/goodmustache/sf2e-schema/git/ref/tags/delta" output is not valid JSON: ',
+      );
+    });
+  });
+
+  describe("delta.mjs", () => {
+    it("[RELEASE-009] prints an asset listing that is not JSON escaped", () => {
+      const gh = stub(
+        "gh",
+        `const a = process.argv.slice(2).join(" ");\nif (a.includes("git/ref/tags/delta")) process.stdout.write(JSON.stringify({ object: { type: "commit", sha: "${SHA}" } }));\nelse if (a.includes("releases/tags/delta")) process.stdout.write(JSON.stringify({ id: 7 }));\nelse process.stdout.write(${JSON.stringify(NOT_JSON)});`,
+      );
+      const r = node("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
+        PATH: gh,
+        GH_REPO: "o/r",
+        GH_TOKEN: "t",
+      });
+      expectQuotedMessage(r, 'delta: the asset listing is not valid JSON: "');
+    });
+  });
 });
 
 describe("values read from tool output are validated before use [RELEASE-009]", () => {
@@ -1020,5 +1083,420 @@ describe("values read from tool output are validated before use [RELEASE-009]", 
         }),
       ).toThrow(new Error(`head ${escapeForLog(RELAYED)} is not a commit`));
     });
+  });
+
+  const U = `b\u0000${HOSTILE}`;
+  const asset = (name: string, extra: Record<string, unknown> = {}) => ({
+    name,
+    state: "uploaded",
+    id: 11,
+    ...extra,
+  });
+  const BUILD = (versionId: unknown) => [
+    asset(`site-${SHA}-1-1.tar.gz`),
+    asset(`version-${SHA}-1-1.json`, { id: versionId }),
+  ];
+
+  /** The schema's `delta` tag, which a scheduled plan reads before this repository's. */
+  const SCHEMA_REF: [string, unknown] = [
+    "repos/goodmustache/sf2e-schema/git/ref/tags/delta",
+    { object: { type: "commit", sha: SHA } },
+  ];
+  /**
+   * A `gh` that logs its arguments and answers the first route whose text its arguments contain. The
+   * schema's `delta` tag is answered first, unless `schema` is false, so the routes describe this repository.
+   */
+  function gh(given: [string, unknown][], schema = true): { path: string; calls: () => string } {
+    const routes = schema ? [SCHEMA_REF, ...given] : given;
+    const dir = tempDir("log-gh-");
+    const log = join(dir, "calls");
+    const body = `const fs = require("node:fs");\nconst s = process.argv.slice(2).join(" ");\nfs.appendFileSync(${JSON.stringify(log)}, s + "\\n");\nconst routes = ${JSON.stringify(routes)};\nconst r = routes.find(([k]) => s.includes(k));\nif (!r) { process.stderr.write("unexpected " + s + "\\n"); process.exit(1); }\nconst v = r[1];\nprocess.stdout.write(v !== null && typeof v === "object" && Object.hasOwn(v, "raw") ? v.raw : JSON.stringify(v));`;
+    writeFileSync(join(dir, "gh"), `#!${process.execPath}\n${body}\n`);
+    chmodSync(join(dir, "gh"), 0o755);
+    return { path: dir, calls: () => (existsSync(log) ? readFileSync(log, "utf8") : "") };
+  }
+  const plan = (path: string) =>
+    node("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
+      PATH: path,
+      GH_REPO: "o/r",
+      GH_TOKEN: "t",
+    });
+
+  describe("the delta tag's object", () => {
+    for (const [what, sha] of [
+      ["a hostile sha", U],
+      ["a path", "../../x"],
+    ] as const) {
+      for (const [script, run] of [["delta.mjs", plan]] as const) {
+        it(`[RELEASE-009] ${script} rejects an annotated tag with ${what} before calling gh again`, () => {
+          const g = gh([["git/ref/tags/delta", { object: { type: "tag", sha } }]]);
+          (sha === U ? expectEscaped : expectQuoted)(run(g.path), sha);
+          expect(g.calls()).not.toContain("git/tags/");
+        });
+        it(`[RELEASE-009] ${script} rejects a commit with ${what}`, () => {
+          const g = gh([["git/ref/tags/delta", { object: { type: "commit", sha } }]]);
+          (sha === U ? expectEscaped : expectQuoted)(run(g.path), sha);
+        });
+      }
+    }
+
+    it("[RELEASE-009] delta.mjs rejects the schema's annotated delta tag with a hostile sha before calling gh again", () => {
+      const g = gh([[SCHEMA_REF[0], { object: { type: "tag", sha: U } }]], false);
+      expectEscaped(plan(g.path), U);
+      expect(g.calls()).not.toContain("git/tags/");
+      expect(g.calls()).not.toContain("repos/o/r/");
+    });
+
+    it("[RELEASE-009] delta.mjs rejects an answer for the schema's delta tag without an object", () => {
+      const g = gh([[SCHEMA_REF[0], {}]], false);
+      expectQuotedMessage(
+        plan(g.path),
+        'delta: the delta tag\'s object must be a commit or a tag, got "undefined"',
+      );
+      expect(g.calls()).not.toContain("repos/o/r/");
+    });
+
+    it("[RELEASE-009] rejects an object that is neither a commit nor a tag", () => {
+      const g = gh([["git/ref/tags/delta", { object: { type: U, sha: SHA } }]]);
+      expectEscaped(plan(g.path), U);
+    });
+
+    it("[RELEASE-009] rejects a sha that is not a string", () => {
+      const g = gh([["git/ref/tags/delta", { object: { type: "commit", sha: 7 } }]]);
+      expectQuoted(plan(g.path), "7");
+    });
+
+    it("[RELEASE-009] peels a nested annotated tag", () => {
+      const g = gh([
+        ["git/ref/tags/delta", { object: { type: "tag", sha: "c".repeat(40) } }],
+        ["git/tags/" + "c".repeat(40), { object: { type: "commit", sha: SHA } }],
+        ["releases/tags/delta", { id: 7 }],
+        ["releases/7/assets", [[]]],
+      ]);
+      const r = plan(g.path);
+      expect(r.status, r.stderr).toBe(0);
+      expect(g.calls()).toContain(`git/tags/${"c".repeat(40)}`);
+    });
+
+    it("[RELEASE-009] stops peeling annotated tags at 5 levels", () => {
+      const g = gh([
+        ["git/ref/tags/delta", { object: { type: "tag", sha: "c".repeat(40) } }],
+        ["git/tags/", { object: { type: "tag", sha: "c".repeat(40) } }],
+      ]);
+      const r = plan(g.path);
+      expectQuotedMessage(r, "delta: ");
+      expect(r.stderr).toContain("more than 5 levels");
+      expect(
+        g
+          .calls()
+          .split("\n")
+          .filter((l) => l.includes("git/tags/")),
+      ).toHaveLength(5);
+    });
+
+    /** Routes for the delta tag pointing at `object`, through the nested tag objects of nestedTag. */
+    const nested = (levels: number, end: GitObject): [string, unknown][] => {
+      const { object, tags } = nestedTag(levels, end);
+      return [
+        ["git/ref/tags/delta", { object }],
+        ...Object.entries(tags).map(([sha, o]): [string, unknown] => [
+          "git/tags/" + sha,
+          { object: o },
+        ]),
+      ];
+    };
+    const tagCalls = (g: { calls: () => string }) =>
+      g
+        .calls()
+        .split("\n")
+        .filter((l) => l.includes("git/tags/"));
+
+    for (const [script, run] of [["delta.mjs", plan]] as const) {
+      it.each([1, 5])(
+        `[RELEASE-009] ${script} peels an annotated tag nested %i levels, as the workflow does`,
+        (levels) => {
+          const g = gh(nested(levels, { type: "commit", sha: SHA }));
+          const r = run(g.path);
+          expect(r.stderr).not.toContain("nested more than");
+          expect(tagCalls(g)).toHaveLength(levels);
+        },
+      );
+
+      it(`[RELEASE-009] ${script} rejects an annotated tag nested 6 levels, as the workflow does`, () => {
+        const g = gh(nested(6, { type: "commit", sha: SHA }));
+        const r = run(g.path);
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain("the delta tag is an annotated tag nested more than 5 levels");
+        expect(tagCalls(g)).toHaveLength(5);
+      });
+
+      it.each([0, 2])(
+        `[RELEASE-009] ${script} rejects a blob behind %i tag objects, as the workflow does`,
+        (levels) => {
+          const g = gh(nested(levels, { type: "blob", sha: SHA }));
+          const r = run(g.path);
+          expect(r.status).toBe(1);
+          expect(r.stderr).toContain("the delta tag's object must be a commit or a tag");
+          expect(g.calls()).not.toContain(SHA);
+        },
+      );
+    }
+
+    describe.each(BAD_SHAS)("a tag object sha with %s, which the workflow refuses", (_n, bad) => {
+      const states: [string, [string, unknown][]][] = [
+        ["the ref's commit", [["git/ref/tags/delta", { object: { type: "commit", sha: bad } }]]],
+        ["the ref's tag", [["git/ref/tags/delta", { object: { type: "tag", sha: bad } }]]],
+        ["a peeled commit", nested(1, { type: "commit", sha: bad })],
+        ["a peeled tag", nested(1, { type: "tag", sha: bad })],
+      ];
+      for (const [script, run] of [["delta.mjs", plan]] as const) {
+        it.each(states)(
+          `[RELEASE-009] ${script} refuses it in %s before any call uses it`,
+          (_w, routes) => {
+            const g = gh(routes);
+            const r = run(g.path);
+            expectQuotedMessage(r, `${script.replace(".mjs", "")}: `);
+            expect(r.stderr).toContain(
+              `the delta tag's object must have a 40-hex sha, got ${escapeForLog(bad)}`,
+            );
+            expect(g.calls()).not.toContain(bad.trim());
+          },
+        );
+      }
+    });
+
+    it("[RELEASE-009] quotes the error of an asset listing that holds null", () => {
+      const g = gh([
+        ["git/ref/tags/delta", { object: { type: "commit", sha: SHA } }],
+        ["releases/tags/delta", { id: 7 }],
+        ["releases/7/assets", [[null]]],
+      ]);
+      expectQuotedMessage(plan(g.path), 'delta: an asset must be an object, got "null"');
+    });
+
+    it("[RELEASE-009] deltaCommit rejects a repository that is not owner/name before calling gh", () => {
+      const g = gh([["", { object: { type: "commit", sha: SHA } }]]);
+      const url = pathToFileURL(join(scripts, "delta.mjs")).href;
+      const code =
+        "import(process.argv[1]).then((m) => { try { m.deltaCommit(process.argv[2], { PATH: process.env.PATH }); } catch (e) { console.error(e.message); } });";
+      const r = spawnSync(process.execPath, ["-e", code, url, `o/r${HOSTILE}`], {
+        cwd: tempDir("log-cwd-"),
+        encoding: "utf8",
+        env: testEnv({ PATH: g.path }),
+      });
+      expect(r.stderr).toContain(escapeForLog(`o/r${HOSTILE}`));
+      expect(g.calls()).toBe("");
+    });
+  });
+
+  describe("the delta release and its assets", () => {
+    const REF = ["git/ref/tags/delta", { object: { type: "commit", sha: SHA } }] as [
+      string,
+      unknown,
+    ];
+    for (const id of [U, "../../x", 0, -1, 1.5, true, null]) {
+      it(`[RELEASE-009] rejects the release id ${JSON.stringify(id)} before listing its assets`, () => {
+        const g = gh([REF, ["releases/tags/delta", { id }]]);
+        const r = plan(g.path);
+        if (typeof id === "string") (id === U ? expectEscaped : expectQuoted)(r, id);
+        else
+          expectQuotedMessage(r, 'delta: the delta release id must be a positive integer, got "');
+        expect(g.calls()).not.toContain("/assets");
+      });
+    }
+
+    for (const id of [U, "../../x", 0, -1, 1.5, null]) {
+      it(`[RELEASE-009] rejects the version asset id ${JSON.stringify(id)} before downloading it`, () => {
+        const g = gh([REF, ["releases/tags/delta", { id: 7 }], ["releases/7/assets", [BUILD(id)]]]);
+        const r = plan(g.path);
+        if (typeof id === "string") (id === U ? expectEscaped : expectQuoted)(r, id);
+        else
+          expectQuotedMessage(r, 'delta: the version asset id must be a positive integer, got "');
+        expect(g.calls()).not.toContain("releases/assets/");
+      });
+    }
+
+    it.each<[string, unknown]>([
+      ["null", null],
+      ["false", false],
+      ["0", 0],
+      ["an array", [{ id: 7 }]],
+    ])(
+      "[RELEASE-009] refuses a delta release that is %s, which only a 404 may leave out",
+      (_n, body) => {
+        const g = gh([REF, ["releases/tags/delta", body]]);
+        const r = plan(g.path);
+        expect(r.status, r.stderr).toBe(1);
+        expect(r.stderr).toBe(
+          `delta: the delta release must be an object, got ${escapeForLog(JSON.stringify(body))}\n`,
+        );
+        expect(g.calls()).not.toContain("/assets");
+      },
+    );
+
+    /** A row of BAD_IDS as gh would print it: a JSON number when the text is one, else a string. */
+    const asJson = (text: string): unknown => (/^-?(0|[1-9]\d*)$/.test(text) ? Number(text) : text);
+    it.each(BAD_IDS)(
+      "[RELEASE-009] refuses a release id that is %s, as the workflow does",
+      (_n, bad) => {
+        const g = gh([REF, ["releases/tags/delta", { id: asJson(bad) }]]);
+        expectQuotedMessage(
+          plan(g.path),
+          "delta: the delta release id must be a positive integer, got ",
+        );
+        expect(g.calls()).not.toContain("/assets");
+      },
+    );
+    it.each(BAD_IDS)(
+      "[RELEASE-009] refuses a version asset id that is %s, as the workflow does",
+      (_n, bad) => {
+        const g = gh([
+          REF,
+          ["releases/tags/delta", { id: 7 }],
+          ["releases/7/assets", [BUILD(asJson(bad))]],
+        ]);
+        expectQuotedMessage(
+          plan(g.path),
+          "delta: the version asset id must be a positive integer, got ",
+        );
+        expect(g.calls()).not.toContain("releases/assets/");
+      },
+    );
+
+    it.each(GOOD_IDS)(
+      "[RELEASE-009] reads a release id and a version asset id that are %s in decimal, as the workflow does",
+      (_n, text, id) => {
+        const assets = JSON.stringify([BUILD(0)]).replace('"id":0', `"id":${text}`);
+        const g = gh([
+          REF,
+          ["releases/tags/delta", { raw: `{"id":${text}}` }],
+          [`releases/${id}/assets`, { raw: assets }],
+          [`releases/assets/${id}`, { channel: "delta" }],
+        ]);
+        const r = plan(g.path);
+        expect(r.status, r.stderr).toBe(0);
+        expect(g.calls()).toContain(`releases/${id}/assets?`);
+        expect(g.calls()).toContain(`releases/assets/${id} `);
+      },
+    );
+
+    it("[RELEASE-009] downloads the version asset by a valid id", () => {
+      const g = gh([
+        REF,
+        ["releases/tags/delta", { id: 7 }],
+        ["releases/7/assets", [BUILD(11)]],
+        ["releases/assets/11", { channel: "delta" }],
+      ]);
+      const r = plan(g.path);
+      expect(r.status, r.stderr).toBe(0);
+      expect(g.calls()).toContain("releases/assets/11 ");
+    });
+  });
+});
+
+/** A working directory for delta.mjs: a packages/ruleset/package.json that pins the schema, as the checkout has. */
+function planCwd(): string {
+  const dir = tempDir("log-cwd-");
+  mkdirSync(join(dir, "packages", "ruleset"), { recursive: true });
+  writeFileSync(
+    join(dir, "packages", "ruleset", "package.json"),
+    JSON.stringify({
+      dependencies: { "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.2.0" },
+    }),
+  );
+  return dir;
+}
+
+/** The run failed and printed `value` through escapeForLog on a single line. */
+function expectQuoted(r: { status: number | null; stderr: string }, value: string): void {
+  expect(r.status, r.stderr).toBe(1);
+  expect(r.stderr).toContain(escapeForLog(value));
+  expect(r.stderr.trimEnd().split("\n")).toHaveLength(1);
+}
+
+describe("parseOptions log escaping [RELEASE-009]", () => {
+  const run = (...args: string[]) =>
+    node("delta.mjs", ["plan", ...args], planCwd(), { PATH: GIT_ENV.PATH });
+
+  it("[RELEASE-009] prints a rejected positional argument escaped", () => {
+    expectEscaped(run("--event", "push", "--head", SHA, HOSTILE), HOSTILE);
+  });
+
+  it("[RELEASE-009] prints a rejected flag escaped", () => {
+    expectEscaped(
+      run("--event", "push", "--head", SHA, `--bogus${HOSTILE}`, "v"),
+      `--bogus${HOSTILE}`,
+    );
+  });
+
+  it("[RELEASE-009] prints a value that looks like a flag escaped", () => {
+    expectEscaped(run("--event", `--${HOSTILE}`, "--head", SHA), `--${HOSTILE}`);
+  });
+});
+
+describe("delta.mjs log escaping [RELEASE-009]", () => {
+  const run = (...args: string[]) =>
+    node("delta.mjs", ["plan", ...args], planCwd(), { PATH: GIT_ENV.PATH });
+
+  it("[RELEASE-009] prints a rejected event escaped", () => {
+    expectEscaped(run("--event", HOSTILE, "--head", SHA), HOSTILE);
+  });
+
+  it("[RELEASE-009] prints a rejected head escaped", () => {
+    expectEscaped(run("--event", "push", "--head", HOSTILE), HOSTILE);
+  });
+});
+
+describe("GH_REPO and gh failures [RELEASE-009]", () => {
+  const REPO = `o/r${HOSTILE}`;
+  /** A `gh` stub that fails with status 1 and writes its argv to `calls`. */
+  function stubGh(stderr: string): { dir: string; calls: string } {
+    const dir = tempDir("log-gh-");
+    const calls = join(dir, "calls");
+    const gh = join(dir, "gh");
+    writeFileSync(
+      gh,
+      `#!/usr/bin/env node\nrequire("node:fs").appendFileSync(${JSON.stringify(calls)}, "x\\n");\nprocess.stderr.write(${JSON.stringify(stderr)});\nprocess.exit(1);\n`,
+    );
+    chmodSync(gh, 0o755);
+    return { dir, calls };
+  }
+
+  it("[RELEASE-009] delta.mjs prints the gh path of a failed call escaped", () => {
+    const { dir } = stubGh("boom");
+    const url = pathToFileURL(join(scripts, "delta.mjs")).href;
+    const code =
+      "import(process.argv[1]).then((m) => { try { m.api([process.argv[2]], { PATH: process.env.PATH }); } catch (e) { console.error(e.message); } });";
+    const r = spawnSync(process.execPath, ["-e", code, url, `repos/o/r${HOSTILE}/x`], {
+      cwd: tempDir("log-cwd-"),
+      encoding: "utf8",
+      env: testEnv({ PATH: `${dir}${delimiter}${GIT_ENV.PATH}` }),
+    });
+    expect(r.stderr).toContain(escapeForLog(`repos/o/r${HOSTILE}/x`));
+    expectNoCommand(r.stderr);
+  });
+
+  it("[RELEASE-009] delta.mjs prints what a failed gh writes to stderr escaped", () => {
+    const { dir } = stubGh(RELAYED);
+    const r = node("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
+      PATH: `${dir}${delimiter}${GIT_ENV.PATH}`,
+      GH_REPO: "o/r",
+      GH_TOKEN: "t",
+    });
+    expectEscaped(r, RELAYED);
+    expect(r.stderr).toContain(
+      `delta: gh api ${escapeForLog("repos/goodmustache/sf2e-schema/git/ref/tags/delta")} failed (exit 1): `,
+    );
+  });
+
+  it("[RELEASE-009] delta.mjs rejects a malformed GH_REPO before calling gh", () => {
+    const { dir, calls } = stubGh("boom");
+    const r = node("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
+      PATH: `${dir}${delimiter}${GIT_ENV.PATH}`,
+      GH_REPO: REPO,
+      GH_TOKEN: "t",
+    });
+    expectEscaped(r, REPO);
+    expect(existsSync(calls)).toBe(false);
   });
 });

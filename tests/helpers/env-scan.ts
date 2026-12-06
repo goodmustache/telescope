@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { escapeRegExp } from "../../scripts/cli.mjs";
 import { code, sourceFiles } from "./regexp-scan.ts";
 import { callArgs, splitTop, type Arg, type Lexed } from "./source.ts";
-import { root } from "./repo.ts";
+import { isTest, root } from "./repo.ts";
 
 const CALL_NAMES = "spawnSync|execFileSync|execFile|spawn|execSync|exec|fork";
 /** Names a method of another object can share (`RE.exec(`, `cluster.fork(`): a method call counts only on a child_process namespace. */
@@ -253,16 +253,28 @@ export function envReads(source: string): EnvRead[] {
   return out;
 }
 
-/** The variables code outside tests may read, by area (RELEASE-010). */
+/** The e2e tests that read the data origin and the repository: tests, but their environment reads are checked like code outside tests. */
+export const E2E_ENV_FILES = /^apps\/web\/e2e\/(privacy|legal)\.test\.ts$/;
+
+/** True if the environment reads of `file` are checked against the allowlist: code outside tests, and the e2e tests of `E2E_ENV_FILES`. */
+export const readChecked = (file: string): boolean => !isTest(file) || E2E_ENV_FILES.test(file);
+
+/** The variables code outside tests may read, by area; the first area that matches a file applies (RELEASE-010). */
 export const ALLOWED_ENV: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
+  [/^apps\/web\/vite\.config\.ts$/, ["BASE_PATH", "CI", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
   [/^apps\/web\/[^/]+\.ts$/, ["BASE_PATH", "CI", "HOME", "PATH"]],
+  [E2E_ENV_FILES, ["GITHUB_REPOSITORY", "SF2E_DATA_URL"]],
   [/^\.claude\/hooks\//, ["CLAUDE_PROJECT_DIR", "HOME", "PATH"]],
   [/^scripts\/repo-guard\.mjs$/, ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "HOME", "PATH"]],
+  [/^scripts\/delta\.mjs$/, ["GH_REPO", "GH_TOKEN", "HOME", "PATH", "SF2E_SCHEMA_REPO"]],
+  [/^scripts\/upstream\.mjs$/, ["GH_TOKEN", "GITHUB_ACTIONS", "GITHUB_ENV", "HOME", "PATH", "PNPM_HOME", "SF2E_SCHEMA_REPO", "SF2E_SCHEMA_VERSION"]],
+  [/^scripts\/pages\.mjs$/, ["GH_REPO", "GH_TOKEN", "HOME", "PATH"]],
+  [/^scripts\/build-site\.mjs$/, ["GITHUB_REPOSITORY", "HOME", "PATH", "PNPM_HOME", "SF2E_DATA_URL"]],
   [/^scripts\//, ["HOME", "PATH"]],
 ];
 
 /** Variables that are flags: each read must be compared to an exact string (`=== "true"` or `!== "true"`). */
-export const ENV_FLAGS: readonly string[] = ["CI"];
+export const ENV_FLAGS: readonly string[] = ["CI", "GITHUB_ACTIONS"];
 
 /** Why the environment reads of `source` (code outside tests, in `file`) break RELEASE-010: a name outside the area's allowlist, or a flag not compared to an exact string. */
 export function envReadViolations(source: string, file: string): string[] {

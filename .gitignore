@@ -23,6 +23,11 @@ playwright-report/
 gen/
 .venv/
 __pycache__/
+_site/
+_out/
+
+# Local notes
+notes.md
 
 # Secrets
 .env

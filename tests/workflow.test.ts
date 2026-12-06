@@ -9,6 +9,15 @@ import { testEnv } from "./helpers/env.ts";
 import { root, trackedFiles, trackedUnder } from "./helpers/repo.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 import { interpolate, loadWorkflow, shells, type Job } from "./helpers/workflow.ts";
+import {
+  BAD_IDS,
+  BAD_SHAS,
+  BAD_VERSIONS,
+  BUILDS,
+  GOOD_IDS,
+  runJob,
+  type Workflow,
+} from "./helpers/workflow.ts";
 
 vi.setConfig({ testTimeout: 30_000 });
 afterAll(removeTempDirs);
@@ -137,6 +146,36 @@ describe("gitignore [REPO-001]", () => {
       stderr: "",
     });
   });
+
+  it.each([
+    "_site/index.html",
+    "a/_site/x",
+    "_out/version.json",
+    "a/_out/x",
+    "notes.md",
+    "a/notes.md",
+  ])("[REPO-001] ignores %s, a release build's output or local notes", (path) => {
+    // Kills dropping _site/, _out/ or notes.md, which lets `git add -A` stage a build or a scratch file.
+    const dir = tempDir("ignore-");
+    cpSync(join(root, ".gitignore"), join(dir, ".gitignore"));
+    const git = (...args: string[]) =>
+      spawnSync("git", args, { cwd: dir, encoding: "utf8", env: testEnv() });
+    expect(git("init", "-q").status).toBe(0);
+    expect(git("check-ignore", "--no-index", path)).toMatchObject({
+      status: 0,
+      stdout: `${path}\n`,
+      stderr: "",
+    });
+  });
+});
+
+describe("root package", () => {
+  it("starts at version 0.0.0", () => {
+    const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+      version?: unknown;
+    };
+    expect(manifest.version).toBe("0.0.0");
+  });
 });
 
 describe("settings [REPO-003]", () => {
@@ -214,12 +253,23 @@ describe("settings allow no command that runs another [REPO-003]", () => {
     "pnpm test --config /tmp/x.ts",
     "pnpm test --globalSetup /tmp/x.ts",
     "node scripts/spec-check.mjs x",
+    "pnpm release:check x",
+    "pnpm release:check; x",
+    "pnpm run release:check --x",
+    "pnpm run release:check && x",
+    "node scripts/release.mjs check; x",
+    "node scripts/release.mjs check x",
+    "node scripts/release.mjs",
+    "pnpm build --config.x",
+    "pnpm build && x",
+    "pnpm test:e2e -- --config x",
+    "pnpm test:e2e --project x",
     "git difftool -y -x /tmp/x",
   ])("[REPO-003] does not allow without asking: %s", (command) => {
     expect(allowedBy(command)).toEqual([]);
   });
 
-  it.each([
+  const STILL_ALLOWS = [
     "pnpm install",
     "pnpm install --frozen-lockfile",
     "pnpm test",
@@ -232,8 +282,13 @@ describe("settings allow no command that runs another [REPO-003]", () => {
     "pnpm run guard",
     "pnpm spec:check",
     "pnpm run spec:check",
+    "pnpm release:check",
+    "pnpm run release:check",
+    "pnpm build",
+    "pnpm test:e2e",
     "node scripts/spec-check.mjs",
     "node scripts/repo-guard.mjs",
+    "node scripts/release.mjs check",
     "git status",
     "git status --short",
     "git diff",
@@ -243,8 +298,49 @@ describe("settings allow no command that runs another [REPO-003]", () => {
     "gh pr checks 8",
     "gh run list",
     "gh run view 1",
-  ])("[REPO-003] still allows: %s", (command) => {
+  ];
+  it.each(STILL_ALLOWS)("[REPO-003] still allows: %s", (command) => {
     expect(allowedBy(command)).not.toEqual([]);
+  });
+
+  it("[REPO-003] has a still-allows row for every allow rule", () => {
+    // Kills dropping a row above, which leaves its rule's command untested.
+    expect(allow.filter((rule) => !STILL_ALLOWS.some((command) => allows(rule, command)))).toEqual(
+      [],
+    );
+  });
+
+  it("[REPO-003] allows exactly these rules", () => {
+    expect(allow).toEqual([
+      "Bash(pnpm install)",
+      "Bash(pnpm install --frozen-lockfile)",
+      "Bash(pnpm test)",
+      "Bash(pnpm run test)",
+      "Bash(pnpm lint)",
+      "Bash(pnpm run lint)",
+      "Bash(pnpm typecheck)",
+      "Bash(pnpm run typecheck)",
+      "Bash(pnpm guard)",
+      "Bash(pnpm run guard)",
+      "Bash(pnpm spec:check)",
+      "Bash(pnpm run spec:check)",
+      "Bash(pnpm release:check)",
+      "Bash(pnpm run release:check)",
+      "Bash(pnpm build)",
+      "Bash(pnpm test:e2e)",
+      "Bash(node scripts/spec-check.mjs)",
+      "Bash(node scripts/repo-guard.mjs)",
+      "Bash(node scripts/release.mjs check)",
+      "Bash(git diff *)",
+      "Bash(git diff)",
+      "Bash(git log *)",
+      "Bash(git status *)",
+      "Bash(git status)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr checks *)",
+      "Bash(gh run list *)",
+      "Bash(gh run view *)",
+    ]);
   });
 
   it("[REPO-003] has a wildcard only on commands whose arguments run nothing", () => {
@@ -484,5 +580,339 @@ describe.each(shells)("CI checks every commit the event brings [REPO-001] under 
         );
       }
     });
+  });
+});
+
+const P = "a".repeat(40);
+const O = "c".repeat(40);
+
+describe("the parity tables of the test harness [RELEASE-004]", () => {
+  it("[RELEASE-004] BUILDS holds every row, for telescope's set and the schema's", () => {
+    expect(BUILDS).toEqual([
+      ["one build", undefined, [[`site-${P}-5-1.tar.gz`], [`version-${P}-5-1.json`]], "5-1"],
+      ["no build", undefined, [], undefined],
+      [
+        "runs 9 and 10",
+        undefined,
+        [
+          [`site-${P}-10-1.tar.gz`],
+          [`version-${P}-10-1.json`],
+          [`site-${P}-9-1.tar.gz`],
+          [`version-${P}-9-1.json`],
+        ],
+        "10-1",
+      ],
+      [
+        "attempts 9 and 10",
+        undefined,
+        [
+          [`site-${P}-4-10.tar.gz`],
+          [`version-${P}-4-10.json`],
+          [`site-${P}-4-9.tar.gz`],
+          [`version-${P}-4-9.json`],
+        ],
+        "4-10",
+      ],
+      [
+        "a higher attempt of a lower run",
+        undefined,
+        [
+          [`site-${P}-3-8.tar.gz`],
+          [`version-${P}-3-8.json`],
+          [`site-${P}-4-1.tar.gz`],
+          [`version-${P}-4-1.json`],
+        ],
+        "4-1",
+      ],
+      [
+        "runs a double can't tell apart",
+        undefined,
+        [
+          [`site-${P}-9007199254740993-1.tar.gz`],
+          [`version-${P}-9007199254740993-1.json`],
+          [`site-${P}-9007199254740992-1.tar.gz`],
+          [`version-${P}-9007199254740992-1.json`],
+        ],
+        "9007199254740993-1",
+      ],
+      [
+        "an incomplete newer build",
+        undefined,
+        [[`site-${P}-5-1.tar.gz`], [`version-${P}-5-1.json`], [`site-${P}-6-1.tar.gz`]],
+        "5-1",
+      ],
+      [
+        "only incomplete builds",
+        undefined,
+        [[`version-${P}-5-1.json`], [`site-${P}-6-1.tar.gz`]],
+        undefined,
+      ],
+      [
+        "a newer build not fully uploaded",
+        undefined,
+        [
+          [`site-${P}-5-1.tar.gz`, "uploaded"],
+          [`version-${P}-5-1.json`, "uploaded"],
+          [`site-${P}-6-1.tar.gz`, "uploaded"],
+          [`version-${P}-6-1.json`, "starter"],
+        ],
+        "5-1",
+      ],
+      [
+        "a build whose assets have a null state",
+        undefined,
+        [
+          [`site-${P}-5-1.tar.gz`, null],
+          [`version-${P}-5-1.json`, null],
+        ],
+        "5-1",
+      ],
+      [
+        "a newer build of another commit",
+        undefined,
+        [
+          [`site-${P}-5-1.tar.gz`],
+          [`version-${P}-5-1.json`],
+          [`site-${O}-6-1.tar.gz`],
+          [`version-${O}-6-1.json`],
+        ],
+        "5-1",
+      ],
+      [
+        "malformed names",
+        undefined,
+        [
+          [`site-${P}-5-1.tar.gz`],
+          [`version-${P}-5-1.json`],
+          [`site-${P}-06-1.tar.gz`],
+          [`version-${P}-06-1.json`],
+          [`site-${P}-6-01.tar.gz`],
+          [`version-${P}-6-01.json`],
+          [`site-${P}-6.tar.gz`],
+          [`version-${P}-6.json`],
+          [`site-${P}-8-1.json`],
+          [`version-${P}-8-1.tar.gz`],
+          [`sf2e-schema-${P}-8-1.tar.gz`],
+        ],
+        "5-1",
+      ],
+      [
+        "one build (sf2e-schema)",
+        "sf2e-schema",
+        [[`site-${P}-5-1.tar.gz`], [`version-${P}-5-1.json`], [`sf2e-schema-${P}-5-1.tar.gz`]],
+        "5-1",
+      ],
+      ["no build (sf2e-schema)", "sf2e-schema", [], undefined],
+      [
+        "runs 9 and 10 (sf2e-schema)",
+        "sf2e-schema",
+        [
+          [`site-${P}-10-1.tar.gz`],
+          [`version-${P}-10-1.json`],
+          [`sf2e-schema-${P}-10-1.tar.gz`],
+          [`site-${P}-9-1.tar.gz`],
+          [`version-${P}-9-1.json`],
+          [`sf2e-schema-${P}-9-1.tar.gz`],
+        ],
+        "10-1",
+      ],
+      [
+        "attempts 9 and 10 (sf2e-schema)",
+        "sf2e-schema",
+        [
+          [`site-${P}-4-10.tar.gz`],
+          [`version-${P}-4-10.json`],
+          [`sf2e-schema-${P}-4-10.tar.gz`],
+          [`site-${P}-4-9.tar.gz`],
+          [`version-${P}-4-9.json`],
+          [`sf2e-schema-${P}-4-9.tar.gz`],
+        ],
+        "4-10",
+      ],
+      [
+        "a higher attempt of a lower run (sf2e-schema)",
+        "sf2e-schema",
+        [
+          [`site-${P}-3-8.tar.gz`],
+          [`version-${P}-3-8.json`],
+          [`sf2e-schema-${P}-3-8.tar.gz`],
+          [`site-${P}-4-1.tar.gz`],
+          [`version-${P}-4-1.json`],
+          [`sf2e-schema-${P}-4-1.tar.gz`],
+        ],
+        "4-1",
+      ],
+      [
+        "runs a double can't tell apart (sf2e-schema)",
+        "sf2e-schema",
+        [
+          [`site-${P}-9007199254740993-1.tar.gz`],
+          [`version-${P}-9007199254740993-1.json`],
+          [`sf2e-schema-${P}-9007199254740993-1.tar.gz`],
+          [`site-${P}-9007199254740992-1.tar.gz`],
+          [`version-${P}-9007199254740992-1.json`],
+          [`sf2e-schema-${P}-9007199254740992-1.tar.gz`],
+        ],
+        "9007199254740993-1",
+      ],
+      [
+        "an incomplete newer build (sf2e-schema)",
+        "sf2e-schema",
+        [
+          [`site-${P}-5-1.tar.gz`],
+          [`version-${P}-5-1.json`],
+          [`sf2e-schema-${P}-5-1.tar.gz`],
+          [`site-${P}-6-1.tar.gz`],
+        ],
+        "5-1",
+      ],
+      [
+        "only incomplete builds (sf2e-schema)",
+        "sf2e-schema",
+        [[`version-${P}-5-1.json`], [`sf2e-schema-${P}-5-1.tar.gz`], [`site-${P}-6-1.tar.gz`]],
+        undefined,
+      ],
+      [
+        "a newer build not fully uploaded (sf2e-schema)",
+        "sf2e-schema",
+        [
+          [`site-${P}-5-1.tar.gz`, "uploaded"],
+          [`version-${P}-5-1.json`, "uploaded"],
+          [`sf2e-schema-${P}-5-1.tar.gz`, "uploaded"],
+          [`site-${P}-6-1.tar.gz`, "uploaded"],
+          [`version-${P}-6-1.json`, "starter"],
+          [`sf2e-schema-${P}-6-1.tar.gz`, "uploaded"],
+        ],
+        "5-1",
+      ],
+      [
+        "a build whose assets have a null state (sf2e-schema)",
+        "sf2e-schema",
+        [
+          [`site-${P}-5-1.tar.gz`, null],
+          [`version-${P}-5-1.json`, null],
+          [`sf2e-schema-${P}-5-1.tar.gz`, null],
+        ],
+        "5-1",
+      ],
+      [
+        "a newer build of another commit (sf2e-schema)",
+        "sf2e-schema",
+        [
+          [`site-${P}-5-1.tar.gz`],
+          [`version-${P}-5-1.json`],
+          [`sf2e-schema-${P}-5-1.tar.gz`],
+          [`site-${O}-6-1.tar.gz`],
+          [`version-${O}-6-1.json`],
+          [`sf2e-schema-${O}-6-1.tar.gz`],
+        ],
+        "5-1",
+      ],
+      [
+        "malformed names (sf2e-schema)",
+        "sf2e-schema",
+        [
+          [`site-${P}-5-1.tar.gz`],
+          [`version-${P}-5-1.json`],
+          [`sf2e-schema-${P}-5-1.tar.gz`],
+          [`site-${P}-06-1.tar.gz`],
+          [`version-${P}-06-1.json`],
+          [`sf2e-schema-${P}-06-1.tar.gz`],
+          [`site-${P}-6-01.tar.gz`],
+          [`version-${P}-6-01.json`],
+          [`sf2e-schema-${P}-6-01.tar.gz`],
+          [`site-${P}-6.tar.gz`],
+          [`version-${P}-6.json`],
+          [`sf2e-schema-${P}-6.tar.gz`],
+          [`site-${P}-8-1.json`],
+          [`version-${P}-8-1.tar.gz`],
+          [`sf2e-schema-${P}-8-1.tar.gz`],
+        ],
+        "5-1",
+      ],
+    ]);
+  });
+});
+
+describe("the parity tables of the test harness [RELEASE-009]", () => {
+  it("[RELEASE-009] BAD_SHAS holds every row", () => {
+    expect(BAD_SHAS).toEqual([
+      ["a line break", "x\n::error::pwn"],
+      ["a short sha", "abc"],
+      ["upper case", "A".repeat(40)],
+      ["a leading line break", `\n${"b".repeat(40)}`],
+      ["a path", "../x"],
+    ]);
+  });
+
+  it("[RELEASE-009] BAD_IDS holds every row", () => {
+    expect(BAD_IDS).toEqual([
+      ["a path", '"1/../2"'],
+      ["a leading zero", "01"],
+      ["zero", "0"],
+      ["negative", "-1"],
+      ["a line break", '"::error::pwn\\n7"'],
+      ["text", '"latest"'],
+      ["a string of digits", '"7"'],
+      ["a fraction", "1.5"],
+      ["above the safe integers", "9007199254740993"],
+      ["an exponent beyond the safe integers", "1e20"],
+      ["null", "null"],
+    ]);
+  });
+
+  it("[RELEASE-009] GOOD_IDS holds every row", () => {
+    expect(GOOD_IDS).toEqual([
+      ["an integer", "7", "7"],
+      ["a whole number with a fraction part", "7.0", "7"],
+      ["an exponent", "7e2", "700"],
+      ["the largest safe integer", "9007199254740991", "9007199254740991"],
+    ]);
+  });
+
+  it("[RELEASE-009] BAD_VERSIONS holds every row", () => {
+    expect(BAD_VERSIONS).toEqual([
+      ["a line break", "0.3.0\n::error::pwn"],
+      ["no patch", "0.3"],
+      ["a leading zero", "00.3.0"],
+      ["a value that isn't a string", { a: "pwn" }],
+    ]);
+  });
+});
+
+describe("the test harness runs a job's configure-pages step [RELEASE-004]", () => {
+  const workflow: Workflow = {
+    on: {},
+    jobs: {
+      build: {
+        steps: [
+          { uses: "actions/configure-pages@v6", id: "pages" },
+          {
+            run: 'printf "base=[%s]\\n" "$BASE"',
+            env: { BASE: "${{ steps.pages.outputs.base_path }}" },
+          },
+        ],
+      },
+    },
+  };
+
+  it("[RELEASE-004] refuses a job with a configure-pages step and no pagesBase", async () => {
+    await expect(runJob({ job: "build", shell: shells[0]!, workflow })).rejects.toThrow(
+      'job "build" has an actions/configure-pages step, so it needs pagesBase',
+    );
+  });
+
+  it("[RELEASE-004] exposes pagesBase, which may be empty, as the step's base_path", async () => {
+    const empty = await runJob({ job: "build", shell: shells[0]!, workflow, pagesBase: "" });
+    expect(empty.ok).toBe(true);
+    expect(empty.output).toBe("base=[]\n");
+    const base = await runJob({
+      job: "build",
+      shell: shells[0]!,
+      workflow,
+      pagesBase: "/telescope",
+    });
+    expect(base.ok).toBe(true);
+    expect(base.output).toBe("base=[/telescope]\n");
   });
 });

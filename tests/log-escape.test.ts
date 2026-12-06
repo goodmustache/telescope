@@ -384,6 +384,7 @@ describe("entry points [RELEASE-009]", () => {
     expect(entryPoints).toEqual([
       ".claude/hooks/guard-git.mjs",
       ".claude/hooks/stop-spec-check.mjs",
+      "scripts/build-site.mjs",
       "scripts/delta.mjs",
       "scripts/release.mjs",
       "scripts/repo-guard.mjs",
@@ -426,6 +427,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
   const ENTRY_POINTS = [
     ".claude/hooks/guard-git.mjs",
     ".claude/hooks/stop-spec-check.mjs",
+    "scripts/build-site.mjs",
     "scripts/delta.mjs",
     "scripts/release.mjs",
     "scripts/repo-guard.mjs",
@@ -1498,5 +1500,49 @@ describe("GH_REPO and gh failures [RELEASE-009]", () => {
     });
     expectEscaped(r, REPO);
     expect(existsSync(calls)).toBe(false);
+  });
+});
+
+describe("build-site.mjs log escaping [RELEASE-009]", () => {
+  function root(): string {
+    const dir = tempDir("log-site-");
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "x", version: "1.2.3" }));
+    return dir;
+  }
+  function upstreams(): string {
+    const file = join(tempDir("log-up-"), "upstreams.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        "sf2e-schema": { repo: "goodmustache/sf2e-schema", ref: "delta", commit: SHA },
+      }),
+    );
+    return file;
+  }
+  /** `--base-path` is required, so every row passes a valid one and fails on its own value. */
+  const run = (args: string[], vars: Record<string, string> = {}) =>
+    node("build-site.mjs", [...args, "--upstreams", upstreams(), "--base-path", ""], root(), {
+      PATH: GIT_ENV.PATH,
+      ...vars,
+    });
+  const out = () => join(tempDir("log-out-"), "site");
+
+  it("[RELEASE-009] build-site.mjs prints a rejected positional argument escaped", () => {
+    expectEscaped(run(["--channel", "delta", "--commit", SHA, "--out", out(), HOSTILE]), HOSTILE);
+  });
+
+  it("[RELEASE-009] prints a rejected channel escaped", () => {
+    expectEscaped(run(["--channel", HOSTILE, "--commit", SHA, "--out", out()]), HOSTILE);
+  });
+
+  it("[RELEASE-009] prints a rejected commit escaped", () => {
+    expectEscaped(run(["--channel", "delta", "--commit", HOSTILE, "--out", out()]), HOSTILE);
+  });
+
+  it("[RELEASE-009] prints a rejected repository escaped", () => {
+    expectEscaped(
+      run(["--channel", "delta", "--commit", SHA, "--out", out()], { GITHUB_REPOSITORY: HOSTILE }),
+      HOSTILE,
+    );
   });
 });

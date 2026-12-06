@@ -14,7 +14,19 @@
 // Paths and IDs are printed through escapeForLog (RELEASE-009).
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, basename } from "node:path";
-import { errorForLog, escapeForLog } from "./cli.mjs";
+
+// cli.mjs's log helpers, loaded in the try at the end; until then, errors are quoted by a copy of its escapeForLog.
+let errorForLog = (e) =>
+  JSON.stringify(String(e?.message ?? e))
+    .split("#")
+    .join("\\u0023")
+    .split("\u2028")
+    .join("\\u2028")
+    .split("\u2029")
+    .join("\\u2029")
+    .split("\u007f")
+    .join("\\u007f");
+let escapeForLog;
 
 const root = process.cwd();
 const quiet = process.argv.includes("--quiet");
@@ -107,6 +119,7 @@ function main() {
 }
 
 try {
+  ({ errorForLog, escapeForLog } = await import("./cli.mjs"));
   process.exitCode = main();
 } catch (e) {
   console.error(`spec-check: ${errorForLog(e)}`);

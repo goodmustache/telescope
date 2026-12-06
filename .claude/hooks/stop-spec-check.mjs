@@ -5,7 +5,18 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { errorForLog } from "../../scripts/cli.mjs";
+
+// cli.mjs's errorForLog, loaded in the try below; until then, errors are quoted by a copy of its escapeForLog.
+let errorForLog = (e) =>
+  JSON.stringify(String(e?.message ?? e))
+    .split("#")
+    .join("\\u0023")
+    .split("\u2028")
+    .join("\\u2028")
+    .split("\u2029")
+    .join("\\u2029")
+    .split("\u007f")
+    .join("\\u007f");
 
 async function main() {
   let input = "";
@@ -38,8 +49,11 @@ async function main() {
 }
 
 try {
+  ({ errorForLog } = await import("../../scripts/cli.mjs"));
   await main();
 } catch (e) {
+  // Exit 1 is a non-blocking error for a Stop hook: it is shown, and stopping goes ahead.
   process.stderr.write(`stop-spec-check: ${errorForLog(e)}\n`);
+  process.exit(1);
 }
 process.exit(0);

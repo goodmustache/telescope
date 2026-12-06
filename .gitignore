@@ -1,7 +1,6 @@
 # Source books and raw extraction output must NEVER be committed (see LEGAL.md)
-*.pdf
-*.PDF
-raw/
+*.[pP][dD][fF]
+[rR][aA][wW]/
 
 # Local Claude Code overrides
 .claude/settings.local.json

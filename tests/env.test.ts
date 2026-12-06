@@ -289,8 +289,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
   it("[RELEASE-010] the scan rejects env undefined and void 0 as inheriting the environment", () => {
     for (const value of ["undefined", "void 0"]) {
       const found = violations(`spawnSync("a", [], { env: ${value} });`);
-      expect(found, value).toHaveLength(1);
-      expect(found[0], value).toContain("inherits the environment");
+      expect(found, value).toEqual(["spawnSync(…) with `env: undefined`, which inherits the environment"]);
     }
   });
 
@@ -343,6 +342,7 @@ describe("environment reads outside tests [RELEASE-010]", () => {
     expect(ALLOWED_ENV.map(([area, names]) => [area.source, [...names]])).toEqual([
       ["^apps\\/web\\/[^/]+\\.ts$", ["BASE_PATH", "CI", "HOME", "PATH"]],
       ["^\\.claude\\/hooks\\/", ["CLAUDE_PROJECT_DIR", "HOME", "PATH"]],
+      ["^scripts\\/repo-guard\\.mjs$", ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "HOME", "PATH"]],
       ["^scripts\\/", ["HOME", "PATH"]],
     ]);
   });

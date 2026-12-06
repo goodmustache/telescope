@@ -257,6 +257,7 @@ export function envReads(source: string): EnvRead[] {
 export const ALLOWED_ENV: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
   [/^apps\/web\/[^/]+\.ts$/, ["BASE_PATH", "CI", "HOME", "PATH"]],
   [/^\.claude\/hooks\//, ["CLAUDE_PROJECT_DIR", "HOME", "PATH"]],
+  [/^scripts\/repo-guard\.mjs$/, ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "HOME", "PATH"]],
   [/^scripts\//, ["HOME", "PATH"]],
 ];
 

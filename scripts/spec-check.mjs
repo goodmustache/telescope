@@ -11,8 +11,22 @@
 //   2. an ID is defined twice,
 //   3. a spec with `status: implemented` has an ID no test references.
 // Warns (does not fail) for untested IDs in `status: draft` specs.
+// Paths and IDs are printed through escapeForLog (RELEASE-009).
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, basename } from "node:path";
+
+// cli.mjs's log helpers, loaded in the try at the end; until then, errors are quoted by a copy of its escapeForLog.
+let errorForLog = (e) =>
+  JSON.stringify(String(e?.message ?? e))
+    .split("#")
+    .join("\\u0023")
+    .split("\u2028")
+    .join("\\u2028")
+    .split("\u2029")
+    .join("\\u2029")
+    .split("\u007f")
+    .join("\\u007f");
+let escapeForLog;
 
 const root = process.cwd();
 const quiet = process.argv.includes("--quiet");
@@ -51,47 +65,63 @@ function walk(dir, out = []) {
   return out;
 }
 
-const defs = new Map(); // id -> { file, status }
-const errors = [];
-const warnings = [];
+const path = (file) => escapeForLog(relative(root, file));
 
-for (const file of walk(SPEC_DIR).filter((f) => f.endsWith(".md") && basename(f) !== "README.md")) {
-  const text = readFileSync(file, "utf8");
-  const status = /^status:\s*(\w+)/m.exec(text)?.[1] ?? "draft";
-  for (const m of text.matchAll(DEF_RE)) {
-    const id = m[1];
-    if (defs.has(id))
+function main() {
+  const defs = new Map(); // id -> { file, status }
+  const errors = [];
+  const warnings = [];
+
+  for (const file of walk(SPEC_DIR).filter(
+    (f) => f.endsWith(".md") && basename(f) !== "README.md",
+  )) {
+    const text = readFileSync(file, "utf8");
+    const status = /^status:\s*(\w+)/m.exec(text)?.[1] ?? "draft";
+    for (const m of text.matchAll(DEF_RE)) {
+      const id = m[1];
+      if (defs.has(id))
+        errors.push(
+          `${escapeForLog(id)} is defined twice (${path(defs.get(id).file)}, ${path(file)})`,
+        );
+      defs.set(id, { file, status });
+    }
+  }
+
+  const refs = new Map(); // id -> [files]
+  for (const file of walk(root).filter((f) => TEST_FILE_RE.test(basename(f)))) {
+    const text = readFileSync(file, "utf8");
+    for (const m of text.matchAll(REF_RE)) {
+      const id = m[1];
+      if (!refs.has(id)) refs.set(id, new Set());
+      refs.get(id).add(file);
+    }
+  }
+
+  for (const [id, files] of refs) {
+    if (!defs.has(id))
       errors.push(
-        `${id} is defined twice (${relative(root, defs.get(id).file)}, ${relative(root, file)})`,
+        `${escapeForLog(id)} is referenced by ${[...files].map(path).join(", ")} but not defined in any spec`,
       );
-    defs.set(id, { file, status });
   }
-}
-
-const refs = new Map(); // id -> [files]
-for (const file of walk(root).filter((f) => TEST_FILE_RE.test(basename(f)))) {
-  const text = readFileSync(file, "utf8");
-  for (const m of text.matchAll(REF_RE)) {
-    const id = m[1];
-    if (!refs.has(id)) refs.set(id, new Set());
-    refs.get(id).add(relative(root, file));
+  for (const [id, { file, status }] of defs) {
+    if (refs.has(id)) continue;
+    const msg = `${escapeForLog(id)} (${path(file)}) has no test`;
+    if (status === "implemented") errors.push(msg);
+    else warnings.push(msg);
   }
+
+  if (!quiet) {
+    console.log(`spec-check: ${defs.size} requirement(s), ${refs.size} referenced by tests`);
+    for (const w of warnings) console.log(`  warn  ${w}`);
+  }
+  for (const e of errors) console.log(`  ERROR ${e}`);
+  return errors.length ? 1 : 0;
 }
 
-for (const [id, files] of refs) {
-  if (!defs.has(id))
-    errors.push(`${id} is referenced by ${[...files].join(", ")} but not defined in any spec`);
+try {
+  ({ errorForLog, escapeForLog } = await import("./cli.mjs"));
+  process.exitCode = main();
+} catch (e) {
+  console.error(`spec-check: ${errorForLog(e)}`);
+  process.exitCode = 1;
 }
-for (const [id, { file, status }] of defs) {
-  if (refs.has(id)) continue;
-  const msg = `${id} (${relative(root, file)}) has no test`;
-  if (status === "implemented") errors.push(msg);
-  else warnings.push(msg);
-}
-
-if (!quiet) {
-  console.log(`spec-check: ${defs.size} requirement(s), ${refs.size} referenced by tests`);
-  for (const w of warnings) console.log(`  warn  ${w}`);
-}
-for (const e of errors) console.log(`  ERROR ${e}`);
-process.exit(errors.length ? 1 : 0);

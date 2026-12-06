@@ -1,13 +1,11 @@
 import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig } from "vitest/config";
+import { basePath } from "./base-path.ts";
 import { CSP_DIRECTIVES } from "./csp.ts";
 
 // GitHub Pages serves the app from /telescope; CI sets BASE_PATH accordingly.
-const base = process.env.BASE_PATH ?? "";
-if (base !== "" && !/^\/[^/].*[^/]$|^\/[^/]$/.test(base)) {
-  throw new Error(`BASE_PATH must start with "/" and not end with "/" (got "${base}")`);
-}
+const base = basePath(process.env.BASE_PATH);
 
 export default defineConfig({
   plugins: [

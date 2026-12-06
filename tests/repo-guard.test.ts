@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: Apache-2.0
+// Tests for docs/specs/repo-hygiene.md: what `repo-guard.mjs --commits` and its arguments accept (REPO-001, REPO-003).
+import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { escapeForLog } from "../scripts/cli.mjs";
+import { testEnv } from "./helpers/env.ts";
+import { root } from "./helpers/repo.ts";
+import { removeTempDirs, tempDir } from "./helpers/temp.ts";
+
+afterAll(removeTempDirs);
+
+const IDENTITY = {
+  GIT_AUTHOR_NAME: "t",
+  GIT_AUTHOR_EMAIL: "t@example.com",
+  GIT_COMMITTER_NAME: "t",
+  GIT_COMMITTER_EMAIL: "t@example.com",
+};
+
+/** Runs `script` in `cwd` with git's hooks and global configuration off. */
+function sh(cwd: string, script: string) {
+  return spawnSync("sh", ["-c", script], { cwd, env: testEnv(IDENTITY), encoding: "utf8" });
+}
+
+/** Runs repo-guard with `args` in `cwd`. */
+function guard(cwd: string, ...args: string[]) {
+  return guardWith(cwd, {}, ...args);
+}
+
+/** Runs repo-guard with `args` in `cwd`, with `vars` added to its environment. */
+function guardWith(cwd: string, vars: Record<string, string>, ...args: string[]) {
+  return spawnSync(process.execPath, [join(root, "scripts", "repo-guard.mjs"), ...args], {
+    cwd,
+    env: testEnv(vars),
+    encoding: "utf8",
+    timeout: 20000,
+  });
+}
+
+/** A repository on `main` with one commit, and `side` for the test to commit on. */
+function repo(): string {
+  const dir = tempDir("repo-guard-");
+  expect(
+    sh(dir, "git init -q -b main && echo a > a.txt && git add . && git commit -qm a"),
+  ).toMatchObject({
+    status: 0,
+  });
+  return dir;
+}
+
+const head = (dir: string) => sh(dir, "git rev-parse HEAD").stdout.trim();
+
+describe("repo-guard --commits [REPO-001] [REPO-003]", () => {
+  it("[REPO-001] fails for a root commit that adds a PDF", () => {
+    const dir = tempDir("repo-guard-");
+    writeFileSync(join(dir, "x.pdf"), "");
+    expect(sh(dir, "git init -q -b main && git add -f x.pdf && git commit -qm x")).toMatchObject({
+      status: 0,
+    });
+    const sha = head(dir);
+    const r = guard(dir, "--commits", sha);
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stdout).toBe(`ERROR forbidden file in commit ${sha}: "x.pdf"\n`);
+  });
+
+  it("[REPO-001] fails for a merge whose result adds a PDF against one parent", () => {
+    const dir = repo();
+    expect(
+      sh(
+        dir,
+        "git checkout -q -b side && echo y > y.pdf && git add -f y.pdf && git commit -qm y" +
+          " && git checkout -q main && echo b >> a.txt && git commit -qam b && git merge -q --no-edit side",
+      ),
+    ).toMatchObject({ status: 0 });
+    const merge = head(dir);
+    const base = sh(dir, "git rev-parse HEAD~1").stdout.trim();
+    const r = guard(dir, "--commits", `${base}..${merge}`);
+    expect(r.status, r.stderr).toBe(1);
+    const side = sh(dir, "git rev-parse side").stdout.trim();
+    expect(r.stdout).toBe(
+      `ERROR forbidden file in commit ${merge}: "y.pdf"\nERROR forbidden file in commit ${side}: "y.pdf"\n`,
+    );
+    expect(r.stderr).toBe("");
+  });
+
+  it("[REPO-001] passes for commits that add no forbidden path", () => {
+    const dir = repo();
+    const r = guard(dir, "--commits", head(dir));
+    expect(r).toMatchObject({ status: 0, stdout: "repo-guard: ok\n" });
+  });
+
+  it("[REPO-001] refuses --commits without a commit with exactly the message CI probes for", () => {
+    for (const args of [["--commits"], ["--commits", "--not", "--branches"]]) {
+      const r = guard(repo(), ...args);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toBe("repo-guard: --commits needs a commit\n");
+    }
+  });
+
+  it.each(["main", "HEAD", "-n1", "--all"])("[REPO-001] refuses the revision %s", (arg) => {
+    const r = guard(repo(), "--commits", arg);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe(
+      `repo-guard: --commits takes full SHAs, A..B of full SHAs, --not, --branches and --tags, not ${escapeForLog(arg)}\n`,
+    );
+  });
+
+  it.each([
+    [["--bogus"], "--bogus"],
+    [["--staged", "x"], "x"],
+    [["x"], "x"],
+  ])("[REPO-001] refuses the arguments %j", (args, named) => {
+    const r = guard(repo(), ...args);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toBe(`repo-guard: unknown argument ${escapeForLog(named)}\n`);
+  });
+});
+
+describe("repo-guard forbidden paths [REPO-001]", () => {
+  it.each(["X.PDF", "a/b.Pdf", "Raw/y.json", "sub/RAW/y.json"])(
+    "[REPO-001] refuses %s, in any case",
+    (path) => {
+      const dir = repo();
+      expect(
+        sh(dir, `mkdir -p "$(dirname ${path})" && echo x > ${path} && git add -f ${path}`),
+      ).toMatchObject({ status: 0 });
+      const r = guard(dir, "--staged");
+      expect(r.status, r.stderr).toBe(1);
+      expect(r.stdout).toBe(`ERROR forbidden file is staged: ${escapeForLog(path)}\n`);
+    },
+  );
+
+  it.each(["raw.json", "rawer/y.json", "x.pdfs", "pdf"])("[REPO-001] allows %s", (path) => {
+    const dir = repo();
+    expect(
+      sh(dir, `mkdir -p "$(dirname ${path})" && echo x > ${path} && git add -f ${path}`),
+    ).toMatchObject({ status: 0 });
+    expect(guard(dir, "--staged")).toMatchObject({ status: 0, stdout: "repo-guard: ok\n" });
+  });
+});
+
+describe("repo-guard --staged in a hook's environment [REPO-003]", () => {
+  it("[REPO-003] checks the index named by GIT_INDEX_FILE, not the repository's own", () => {
+    const dir = repo();
+    const alt = join(dir, ".git", "alt-index");
+    expect(
+      sh(
+        dir,
+        `echo x > x.pdf && GIT_INDEX_FILE=${alt} git read-tree HEAD && GIT_INDEX_FILE=${alt} git add -f x.pdf`,
+      ),
+    ).toMatchObject({ status: 0 });
+    expect(guard(dir, "--staged")).toMatchObject({ status: 0, stdout: "repo-guard: ok\n" });
+    const r = guardWith(dir, { GIT_INDEX_FILE: alt }, "--staged");
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stdout).toBe('ERROR forbidden file is staged: "x.pdf"\n');
+  });
+
+  it("[REPO-003] finds the repository through GIT_DIR and GIT_WORK_TREE from outside it", () => {
+    const dir = repo();
+    expect(sh(dir, "echo x > x.pdf && git add -f x.pdf")).toMatchObject({ status: 0 });
+    const r = guardWith(
+      tempDir("repo-guard-"),
+      { GIT_DIR: join(dir, ".git"), GIT_WORK_TREE: dir },
+      "--staged",
+    );
+    expect(r.status, r.stderr).toBe(1);
+    expect(r.stdout).toBe('ERROR forbidden file is staged: "x.pdf"\n');
+  });
+});
+
+describe("repo-guard with no arguments, the tracked check [REPO-001] [REPO-003]", () => {
+  it("[REPO-003] reads paths relative to the directory it runs in within GIT_WORK_TREE", () => {
+    const dir = repo();
+    expect(
+      sh(dir, "mkdir sub && echo x > sub/y.pdf && echo x > x.pdf && git add -f sub/y.pdf x.pdf"),
+    ).toMatchObject({ status: 0 });
+    const r = guardWith(join(dir, "sub"), { GIT_DIR: join(dir, ".git"), GIT_WORK_TREE: dir });
+    expect(r.status, r.stderr).toBe(1);
+    // The temporary repository has no legal files, so the legal checks fail too.
+    expect(r.stdout).toBe(
+      [
+        'ERROR forbidden file is tracked: "y.pdf"',
+        'ERROR missing required file: "LICENSE"',
+        'ERROR missing required file: "NOTICE"',
+        'ERROR missing required file: "LEGAL.md"',
+        "",
+      ].join("\n"),
+    );
+  });
+});

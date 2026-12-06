@@ -4,14 +4,17 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
 
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -19,6 +22,55 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      # pnpm guard checks the tree; this runs before any of the commits' own code and checks every commit the push or pull request brings, so a forbidden file
+      # added in one commit and deleted in a later one is still refused (REPO-001). It runs the base commit's
+      # repo-guard, so the commits it checks can't weaken it; the base copy is used when, run with a bare --commits,
+      # it refuses with "needs a commit", which an older copy without --commits doesn't. Otherwise, and for a push
+      # with no base, the checked-out copy runs.
+      - name: Every commit adds no forbidden file
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          if [[ $EVENT == pull_request ]]; then
+            base=$PR_BASE head=$PR_HEAD
+          else
+            base=$PUSH_BEFORE head=$PUSH_AFTER
+          fi
+          sha='^[0-9a-f]{40}$'
+          if ! [[ $base =~ $sha && $head =~ $sha ]]; then
+            echo "::error::the event's commits are not full SHAs"
+            exit 1
+          fi
+          guard=scripts/repo-guard.mjs
+          if [[ $base != 0000000000000000000000000000000000000000 ]]; then
+            copy=${RUNNER_TEMP:?}/guard
+            mkdir -p "$copy"
+            if git archive "$base" scripts/repo-guard.mjs scripts/cli.mjs 2>/dev/null | tar -x -C "$copy" 2>/dev/null \
+              && ! probe=$(node "$copy/scripts/repo-guard.mjs" --commits 2>&1 >/dev/null) \
+              && [[ $probe == "repo-guard: --commits needs a commit" ]]; then
+              guard=$copy/scripts/repo-guard.mjs
+            else
+              echo "::notice::the base commit's repo-guard has no --commits, so this commit's runs"
+            fi
+          fi
+          # A push that creates the branch has an all-zero before: check every commit on it.
+          if [[ $base == 0000000000000000000000000000000000000000 ]]; then
+            node "$guard" --commits "$head"
+          else
+            node "$guard" --commits "$base..$head"
+          fi
 
       - uses: pnpm/action-setup@v6
 

@@ -1,9 +1,11 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { listFiles, ROOT } from "./helpers.ts";
+import { root, trackedUnder, workspaceDirs } from "./helpers/repo.ts";
 
-const ENGINES = readdirSync(join(ROOT, "packages"));
+const ENGINES = workspaceDirs()
+  .filter((d) => d.startsWith("packages/"))
+  .map((d) => d.slice("packages/".length));
 
 // Import specifiers an engine package must never use: Svelte, SvelteKit,
 // app-only aliases, and anything reaching into apps/.
@@ -57,9 +59,9 @@ describe("engine package boundaries", () => {
   it("[ARCH-001] engine sources import no Svelte, SvelteKit or app code", () => {
     const violations: string[] = [];
     for (const pkg of ENGINES) {
-      for (const file of listFiles(join(ROOT, "packages", pkg, "src"))) {
+      for (const file of trackedUnder(`packages/${pkg}/src`)) {
         if (!/\.[cm]?[jt]s$/.test(file)) continue;
-        for (const spec of specifiers(readFileSync(join(ROOT, file), "utf8"))) {
+        for (const spec of specifiers(readFileSync(join(root, file), "utf8"))) {
           if (FORBIDDEN.some((re) => re.test(spec))) violations.push(`${file}: ${spec}`);
         }
       }
@@ -81,7 +83,7 @@ describe("engine package boundaries", () => {
   it("[ARCH-001] engine packages compile without DOM types", () => {
     for (const pkg of ENGINES) {
       const tsconfig = JSON.parse(
-        readFileSync(join(ROOT, "packages", pkg, "tsconfig.json"), "utf8"),
+        readFileSync(join(root, "packages", pkg, "tsconfig.json"), "utf8"),
       );
       const lib: string[] = tsconfig.compilerOptions.lib;
       expect(lib.map((l) => l.toLowerCase())).toEqual(["es2024"]);
@@ -91,7 +93,7 @@ describe("engine package boundaries", () => {
   it("[ARCH-001] engine packages have only the allowed runtime dependencies", () => {
     for (const pkg of ENGINES) {
       const manifest = JSON.parse(
-        readFileSync(join(ROOT, "packages", pkg, "package.json"), "utf8"),
+        readFileSync(join(root, "packages", pkg, "package.json"), "utf8"),
       );
       expect(dependencyProblems(manifest), pkg).toEqual([]);
     }

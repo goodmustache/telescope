@@ -15,11 +15,8 @@
   </p>
   <p>Not affiliated with Paizo Inc.</p>
   <p>
-    <a
-      href="https://github.com/goodmustache/telescope/issues"
-      rel="noopener noreferrer"
-      target="_blank"
-    >
+    <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external GitHub issues URL, not an app route -->
+    <a href={__TELESCOPE_ISSUES_URL__} rel="noopener noreferrer" target="_blank">
       Contact / report an issue
     </a>
   </p>

@@ -1,30 +1,50 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { escapeForLog } from "../../scripts/cli.mjs";
-import { basePath } from "./base-path.ts";
+import { basePath, isBasePath } from "./base-path.ts";
+
+const rejection = (value: string) =>
+  new Error(
+    `BASE_PATH must be empty or /name segments of letters, digits, ".", "_", "~" and "-", none "." or "..", got ${escapeForLog(value)}`,
+  );
 
 describe("BASE_PATH", () => {
   it.each([
     [undefined, ""],
     ["", ""],
     ["/telescope", "/telescope"],
-    ["/a", "/a"],
-  ])("accepts %j as %j", (value, base) => {
+    ["/telescope/delta", "/telescope/delta"],
+    ["/a.b~c_d-e", "/a.b~c_d-e"],
+  ])("[ARCH-002] accepts %j as %j", (value, base) => {
     expect(basePath(value)).toBe(base);
   });
 
-  it.each(["telescope", "/telescope/", "/", "//", "/a\n::error::x##[error]y"])(
-    "[RELEASE-009] rejects %j, printed escaped",
+  it.each(["/a b", '/a"b', "/a?b", "/a#b", "/.", "/a/..", "/a/", "//a", "telescope", "/"])(
+    "[RELEASE-006] rejects %j",
     (value) => {
-      expect(() => basePath(value)).toThrow(
-        new Error(`BASE_PATH must start with "/" and not end with "/", got ${escapeForLog(value)}`),
-      );
+      expect(() => basePath(value)).toThrow(rejection(value));
     },
   );
 
-  it("[RELEASE-009] the Vite config takes its base path from basePath", () => {
-    const config = readFileSync(join(import.meta.dirname, "vite.config.ts"), "utf8");
-    expect(config).toContain("const base = basePath(process.env.BASE_PATH);\n");
+  it("[RELEASE-006] prints a rejected value escaped", () => {
+    const value = "/a\n::error::x##[error]y";
+    expect(escapeForLog(value)).not.toBe(value);
+    expect(() => basePath(value)).toThrow(rejection(value));
+  });
+});
+
+describe("base path type", () => {
+  it.each([
+    ["", true],
+    ["/telescope", true],
+    ["/telescope/delta", true],
+    ["telescope", false],
+    ["/", false],
+    ["/a/", false],
+  ])("[ARCH-002] isBasePath(%j) is %j", (value, expected) => {
+    expect(isBasePath(value)).toBe(expected);
+  });
+
+  it("[ARCH-002] returns the base type Kit's paths.base accepts", () => {
+    expectTypeOf(basePath).returns.toEqualTypeOf<"" | `/${string}`>();
   });
 });

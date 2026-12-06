@@ -1,16 +1,24 @@
 import { defineConfig, devices } from "@playwright/test";
+import { basePath } from "./base-path.ts";
 
-// End-to-end tests run against the production build served by `vite preview`
-// under the same base path GitHub Pages uses.
+// End-to-end tests run against the production build served by `vite preview` under the configured
+// base path.
 const PORT = 4173;
-export const BASE_PATH = "/telescope";
 const CI = process.env.CI === "true";
 
 /**
- * Playwright starts the web server with its own environment merged into `webServer.env`, so the
- * command clears it and passes on only PATH, HOME and BASE_PATH (RELEASE-010).
+ * The base path the suite builds and tests under: `/telescope` (GitHub Pages) when `BASE_PATH` is
+ * unset, and otherwise the validated value, so `BASE_PATH=` tests the empty base (RELEASE-010).
  */
-export const ISOLATED = 'env -i PATH="$PATH" HOME="$HOME" BASE_PATH="$BASE_PATH"';
+const ENV_BASE_PATH = process.env.BASE_PATH;
+export const BASE_PATH = ENV_BASE_PATH === undefined ? "/telescope" : basePath(ENV_BASE_PATH);
+
+/**
+ * Playwright starts the web server with its own environment merged into `webServer.env`, so the
+ * command clears it and passes on only the names the build reads (RELEASE-010).
+ */
+export const ISOLATED =
+  'env -i PATH="$PATH" HOME="$HOME" BASE_PATH="$BASE_PATH" SF2E_DATA_URL="$SF2E_DATA_URL" GITHUB_REPOSITORY="$GITHUB_REPOSITORY"';
 
 export default defineConfig({
   testDir: "e2e",
@@ -27,7 +35,9 @@ export default defineConfig({
     command: `${ISOLATED} sh -c 'pnpm build && pnpm preview --port ${PORT} --strictPort'`,
     env: { BASE_PATH },
     url: `http://localhost:${PORT}${BASE_PATH}/`,
-    reuseExistingServer: !CI,
+    // A server already on the port may have been built for another base; --strictPort then fails
+    // the run instead of testing it.
+    reuseExistingServer: false,
     timeout: 120_000,
   },
 });

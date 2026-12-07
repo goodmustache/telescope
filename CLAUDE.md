@@ -1,16 +1,17 @@
 # Telescope
 
-Telescope is a free, no-tracking, static single-page app for **Starfinder Second Edition** players: build characters, a play aid that computes every value with a modifier breakdown, Starfinder Society chronicle tracking, and upgrading characters as new data releases. It is published on GitHub Pages at <https://goodmustache.github.io/telescope/> and loads game data at runtime from <https://goodmustache.github.io/sf2e-data/>.
+Telescope is a free, no-tracking, static single-page app for **Starfinder Second Edition** players: build characters, a play aid that computes every value with a modifier breakdown, Starfinder Society chronicle tracking, and upgrading characters as new data releases. goodmustache publishes it on GitHub Pages at <https://goodmustache.github.io/telescope/> (semver) and <https://goodmustache.github.io/telescope/delta/> (delta). It loads game data at runtime from the configured data origin, the origin of `SF2E_DATA_URL` (<https://goodmustache.github.io/sf2e-data/> by default).
 
 ## Layout
 
 | Path | What lives there |
 |---|---|
-| `apps/web` | SvelteKit (Svelte 5 runes) UI **only**: routes, components, styling. Static SPA via `adapter-static`, hash routing, CSP in `apps/web/csp.ts`, SvelteKit config in `apps/web/vite.config.ts` (Kit 3 has no `svelte.config.js`). App-internal imports use `#lib/*`. |
+| `apps/web` | SvelteKit (Svelte 5 runes) UI **only**: routes, components, styling. Static SPA via `adapter-static`, hash routing, CSP in `apps/web/csp.ts`, SvelteKit config in `apps/web/vite.config.ts` (Kit 3 has no `svelte.config.js`). App-internal imports use `#lib/*`. The app works under the configured base path (empty by default; `/telescope` in e2e and on the published site, which takes it from `actions/configure-pages`). |
 | `packages/ruleset`, `packages/character`, `packages/society` | Pure TypeScript engines (`@telescope/*`). They must **never** import Svelte, SvelteKit, DOM APIs or app code. Enforced by `lib: ["ES2024"]`, ESLint `no-restricted-imports` and `tests/architecture.test.ts` (ARCH-001). The only runtime dependencies allowed are `@bufbuild/protobuf` and `@goodmustache/sf2e-schema`. |
-| `tests/` | Repo-level vitest tests (architecture, privacy, legal). |
-| `apps/web/e2e` | Playwright tests against the production build served by `vite preview` under `/telescope`. |
-| `docs/specs` | Living specs (source of truth for behavior). The cross-repo roadmap is the GitHub Project [goodmustache #1](https://github.com/orgs/goodmustache/projects/1). |
+| `tests/` | Repo-level vitest tests (architecture, privacy, legal, and the scripts and workflows). |
+| `scripts/` | The guard, spec-check, setup-claude and the release scripts; `.github/workflows/publish.yml` runs the release scripts. |
+| `apps/web/e2e` | Playwright tests against the production build served by `vite preview` under `BASE_PATH` (`/telescope` when unset). |
+| `docs/specs` | Living specs (source of truth for behavior); `docs/versioning.md` is the semver policy. The cross-repo roadmap is the GitHub Project [goodmustache #1](https://github.com/orgs/goodmustache/projects/1). |
 | `LEGAL.md` | CUP and ORC notices. Rendered by the app's footer and `/legal` page. Never edit without explicit approval. |
 
 ## Commands
@@ -23,11 +24,25 @@ pnpm spec:check         # spec <-> test traceability
 pnpm lint               # ESLint + Prettier check   (pnpm format to fix)
 pnpm typecheck          # tsc (TS 7) for engines + tests/, svelte-check for apps/web
 pnpm test               # vitest: every package, then repo-level tests/
-BASE_PATH=/telescope pnpm build
-pnpm test:e2e           # Playwright (Chromium); builds with BASE_PATH=/telescope and runs vite preview
+pnpm release:check      # root package.json version vs. tags and CHANGELOG.md (CI runs it)
+BASE_PATH=/telescope pnpm build   # BASE_PATH empty or unset serves the app at the root
+pnpm test:e2e           # Playwright (Chromium); builds with BASE_PATH (/telescope when unset) and runs vite preview
 ```
 
 First time only: `pnpm --filter @telescope/web exec playwright install chromium`.
+
+Scripts behind the release workflow: `node scripts/release.mjs plan ...` (versions), `node scripts/delta.mjs plan ...` (when delta rebuilds), `node scripts/upstream.mjs install --channel <delta|semver> --out <file>` (resolves and installs the schema; a delta install, or a semver one other than the pin, needs `GITHUB_ACTIONS=true`), `node scripts/build-site.mjs --channel <delta|semver> --commit <sha> --upstreams <file> --base-path <pages base> --out <dir>` (a channel's site) and `node scripts/pages.mjs --out <dir>` (assembles Pages from release assets; needs `GH_REPO` and `GH_TOKEN`). The site scripts need an absent or empty output directory.
+
+## Releases
+
+Two channels, both published by `.github/workflows/publish.yml` (`docs/specs/release.md`):
+
+- **delta**: every push to `main`. Prerelease and moving tag `delta`; Pages `<pages base>/delta/`. Built with the schema's `delta`. `git fetch --tags` refuses to update an existing local `delta` without `--force`.
+- **semver**: a push that changes `version` in the root `package.json`, usually a merged PR. A version below the highest merged release tag fails, unless it is already released, which releases nothing. Lightweight, unsigned tag and release `vX.Y.Z`; Pages root, which redirects to `delta/` until a first semver release with a site exists. Built with the schema pinned in `packages/ruleset/package.json`.
+
+Each channel's site is a separate build for its own base path. A release is cut by merging a PR that sets `version` in the root `package.json` and the `## X.Y.Z` section of `CHANGELOG.md`. Nothing else is manual for a normal release (see `docs/versioning.md` for a refused tag and a force-push); `pnpm release:check` enforces it. `version` stays `0.0.0` until the first release.
+
+Forks choose the schema with the variables `SF2E_SCHEMA_REPO` and `SF2E_SCHEMA_VERSION`, and the data origin with `SF2E_DATA_URL`; the footer's issues link follows the fork's own repository. See `README.md`. Don't merge workflow edits while a release is pending: GitHub may refuse to tag a commit whose workflow files differ from `main`'s. Don't tag by hand otherwise.
 
 ## TypeScript 7 and the Svelte toolchain
 
@@ -72,7 +87,7 @@ Every feature and every bug fix follows this loop, using the **Superpowers** plu
   - Reserved Material can't be copied. That covers proper nouns, lore, flavor, story, dialogue, art and trade dress.
   - Proper nouns may appear only as names and descriptive references.
   - Don't use Paizo art, logos or trade dress.
-- **Free, with no tracking.** No analytics, telemetry, ads, accounts, gates, third-party fonts or CDNs. Don't add network origins beyond `'self'` and `goodmustache.github.io`.
+- **Free, with no tracking.** No analytics, telemetry, ads, accounts, gates, third-party fonts or CDNs. Don't add network origins beyond `'self'` and the configured data origin (`goodmustache.github.io` by default).
 - **Companion, not a game engine.**
   - Telescope fully calculates the character's numbers. It applies every bonus and penalty from equipment, boons, feats, spell effects, conditions and so on, follows the stacking rules, and shows breakdowns.
   - It tracks state the player enters.
@@ -81,5 +96,5 @@ Every feature and every bug fix follows this loop, using the **Superpowers** plu
 - **No force-pushes**, and only push when the user asks you to.
 
 ## Tooling
-- Node 26+, pnpm, `bash` (setup-claude and the guard tests run it), `git`, and TypeScript 7 (native compiler, invoked as `tsc`).
+- Node 26+, pnpm, `bash` (setup-claude, the guard tests and the workflow tests run it), `jq` (the workflow tests need it), `git`, `gh` and `tar` (the release scripts), and TypeScript 7 (native compiler, invoked as `tsc`).
 - Run `scripts/setup-claude.sh` once per clone. It sets `core.hooksPath` to `.githooks` (the pre-commit and reference-transaction hooks; the Claude Code hook blocks commits and branch moves until it is set) and installs the Claude Code plugins enabled in `.claude/settings.json` (Superpowers and the TypeScript LSP).

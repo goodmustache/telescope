@@ -24,7 +24,7 @@ LEGAL.md is the reference. These rules are not optional.
 5. **Free and ungated.** No paywalls, accounts, email capture or other gates.
 6. **Privacy.**
    - No analytics, telemetry, error-reporting SDKs, ad scripts, third-party fonts or CDNs.
-   - No new network origins: the app may only contact `'self'` and `goodmustache.github.io`.
+   - No new network origins: the app may only contact `'self'` and the configured data origin (`goodmustache.github.io` by default).
    - Inspect new dependencies for phone-home behavior.
 7. **Companion scope.** Telescope calculates the character's values and tracks state the player enters. It doesn't adjudicate outcomes against the GM's numbers, and it doesn't run NPCs or encounters.
 

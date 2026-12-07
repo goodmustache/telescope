@@ -266,3 +266,32 @@ describe("regular expressions in scripts, hooks, configs and tests [RELEASE-009]
     expect(violations("const s = `a${new RegExp(x)}`;"), "code in a template").not.toEqual([]);
   });
 });
+
+describe("delta.mjs's asset pattern under the regexp scan [RELEASE-009]", () => {
+  /** delta.mjs's module shape: escapeRegExp is cli.mjs's, loaded in a top-level try. */
+  const LOADED = 'let escapeRegExp;\ntry {\n  ({ escapeRegExp } = await import("./cli.mjs"));\n} catch (e) {\n  throw e;\n}\n';
+  const LITERAL = "/^(site|version)-(?:([0-9a-f]{40})-)?(0|[1-9]\\d*)-(0|[1-9]\\d*)\\.(tar\\.gz|json)$/";
+  const built = (interpolation: string) =>
+    "new RegExp(`^(site|version|${" + interpolation + "})-(?:([0-9a-f]{40})-)?(0|[1-9]\\\\d*)-(0|[1-9]\\\\d*)\\\\.(tar\\\\.gz|json)$`)";
+  const assetPattern = (bundleLess: string, bundled: string) =>
+    `${LOADED}function assetPattern(bundle) {\n  if (bundle === undefined) return ${bundleLess};\n  return ${bundled};\n}\n`;
+
+  it.each([
+    ["both forms: the constant regex literal without a bundle, one escapeRegExp(bundle) with one", assetPattern(LITERAL, built("escapeRegExp(bundle)"))],
+    ["the constant regex literal alone", `function assetPattern() {\n  return ${LITERAL};\n}\n`],
+    ["new RegExp with one escapeRegExp(bundle) alone", `${LOADED}function assetPattern(bundle) {\n  return ${built("escapeRegExp(bundle)")};\n}\n`],
+    ["an ALL-CAPS literal constant", `const KINDS = "site|version";\nfunction assetPattern() {\n  return new RegExp(\`^(\${KINDS})-x$\`);\n}\n`],
+  ])("[RELEASE-009] the scan passes %s", (_case, source) => {
+    expect(violations(source, "scripts/delta.mjs")).toEqual([]);
+  });
+
+  const TERNARY = 'bundle === undefined ? "" : escapeRegExp(bundle)';
+  it.each([
+    ["an unescaped ${bundle}", assetPattern(LITERAL, built("bundle")), "bundle"],
+    ["a lowercase local such as ${names}", assetPattern(built("names"), built("escapeRegExp(bundle)")).replace("function assetPattern(bundle) {\n", 'function assetPattern(bundle) {\n  const names = "site|version";\n'), "names"],
+    ["an inline ternary", assetPattern(LITERAL, built(TERNARY)), TERNARY],
+  ])("[RELEASE-009] the scan flags %s", (_case, source, interpolation) => {
+    const template = built(interpolation).slice("new RegExp(".length, -")".length);
+    expect(violations(source, "scripts/delta.mjs")).toEqual([`regular expression from \`${template}\` interpolates \`${interpolation}\``]);
+  });
+});

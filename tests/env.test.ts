@@ -4,13 +4,20 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { ALLOWED_ENV, envReadViolations, envReads, scan, scanFiles, violations } from "./helpers/env-scan.ts";
+import { ALLOWED_ENV, E2E_ENV_FILES, ENV_FLAGS, envReadViolations, envReads, readChecked, scan, scanFiles, violations } from "./helpers/env-scan.ts";
 import { isTest, root, scannedFiles } from "./helpers/repo.ts";
+import { execFileSync, spawnSync } from "node:child_process";
+import { testEnv } from "./helpers/env.ts";
+import { ghEnvs, writeGhStub } from "./helpers/gh.ts";
 
 /** Script functions that take an `env`, as `scripts/*.d.mts` would declare them, with its position. */
 const SCRIPT_FUNCTIONS = new Map([
   ["latestTag", 1],
   ["releaseTags", 1],
+  ["api", 1],
+  ["tagCommit", 2],
+  ["deltaCommit", 1],
+  ["buildVersionText", 3],
 ]);
 
 describe("child process environments in scripts, hooks, configs and tests [RELEASE-010]", () => {
@@ -178,6 +185,13 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
     }
   });
 
+  it("[RELEASE-010] the scan flags the whole of process.env passed as a call argument", () => {
+    for (const source of ["fn(repo, process.env);", "api([], process?.env);", "f(process.env);"]) {
+      expect(violations(source), source).toEqual(["the whole environment of the test run: `process.env`"]);
+    }
+    expect(violations("f(process.env.PATH);")).toEqual([]);
+  });
+
   it("[RELEASE-010] the scan allows `typeof process`", () => {
     expect(violations('if (typeof process !== "undefined") run();')).toEqual([]);
     expect(violations("const p = process;")).not.toEqual([]);
@@ -333,18 +347,50 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
 describe("environment reads outside tests [RELEASE-010]", () => {
   it("[RELEASE-010] scripts, hooks and app configs read only their allow-listed variables, and a flag only as an exact string", () => {
     const found = scannedFiles()
-      .filter((f) => !isTest(f))
+      .filter(readChecked)
       .flatMap((f) => envReadViolations(readFileSync(join(root, f), "utf8"), f).map((v) => `${f}: ${v}`));
     expect(found).toEqual([]);
   });
 
   it("[RELEASE-010] the allowlists are exact", () => {
     expect(ALLOWED_ENV.map(([area, names]) => [area.source, [...names]])).toEqual([
+      ["^apps\\/web\\/vite\\.config\\.ts$", ["BASE_PATH", "CI", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
       ["^apps\\/web\\/[^/]+\\.ts$", ["BASE_PATH", "CI", "HOME", "PATH"]],
+      ["^apps\\/web\\/e2e\\/(privacy|legal)\\.test\\.ts$", ["GITHUB_REPOSITORY", "SF2E_DATA_URL"]],
       ["^\\.claude\\/hooks\\/", ["CLAUDE_PROJECT_DIR", "HOME", "PATH"]],
       ["^scripts\\/repo-guard\\.mjs$", ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "HOME", "PATH"]],
+      ["^scripts\\/delta\\.mjs$", ["GH_REPO", "GH_TOKEN", "HOME", "PATH", "SF2E_SCHEMA_REPO"]],
+      ["^scripts\\/upstream\\.mjs$", ["GH_TOKEN", "GITHUB_ACTIONS", "GITHUB_ENV", "HOME", "PATH", "PNPM_HOME", "SF2E_SCHEMA_REPO", "SF2E_SCHEMA_VERSION"]],
+      ["^scripts\\/pages\\.mjs$", ["GH_REPO", "GH_TOKEN", "HOME", "PATH"]],
+      ["^scripts\\/build-site\\.mjs$", ["GITHUB_REPOSITORY", "HOME", "PATH", "PNPM_HOME", "SF2E_DATA_URL"]],
       ["^scripts\\/", ["HOME", "PATH"]],
     ]);
+    expect(ALLOWED_ENV.find(([area]) => area === E2E_ENV_FILES)?.[1]).toEqual(["GITHUB_REPOSITORY", "SF2E_DATA_URL"]);
+  });
+
+  it("[RELEASE-010] the flags are exact", () => {
+    expect([...ENV_FLAGS]).toEqual(["CI", "GITHUB_ACTIONS"]);
+  });
+
+  it("[RELEASE-010] the read check covers code outside tests and the e2e tests that read the data origin and repository", () => {
+    expect(isTest("apps/web/e2e/legal.test.ts")).toBe(true);
+    const dir = mkdtempSync(join(tmpdir(), "env-read-"));
+    try {
+      execFileSync("git", ["init", "-q"], { cwd: dir, env: testEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" }) });
+      mkdirSync(join(dir, "apps", "web", "e2e"), { recursive: true });
+      writeFileSync(join(dir, "apps", "web", "e2e", "legal.test.ts"), 'const ci = process.env.CI === "true";\n');
+      writeFileSync(join(dir, "apps", "web", "e2e", "a.test.ts"), 'const ci = process.env.CI === "true";\n');
+      const found = scannedFiles(dir)
+        .filter(readChecked)
+        .flatMap((f) => envReadViolations(readFileSync(join(dir, f), "utf8"), f).map((v) => `${f}: ${v}`));
+      expect(found).toEqual(["apps/web/e2e/legal.test.ts: reads `CI`, which is not allowed in apps/web/e2e/legal.test.ts"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("[RELEASE-010] a flag of the upstream script read for its truthiness is reported exactly", () => {
+    expect(envReadViolations("const ci = !!process.env.GITHUB_ACTIONS;", "scripts/upstream.mjs")).toEqual(['reads the flag `GITHUB_ACTIONS` other than as `=== "…"` or `!== "…"`']);
   });
 
   it("[RELEASE-010] reads a variable by member or by string key, with the code after it", () => {
@@ -367,6 +413,10 @@ describe("environment reads outside tests [RELEASE-010]", () => {
     ["a flag in a condition", "apps/web/playwright.config.ts", "const r = process.env.CI ? 1 : 0;"],
     ["a flag compared loosely", "apps/web/playwright.config.ts", 'const ci = process.env.CI == "true";'],
     ["a flag with a fallback", "apps/web/playwright.config.ts", 'const ci = process.env.CI ?? "";'],
+    ["the data origin in an app module other than the config", "apps/web/csp.ts", "const u = process.env.SF2E_DATA_URL;"],
+    ["the data origin in the base path module", "apps/web/base-path.ts", "const u = process.env.SF2E_DATA_URL;"],
+    ["a token in the release script", "scripts/release.mjs", "const t = process.env.GH_TOKEN;"],
+    ["the schema repository in the pages script", "scripts/pages.mjs", "const r = process.env.SF2E_SCHEMA_REPO;"],
   ])("[RELEASE-010] flags %s", (_case, file, source) => {
     expect(envReadViolations(source, file)).toHaveLength(1);
   });
@@ -377,7 +427,56 @@ describe("environment reads outside tests [RELEASE-010]", () => {
     ["apps/web/vite.config.ts", 'const base = process.env.BASE_PATH ?? "";'],
     [".claude/hooks/a.mjs", "const dir = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();"],
     ["scripts/a.mjs", "const env = { PATH: process.env.PATH, HOME: process.env.HOME };"],
+    ["apps/web/vite.config.ts", 'const ci = process.env.CI === "true";'],
+    ["apps/web/vite.config.ts", "const origin = process.env.SF2E_DATA_URL;"],
+    ["apps/web/e2e/legal.test.ts", "const repository = process.env.GITHUB_REPOSITORY;"],
+    ["scripts/delta.mjs", "const token = process.env.GH_TOKEN;"],
+    ["scripts/upstream.mjs", "const store = process.env.PNPM_HOME;"],
+    ["scripts/build-site.mjs", "const origin = process.env.SF2E_DATA_URL;"],
   ])("[RELEASE-010] allows, in %s, %s", (file, source) => {
     expect(envReadViolations(source, file)).toEqual([]);
+  });
+});
+
+describe("the stub gh's record of env names [RELEASE-010]", () => {
+  it("[RELEASE-010] records each call's env names, sorted and without __CF_USER_TEXT_ENCODING", () => {
+    const dir = mkdtempSync(join(tmpdir(), "telescope-gh-envs-"));
+    try {
+      writeGhStub(dir, { repos: {} });
+      const args = ["api", "repos/a/b/git/ref/tags/x"];
+      const first = spawnSync(join(dir, "gh"), args, {
+        encoding: "utf8",
+        env: { PATH: process.env["PATH"], HOME: process.env["HOME"], GH_TOKEN: "t", __CF_USER_TEXT_ENCODING: "0x1F5:0x0:0x0" },
+      });
+      const second = spawnSync(join(dir, "gh"), args, {
+        encoding: "utf8",
+        env: { PATH: process.env["PATH"], HOME: process.env["HOME"], GH_TOKEN: "t", SECRET: "s" },
+      });
+      expect([first.status, first.stderr, second.status, second.stderr]).toEqual([
+        1,
+        "gh: Not Found (HTTP 404)\n",
+        1,
+        "gh: Not Found (HTTP 404)\n",
+      ]);
+      expect(ghEnvs(dir)).toEqual([
+        ["GH_TOKEN", "HOME", "PATH"],
+        ["GH_TOKEN", "HOME", "PATH", "SECRET"],
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the script functions that take an env [RELEASE-010]", () => {
+  it("[RELEASE-010] SCRIPT_FUNCTIONS lists exactly release's and delta's functions that take an env, each with its env position", () => {
+    expect([...SCRIPT_FUNCTIONS]).toEqual([
+      ["latestTag", 1],
+      ["releaseTags", 1],
+      ["api", 1],
+      ["tagCommit", 2],
+      ["deltaCommit", 1],
+      ["buildVersionText", 3],
+    ]);
   });
 });

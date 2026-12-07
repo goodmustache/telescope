@@ -22,7 +22,7 @@ export default defineConfig(
   },
   {
     files: ["apps/web/src/**"],
-    languageOptions: { globals: { ...globals.browser } },
+    languageOptions: { globals: { ...globals.browser, __TELESCOPE_ISSUES_URL__: "readonly" } },
   },
   {
     files: ["**/*.svelte", "**/*.svelte.ts"],

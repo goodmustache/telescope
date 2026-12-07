@@ -79,13 +79,21 @@ jobs:
           node-version: 26
           cache: pnpm
 
-      - run: pnpm install --frozen-lockfile
+      - name: Install the schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SF2E_SCHEMA_REPO: ${{ vars.SF2E_SCHEMA_REPO }}
+          SF2E_SCHEMA_VERSION: ${{ vars.SF2E_SCHEMA_VERSION }}
+        run: node scripts/upstream.mjs install --channel semver --out "$RUNNER_TEMP/upstreams.json"
 
       - name: Repository guard (no PDFs, legal notices present)
         run: pnpm guard
 
       - name: Spec traceability
         run: pnpm spec:check
+
+      - name: Release version and changelog
+        run: pnpm release:check
 
       - run: pnpm lint
 
@@ -109,5 +117,50 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report
+          path: apps/web/playwright-report/
+          retention-days: 7
+
+  # e2e under the delta channel's base, which the publish workflow builds the delta site with (ARCH-002).
+  e2e-delta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install the schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SF2E_SCHEMA_REPO: ${{ vars.SF2E_SCHEMA_REPO }}
+          SF2E_SCHEMA_VERSION: ${{ vars.SF2E_SCHEMA_VERSION }}
+        run: node scripts/upstream.mjs install --channel semver --out "$RUNNER_TEMP/upstreams.json"
+
+      - name: Build
+        run: pnpm build
+        env:
+          BASE_PATH: /telescope/delta
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @telescope/web exec playwright install --with-deps chromium
+
+      - name: End-to-end tests
+        run: pnpm test:e2e
+        env:
+          BASE_PATH: /telescope/delta
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-delta
           path: apps/web/playwright-report/
           retention-days: 7

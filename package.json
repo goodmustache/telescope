@@ -1,6 +1,7 @@
 {
   "name": "telescope",
   "private": true,
+  "version": "0.0.0",
   "type": "module",
   "packageManager": "pnpm@12.23.0",
   "engines": {
@@ -15,6 +16,7 @@
     "test": "pnpm -r --if-present test && vitest run",
     "test:e2e": "pnpm --filter @telescope/web test:e2e",
     "spec:check": "node scripts/spec-check.mjs",
+    "release:check": "node scripts/release.mjs check",
     "guard": "node scripts/repo-guard.mjs"
   },
   "devDependencies": {

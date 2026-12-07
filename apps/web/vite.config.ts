@@ -1,11 +1,15 @@
 import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig } from "vitest/config";
-import { basePath } from "./base-path.ts";
-import { CSP_DIRECTIVES } from "./csp.ts";
+import { buildSettings } from "./build-settings.ts";
 
-// GitHub Pages serves the app from /telescope; CI sets BASE_PATH accordingly.
-const base = basePath(process.env.BASE_PATH);
+// The base path, the game data origin and the repository behind the issues link
+// are configured by the build; each is validated before use.
+const { base, directives, issuesUrl } = buildSettings({
+  BASE_PATH: process.env.BASE_PATH,
+  SF2E_DATA_URL: process.env.SF2E_DATA_URL,
+  GITHUB_REPOSITORY: process.env.GITHUB_REPOSITORY,
+});
 
 export default defineConfig({
   plugins: [
@@ -14,10 +18,11 @@ export default defineConfig({
       // links work on GitHub Pages without 404.html tricks.
       adapter: adapter(),
       router: { type: "hash" },
-      paths: { base: base as "" | `/${string}`, relative: false },
-      csp: { mode: "hash", directives: CSP_DIRECTIVES },
+      paths: { base, relative: false },
+      csp: { mode: "hash", directives },
     }),
   ],
+  define: { __TELESCOPE_ISSUES_URL__: JSON.stringify(issuesUrl) },
   test: {
     name: "web",
     include: ["src/**/*.test.ts", "*.test.ts"],

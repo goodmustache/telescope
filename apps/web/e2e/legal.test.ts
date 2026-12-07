@@ -1,8 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { escapeRegExp } from "../../../scripts/cli.mjs";
+import { BASE_PATH } from "../playwright.config.ts";
+import { issuesUrl } from "../repository.ts";
 import { inlineText, parseMarkdown } from "../src/lib/markdown.ts";
 import { cupNotice, LEGAL_MD, normalize, PAGES } from "./helpers.ts";
 
-const ISSUES_URL = "https://github.com/goodmustache/telescope/issues";
+/** The issue tracker of the repository the build was configured with. */
+const ISSUES_URL = issuesUrl(process.env.GITHUB_REPOSITORY);
 
 for (const { name, path } of PAGES) {
   test(`[LEGAL-001] ${name} page footer shows the CUP notice verbatim`, async ({ page }) => {
@@ -20,7 +24,7 @@ for (const { name, path } of PAGES) {
     await expect(footer.locator(`a[href="${ISSUES_URL}"]`)).toHaveCount(1);
 
     await footer.getByRole("link", { name: "Legal" }).click();
-    await expect(page).toHaveURL(/\/telescope\/#\/legal$/);
+    await expect(page).toHaveURL(new RegExp(`${escapeRegExp(BASE_PATH)}/#/legal$`));
     await expect(page.getByRole("heading", { level: 1, name: "Legal Notices" })).toBeVisible();
   });
 }

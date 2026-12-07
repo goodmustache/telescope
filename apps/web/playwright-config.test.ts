@@ -27,7 +27,7 @@ describe("Playwright config", () => {
     const { ISOLATED, default: config } = await load(undefined);
     const server = config.webServer as Server;
     expect(server.command).toBe(
-      `${ISOLATED} sh -c 'pnpm build && pnpm preview --port 4173 --strictPort'`,
+      `${ISOLATED} sh -c 'bun run build && bun run preview --port 4173 --strictPort'`,
     );
     const env = testEnv({
       HOME: "/home/x",

@@ -3,7 +3,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ALLOWED_ENV, E2E_ENV_FILES, ENV_FLAGS, envReadViolations, envReads, readChecked, scan, scanFiles, violations } from "./helpers/env-scan.ts";
 import { isTest, root, scannedFiles } from "./helpers/repo.ts";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -116,6 +116,37 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
     ]) {
       expect(violations(source), source).not.toEqual([]);
     }
+  });
+
+  it("[RELEASE-010] the scan flags a Bun child without --no-env-file", () => {
+    for (const source of [
+      "spawnSync(process.execPath, [script], { env: testEnv() });",
+      'execFileSync(process.execPath, ["-e", code], { env: testEnv() });',
+    ]) {
+      expect(violations(source)).toContain("process.execPath started without --no-env-file");
+    }
+  });
+
+  it("[RELEASE-010] the scan allows a Bun child with --no-env-file first", () => {
+    expect(
+      violations('spawnSync(process.execPath, ["--no-env-file", script], { env: testEnv() });'),
+    ).toEqual([]);
+  });
+
+  it("[RELEASE-010] the scan flags a Bun shebang without --no-env-file", () => {
+    for (const source of [
+      "writeFileSync(f, `#!${process.execPath}\\nprocess.exit(1);\\n`);",
+      "const STUB = `#!${process.execPath}\\nprocess.exit(1);\\n`;",
+    ]) {
+      expect(violations(source)).toContain("process.execPath shebang without --no-env-file");
+    }
+  });
+
+  it("[RELEASE-010] the scan allows a Bun shebang with --no-env-file and ignores one inside a string", () => {
+    expect(
+      violations("writeFileSync(f, `#!${process.execPath} --no-env-file\\nprocess.exit(1);\\n`);"),
+    ).toEqual([]);
+    expect(violations("const fixture = '`#!${process.execPath}\\n`';")).toEqual([]);
   });
 
   it("[RELEASE-010] the scan flags a call of a script function that takes an env without one", () => {
@@ -352,12 +383,26 @@ describe("environment reads outside tests [RELEASE-010]", () => {
     expect(found).toEqual([]);
   });
 
+  it.each([
+    ["set", "1"],
+    ["unset", undefined],
+  ])("[RELEASE-010] testEnv passes DO_NOT_TRACK only when it is set (%s)", (_name, value) => {
+    vi.stubEnv("DO_NOT_TRACK", value);
+    try {
+      const env = testEnv();
+      expect("DO_NOT_TRACK" in env).toBe(value !== undefined);
+      expect(env["DO_NOT_TRACK"]).toBe(value);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("[RELEASE-010] the allowlists are exact", () => {
     expect(ALLOWED_ENV.map(([area, names]) => [area.source, [...names]])).toEqual([
       ["^apps\\/web\\/vite\\.config\\.ts$", ["BASE_PATH", "CI", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
       ["^apps\\/web\\/[^/]+\\.ts$", ["BASE_PATH", "CI", "HOME", "PATH"]],
       ["^apps\\/web\\/e2e\\/(privacy|legal)\\.test\\.ts$", ["GITHUB_REPOSITORY", "SF2E_DATA_URL"]],
-      ["^\\.claude\\/hooks\\/", ["CLAUDE_PROJECT_DIR", "HOME", "PATH"]],
+      ["^\\.claude\\/hooks\\/", ["CLAUDE_PROJECT_DIR", "DO_NOT_TRACK", "HOME", "PATH"]],
       ["^scripts\\/repo-guard\\.mjs$", ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "HOME", "PATH"]],
       ["^scripts\\/delta\\.mjs$", ["GH_REPO", "GH_TOKEN", "HOME", "PATH", "SF2E_SCHEMA_REPO"]],
       ["^scripts\\/upstream\\.mjs$", ["GH_TOKEN", "GITHUB_ACTIONS", "GITHUB_ENV", "HOME", "PATH", "PNPM_HOME", "SF2E_SCHEMA_REPO", "SF2E_SCHEMA_VERSION"]],

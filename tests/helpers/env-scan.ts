@@ -203,8 +203,15 @@ export function violations(source: string, scriptFunctions: Map<string, number> 
       out.push(`\`${name}\` used other than as a direct call, which hides it from the scan`);
       continue;
     }
-    const why = envProblem(lexed, callArgs(lexed, m.index + m[0].length + open[0].length - 1));
+    const args = callArgs(lexed, m.index + m[0].length + open[0].length - 1);
+    const why = envProblem(lexed, args);
     if (why !== undefined) out.push(`${name}(…) ${why}`);
+    if (args[0]?.text === "process.execPath" && !/^\[\s*(?:"--no-env-file"|'--no-env-file'|`--no-env-file`)\s*[,\]]/.test(args[1]?.text ?? "")) {
+      out.push("process.execPath started without --no-env-file");
+    }
+  }
+  for (const m of lexed.stripped.matchAll(/`#!\$\{process\.execPath\}(?! --no-env-file)/g)) {
+    if (lexed.masked[m.index] === "`") out.push("process.execPath shebang without --no-env-file");
   }
   for (const space of namespaces) {
     const uses = text.matchAll(new RegExp(`(?<![\\w$.])${escapeRegExp(space)}(?![\\w$])(?!\\s*(?:\\?\\.|\\.)\\s*[A-Za-z_$])`, "g"));
@@ -264,7 +271,7 @@ export const ALLOWED_ENV: ReadonlyArray<readonly [RegExp, readonly string[]]> = 
   [/^apps\/web\/vite\.config\.ts$/, ["BASE_PATH", "CI", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
   [/^apps\/web\/[^/]+\.ts$/, ["BASE_PATH", "CI", "HOME", "PATH"]],
   [E2E_ENV_FILES, ["GITHUB_REPOSITORY", "SF2E_DATA_URL"]],
-  [/^\.claude\/hooks\//, ["CLAUDE_PROJECT_DIR", "HOME", "PATH"]],
+  [/^\.claude\/hooks\//, ["CLAUDE_PROJECT_DIR", "DO_NOT_TRACK", "HOME", "PATH"]],
   [/^scripts\/repo-guard\.mjs$/, ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "HOME", "PATH"]],
   [/^scripts\/delta\.mjs$/, ["GH_REPO", "GH_TOKEN", "HOME", "PATH", "SF2E_SCHEMA_REPO"]],
   [/^scripts\/upstream\.mjs$/, ["GH_TOKEN", "GITHUB_ACTIONS", "GITHUB_ENV", "HOME", "PATH", "PNPM_HOME", "SF2E_SCHEMA_REPO", "SF2E_SCHEMA_VERSION"]],

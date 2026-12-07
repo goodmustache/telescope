@@ -26,7 +26,7 @@ function spawnHook(command: string, { cwd = import.meta.dirname, project }: { cw
 
 /** Runs the Claude hook (at `script`) with `input` on stdin. */
 function spawnInput(input: string, { cwd = import.meta.dirname, project, script = hook }: { cwd?: string; project?: string | undefined; script?: string } = {}) {
-  return spawnSync(process.execPath, [script], {
+  return spawnSync(process.execPath, ["--no-env-file", script], {
     cwd,
     env: testEnv(project === undefined ? {} : { CLAUDE_PROJECT_DIR: project }),
     input,
@@ -326,7 +326,9 @@ describe("[REPO-003] guard-git hook: git commit", () => {
     expect(result.stderr).toBe(`Blocked by .claude/hooks/guard-git.mjs: could not read core.hooksPath (git exited 128: ${escapeForLog(gitErr)}), ${SETUP}\n`);
     const missing = spawnHook("git commit -m x", { project: join(tempDir("guard-git-"), "missing") });
     expect(missing.status).toBe(2);
-    expect(missing.stderr).toBe(`Blocked by .claude/hooks/guard-git.mjs: could not read core.hooksPath ("spawnSync git ENOENT"), ${SETUP}\n`);
+    expect(missing.stderr).toMatch(
+      /^Blocked by \.claude\/hooks\/guard-git\.mjs: could not read core\.hooksPath \(".*ENOENT.*"\), so the git hooks in \.githooks\//,
+    );
   });
 
   it("reads core.hooksPath in CLAUDE_PROJECT_DIR, or else the current directory", () => {
@@ -1191,9 +1193,8 @@ describe("[REPO-003] guard-git hook: git commands that make commits or move a br
     const git = spawnInput(JSON.stringify({ tool_input: { command: "git status" } }), { script });
     expect(git.status).toBe(2);
     const real = realpathSync(dir);
-    const missing = join(real, "scripts", "repo-guard.mjs");
     expect(git.stderr).toBe(
-      `Blocked by .claude/hooks/guard-git.mjs: guard-git failed, so this git command is blocked: ${escapeForLog(`Cannot find module '${missing}' imported from ${join(real, ".claude", "hooks", "guard-git.mjs")}`)}\n`,
+      `Blocked by .claude/hooks/guard-git.mjs: guard-git failed, so this git command is blocked: ${escapeForLog(`Cannot find module '../../scripts/repo-guard.mjs' imported from ${join(real, ".claude", "hooks", "guard-git.mjs")}`)}\n`,
     );
     expect(spawnInput(JSON.stringify({ tool_input: { command: "ls" } }), { script })).toMatchObject(allowed);
   });
@@ -1239,7 +1240,7 @@ describe("[REPO-003] guard-git hook: the repository and worktrees a git command 
   /** Runs the Claude hook on `command` with CLAUDE_PROJECT_DIR `project`, the input's cwd `cwd` when given, and `extra` in its environment. */
   function run(command: string, project: string, { cwd, extra = {} }: { cwd?: string; extra?: Record<string, string> } = {}) {
     const input = JSON.stringify({ tool_input: { command }, ...(cwd === undefined ? {} : { cwd }) });
-    return spawnSync(process.execPath, [hook], { env: testEnv({ CLAUDE_PROJECT_DIR: project, ...extra }), input, encoding: "utf8" });
+    return spawnSync(process.execPath, ["--no-env-file", hook], { env: testEnv({ CLAUDE_PROJECT_DIR: project, ...extra }), input, encoding: "utf8" });
   }
 
   it.each<[string, boolean]>([

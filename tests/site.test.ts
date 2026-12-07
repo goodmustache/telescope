@@ -58,7 +58,7 @@ const linkInBuild = (path: string) =>
  * the build without `index.html`, `link` adds a symbolic link under `_app/`, and `root-link` makes
  * `apps/web/build` a symbolic link to a directory holding `index.html`.
  */
-const PNPM = `#!${process.execPath}
+const PNPM = `#!${process.execPath} --no-env-file
 const fs = require("node:fs");
 const path = require("node:path");
 const env = { ...process.env };
@@ -494,7 +494,7 @@ function run(
   bin: string,
   vars: Record<string, string> = {},
 ) {
-  return spawnSync(process.execPath, [script, ...args], {
+  return spawnSync(process.execPath, ["--no-env-file", script, ...args], {
     cwd,
     env: testEnv({ PATH: `${bin}${delimiter}${PATH}`, HOME: tempDir("site-home-"), ...vars }),
     encoding: "utf8",

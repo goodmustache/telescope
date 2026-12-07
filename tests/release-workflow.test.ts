@@ -135,7 +135,7 @@ describe("publish order [RELEASE-004]", () => {
   it("[RELEASE-003] the notes come from plan-semver in their own artifact", () => {
     const plan = uses(jobs["plan-semver"]!, "actions/upload-artifact");
     expect(plan.map((s) => s.with)).toEqual([expect.objectContaining({ name: "notes", path: "notes.md" })]);
-    const names = uses(jobs["publish-semver"]!, "actions/download-artifact").map((s) => s.with!["name"]);
+    const names = uses(jobs["publish-semver"]!, "actions/download-artifact").map((s) => String(s.with!["name"]));
     expect(names.sort()).toEqual(["notes", "semver"]);
   });
 });

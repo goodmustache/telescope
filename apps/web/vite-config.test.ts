@@ -13,12 +13,14 @@ async function loadConfig(inputs: Inputs): Promise<UserConfig> {
     vi.stubEnv(name, inputs[name]);
   }
   vi.resetModules();
-  return (await import("./vite.config.ts")).default as UserConfig;
+  return (await import("./vite.config.ts")).default;
 }
 
 /** Kit's validated config, from the plugin `sveltekit()` resolves to. */
 async function kitOptions(config: UserConfig) {
-  const resolved: unknown[] = await Promise.all(config.plugins ?? []);
+  const resolved: unknown[] = await Promise.all(
+    (config.plugins ?? []).map((p) => Promise.resolve(p)),
+  );
   const plugins = resolved.flat(Infinity) as Plugin[];
   const setup = plugins.find((p) => p?.name === "vite-plugin-sveltekit-setup");
   return (setup!.api as { options: { csp: { directives: unknown }; paths: { base: string } } })

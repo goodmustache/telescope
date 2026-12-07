@@ -6,8 +6,8 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync
 import { join } from "node:path";
 import { escapeForLog, escapeRegExp, replaceUntilStable } from "../scripts/cli.mjs";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { evaluate, interpolate, loadWorkflow, removeTempDirs, root, runJob, shells, tempDir, type Job, type Need, type State, type Step, type Workflow } from "./helpers/workflow.ts";
-import { committedLock, committedPackageJson, installedSchemaVersion, lockedSchemaCommit } from "./helpers/lock.ts";
+import { HASH_FILES, evaluate, interpolate, loadWorkflow, removeTempDirs, root, runJob, shells, tempDir, type BunCall, type Job, type Need, type State, type Step, type Workflow } from "./helpers/workflow.ts";
+import { committedLock, committedPackageJson, installedSchemaVersion, lockedSchemaObject } from "./helpers/lock.ts";
 import { lex } from "./helpers/source.ts";
 
 const workflow = loadWorkflow("publish.yml");
@@ -20,16 +20,34 @@ const SCHEMA = "goodmustache/sf2e-schema";
 /** The installed schema's version. A default semver build installs the pin, so the pin's tag is this version's. */
 const INSTALLED = installedSchemaVersion(root);
 const PIN = `github:${SCHEMA}#v${INSTALLED}`;
-/** The commit the real lockfile locks, which the pin's tag names. */
-const PINNED = lockedSchemaCommit(committedLock(root));
+/** The short object name the real lockfile records for the schema: a prefix of the object the pin's tag names. */
+const PINNED = lockedSchemaObject(committedLock(root));
+/** The pin's annotated tag object, which starts with the lockfile's short name, and the commit it points at. */
+const TAG = PINNED + "0".repeat(33);
+const PIN_COMMIT = "c".repeat(40);
+/** A lightweight pin tag's commit, which starts with the lockfile's short name. */
+const LIGHT_COMMIT = PINNED + "1".repeat(33);
 const UPSTREAMS = '"$RUNNER_TEMP/upstreams.json"';
-const upstreamRun = (channel: string) => `node scripts/upstream.mjs install --channel ${channel} --out ${UPSTREAMS}`;
+const upstreamRun = (channel: string) => `bun scripts/upstream.mjs install --channel ${channel} --out ${UPSTREAMS}`;
 const UPSTREAM_ENV = {
   GH_TOKEN: "${{ github.token }}",
   SF2E_SCHEMA_REPO: "${{ vars.SF2E_SCHEMA_REPO }}",
   SF2E_SCHEMA_VERSION: "${{ vars.SF2E_SCHEMA_VERSION }}",
 };
-const CHECKS = ["pnpm guard", "pnpm typecheck", "pnpm test"];
+const REPO_GUARD = "bun run guard";
+const CHECKS = ["bun run typecheck", "bun run test"];
+const SETUP_BUN = "oven-sh/setup-bun@v2";
+const CACHE_WITH = { path: "~/.bun/install/cache", key: "bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}" };
+/** The step that puts a `node` on PATH that fails, so nothing a job runs can fall back to Node. */
+const NO_NODE = `stub=\${RUNNER_TEMP:?}/no-node
+mkdir -p "$stub"
+printf '#!/bin/sh\\necho "node is not used here" >&2\\nexit 1\\n' > "$stub/node"
+chmod +x "$stub/node"
+echo "$stub" >> "$GITHUB_PATH"
+`;
+const BUN = /\bbun\b/;
+const allSteps = (wf: Workflow) => Object.values(wf.jobs).flatMap((j) => j.steps);
+const isNoNode = (s: Step) => s.name === "No node";
 const commitObject = (sha: string) => ({ type: "commit", sha });
 
 const needsOf = (job: Job) => (job.needs === undefined ? [] : [job.needs].flat());
@@ -189,6 +207,8 @@ describe("channel independence and permissions [RELEASE-007]", () => {
     const job = jobs[name]!;
     expect(uses(job, "actions/checkout")).toEqual([]);
     expect(JSON.stringify(job)).not.toContain("pnpm");
+    // runs-on: ubuntu-latest holds "bun", so the steps are searched, not the whole job.
+    for (const s of job.steps) expect([s.run ?? "", s.uses ?? ""].join("\n")).not.toMatch(BUN);
     expect(job.steps.filter((s) => s.uses).every((s) => s.uses!.startsWith("actions/download-artifact@"))).toBe(true);
     expect(job.env).toMatchObject({ GH_REPO: "${{ github.repository }}", GH_TOKEN: "${{ github.token }}" });
   });
@@ -224,8 +244,10 @@ describe("channel independence and permissions [RELEASE-007]", () => {
 
   it("[RELEASE-005] deploy assembles the site without installing dependencies", () => {
     const job = jobs["deploy"]!;
-    expect(job.steps.flatMap((s) => s.run ?? [])).toEqual(["node scripts/pages.mjs --out _site"]);
+    expect(job.steps.flatMap((s) => (s.run === undefined ? [] : [s.run]))).toEqual([NO_NODE, "bun scripts/pages.mjs --out _site"]);
     expect(JSON.stringify(job)).not.toContain("pnpm");
+    for (const s of job.steps) expect(s.run ?? "").not.toMatch(/\bbun (install|add)\b/);
+    expect(uses(job, "actions/cache")).toEqual([]);
     expect(job.environment).toEqual({ name: "github-pages", url: "${{ steps.deployment.outputs.page_url }}" });
     expect(job.steps.find((s) => s.id === "deployment")!.uses).toBe("actions/deploy-pages@v5");
     expect(uses(job, "actions/upload-pages-artifact")[0]!.with).toMatchObject({ path: "_site" });
@@ -333,22 +355,28 @@ describe("the publish workflow", () => {
 });
 
 describe("builds", () => {
-  it.each(["delta", "semver"])("[RELEASE-004] build-%s installs the schema, checks, then builds the site within a time limit", (channel) => {
+  it.each(["delta", "semver"])("[RELEASE-004] build-%s runs the tree guard, installs the schema, checks, then builds the site within a time limit", (channel) => {
     const job = jobs[`build-${channel}`]!;
     expect(job["timeout-minutes"]).toBe(15);
     const runs = job.steps.flatMap((s) => (s.run ? [s.run.trim()] : []));
-    expect(runs.slice(0, 4)).toEqual([upstreamRun(channel), ...CHECKS]);
-    expect(runs).toHaveLength(5);
-    expect(runs[4]).toContain(
-      `node scripts/build-site.mjs --channel ${channel} --commit "${channel === "delta" ? "$GITHUB_SHA" : "$commit"}" --upstreams ${UPSTREAMS} --base-path "$BASE_PATH_INPUT" --out _site`,
+    expect(runs.slice(0, 5)).toEqual([NO_NODE.trim(), REPO_GUARD, upstreamRun(channel), ...CHECKS]);
+    expect(runs).toHaveLength(6);
+    expect(runs[5]).toContain(
+      `bun scripts/build-site.mjs --channel ${channel} --commit "${channel === "delta" ? "$GITHUB_SHA" : "$commit"}" --upstreams ${UPSTREAMS} --base-path "$BASE_PATH_INPUT" --out _site`,
     );
+    const at = (f: (s: Step) => boolean) => job.steps.findIndex(f);
+    const guard = at((s) => s.run === REPO_GUARD);
+    const cache = at((s) => s.uses?.startsWith("actions/cache@") === true);
+    const install = at((s) => s.name === "Install the schema");
+    expect(job.steps[guard]!.name).toBe("Repo guard");
+    expect([cache - 1, cache + 1]).toEqual([guard, install]);
   });
 
-  it.each(["delta", "semver"])("[RELEASE-006] build-%s runs only checkout, pnpm setup and setup-node before the upstream install", (channel) => {
+  it.each(["delta", "semver"])("[RELEASE-006] build-%s runs only checkout, setup-bun, No node, the tree guard and the cache before the upstream install", (channel) => {
     const job = jobs[`build-${channel}`]!;
-    const first = job.steps.findIndex((s) => s.run);
-    expect(job.steps.slice(0, first).map((s) => s.uses)).toEqual(["actions/checkout@v7", "pnpm/action-setup@v6", "actions/setup-node@v7"]);
-    expect(job.steps[first]!.run!.trim()).toBe(upstreamRun(channel));
+    const install = job.steps.findIndex((s) => s.run?.includes("scripts/upstream.mjs"));
+    expect(job.steps.slice(0, install).map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v7", SETUP_BUN, NO_NODE, REPO_GUARD, "actions/cache@v6"]);
+    expect(job.steps[install]!.run!.trim()).toBe(upstreamRun(channel));
   });
 
   it.each(["delta", "semver"])("[RELEASE-007] build-%s reads the Pages base from configure-pages, the step right before the site", (channel) => {
@@ -363,8 +391,8 @@ describe("builds", () => {
 
   /**
    * A repository with the real scripts, the web app's build-setting modules, the schema pin and the root package.json at
-   * version 1.2.3, whose HEAD isn't the run's commit. Its lockfile and pnpm-workspace.yaml are `source`'s at HEAD, because an
-   * install that overrides the schema rewrites both in the working tree before `pnpm test` runs these tests.
+   * version 1.2.3, whose HEAD isn't the run's commit. Its lockfile and root package.json are `source`'s at HEAD, because an
+   * install that overrides the schema rewrites both in the working tree before `bun run test` runs these tests.
    */
   function workRepo(source = root) {
     const dir = tempDir("repo-");
@@ -375,9 +403,8 @@ describe("builds", () => {
     const ruleset = JSON.parse(read("packages/ruleset/package.json"));
     ruleset.dependencies["@goodmustache/sf2e-schema"] = PIN;
     writeFileSync(join(dir, "packages", "ruleset", "package.json"), JSON.stringify(ruleset, null, 2));
-    writeFileSync(join(dir, "pnpm-workspace.yaml"), `${git(source, "show", "HEAD:pnpm-workspace.yaml")}\n`);
-    writeFileSync(join(dir, "pnpm-lock.yaml"), committedLock(source));
-    const pkg = JSON.parse(committedPackageJson(root));
+    writeFileSync(join(dir, "bun.lock"), committedLock(source));
+    const pkg = JSON.parse(committedPackageJson(source));
     writeFileSync(join(dir, "package.json"), JSON.stringify({ ...pkg, version: "1.2.3" }, null, 2));
     git(dir, "init", "-q");
     git(dir, "add", ".");
@@ -398,7 +425,17 @@ describe("builds", () => {
   }
   const SOURCES: [string, () => string][] = [
     ["the repository", () => root],
-    ["a clone whose pnpm-workspace.yaml has overrides:", () => clone((dir) => writeFileSync(join(dir, "pnpm-workspace.yaml"), `${readFileSync(join(dir, "pnpm-workspace.yaml"), "utf8")}overrides:\n  "@goodmustache/sf2e-schema": github:fork/schema#${"1".repeat(40)}\n`))],
+    [
+      "a clone whose package.json has overrides and whose bun.lock follows them",
+      () =>
+        clone((dir) => {
+          const pkg = join(dir, "package.json");
+          const overrides = { "@goodmustache/sf2e-schema": `github:fork/schema#${"1".repeat(40)}` };
+          writeFileSync(pkg, JSON.stringify({ ...JSON.parse(readFileSync(pkg, "utf8")), overrides }, null, 2));
+          const lock = join(dir, "bun.lock");
+          writeFileSync(lock, readFileSync(lock, "utf8").replace(/("@goodmustache\/sf2e-schema@github:)[^#"]+#[0-9a-f]+/, "$1fork/schema#1111111"));
+        }),
+    ],
     [
       "a clone whose packages/ruleset/package.json pins v9.9.9",
       () =>
@@ -409,62 +446,73 @@ describe("builds", () => {
     ],
   ];
 
-  it("[RELEASE-008] the work repository holds the scripts, the build-setting modules, the pin, HEAD's workspace and lockfile, and the root package at 1.2.3", () => {
+  it("[RELEASE-008] the work repository holds the scripts, the build-setting modules, the pin, HEAD's lockfile, and HEAD's root package at 1.2.3", () => {
     const { work } = workRepo();
     const scripts = readdirSync(join(root, "scripts")).map((f) => `scripts/${f}`);
-    const files = [...scripts, ...APP_FILES.map((f) => `apps/web/${f}`), "package.json", "packages/ruleset/package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
+    const files = [...scripts, ...APP_FILES.map((f) => `apps/web/${f}`), "bun.lock", "package.json", "packages/ruleset/package.json"];
     expect(git(work, "ls-files").split("\n")).toEqual(files.sort());
-    expect(readdirSync(work).sort()).toEqual([".git", "apps", "package.json", "packages", "pnpm-lock.yaml", "pnpm-workspace.yaml", "scripts"]);
+    expect(readdirSync(work).sort()).toEqual([".git", "apps", "bun.lock", "package.json", "packages", "scripts"]);
     expect(readdirSync(join(work, "apps", "web")).sort()).toEqual(APP_FILES);
     const pkg = JSON.parse(readFileSync(join(work, "package.json"), "utf8"));
-    expect([pkg.version, pkg.type]).toEqual(["1.2.3", "module"]);
+    expect(pkg).toEqual({ ...JSON.parse(committedPackageJson(root)), version: "1.2.3" });
+    expect(pkg.type).toBe("module");
     expect(JSON.parse(readFileSync(join(work, "packages", "ruleset", "package.json"), "utf8")).dependencies["@goodmustache/sf2e-schema"]).toBe(PIN);
-    expect(readFileSync(join(work, "pnpm-lock.yaml"), "utf8")).toBe(committedLock(root));
-    expect(readFileSync(join(work, "pnpm-workspace.yaml"), "utf8")).toBe(`${git(root, "show", "HEAD:pnpm-workspace.yaml")}\n`);
+    expect(readFileSync(join(work, "bun.lock"), "utf8")).toBe(committedLock(root));
   });
 
   const SCHEMA_DELTA = "e".repeat(40);
-  /** A schema repository with the pin's tag and a complete delta build of SCHEMA_DELTA. */
-  const schemaRepo = (): Partial<State> => {
+  /**
+   * A schema repository with the pin's tag and a complete delta build of SCHEMA_DELTA. The pin's tag is annotated (the
+   * tag object TAG, pointing at PIN_COMMIT) or lightweight (LIGHT_COMMIT); the lockfile's short name begins either object.
+   */
+  const schemaRepo = (pinTag: "annotated" | "lightweight" = "annotated"): Partial<State> => {
     const info = JSON.stringify({ channel: "delta", version: INSTALLED, commit: SCHEMA_DELTA, upstreams: {} });
     const names = [`site-${SCHEMA_DELTA}-3-1.tar.gz`, `version-${SCHEMA_DELTA}-3-1.json`, `sf2e-schema-${SCHEMA_DELTA}-3-1.tar.gz`];
     return {
-      refs: { [`tags/v${INSTALLED}`]: commitObject(PINNED), "tags/delta": commitObject(SCHEMA_DELTA) },
+      refs: { [`tags/v${INSTALLED}`]: pinTag === "annotated" ? { type: "tag", sha: TAG } : commitObject(LIGHT_COMMIT), "tags/delta": commitObject(SCHEMA_DELTA) },
+      tags: pinTag === "annotated" ? { [TAG]: commitObject(PIN_COMMIT) } : {},
       releases: [{ id: 70, tag_name: "delta", draft: false, prerelease: true, assets: names.map((name, i) => ({ id: 71 + i, name, state: "uploaded", text: info })) }],
     };
   };
   const buildNeeds = (channel: string): Record<string, Need> =>
     channel === "delta" ? { "plan-delta": { outputs: { build: "true" } } } : { "plan-semver": { outputs: { release: "true", rebuild: "false", tag: "v1.2.3" } } };
   const list = (file: string) => spawnSync("tar", ["-tzf", file], { encoding: "utf8", env: testEnv() }).stdout.split("\n").filter((l) => l && !l.endsWith("/")).sort();
-  const BUILD = "--filter @telescope/web build";
+  const BUILD = "--no-env-file --config=<f> --bun --filter @telescope/web build";
+  /** Each call of the stub bun: its arguments, joined by spaces. */
+  const calls = (bun: BunCall[]) => bun.map((c) => c.argv.join(" "));
 
   describe.each(SOURCES)("from %s", (_source, source) => {
-    it.each([
-      ["delta", "the default schema", {}, SCHEMA],
-      ["semver", "the default schema", {}, SCHEMA],
-      ["delta", "an overridden schema", { SF2E_SCHEMA_REPO: "fork/schema", SF2E_SCHEMA_VERSION: "v9.9.9" }, "fork/schema"],
-      ["semver", "an overridden schema", { SF2E_SCHEMA_REPO: "fork/schema", SF2E_SCHEMA_VERSION: `v${INSTALLED}` }, "fork/schema"],
-    ])("[RELEASE-005] [RELEASE-006] build-%s with %s produces the assets", async (channel, _name, vars, repo) => {
+    it.each<[string, string, Record<string, string>, string, "annotated" | "lightweight"]>([
+      ["delta", "the default schema", {}, SCHEMA, "annotated"],
+      ["semver", "the default schema", {}, SCHEMA, "annotated"],
+      ["semver", "the default schema and a lightweight pin tag", {}, SCHEMA, "lightweight"],
+      ["delta", "an overridden schema", { SF2E_SCHEMA_REPO: "fork/schema", SF2E_SCHEMA_VERSION: "v9.9.9" }, "fork/schema", "annotated"],
+      ["semver", "an overridden schema", { SF2E_SCHEMA_REPO: "fork/schema", SF2E_SCHEMA_VERSION: `v${INSTALLED}` }, "fork/schema", "annotated"],
+    ])("[RELEASE-005] [RELEASE-006] build-%s with %s produces the assets", async (channel, _name, vars, repo, pinTag) => {
       const { work, sha, runSha } = workRepo(source());
       const needs = buildNeeds(channel);
-      const r = await runJob({ job: `build-${channel}`, shell: shells[0]!, work, sha: runSha, runId: "41", attempt: "2", needs, vars, pagesBase: "/telescope", state: { repos: { [repo]: schemaRepo() } } });
+      const r = await runJob({ job: `build-${channel}`, shell: shells[0]!, work, sha: runSha, runId: "41", attempt: "2", needs, vars, pagesBase: "/telescope", state: { repos: { [repo]: schemaRepo(pinTag) } } });
       expect(r.failed, r.output).toBeUndefined();
       expect(r.ok).toBe(true);
-      expect(r.pnpm.map((c) => c.argv.join(" "))).toEqual([
-        channel === "semver" && repo === SCHEMA ? "install --frozen-lockfile" : "install --no-frozen-lockfile",
-        ...CHECKS.map((c) => c.replace("pnpm ", "")),
-        BUILD,
-      ]);
-      expect(r.pnpm.every((c) => !c.ghToken)).toBe(true);
+      const frozen = channel === "semver" && repo === SCHEMA ? " --frozen-lockfile" : "";
+      expect(calls(r.bun)).toEqual(["run guard", `--no-env-file --config=<f> install --linker isolated${frozen}`, ...CHECKS.map((c) => c.replace("bun ", "")), BUILD]);
+      // The install's and the build's config is one empty file outside the work tree.
+      for (const c of [r.bun[1]!, r.bun[4]!]) {
+        expect(c.configFile).not.toBe(null);
+        expect(c.configFile!.startsWith(work)).toBe(false);
+        expect(c.configSize).toBe(0);
+      }
+      expect(r.bun.every((c) => !c.ghToken)).toBe(true);
       // The installed schema's version reaches the checks through GITHUB_ENV.
-      const test = r.pnpm.filter((c) => c.argv.join(" ") === "test");
+      const test = r.bun.filter((c) => c.argv.join(" ") === "run test");
       expect(test.map((c) => c.expected)).toEqual([INSTALLED]);
 
       const uploaded = uses(jobs[`build-${channel}`]!, "actions/upload-artifact")[0]!.with!;
       expect(uploaded).toMatchObject({ name: channel, path: "_out", "if-no-files-found": "error" });
       expect(r.uploads).toEqual({ [channel]: ["site.tar.gz", "version.json"] });
       const out = join(work, "_out");
-      const upstream = { repo, ref: channel === "delta" ? "delta" : `v${INSTALLED}`, commit: channel === "delta" ? SCHEMA_DELTA : PINNED };
+      const pinned = pinTag === "annotated" ? PIN_COMMIT : LIGHT_COMMIT;
+      const upstream = { repo, ref: channel === "delta" ? "delta" : `v${INSTALLED}`, commit: channel === "delta" ? SCHEMA_DELTA : pinned };
       expect(JSON.parse(readFileSync(join(out, "version.json"), "utf8"))).toEqual({ channel, version: "1.2.3", commit: channel === "delta" ? runSha : sha, upstreams: { "sf2e-schema": upstream } });
       expect(list(join(out, "site.tar.gz"))).toEqual(["./index.html", "./version.json"]);
     });
@@ -479,26 +527,26 @@ describe("builds", () => {
     const { work, runSha } = workRepo();
     const r = await runJob({ job: `build-${channel}`, shell: shells[0]!, work, sha: runSha, needs: buildNeeds(channel), pagesBase, state: { repos: { [SCHEMA]: schemaRepo() } } });
     expect(r.failed, r.output).toBeUndefined();
-    expect(r.pnpm.filter((c) => c.argv.join(" ") === BUILD).map((c) => c.basePath)).toEqual([base]);
+    expect(r.bun.filter((c) => c.argv.join(" ") === BUILD).map((c) => c.basePath)).toEqual([base]);
   });
 
-  it.each(["delta", "semver"])("[RELEASE-006] build-%s stops before pnpm when the schema can't be resolved", async (channel) => {
+  it.each(["delta", "semver"])("[RELEASE-006] build-%s stops before bun install when the schema can't be resolved", async (channel) => {
     const { work, runSha } = workRepo();
     const needs = buildNeeds(channel);
     const r = await runJob({ job: `build-${channel}`, shell: shells[0]!, work, sha: runSha, needs, pagesBase: "", state: { repos: { "fork/schema": schemaRepo() } } });
     expect(r.ok).toBe(false);
     expect(r.failed).toBe("Install the schema");
     expect(r.output).toContain(SCHEMA);
-    expect(r.pnpm).toEqual([]);
+    expect(calls(r.bun)).toEqual(["run guard"]);
     expect(r.uploads).toEqual({});
   });
 
   // These pin the harness's knobs, not a requirement.
-  it("fails at the schema install when the stub pnpm links only the root's node_modules", async () => {
+  it("fails at the schema install when the stub bun links only the root's node_modules", async () => {
     const { work, runSha } = workRepo();
-    const r = await runJob({ job: "build-semver", shell: shells[0]!, work, sha: runSha, needs: buildNeeds("semver"), pagesBase: "", pnpmLinks: "root", state: { repos: { [SCHEMA]: schemaRepo() } } });
+    const r = await runJob({ job: "build-semver", shell: shells[0]!, work, sha: runSha, needs: buildNeeds("semver"), pagesBase: "", bunLinks: "root", state: { repos: { [SCHEMA]: schemaRepo() } } });
     expect(r.failed).toBe("Install the schema");
-    expect(r.pnpm.map((c) => c.argv.join(" "))).toEqual(["install --frozen-lockfile"]);
+    expect(calls(r.bun)).toEqual(["run guard", "--no-env-file --config=<f> install --linker isolated --frozen-lockfile"]);
   });
 
   it("rejects a run of a job with configure-pages that names no Pages base", async () => {
@@ -723,8 +771,8 @@ describe("pinned actions and replaced workflows", () => {
   it.each(WORKFLOWS)("[RELEASE-007] %s uses the agreed action versions", (_file, wf) => {
     const allowed = new Set([
       "actions/checkout@v7",
-      "actions/setup-node@v7",
-      "pnpm/action-setup@v6",
+      SETUP_BUN,
+      "actions/cache@v6",
       "actions/upload-artifact@v7",
       "actions/download-artifact@v8",
       "actions/configure-pages@v6",
@@ -733,7 +781,62 @@ describe("pinned actions and replaced workflows", () => {
     ]);
     const steps = Object.values(wf.jobs).flatMap((j) => j.steps);
     for (const s of steps) if (s.uses) expect(allowed).toContain(s.uses);
-    for (const s of steps.filter((x) => x.uses?.startsWith("actions/setup-node@"))) expect(s.with).toMatchObject({ "node-version": 26 });
+  });
+
+  it.each(WORKFLOWS)("[RELEASE-007] %s: no job uses setup-node or pnpm/action-setup, or runs node or pnpm", (_file, wf) => {
+    for (const s of allSteps(wf)) {
+      expect(s.uses ?? "").not.toMatch(/^(actions\/setup-node|pnpm\/action-setup)@/);
+      if (!isNoNode(s)) expect(s.run ?? "").not.toMatch(/\b(pnpm|node)\b/);
+    }
+  });
+
+  it.each(WORKFLOWS)("[RELEASE-007] %s: every job that runs Bun sets up the pinned Bun once, then the No node step", (_file, wf) => {
+    const pin = (JSON.parse(committedPackageJson(root)) as { packageManager: string }).packageManager.slice("bun@".length);
+    expect(pin).toBe("1.4.5");
+    const bunJobs = Object.entries(wf.jobs).filter(([, j]) => j.steps.some((s) => BUN.test(s.run ?? "")));
+    expect(bunJobs.length).toBeGreaterThan(0);
+    for (const [name, job] of bunJobs) {
+      const i = job.steps.findIndex((s) => s.uses?.startsWith("actions/checkout@"));
+      expect(i, name).toBe(0);
+      expect(job.steps[i + 1]!.uses, name).toBe(SETUP_BUN);
+      expect(job.steps[i + 1]!.with, name).toEqual({ "bun-version": pin });
+      expect(job.steps[i + 2]!.name, name).toBe("No node");
+      expect(job.steps[i + 2]!.run, name).toBe(NO_NODE);
+      expect(job.steps.filter((s) => s.uses?.startsWith("oven-sh/setup-bun@")), name).toEqual([job.steps[i + 1]]);
+    }
+  });
+
+  it("[RELEASE-007] runJob puts the directories steps add to GITHUB_PATH first on PATH", async () => {
+    const noNode = jobs["plan-delta"]!.steps.find(isNoNode)!;
+    const r = await runJob({ job: "plan-delta", shell: shells[0]!, steps: [noNode, { name: "Run node", run: "node -v" }] });
+    expect(r.ok).toBe(false);
+    expect(r.failed).toBe("Run node");
+    expect(r.output).toBe("node is not used here\n");
+  });
+
+  it("[RELEASE-007] the stub bun rejects --tsconfig-override on install, as Bun does", async () => {
+    const r = await runJob({
+      job: "plan-delta",
+      shell: shells[0]!,
+      steps: [{ name: "Install", run: "bun --no-env-file --config=/dev/null --tsconfig-override=/dev/null install" }],
+    });
+    expect(r.ok).toBe(false);
+    expect(r.failed).toBe("Install");
+    expect(r.output).toBe("error: bun install has no --tsconfig-override flag.\n");
+  });
+
+  it.each(WORKFLOWS)("[RELEASE-007] %s: every cache step restores Bun's install cache, keyed on bun.lock", (_file, wf) => {
+    const caches = allSteps(wf).filter((s) => s.uses?.startsWith("actions/cache@"));
+    expect(caches.length).toBeGreaterThan(0);
+    for (const s of caches) {
+      expect(s.uses).toBe("actions/cache@v6");
+      expect(s.with).toEqual(CACHE_WITH);
+    }
+  });
+
+  it("[RELEASE-007] the harness evaluates the cache key", () => {
+    expect(interpolate(CACHE_WITH.key, {})).toBe(`bun-Linux-${HASH_FILES}`);
+    expect(interpolate(CACHE_WITH.key, { runner: { os: "macOS" } })).toBe(`bun-macOS-${HASH_FILES}`);
   });
 
   it("[RELEASE-007] publish.yml is the only publishing workflow", () => {
@@ -761,24 +864,31 @@ describe("CI [RELEASE-001]", () => {
     expect(checkout[0]!.with).toEqual({ "fetch-depth": 0, "persist-credentials": false });
   });
 
-  it("[RELEASE-006] checks every commit, installs the default semver schema, then runs every check", () => {
-    expect(job.steps.flatMap((s) => (s.run ? [s.run.trim()] : []))).toEqual([
-      expect.stringContaining('node "$guard" --commits'),
-      upstreamRun("semver"),
-      "pnpm guard",
-      "pnpm spec:check",
-      "pnpm release:check",
-      "pnpm lint",
-      "pnpm typecheck",
-      "pnpm test",
-      "pnpm build",
-      "pnpm --filter @telescope/web exec playwright install --with-deps chromium",
-      "pnpm test:e2e",
+  it("[RELEASE-006] checks every commit and the tree, installs the default semver schema, then runs every check", () => {
+    expect(job.steps.map((s) => [s.name ?? null, s.uses ?? s.run!.trim()])).toEqual([
+      [null, "actions/checkout@v7"],
+      [null, SETUP_BUN],
+      ["No node", NO_NODE.trim()],
+      ["Every commit adds no forbidden file", expect.stringContaining('"$guard" --commits')],
+      ["Repository guard (no PDFs, legal notices present)", REPO_GUARD],
+      [null, "actions/cache@v6"],
+      ["Install the schema", upstreamRun("semver")],
+      ["Spec traceability", "bun run spec:check"],
+      ["Release version and changelog", "bun run release:check"],
+      ["Lint", "bun run lint"],
+      [null, "bun run typecheck"],
+      [null, "bun run test"],
+      ["Build", "bun run build"],
+      ["Install Playwright Chromium", "bunx --bun playwright install --with-deps chromium"],
+      ["End-to-end tests", "bun run test:e2e"],
+      ["Upload Playwright report", "actions/upload-artifact@v7"],
     ]);
+    expect(uses(job, "actions/cache")[0]!.with).toEqual(CACHE_WITH);
+    expect(job.steps.find((s) => s.name === "Install Playwright Chromium")!["working-directory"]).toBe("apps/web");
   });
 
   it("[RELEASE-001] the check job runs release:check, which nothing can skip or ignore", () => {
-    const steps = job.steps.filter((s) => s.run === "pnpm release:check");
+    const steps = job.steps.filter((s) => s.run === "bun run release:check");
     expect(steps).toHaveLength(1);
     for (const x of [job, ...steps]) {
       expect(x.if).toBeUndefined();
@@ -806,16 +916,24 @@ describe("upstream steps [RELEASE-006]", () => {
     expect(installing.sort()).toEqual(UPSTREAM_JOBS.map(([file, name]) => `${file} ${name}`).sort());
   });
 
-  it.each(UPSTREAM_JOBS)("[RELEASE-006] %s %s installs the %s schema before anything else runs, and nothing can skip or ignore it", (file, name, channel) => {
+  it.each(UPSTREAM_JOBS)("[RELEASE-006] %s %s installs the %s schema after the guards and the cache, and nothing can skip or ignore it", (file, name, channel) => {
     const job = workflowOf(file).jobs[name]!;
     const steps = job.steps.filter((s) => s.run?.includes("scripts/upstream.mjs"));
     expect(steps).toHaveLength(1);
     const step = steps[0]!;
-    // CI's check job first checks every commit, before any of their code runs (REPO-001).
-    const runs = job.steps.filter((s) => s.run);
-    const guarded = file === "ci.yml" && name === "check";
-    expect(runs.slice(0, guarded ? 1 : 0).map((s) => s.name)).toEqual(guarded ? [GUARD_STEP] : []);
-    expect(runs[guarded ? 1 : 0]).toBe(step);
+    // CI's check job first checks every commit, before any of their code runs (REPO-001); every job but e2e-delta
+    // then runs the tree guard.
+    const perCommit = file === "ci.yml" && name === "check";
+    const treeGuard = name !== "e2e-delta";
+    const before = job.steps.slice(0, job.steps.indexOf(step)).map((s) => s.uses ?? s.name);
+    expect(before).toEqual([
+      "actions/checkout@v7",
+      SETUP_BUN,
+      "No node",
+      ...(perCommit ? [GUARD_STEP] : []),
+      ...(treeGuard ? [perCommit ? "Repository guard (no PDFs, legal notices present)" : "Repo guard"] : []),
+      "actions/cache@v6",
+    ]);
     expect(step.name).toBe("Install the schema");
     expect(step.run!.trim()).toBe(upstreamRun(channel));
     expect(step.env).toEqual(UPSTREAM_ENV);

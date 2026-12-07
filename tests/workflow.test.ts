@@ -10,6 +10,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -56,6 +57,11 @@ describe("workflow hygiene [REPO-004]", () => {
   describe.each(WORKFLOWS)("%s", (file) => {
     const workflow = loadWorkflow(file);
     const jobs = Object.entries(workflow.jobs);
+
+    it("[RELEASE-007] turns off Bun's crash reports for every job with DO_NOT_TRACK at workflow level", () => {
+      expect(workflow.env?.["DO_NOT_TRACK"]).toBe("1");
+      for (const [name, job] of jobs) expect(job.env?.["DO_NOT_TRACK"], name).toBeUndefined();
+    });
 
     it("[REPO-004] gives every job a timeout", () => {
       expect(jobs.length).toBeGreaterThan(0);
@@ -122,15 +128,18 @@ describe("CI [REPO-001]", () => {
   });
 
   it("[REPO-001] checks every commit before any step runs the commits' own code", () => {
-    // Kills moving the check after pnpm install or pnpm guard, which a commit's package.json can bend.
+    // Kills moving the check after the schema install or bun run guard, which a commit's package.json can bend.
     const i = job.steps.findIndex((s) => s.name === "Every commit adds no forbidden file");
     expect(i).toBeGreaterThanOrEqual(0);
     const before = job.steps.slice(0, i);
-    expect(before.map((s) => s.uses?.split("@")[0])).toEqual([
+    expect(before.map((s) => s.uses?.split("@")[0] ?? s.name)).toEqual([
       "actions/checkout",
-      "actions/setup-node",
+      "oven-sh/setup-bun",
+      "No node",
     ]);
-    expect(before.every((s) => s.run === undefined)).toBe(true);
+    // No node writes a stub into $RUNNER_TEMP and names it in $GITHUB_PATH: it runs none of the tree's code.
+    expect(before.filter((s) => s.run !== undefined)).toEqual([before[2]]);
+    expect(before[2]!.run).not.toMatch(/\b(bun|bunx|git|scripts)\b/);
     expect(before[1]!.with?.["cache"]).toBeUndefined();
   });
 
@@ -651,7 +660,7 @@ describe.each(shells)("CI checks every commit the event brings [REPO-001] under 
     head?: string;
   }
   /** Runs the step in `dir` as GitHub would for `event`, with its env interpolated from the event. */
-  function runStep(dir: string, e: Event) {
+  function runStep(dir: string, e: Event, extraEnv: Record<string, string> = {}) {
     const context = {
       github: {
         event_name: e.event_name,
@@ -664,7 +673,7 @@ describe.each(shells)("CI checks every commit the event brings [REPO-001] under 
     );
     return spawnSync(shell, ["--noprofile", "--norc", "-eo", "pipefail", "-c", step.run!], {
       cwd: dir,
-      env: testEnv({ ...env, RUNNER_TEMP: tempDir("runner-temp-") }),
+      env: testEnv({ ...env, RUNNER_TEMP: tempDir("runner-temp-"), ...extraEnv }),
       encoding: "utf8",
     });
   }
@@ -692,6 +701,74 @@ describe.each(shells)("CI checks every commit the event brings [REPO-001] under 
     expect(step["continue-on-error"]).toBeUndefined();
     expect(step.run).not.toContain("${{");
   });
+
+  it("[REPO-001] runs every bun without BUN_OPTIONS, BUN_INSPECT*, or the checkout's .env, bunfig.toml or tsconfig", () => {
+    // Pins the zero-base run too, which the event tests below reach only through a push that creates the branch.
+    const code = step.run!.split("\n").filter((l) => !l.trim().startsWith("#"));
+    expect(code).toContain("cfg=${RUNNER_TEMP:?}/bunfig.toml");
+    expect(code).toContain(': > "$cfg"');
+    expect(code).toContain("guard=./scripts/repo-guard.mjs");
+    const runs = code.join("\n").match(/^.*\bbun\b.*$/gm) ?? [];
+    expect(runs).toHaveLength(3);
+    const PREFIX =
+      'env -u BUN_OPTIONS -u BUN_INSPECT -u BUN_INSPECT_PRELOAD -u BUN_INSPECT_CONNECT_TO bun --no-env-file --config="$cfg" --tsconfig-override="$cfg" ';
+    expect(runs.map((l) => l.trim().replace(/^.*?probe=\$\(/, ""))).toEqual([
+      `${PREFIX}"$copy/scripts/repo-guard.mjs" --commits 2>&1 >/dev/null) \\`,
+      `${PREFIX}"$guard" --commits "$head"`,
+      `${PREFIX}"$guard" --commits "$base..$head"`,
+    ]);
+  });
+
+  it("[REPO-001] the per-commit fallback fails when scripts/repo-guard.mjs is missing, even with a package script of that name", () => {
+    // Bun runs a bare entry name that isn't a file as the package.json script of that name; ./ makes it a path.
+    const { dir, c0 } = history();
+    rmSync(join(dir, "scripts", "repo-guard.mjs"));
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ scripts: { "scripts/repo-guard.mjs": "echo FAKE-PASS" } }),
+    );
+    const r = runStep(dir, { event_name: "push", before: ZERO, sha: c0 });
+    expect(r.status).not.toBe(0);
+    expect(r.stdout + r.stderr).toContain("Module not found");
+    expect(r.stdout + r.stderr).not.toContain("FAKE-PASS");
+  });
+
+  it.each(TSCONFIGS)(
+    "[REPO-001] a planted bunfig.toml, .env, apps/web/.env, BUN_OPTIONS, BUN_INSPECT_PRELOAD and %s paths mapping change nothing",
+    (tsconfig) => {
+      // Kills dropping --config, --tsconfig-override, --no-env-file or an env -u: the plant would run p.js.
+      const preload = inspectPreload(tempDir("preload-"));
+      const options = { BUN_OPTIONS: PLANTED_OPTIONS, ...preload.env };
+      // The workspace .env too, with a GIT_DIR that would break every git call the guard makes if Bun loaded it.
+      const plant = (d: string) => {
+        plantBunConfig(d, tsconfig);
+        mkdirSync(join(d, "apps", "web"), { recursive: true });
+        writeFileSync(join(d, "apps", "web", ".env"), "PLANTED=yes\nGIT_DIR=/nonexistent\n");
+      };
+      const { dir, c2 } = history();
+      plant(dir);
+      const withPdf = commit(dir, { "y.pdf": "y" });
+      expect(
+        runStep(dir, { event_name: "pull_request", base: c2, head: withPdf }, options),
+      ).toMatchObject({
+        status: 1,
+        stdout: `ERROR forbidden file in commit ${withPdf}: "y.pdf"\n`,
+        stderr: "",
+      });
+      const clean = history();
+      plant(clean.dir);
+      const head = commit(clean.dir, { "z.txt": "z" });
+      expect(
+        runStep(clean.dir, { event_name: "pull_request", base: clean.c2, head }, options),
+      ).toMatchObject({
+        status: 0,
+        stdout: "repo-guard: ok\n",
+        stderr: "",
+      });
+      for (const d of [dir, clean.dir]) expect(existsSync(join(d, "planted"))).toBe(false);
+      expect(preload.ran()).toEqual([]);
+    },
+  );
 
   it("checks a pull request's commits from its base, not its tree alone", () => {
     // Kills checking only the head commit (c2 has no PDF) and reading the push values for a pull request.
@@ -1164,7 +1241,7 @@ describe("the test harness runs a job's configure-pages step [RELEASE-004]", () 
   });
 });
 
-describe("CI's jobs [REPO-001] [RELEASE-006] [ARCH-002]", () => {
+describe("CI's jobs [REPO-001] [REPO-005] [RELEASE-006] [ARCH-002]", () => {
   const runs = (job: Job) => job.steps.filter((s) => s.run !== undefined);
   const UPSTREAM = {
     name: "Install the schema",
@@ -1173,7 +1250,16 @@ describe("CI's jobs [REPO-001] [RELEASE-006] [ARCH-002]", () => {
       SF2E_SCHEMA_REPO: "${{ vars.SF2E_SCHEMA_REPO }}",
       SF2E_SCHEMA_VERSION: "${{ vars.SF2E_SCHEMA_VERSION }}",
     },
-    run: 'node scripts/upstream.mjs install --channel semver --out "$RUNNER_TEMP/upstreams.json"',
+    run: 'bun scripts/upstream.mjs install --channel semver --out "$RUNNER_TEMP/upstreams.json"',
+  };
+  const NO_NODE = {
+    name: "No node",
+    run: `stub=\${RUNNER_TEMP:?}/no-node
+mkdir -p "$stub"
+printf '#!/bin/sh\\necho "node is not used here" >&2\\nexit 1\\n' > "$stub/node"
+chmod +x "$stub/node"
+echo "$stub" >> "$GITHUB_PATH"
+`,
   };
 
   it("[ARCH-002] has exactly the check and e2e-delta jobs", () => {
@@ -1185,13 +1271,24 @@ describe("CI's jobs [REPO-001] [RELEASE-006] [ARCH-002]", () => {
     expect(ci.jobs[name]!["timeout-minutes"]).toBe(20);
   });
 
-  it("[REPO-001] runs the per-commit guard as check's first run step", () => {
-    // Kills moving the schema install, which runs the commits' own code, before the guard.
-    expect(runs(ci.jobs["check"]!)[0]!.name).toBe("Every commit adds no forbidden file");
+  it("[REPO-001] runs the per-commit guard as check's first run step after No node", () => {
+    // Kills moving the tree guard or the schema install, which run the commits' own code, before the per-commit guard.
+    expect(runs(ci.jobs["check"]!)[0]).toEqual(NO_NODE);
+    expect(runs(ci.jobs["check"]!)[1]!.name).toBe("Every commit adds no forbidden file");
   });
 
-  it("[RELEASE-006] installs the semver schema as check's next run step", () => {
-    expect(runs(ci.jobs["check"]!)[1]).toEqual(UPSTREAM);
+  it("[RELEASE-006] installs the semver schema right after the repository guard", () => {
+    expect(runs(ci.jobs["check"]!)[2]).toEqual({
+      name: "Repository guard (no PDFs, legal notices present)",
+      run: "bun run guard",
+    });
+    expect(runs(ci.jobs["check"]!)[3]).toEqual(UPSTREAM);
+  });
+
+  it("[REPO-005] CI's check job runs lint unconditionally", () => {
+    const lint = ci.jobs["check"]!.steps.filter((s) => s.name === "Lint");
+    expect(lint).toEqual([{ name: "Lint", run: "bun run lint" }]);
+    expect(ci.jobs["check"]!.steps.filter((s) => s.run === "bun run lint")).toEqual(lint);
   });
 
   it("[ARCH-002] builds and runs e2e under the delta base in e2e-delta", () => {
@@ -1204,15 +1301,23 @@ describe("CI's jobs [REPO-001] [RELEASE-006] [ARCH-002]", () => {
         uses: "actions/checkout@v7",
         with: { "fetch-depth": 0, "persist-credentials": false },
       },
-      { uses: "pnpm/action-setup@v6" },
-      { uses: "actions/setup-node@v7", with: { "node-version": 26, cache: "pnpm" } },
+      { uses: "oven-sh/setup-bun@v2", with: { "bun-version": "1.4.5" } },
+      NO_NODE,
+      {
+        uses: "actions/cache@v6",
+        with: {
+          path: "~/.bun/install/cache",
+          key: "bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}",
+        },
+      },
       UPSTREAM,
-      { name: "Build", run: "pnpm build", env: BASE },
+      { name: "Build", run: "bun run build", env: BASE },
       {
         name: "Install Playwright Chromium",
-        run: "pnpm --filter @telescope/web exec playwright install --with-deps chromium",
+        run: "bunx --bun playwright install --with-deps chromium",
+        "working-directory": "apps/web",
       },
-      { name: "End-to-end tests", run: "pnpm test:e2e", env: BASE },
+      { name: "End-to-end tests", run: "bun run test:e2e", env: BASE },
       {
         name: "Upload Playwright report",
         if: "failure()",

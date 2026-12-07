@@ -3,7 +3,6 @@
 // it can't load as one escaped line (RELEASE-009).
 import { spawnSync } from "node:child_process";
 import {
-  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -13,11 +12,18 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, join, sep } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildSite } from "../scripts/build-site.mjs";
 import { escapeForLog } from "../scripts/cli.mjs";
+import {
+  BUN_RUNTIME_VARIABLES,
+  inspectPreload,
+  plantBunConfig,
+  writeBunStub,
+} from "./helpers/bun-stub.ts";
 import { testEnv } from "./helpers/env.ts";
+import { UNRECORDED_ENV } from "./helpers/gh.ts";
 import { root as repoRoot } from "./helpers/repo.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 
@@ -36,7 +42,7 @@ const DELTA_UPSTREAMS = {
 };
 /** The name of a symbolic link the stub build writes under `_app/`. */
 const LINK = "l\n::error::x##[e]y";
-const BUILD = ["--filter", "@telescope/web", "build"];
+const BUILD = ["--no-env-file", "--config=<f>", "--bun", "--filter", "@telescope/web", "build"];
 const PATH = testEnv().PATH;
 
 const baseMessage = (value: string) =>
@@ -52,19 +58,35 @@ const linkInBuild = (path: string) =>
   `apps/web/build must not contain a symbolic link, got ${escapeForLog(path)}`;
 
 /**
- * A stub `pnpm` that logs each call's argv, working directory and env (without the
- * `__CF_USER_TEXT_ENCODING` macOS adds), prints a line on stdout, and then acts as its `mode` file
- * says: `ok` writes `apps/web/build` under its working directory, `fail` exits 3, `no-index` writes
- * the build without `index.html`, `link` adds a symbolic link under `_app/`, and `root-link` makes
- * `apps/web/build` a symbolic link to a directory holding `index.html`.
+ * A stub `bun`, written by `writeBunStub`, that logs each call's argv (with the `--config=` path as
+ * `--config=<f>`), that file's existence and emptiness while it ran, its working directory, its env
+ * (without `UNRECORDED_ENV` and the `STUB_` variables) and the Bun runtime variables its caller set. It
+ * prints a line on stdout and then acts as its `mode` file says: `ok` writes `apps/web/build` under its
+ * working directory, `fail` exits 3, `no-index` writes the build without `index.html`, `link` adds a
+ * symbolic link under `_app/`, and `root-link` makes `apps/web/build` a symbolic link to a directory
+ * holding `index.html`.
  */
-const PNPM = `#!${process.execPath} --no-env-file
-const fs = require("node:fs");
+const BUN = `const fs = require("node:fs");
 const path = require("node:path");
-const env = { ...process.env };
-delete env.__CF_USER_TEXT_ENCODING;
-fs.appendFileSync(path.join(__dirname, "pnpm.log"), JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), env }) + "\\n");
-process.stdout.write("pnpm output\\n");
+const argv = process.argv.slice(2);
+const config = argv.find((a) => a.startsWith("--config="))?.slice("--config=".length);
+const exists = config !== undefined && fs.existsSync(config);
+const saved = ${JSON.stringify(BUN_RUNTIME_VARIABLES.map((v) => `STUB_${v}`))};
+const env = {};
+for (const [k, v] of Object.entries(process.env)) {
+  if (!${JSON.stringify(UNRECORDED_ENV)}.includes(k) && !saved.includes(k)) env[k] = v;
+}
+const runtime = saved.filter((k) => k in process.env).map((k) => k.slice("STUB_".length));
+fs.appendFileSync(path.join(__dirname, "bun.log"), JSON.stringify({
+  argv: argv.map((a) => (a.startsWith("--config=") ? "--config=<f>" : a)),
+  config,
+  exists,
+  empty: exists && fs.readFileSync(config, "utf8") === "",
+  cwd: process.cwd(),
+  env,
+  runtime,
+}) + "\\n");
+process.stdout.write("bun output\\n");
 const mode = fs.readFileSync(path.join(__dirname, "mode"), "utf8");
 if (mode === "fail") process.exit(3);
 const build = path.join("apps", "web", "build");
@@ -81,24 +103,31 @@ fs.writeFileSync(path.join(build, "_app", "app.js"), "app");
 if (mode === "link") fs.symlinkSync("../index.html", path.join(build, "_app", ${JSON.stringify(LINK)}));
 `;
 
-type PnpmCall = { argv: string[]; cwd: string; env: Record<string, string> };
+interface BunCall {
+  argv: string[];
+  config: string | undefined;
+  exists: boolean;
+  empty: boolean;
+  cwd: string;
+  env: Record<string, string>;
+  runtime: string[];
+}
 
-/** A directory holding the stub `pnpm` in `mode`. */
+/** A directory holding the stub `bun` in `mode`. */
 function stub(mode = "ok"): string {
   const bin = tempDir("site-bin-");
-  writeFileSync(join(bin, "pnpm"), PNPM);
-  chmodSync(join(bin, "pnpm"), 0o755);
+  writeBunStub(bin, "bun", BUN);
   writeFileSync(join(bin, "mode"), mode);
   return bin;
 }
 
-function pnpmCalls(bin: string): PnpmCall[] {
-  const log = join(bin, "pnpm.log");
+function bunCalls(bin: string): BunCall[] {
+  const log = join(bin, "bun.log");
   if (!existsSync(log)) return [];
   return readFileSync(log, "utf8")
     .trimEnd()
     .split("\n")
-    .map((line) => JSON.parse(line) as PnpmCall);
+    .map((line) => JSON.parse(line) as BunCall);
 }
 
 /** A repository root with a root `package.json` at `version` and no `apps/`. */
@@ -121,7 +150,7 @@ function tree(dir: string): Record<string, string> {
 const versionJson = (channel: string, upstreams: object) =>
   `${JSON.stringify({ channel, version: "1.2.3", commit: SHA, upstreams }, null, 2)}\n`;
 
-/** Valid options for a semver build of a fresh root into an absent `out`, with the stub `pnpm` in `bin`. */
+/** Valid options for a semver build of a fresh root into an absent `out`, with the stub `bun` in `bin`. */
 function options(bin: string): Options {
   return {
     channel: "semver",
@@ -147,7 +176,7 @@ describe("buildSite [RELEASE-008]", () => {
       const upstreams = channel === "delta" ? DELTA_UPSTREAMS : SEMVER_UPSTREAMS;
       const o = { ...options(bin), channel, pagesBase, upstreams };
       buildSite(o);
-      const calls = pnpmCalls(bin);
+      const calls = bunCalls(bin);
       expect(calls.map((c) => [c.argv, c.cwd, c.env["BASE_PATH"]])).toEqual([
         [BUILD, realpathSync(o.root as string), base],
       ]);
@@ -183,27 +212,39 @@ describe("buildSite [RELEASE-008]", () => {
     expect(Object.keys(tree(o.out)).sort()).toEqual(["_app/app.js", "index.html", "version.json"]);
   });
 
-  it("[RELEASE-008] passes pnpm exactly PATH, HOME, BASE_PATH, PNPM_HOME, SF2E_DATA_URL and GITHUB_REPOSITORY, never another name it is given", () => {
+  it("[RELEASE-008] passes bun exactly PATH, HOME, BASE_PATH, BUN_INSTALL, SF2E_DATA_URL and GITHUB_REPOSITORY, never another name it is given", () => {
     const bin = stub();
     const o = options(bin);
     const env = {
       ...o.env,
-      PNPM_HOME: "/pnpm/home",
+      BUN_INSTALL: "/bun/install",
       SF2E_DATA_URL: "https://example.org/data",
       GITHUB_REPOSITORY: "acme/scope",
       SECRET: "s",
     };
     buildSite({ ...o, env });
-    expect(pnpmCalls(bin).map((c) => c.env)).toEqual([
+    expect(bunCalls(bin).map((c) => c.env)).toEqual([
       {
         PATH: o.env["PATH"],
         HOME: o.env["HOME"],
         BASE_PATH: "/telescope",
-        PNPM_HOME: "/pnpm/home",
+        BUN_INSTALL: "/bun/install",
         SF2E_DATA_URL: "https://example.org/data",
         GITHUB_REPOSITORY: "acme/scope",
       },
     ]);
+  });
+
+  it.each([
+    ["set", { DO_NOT_TRACK: "1" }, "1"],
+    ["unset", {}, undefined],
+  ])("[RELEASE-010] with DO_NOT_TRACK %s, bun gets it only when set", (_name, extra, expected) => {
+    const bin = stub();
+    const o = options(bin);
+    buildSite({ ...o, env: { ...o.env, ...extra } });
+    const env = bunCalls(bin)[0]!.env;
+    expect(env["DO_NOT_TRACK"]).toBe(expected);
+    expect("DO_NOT_TRACK" in env).toBe(expected !== undefined);
   });
 
   /** Rows of a name, a change to valid options (and their root), and the exact message. */
@@ -308,7 +349,7 @@ describe("buildSite [RELEASE-008]", () => {
   ];
 
   it.each(INVALID)(
-    "[RELEASE-008] an invalid %s writes nothing and never runs pnpm",
+    "[RELEASE-008] an invalid %s writes nothing and never runs bun",
     (_name, change, message) => {
       const bin = stub();
       const o = options(bin);
@@ -316,7 +357,7 @@ describe("buildSite [RELEASE-008]", () => {
       expect(() => buildSite(o)).toThrow(new Error(message));
       expect(existsSync(o.out)).toBe(false);
       expect(existsSync(join(o.root as string, "apps"))).toBe(false);
-      expect(pnpmCalls(bin)).toEqual([]);
+      expect(bunCalls(bin)).toEqual([]);
     },
   );
 
@@ -392,7 +433,7 @@ describe("buildSite [RELEASE-008]", () => {
       const o = options(bin);
       change(o);
       expect(() => buildSite(o)).toThrow(new Error(message || notEmpty(o.out)));
-      expect(pnpmCalls(bin)).toEqual([]);
+      expect(bunCalls(bin)).toEqual([]);
     },
   );
 
@@ -405,7 +446,7 @@ describe("buildSite [RELEASE-008]", () => {
       pagesBase: "/a b",
     };
     expect(() => buildSite(o)).toThrow(new Error(baseMessage("/a b")));
-    expect(pnpmCalls(bin)).toEqual([]);
+    expect(bunCalls(bin)).toEqual([]);
   });
 
   it("[RELEASE-008] refuses a non-empty out, a file out and a symlinked out, and leaves each untouched", () => {
@@ -435,7 +476,7 @@ describe("buildSite [RELEASE-008]", () => {
     expect(readFileSync(file, "utf8")).toBe("keep");
     expect(readdirSync(target)).toEqual([]);
     expect(existsSync(join(base, "nowhere"))).toBe(false);
-    expect(pnpmCalls(bin)).toEqual([]);
+    expect(bunCalls(bin)).toEqual([]);
   });
 
   it.each([
@@ -452,7 +493,7 @@ describe("buildSite [RELEASE-008]", () => {
     const out = outOf(o.root as string);
     expect(() => buildSite({ ...o, out })).toThrow(new Error(inBuild(out)));
     expect(existsSync(join(o.root as string, "apps"))).toBe(false);
-    expect(pnpmCalls(bin)).toEqual([]);
+    expect(bunCalls(bin)).toEqual([]);
   });
 
   it("[RELEASE-008] allows an out beside apps/web/build", () => {
@@ -463,7 +504,7 @@ describe("buildSite [RELEASE-008]", () => {
   });
 
   it.each([
-    ["fail", "pnpm --filter @telescope/web build failed"],
+    ["fail", "bun --filter @telescope/web build failed"],
     ["no-index", "apps/web/build has no index.html"],
     ["link", linkInBuild(`_app/${LINK}`)],
     ["root-link", linkInBuild(".")],
@@ -472,7 +513,7 @@ describe("buildSite [RELEASE-008]", () => {
     const o = { ...options(bin), out: tempDir("site-out-") };
     expect(() => buildSite(o)).toThrow(new Error(message));
     expect(readdirSync(o.out)).toEqual([]);
-    expect(pnpmCalls(bin)).toHaveLength(1);
+    expect(bunCalls(bin)).toHaveLength(1);
   });
 });
 
@@ -486,7 +527,11 @@ function parseError(text: string): string {
   throw new Error(`${text} parsed`);
 }
 
-/** Runs `script` in `cwd` with the stub `pnpm` in `bin` first on PATH, plus `vars`. */
+/**
+ * Runs `script` in `cwd` with the stub `bun` in `bin` first on PATH, plus `vars`, in the guarded parent
+ * form: no .env, an empty external config and an empty tsconfig override, so a bunfig.toml, .env or
+ * tsconfig.json planted in `cwd` can't reach the parent Bun that runs the script.
+ */
 function run(
   script: string,
   args: string[],
@@ -494,12 +539,23 @@ function run(
   bin: string,
   vars: Record<string, string> = {},
 ) {
-  return spawnSync(process.execPath, ["--no-env-file", script, ...args], {
-    cwd,
-    env: testEnv({ PATH: `${bin}${delimiter}${PATH}`, HOME: tempDir("site-home-"), ...vars }),
-    encoding: "utf8",
-    timeout: 20000,
-  });
+  const empty = join(tempDir("site-empty-"), "empty.toml");
+  writeFileSync(empty, "");
+  return spawnSync(
+    process.execPath,
+    ["--no-env-file", `--config=${empty}`, `--tsconfig-override=${empty}`, script, ...args],
+    {
+      cwd,
+      env: testEnv({
+        PATH: `${bin}${delimiter}${PATH}`,
+        HOME: tempDir("site-home-"),
+        DO_NOT_TRACK: undefined,
+        ...vars,
+      }),
+      encoding: "utf8",
+      timeout: 20000,
+    },
+  );
 }
 
 function upstreamsFile(value: unknown = DELTA_UPSTREAMS): string {
@@ -524,49 +580,128 @@ describe("build-site.mjs [RELEASE-008]", () => {
     out,
   ];
 
-  it("[RELEASE-008] runs pnpm in the root with exactly PATH, HOME, BASE_PATH and the set build inputs", () => {
+  /**
+   * Runs build-site.mjs in a new root with the stub `bun` and a caller that sets `GH_TOKEN`, a `BUN_OPTIONS`
+   * whose absolute preload appends a line to `marker`, a `BUN_INSPECT_PRELOAD` that records each entry script it
+   * runs ahead of, and `inputs`. The parent Bun reads both, so each records build-site.mjs once.
+   */
+  function build(inputs: Record<string, string>, plant = false) {
     const bin = stub();
     const root = fakeRoot();
     const out = join(tempDir("site-out-"), "site");
+    const temp = tempDir("site-temp-");
+    if (plant) {
+      mkdirSync(join(root, "apps", "web"), { recursive: true });
+      plantBunConfig(root, "tsconfig.json");
+      plantBunConfig(join(root, "apps", "web"), "tsconfig.json");
+    }
+    const marker = join(temp, "marker");
+    const preload = join(temp, "p.js");
+    writeFileSync(
+      preload,
+      `require("node:fs").appendFileSync(${JSON.stringify(marker)}, "ran\\n");\n`,
+    );
+    const inspect = inspectPreload(tempDir("site-inspect-"), false);
     const home = tempDir("site-home-");
-    const vars = {
+    const r = run(SCRIPT, args(out), root, bin, {
       HOME: home,
-      PNPM_HOME: "/pnpm/home",
+      GH_TOKEN: "t",
+      BUN_OPTIONS: `--preload ${preload}`,
+      ...inspect.env,
+      ...inputs,
+    });
+    return {
+      r,
+      root,
+      out,
+      home,
+      bin,
+      bun: bunCalls(bin),
+      marker: existsSync(marker) ? readFileSync(marker, "utf8") : "",
+      ran: inspect.ran(),
+      planted: [root, join(root, "apps", "web")].filter((d) => existsSync(join(d, "planted"))),
+    };
+  }
+
+  /**
+   * The one bun call: `--no-env-file`, an empty external config (no `--tsconfig-override`: the build needs
+   * the tree's tsconfig), `--bun --filter @telescope/web build`, in the root, with exactly `names` in its
+   * env and none of the Bun runtime variables. The BUN_OPTIONS preload and the BUN_INSPECT_PRELOAD script
+   * ran once each, for build-site.mjs's own Bun.
+   */
+  function expectCleanBuild(b: ReturnType<typeof build>, names: string[]) {
+    expect(b.r).toMatchObject({ status: 0, stdout: "", stderr: "bun output\n" });
+    expect(b.bun).toHaveLength(1);
+    const call = b.bun[0]!;
+    const f = call.config ?? "";
+    expect(call.argv).toEqual(BUILD);
+    expect(call.argv.some((a) => a.startsWith("--tsconfig-override"))).toBe(false);
+    expect(f.startsWith(sep)).toBe(true);
+    expect(f.startsWith(b.root + sep)).toBe(false);
+    expect(f.startsWith(realpathSync(b.root) + sep)).toBe(false);
+    expect(f.startsWith(repoRoot + sep)).toBe(false);
+    expect(call.exists).toBe(true);
+    expect(call.empty).toBe(true);
+    expect(existsSync(f)).toBe(false);
+    expect(call.cwd).toBe(realpathSync(b.root));
+    expect(Object.keys(call.env).sort()).toEqual(names);
+    expect(call.runtime).toEqual([]);
+    expect(b.marker).toBe("ran\n");
+    expect(b.ran).toEqual([SCRIPT]);
+    expect(b.planted).toEqual([]);
+  }
+
+  it("[RELEASE-008] builds the app with bun --filter from an empty external config", () => {
+    const b = build({
+      BUN_INSTALL: "/bun/install",
       SF2E_DATA_URL: "https://example.org/data",
       GITHUB_REPOSITORY: "acme/scope",
       SECRET: "s",
-    };
-    const r = run(SCRIPT, args(out), root, bin, vars);
-    expect(r).toMatchObject({ status: 0, stdout: "", stderr: "pnpm output\n" });
-    expect(pnpmCalls(bin)).toEqual([
-      {
-        argv: BUILD,
-        cwd: realpathSync(root),
-        env: {
-          PATH: `${bin}${delimiter}${PATH}`,
-          HOME: home,
-          BASE_PATH: "/telescope/delta",
-          PNPM_HOME: "/pnpm/home",
-          SF2E_DATA_URL: "https://example.org/data",
-          GITHUB_REPOSITORY: "acme/scope",
-        },
-      },
+    });
+    expectCleanBuild(b, [
+      "BASE_PATH",
+      "BUN_INSTALL",
+      "GITHUB_REPOSITORY",
+      "HOME",
+      "PATH",
+      "SF2E_DATA_URL",
     ]);
-    expect(tree(out)).toEqual({
+    expect(b.bun[0]!.env).toMatchObject({
+      HOME: b.home,
+      BASE_PATH: "/telescope/delta",
+      BUN_INSTALL: "/bun/install",
+      SF2E_DATA_URL: "https://example.org/data",
+      GITHUB_REPOSITORY: "acme/scope",
+    });
+    expect(tree(b.out)).toEqual({
       "index.html": "<!doctype html>/telescope/delta",
       "_app/app.js": "app",
       "version.json": versionJson("delta", DELTA_UPSTREAMS),
     });
   });
 
-  it("[RELEASE-008] passes pnpm only PATH, HOME and BASE_PATH when no build input is set", () => {
-    const bin = stub();
-    const out = join(tempDir("site-out-"), "site");
-    const r = run(SCRIPT, args(out), fakeRoot(), bin, { SECRET: "s" });
-    expect(r).toMatchObject({ status: 0, stdout: "", stderr: "pnpm output\n" });
-    expect(pnpmCalls(bin).map((c) => Object.keys(c.env).sort())).toEqual([
-      ["BASE_PATH", "HOME", "PATH"],
+  it("[RELEASE-008] passes bun only PATH, HOME and BASE_PATH when no build input is set", () => {
+    expectCleanBuild(build({ SECRET: "s" }), ["BASE_PATH", "HOME", "PATH"]);
+  });
+
+  it("[RELEASE-008] with bunfig.toml and .env planted at the root and in apps/web, the build still gets only the external config", () => {
+    const b = build(
+      {
+        BUN_INSTALL: "/bun/install",
+        SF2E_DATA_URL: "https://example.org/data",
+        GITHUB_REPOSITORY: "acme/scope",
+      },
+      true,
+    );
+    expectCleanBuild(b, [
+      "BASE_PATH",
+      "BUN_INSTALL",
+      "GITHUB_REPOSITORY",
+      "HOME",
+      "PATH",
+      "SF2E_DATA_URL",
     ]);
+    expect(b.bun[0]!.env["PLANTED"]).toBeUndefined();
   });
 
   it.each([
@@ -609,13 +744,19 @@ describe("build-site.mjs [RELEASE-008]", () => {
     const r = run(SCRIPT, argsOf(out), fakeRoot(), bin);
     expect(r).toMatchObject({ status: 1, stdout: "", stderr: `build-site: ${message}\n` });
     expect(existsSync(out)).toBe(false);
-    expect(pnpmCalls(bin)).toEqual([]);
+    expect(bunCalls(bin)).toEqual([]);
   });
 });
 
 /** The name of a copy's directory: it ends up in a missing module's message. */
 const NAME = `${HOSTILE}\u2028\u2029\u007f`;
-const SCRIPTS = ["build-site.mjs", "cli.mjs", "release.mjs", "upstream-request.mjs"];
+const SCRIPTS = [
+  "bun-child.mjs",
+  "build-site.mjs",
+  "cli.mjs",
+  "release.mjs",
+  "upstream-request.mjs",
+];
 const APP_MODULES = ["apps/web/base-path.ts", "apps/web/csp.ts", "apps/web/repository.ts"];
 
 /** A copy of `files` (paths relative to the repository) in a directory named NAME, with a root package.json. */
@@ -663,14 +804,14 @@ describe("build-site.mjs modules [RELEASE-008] [RELEASE-009]", () => {
     join(dir, "_site"),
   ];
 
-  it("[RELEASE-008] imports apps/web/base-path.ts, csp.ts and repository.ts under plain node", () => {
+  it("[RELEASE-008] imports apps/web/base-path.ts, csp.ts and repository.ts under Bun", () => {
     const dir = copy([...scriptFiles, ...APP_MODULES]);
     const bin = stub();
     const r = run(join(dir, "scripts", "build-site.mjs"), cliArgs(dir), dir, bin, {
       SF2E_DATA_URL: "https://example.org",
       GITHUB_REPOSITORY: "acme/scope",
     });
-    expect(r).toMatchObject({ status: 0, stdout: "", stderr: "pnpm output\n" });
+    expect(r).toMatchObject({ status: 0, stdout: "", stderr: "bun output\n" });
     expect(Object.keys(tree(join(dir, "_site"))).sort()).toEqual([
       "_app/app.js",
       "index.html",
@@ -686,8 +827,9 @@ describe("build-site.mjs modules [RELEASE-008] [RELEASE-009]", () => {
       const message = oneEscapedLine(
         run(join(dir, "scripts", "build-site.mjs"), cliArgs(dir), dir, bin),
       );
-      expect(message).toContain(join(NAME, missing));
-      expect(pnpmCalls(bin)).toEqual([]);
+      expect(message).toContain(`Cannot find module '../${missing}' imported from`);
+      expect(message).toContain(join(NAME, "scripts", "build-site.mjs"));
+      expect(bunCalls(bin)).toEqual([]);
       expect(existsSync(join(dir, "_site"))).toBe(false);
     },
   );

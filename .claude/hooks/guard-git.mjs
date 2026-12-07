@@ -349,7 +349,7 @@ const WRAPPERS = new Map([
   ["nocorrect", {}],
   ["-", {}],
 ]);
-// Variables git and the hooks' sh and node read that can't turn off the hooks; a git command that makes commits or moves
+// Variables git and the hooks' sh and bun read that can't turn off the hooks; a git command that makes commits or moves
 // a branch may set or unset only these.
 const KEEPS_HOOKS = /^(GIT_(AUTHOR|COMMITTER)_(NAME|EMAIL|DATE)|GIT_EDITOR|GIT_SEQUENCE_EDITOR|EDITOR|VISUAL|LANG|LC_[A-Z]+|TZ)$/;
 // Commands that set or unset the variables their words name, for the rest of the shell.
@@ -520,7 +520,7 @@ const MOVES = new Set(["am", "branch", "checkout", "cherry-pick", "commit", "fas
 const CONFIG = `\`git -c\` and \`--config-env\` are not allowed on a git command that makes commits or moves a branch: they can turn off ${HOOKS}.`;
 const KEEPS =
   "GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_AUTHOR_DATE, GIT_COMMITTER_NAME, GIT_COMMITTER_EMAIL, GIT_COMMITTER_DATE, GIT_EDITOR, GIT_SEQUENCE_EDITOR, EDITOR, VISUAL, LANG, LC_* and TZ";
-const ENVIRONMENT = `setting, unsetting or clearing a variable other than ${KEEPS} is not allowed on a git command that makes commits or moves a branch: git and the hooks' sh and node read others that can turn off ${HOOKS}.`;
+const ENVIRONMENT = `setting, unsetting or clearing a variable other than ${KEEPS} is not allowed on a git command that makes commits or moves a branch: git and the hooks' sh and bun read others that can turn off ${HOOKS}.`;
 const HASH_OBJECT = `\`git hash-object -t\` with a type other than blob or tree is not allowed: it can make a commit that skips ${SKIPS}.`;
 const GIT_WRITE = `a redirection into .git/ is not allowed: it can move a branch without ${HOOKS}.`;
 const SAME_INPUT = `a git command that makes commits or moves a branch is not allowed after a command in the same input that writes git config, sets or unsets a variable other than ${KEEPS}, or names .git, .githooks, a git config file or a script the hooks run: ${HOOKS} are checked before the input runs. Run that command on its own first.`;

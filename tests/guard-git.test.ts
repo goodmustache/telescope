@@ -34,6 +34,14 @@ function spawnInput(input: string, { cwd = import.meta.dirname, project, script 
   });
 }
 
+/** The CPU time `run` takes on this thread, in ms: unlike wall time, other processes and test files don't add to it. */
+function cpuTime(run: () => void) {
+  const before = process.threadCpuUsage();
+  run();
+  const { user, system } = process.threadCpuUsage(before);
+  return (user + system) / 1000;
+}
+
 /** What the hook prints for input that isn't JSON with a string command: the parse error quoted, or the plain error. */
 function reported(input: string): string {
   try {
@@ -350,15 +358,29 @@ describe("[REPO-003] guard-git hook: git commit", () => {
     ["200 -c options", "git" + " -c a=b".repeat(200) + " add notes.txt"],
     ["40 -c options and no value", "git" + " -c".repeat(40) + " zzz"],
     ["40 -c options before a forced add", "git" + " -c".repeat(40) + " zzz; git add -f a.pdf"],
-    ["50,000 cd commands", "cd a;".repeat(50_000) + " git add -f a.pdf"],
-  ])("checks %s in under 1 s", async (_name, command) => {
-    // Kills a backtracking scan (a regex with nested repeats over the options took over 60 s for 40) and a path
-    // resolved on every cd (50,000 took 19 s).
+  ])("checks %s in under 1 s of CPU time", async (_name, command) => {
+    // Kills a backtracking scan (a regex with nested repeats over the options took over 60 s for 40).
     const { check } = await load();
     check("git status", import.meta.dirname);
-    const start = performance.now();
-    check(command, import.meta.dirname);
-    expect(performance.now() - start).toBeLessThan(1000);
+    expect(cpuTime(() => check(command, import.meta.dirname))).toBeLessThan(1000);
+  });
+
+  it("checks cd commands in CPU time linear in their number", async () => {
+    // Kills a scan of the whole input on every cd: 8 times the cds then take about 40 times the CPU time, against
+    // about 8 for a linear scan. A ratio doesn't depend on the machine's speed; each size's best of three runs,
+    // interleaved, discards a run slowed by garbage collection.
+    const { check } = await load();
+    check("git status", import.meta.dirname);
+    const cds = (n: number) => "cd a;".repeat(n) + " git add -f a.pdf";
+    const small = cds(5_000);
+    const large = cds(40_000);
+    let smallTime = Infinity;
+    let largeTime = Infinity;
+    for (let run = 0; run < 3; run++) {
+      smallTime = Math.min(smallTime, cpuTime(() => check(small, import.meta.dirname)));
+      largeTime = Math.min(largeTime, cpuTime(() => check(large, import.meta.dirname)));
+    }
+    expect(largeTime / smallTime).toBeLessThan(16);
   });
 });
 

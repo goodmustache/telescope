@@ -7,7 +7,7 @@ Telescope is a free, no-tracking, static single-page app for **Starfinder Second
 | Path | What lives there |
 |---|---|
 | `apps/web` | SvelteKit (Svelte 5 runes) UI **only**: routes, components, styling. Static SPA via `adapter-static`, hash routing, CSP in `apps/web/csp.ts`, SvelteKit config in `apps/web/vite.config.ts` (Kit 3 has no `svelte.config.js`). App-internal imports use `#lib/*`. The app works under the configured base path (empty by default; `/telescope` in e2e and on the published site, which takes it from `actions/configure-pages`). |
-| `packages/ruleset`, `packages/character`, `packages/society` | Pure TypeScript engines (`@telescope/*`). They must **never** import Svelte, SvelteKit, DOM APIs or app code. Enforced by `lib: ["ES2024"]`, ESLint `no-restricted-imports` and `tests/architecture.test.ts` (ARCH-001). The only runtime dependencies allowed are `@bufbuild/protobuf` and `@goodmustache/sf2e-schema`. |
+| `packages/ruleset`, `packages/character`, `packages/society` | Pure TypeScript engines (`@telescope/*`). They must **never** import Svelte, SvelteKit, DOM APIs or app code. Enforced by `lib: ["ES2024"]`, Oxlint `no-restricted-imports` and `tests/architecture.test.ts` (ARCH-001). The only runtime dependencies allowed are `@bufbuild/protobuf` and `@goodmustache/sf2e-schema`. |
 | `tests/` | Repo-level vitest tests (architecture, privacy, legal, and the scripts and workflows). |
 | `scripts/` | The guard, spec-check, setup-claude and the release scripts; `.github/workflows/publish.yml` runs the release scripts. |
 | `apps/web/e2e` | Playwright tests against the production build served by `vite preview` under `BASE_PATH` (`/telescope` when unset). |
@@ -17,21 +17,21 @@ Telescope is a free, no-tracking, static single-page app for **Starfinder Second
 ## Commands
 
 ```sh
-pnpm install            # Node 26+, pnpm 12
-pnpm dev                # SvelteKit dev server
-pnpm guard              # no PDFs/raw tracked, legal notices present
-pnpm spec:check         # spec <-> test traceability
-pnpm lint               # ESLint + Prettier check   (pnpm format to fix)
-pnpm typecheck          # tsc (TS 7) for engines + tests/, svelte-check for apps/web
-pnpm test               # vitest: every package, then repo-level tests/
-pnpm release:check      # root package.json version vs. tags and CHANGELOG.md (CI runs it)
-BASE_PATH=/telescope pnpm build   # BASE_PATH empty or unset serves the app at the root
-pnpm test:e2e           # Playwright (Chromium); builds with BASE_PATH (/telescope when unset) and runs vite preview
+bun install
+bun run dev             # SvelteKit dev server
+bun run guard           # no PDFs/raw tracked, legal notices present
+bun run spec:check      # spec <-> test traceability
+bun run lint            # type-aware Oxlint (.oxlintrc.json), then ESLint for Svelte, then Prettier check   (bun run format to fix)
+bun run typecheck       # tsc (TS 7) for engines + tests/, svelte-check for apps/web
+bun run test            # vitest: every package, then repo-level tests/
+bun run release:check   # root package.json version vs. tags and CHANGELOG.md (CI runs it)
+BASE_PATH=/telescope bun run build   # BASE_PATH empty or unset serves the app at the root
+bun run test:e2e        # Playwright (Chromium); builds with BASE_PATH (/telescope when unset) and runs vite preview
 ```
 
-First time only: `pnpm --filter @telescope/web exec playwright install chromium`.
+First time only: `cd apps/web && bunx --bun playwright install chromium`.
 
-Scripts behind the release workflow: `node scripts/release.mjs plan ...` (versions), `node scripts/delta.mjs plan ...` (when delta rebuilds), `node scripts/upstream.mjs install --channel <delta|semver> --out <file>` (resolves and installs the schema; a delta install, or a semver one other than the pin, needs `GITHUB_ACTIONS=true`), `node scripts/build-site.mjs --channel <delta|semver> --commit <sha> --upstreams <file> --base-path <pages base> --out <dir>` (a channel's site) and `node scripts/pages.mjs --out <dir>` (assembles Pages from release assets; needs `GH_REPO` and `GH_TOKEN`). The site scripts need an absent or empty output directory.
+Scripts behind the release workflow: `bun scripts/release.mjs plan ...` (versions), `bun scripts/delta.mjs plan ...` (when delta rebuilds), `bun scripts/upstream.mjs install --channel <delta|semver> --out <file>` (resolves and installs the schema; a delta install, or a semver one other than the pin, needs `GITHUB_ACTIONS=true`), `bun scripts/build-site.mjs --channel <delta|semver> --commit <sha> --upstreams <file> --base-path <pages base> --out <dir>` (a channel's site) and `bun scripts/pages.mjs --out <dir>` (assembles Pages from release assets; needs `GH_REPO` and `GH_TOKEN`). The site scripts need an absent or empty output directory.
 
 ## Releases
 
@@ -40,7 +40,7 @@ Two channels, both published by `.github/workflows/publish.yml` (`docs/specs/rel
 - **delta**: every push to `main`. Prerelease and moving tag `delta`; Pages `<pages base>/delta/`. Built with the schema's `delta`. `git fetch --tags` refuses to update an existing local `delta` without `--force`.
 - **semver**: a push that changes `version` in the root `package.json`, usually a merged PR. A version below the highest merged release tag fails, unless it is already released, which releases nothing. Lightweight, unsigned tag and release `vX.Y.Z`; Pages root, which redirects to `delta/` until a first semver release with a site exists. Built with the schema pinned in `packages/ruleset/package.json`.
 
-Each channel's site is a separate build for its own base path. A release is cut by merging a PR that sets `version` in the root `package.json` and the `## X.Y.Z` section of `CHANGELOG.md`. Nothing else is manual for a normal release (see `docs/versioning.md` for a refused tag and a force-push); `pnpm release:check` enforces it. `version` stays `0.0.0` until the first release.
+Each channel's site is a separate build for its own base path. A release is cut by merging a PR that sets `version` in the root `package.json` and the `## X.Y.Z` section of `CHANGELOG.md`. Nothing else is manual for a normal release (see `docs/versioning.md` for a refused tag and a force-push); `bun run release:check` enforces it. `version` stays `0.0.0` until the first release.
 
 Forks choose the schema with the variables `SF2E_SCHEMA_REPO` and `SF2E_SCHEMA_VERSION`, and the data origin with `SF2E_DATA_URL`; the footer's issues link follows the fork's own repository. See `README.md`. Don't merge workflow edits while a release is pending: GitHub may refuse to tag a commit whose workflow files differ from `main`'s. Don't tag by hand otherwise.
 
@@ -49,7 +49,7 @@ Forks choose the schema with the variables `SF2E_SCHEMA_REPO` and `SF2E_SCHEMA_V
 TypeScript 7.0 (native compiler) ships no JavaScript compiler API, and its package only provides a `tsc` binary (there is no `tsgo` binary in 7.0.2). SvelteKit 3 (`typescript ^6` peer), svelte-check (`^5 || ^6`) and typescript-eslint (`<6.1`) all need that API, so:
 
 - **Engine packages** depend on `typescript@7.0.2`; their `typecheck` is `tsc -p tsconfig.json` (TS 7).
-- **Root** depends on `typescript@6` (resolved by typescript-eslint) plus `typescript7` (an npm alias of `typescript@7.0.2`). `pnpm typecheck` checks `tests/` with `node node_modules/typescript7/bin/tsc`.
+- **Root** depends on `typescript@6` (resolved by `@typescript-eslint/parser` and `svelte-check`) plus `typescript7` (an npm alias of `typescript@7.0.2`). `bun run typecheck` checks `tests/` with `bun node_modules/typescript7/bin/tsc`.
 - **apps/web** depends on `typescript@6`; it is type-checked by `svelte-check`, which uses TS 6.
 
 Revisit when SvelteKit, svelte-check and typescript-eslint support TS 7's API (typescript-eslint already has an optional `@typescript/native` peer for 7.1+).
@@ -72,7 +72,7 @@ Every feature and every bug fix follows this loop, using the **Superpowers** plu
 2. **Update the living spec first.** Edit `docs/specs/<capability>.md` (conventions are in `docs/specs/README.md`) before writing any code.
 3. **Plan** with `superpowers:writing-plans`. The plan goes in `docs/superpowers/plans/`. The last task of every plan is "update living specs and run spec-gap-audit".
 4. **Implement with TDD** (`superpowers:test-driven-development`, `superpowers:subagent-driven-development`). Tests cite requirement IDs as `[AREA-NNN]`.
-5. **Verify.** Run `node scripts/spec-check.mjs`, the `spec-gap-audit` skill (or the `spec-auditor` agent), and `node scripts/repo-guard.mjs`. CodeQL code scanning runs on every PR; it must report no open alert in the PR's diff. Run `legal-check` when game data, UI text, branding, network calls or dependencies change.
+5. **Verify.** Run `bun scripts/spec-check.mjs`, the `spec-gap-audit` skill (or the `spec-auditor` agent), and `bun scripts/repo-guard.mjs`. CodeQL code scanning runs on every PR; it must report no open alert in the PR's diff. Run `legal-check` when game data, UI text, branding, network calls or dependencies change.
 
 **Bugs.** Classify each bug before fixing it: *spec missing*, *spec wrong* or *code violates spec*. Fix the spec where needed, then add a regression test that cites the ID.
 
@@ -96,5 +96,6 @@ Every feature and every bug fix follows this loop, using the **Superpowers** plu
 - **No force-pushes**, and only push when the user asks you to.
 
 ## Tooling
-- Node 26+, pnpm, `bash` (setup-claude, the guard tests and the workflow tests run it), `jq` (the workflow tests need it), `git`, `gh` and `tar` (the release scripts), and TypeScript 7 (native compiler, invoked as `tsc`).
+- Bun 1.4.5 (the package manager and runtime), `bash` (setup-claude, the guard tests and the workflow tests run it), `jq` (the workflow tests need it), `git`, `gh` and `tar` (the release scripts), TypeScript 7 (native compiler, invoked as `tsc`), and Oxlint 1.96.0 with oxlint-tsgolint 7.0.2009 (type-aware lint; ESLint remains for Svelte files).
+- Set `DO_NOT_TRACK=1` in your shell. `bunfig.toml` has `telemetry = false`, but the guard and install steps run Bun with an empty `--config` that skips it, and CI sets the variable at workflow level.
 - Run `scripts/setup-claude.sh` once per clone. It sets `core.hooksPath` to `.githooks` (the pre-commit and reference-transaction hooks; the Claude Code hook blocks commits and branch moves until it is set) and installs the Claude Code plugins enabled in `.claude/settings.json` (Superpowers and the TypeScript LSP).

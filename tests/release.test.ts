@@ -756,7 +756,7 @@ describe("the environment of release.mjs's git [RELEASE-010]", () => {
     env: string[];
   }
 
-  /** A directory holding a Node `git` wrapper that records each call's argv and env names, then runs the real git. */
+  /** A directory holding a `git` wrapper that records each call's argv and env names, then runs the real git. */
   function gitWrapper(): { bin: string; calls: () => GitCall[] } {
     if (realGit === undefined) throw new Error("no git on PATH");
     const bin = madeDir("telescope-git-wrapper-");

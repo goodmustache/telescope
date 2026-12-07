@@ -15,6 +15,7 @@ const SCRIPT_FUNCTIONS = new Map([
   ["latestTag", 1],
   ["releaseTags", 1],
   ["api", 1],
+  ["tagObject", 2],
   ["tagCommit", 2],
   ["deltaCommit", 1],
   ["buildVersionText", 3],
@@ -405,7 +406,7 @@ describe("environment reads outside tests [RELEASE-010]", () => {
       ["^\\.claude\\/hooks\\/", ["CLAUDE_PROJECT_DIR", "DO_NOT_TRACK", "HOME", "PATH"]],
       ["^scripts\\/repo-guard\\.mjs$", ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "HOME", "PATH"]],
       ["^scripts\\/delta\\.mjs$", ["GH_REPO", "GH_TOKEN", "HOME", "PATH", "SF2E_SCHEMA_REPO"]],
-      ["^scripts\\/upstream\\.mjs$", ["GH_TOKEN", "GITHUB_ACTIONS", "GITHUB_ENV", "HOME", "PATH", "PNPM_HOME", "SF2E_SCHEMA_REPO", "SF2E_SCHEMA_VERSION"]],
+      ["^scripts\\/upstream\\.mjs$", ["BUN_INSTALL", "DO_NOT_TRACK", "GH_TOKEN", "GITHUB_ACTIONS", "GITHUB_ENV", "HOME", "PATH", "SF2E_SCHEMA_REPO", "SF2E_SCHEMA_VERSION"]],
       ["^scripts\\/pages\\.mjs$", ["GH_REPO", "GH_TOKEN", "HOME", "PATH"]],
       ["^scripts\\/build-site\\.mjs$", ["GITHUB_REPOSITORY", "HOME", "PATH", "PNPM_HOME", "SF2E_DATA_URL"]],
       ["^scripts\\/", ["HOME", "PATH"]],
@@ -476,7 +477,7 @@ describe("environment reads outside tests [RELEASE-010]", () => {
     ["apps/web/vite.config.ts", "const origin = process.env.SF2E_DATA_URL;"],
     ["apps/web/e2e/legal.test.ts", "const repository = process.env.GITHUB_REPOSITORY;"],
     ["scripts/delta.mjs", "const token = process.env.GH_TOKEN;"],
-    ["scripts/upstream.mjs", "const store = process.env.PNPM_HOME;"],
+    ["scripts/upstream.mjs", "const store = process.env.BUN_INSTALL;"],
     ["scripts/build-site.mjs", "const origin = process.env.SF2E_DATA_URL;"],
   ])("[RELEASE-010] allows, in %s, %s", (file, source) => {
     expect(envReadViolations(source, file)).toEqual([]);
@@ -484,7 +485,7 @@ describe("environment reads outside tests [RELEASE-010]", () => {
 });
 
 describe("the stub gh's record of env names [RELEASE-010]", () => {
-  it("[RELEASE-010] records each call's env names, sorted and without __CF_USER_TEXT_ENCODING", () => {
+  it("[RELEASE-010] records each call's env names, sorted, without __CF_USER_TEXT_ENCODING and its shim's own, and BUN_OPTIONS by its name", () => {
     const dir = mkdtempSync(join(tmpdir(), "telescope-gh-envs-"));
     try {
       writeGhStub(dir, { repos: {} });
@@ -497,7 +498,13 @@ describe("the stub gh's record of env names [RELEASE-010]", () => {
         encoding: "utf8",
         env: { PATH: process.env["PATH"], HOME: process.env["HOME"], GH_TOKEN: "t", SECRET: "s" },
       });
-      expect([first.status, first.stderr, second.status, second.stderr]).toEqual([
+      const third = spawnSync(join(dir, "gh"), args, {
+        encoding: "utf8",
+        env: { PATH: process.env["PATH"], HOME: process.env["HOME"], GH_TOKEN: "t", BUN_OPTIONS: "--smol" },
+      });
+      expect([first.status, first.stderr, second.status, second.stderr, third.status, third.stderr]).toEqual([
+        1,
+        "gh: Not Found (HTTP 404)\n",
         1,
         "gh: Not Found (HTTP 404)\n",
         1,
@@ -506,6 +513,7 @@ describe("the stub gh's record of env names [RELEASE-010]", () => {
       expect(ghEnvs(dir)).toEqual([
         ["GH_TOKEN", "HOME", "PATH"],
         ["GH_TOKEN", "HOME", "PATH", "SECRET"],
+        ["BUN_OPTIONS", "GH_TOKEN", "HOME", "PATH"],
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -519,6 +527,7 @@ describe("the script functions that take an env [RELEASE-010]", () => {
       ["latestTag", 1],
       ["releaseTags", 1],
       ["api", 1],
+      ["tagObject", 2],
       ["tagCommit", 2],
       ["deltaCommit", 1],
       ["buildVersionText", 3],

@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Tests for the schema upstream's resolution and install in docs/specs/release.md (RELEASE-006).
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { withEmptyBunConfig } from "../scripts/bun-child.mjs";
 import { escapeForLog } from "../scripts/cli.mjs";
 import { testEnv } from "./helpers/env.ts";
-import { assertLocked, workspaceWithOverride } from "../scripts/upstream.mjs";
-import { committedLock, lockedSchemaCommit } from "./helpers/lock.ts";
-import { ghCalls, ghEnvs, writeGhStub, type GhState, type GitObject, type StubAsset, type StubRelease } from "./helpers/gh.ts";
+import { assertLocked, bunInstallArgs, packageJsonWithOverride, parseBunLock } from "../scripts/upstream.mjs";
+import { committedLock, committedPackageJson, lockedSchemaObject } from "./helpers/lock.ts";
+import { BUN_RUNTIME_VARIABLES, inspectPreload, plantBunConfig, writeBunStub } from "./helpers/bun-stub.ts";
+import { ghCalls, ghEnvs, UNRECORDED_ENV, writeGhStub, type GhState, type GitObject, type StubAsset, type StubRelease } from "./helpers/gh.ts";
 import { nestedTag } from "./helpers/workflow.ts";
 
 const repoRoot = join(import.meta.dirname, "..");
@@ -18,8 +20,11 @@ const script = join(repoRoot, "scripts", "upstream.mjs");
 const realLock = committedLock(repoRoot);
 const SCHEMA = "goodmustache/sf2e-schema";
 const RULESET = join("packages", "ruleset");
-/** The commit the real lockfile locks, which the pin's v0.2.0 names. */
-const P = lockedSchemaCommit(realLock);
+/** The pin's v0.2.0: an annotated tag whose object is PIN_OBJECT and whose commit is P. */
+const PIN_OBJECT = "3833801ca904ffbd655d40f3d641c6d198fe2b4f";
+const P = "8e2fed8376b7eb974d25b3626b88eec1e82ef67e";
+/** The short object name the committed bun.lock records for the schema. */
+const LOCKED = lockedSchemaObject(realLock);
 const D = "d".repeat(40);
 const Q = "a".repeat(40);
 const T = "f".repeat(40);
@@ -91,7 +96,7 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
   it("runs gh with the env it is given, not this process's", () => {
     const r = resolveWithEnv({ repos: { [SCHEMA]: { refs: { "tags/v0.2.0": { type: "commit", sha: P } } } } }, { channel: "semver", repo: SCHEMA, tag: "v0.2.0" });
     expect(r.stderr).toBe("");
-    expect(JSON.parse(r.stdout)).toEqual({ upstream: { repo: SCHEMA, ref: "v0.2.0", commit: P }, version: "0.2.0" });
+    expect(JSON.parse(r.stdout)).toEqual({ upstream: { repo: SCHEMA, ref: "v0.2.0", commit: P }, object: P, version: "0.2.0" });
     expect(r.given).toEqual([`repos/${SCHEMA}/git/ref/tags/v0.2.0`]);
     expect(r.own).toEqual([]);
   });
@@ -99,7 +104,7 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
   it("reads the delta tag, release and assets with the env it is given, not this process's", () => {
     const r = resolveWithEnv({ repos: { [SCHEMA]: deltaRepo() } }, { channel: "delta", repo: SCHEMA });
     expect(r.stderr).toBe("");
-    expect(JSON.parse(r.stdout)).toEqual({ upstream: { repo: SCHEMA, ref: "delta", commit: D }, version: "0.3.0" });
+    expect(JSON.parse(r.stdout)).toEqual({ upstream: { repo: SCHEMA, ref: "delta", commit: D }, object: D, version: "0.3.0" });
     expect(r.given).toEqual([
       `repos/${SCHEMA}/git/ref/tags/delta`,
       `repos/${SCHEMA}/releases/tags/delta`,
@@ -117,7 +122,7 @@ describe("resolveUpstream, semver", () => {
       repo: SCHEMA,
       tag: "v0.2.0",
     });
-    expect(r.result).toEqual({ upstream: { repo: SCHEMA, ref: "v0.2.0", commit: P }, version: "0.2.0" });
+    expect(r.result).toEqual({ upstream: { repo: SCHEMA, ref: "v0.2.0", commit: P }, object: P, version: "0.2.0" });
     expect(r.paths).toEqual([`repos/${SCHEMA}/git/ref/tags/v0.2.0`]);
   });
 
@@ -125,6 +130,7 @@ describe("resolveUpstream, semver", () => {
     const repo = { refs: { "tags/v0.2.0": { type: "tag", sha: T } }, tags: { [T]: { type: "commit", sha: P } } };
     const r = resolve({ repos: { [SCHEMA]: repo } }, { channel: "semver", repo: SCHEMA, tag: "v0.2.0" });
     expect(r.result?.upstream.commit).toBe(P);
+    expect(r.result?.object).toBe(T);
   });
 
   it("[RELEASE-006] a missing tag fails naming the repository", () => {
@@ -248,7 +254,7 @@ describe("resolveUpstream, delta", () => {
 
   it("[RELEASE-006] resolves the delta tag's build and its version", () => {
     const r = delta(deltaRepo());
-    expect(r.result).toEqual({ upstream: { repo: FORK, ref: "delta", commit: D }, version: "0.3.0" });
+    expect(r.result).toEqual({ upstream: { repo: FORK, ref: "delta", commit: D }, object: D, version: "0.3.0" });
   });
 
   it("[RELEASE-006] reads the tag before the release and its assets", () => {
@@ -301,363 +307,383 @@ describe("resolveUpstream, delta", () => {
   });
 });
 
-describe("workspaceWithOverride", () => {
-  const SPEC = "github:fork/schema#v0.1.0";
-  const LINE = `  "@goodmustache/sf2e-schema": ${SPEC}\n`;
+describe("withEmptyBunConfig", () => {
+  it("[RELEASE-006] withEmptyBunConfig gives an empty file outside the tree and removes it", () => {
+    const seen = withEmptyBunConfig((flag: string) => {
+      const file = flag.slice("--config=".length);
+      return { flag, file, exists: existsSync(file), text: existsSync(file) ? readFileSync(file, "utf8") : undefined };
+    });
+    expect(seen.flag).toBe(`--config=${seen.file}`);
+    expect(seen.file.startsWith(sep)).toBe(true);
+    expect(seen.file.startsWith(repoRoot + sep)).toBe(false);
+    expect(seen.exists).toBe(true);
+    expect(seen.text).toBe("");
+    expect(existsSync(dirname(seen.file))).toBe(false);
 
-  /** What `prettier --check` requires of these files: two-space indents, no trailing spaces, one final newline. */
-  function expectPrettierClean(text: string) {
-    expect(text.endsWith("\n")).toBe(true);
-    expect(text.endsWith("\n\n")).toBe(false);
-    for (const line of text.split("\n")) {
-      expect(line).not.toMatch(/\s$/);
-      expect(line).not.toMatch(/\t/);
-      expect((/^ */.exec(line)?.[0].length ?? 0) % 2).toBe(0);
-    }
-  }
-
-  it("[RELEASE-006] writes only the override when there is no file", () => {
-    const text = workspaceWithOverride(undefined, SPEC);
-    expect(text).toBe(`overrides:\n${LINE}`);
-    expectPrettierClean(text);
+    let thrown = "";
+    expect(() =>
+      withEmptyBunConfig((flag: string) => {
+        thrown = flag.slice("--config=".length);
+        throw new Error("x");
+      }),
+    ).toThrow(new Error("x"));
+    expect(thrown).not.toBe("");
+    expect(existsSync(dirname(thrown))).toBe(false);
   });
-
-  it("[RELEASE-006] appends the override and keeps the file's settings", () => {
-    const existing = "packages:\n  - .\nonlyBuiltDependencies:\n  - esbuild\nsettings:\n  overrides: nested\n";
-    const text = workspaceWithOverride(existing, SPEC);
-    expect(text).toBe(`${existing}overrides:\n${LINE}`);
-    expectPrettierClean(text);
-    expectPrettierClean(workspaceWithOverride(existing.trimEnd(), SPEC));
-    expect(workspaceWithOverride(existing.trimEnd(), SPEC)).toBe(text);
-  });
-
-  it.each([["overrides:\n  a: b\n"], ["packages: []\noverrides: {}\n"], ["'overrides':\n  a: b\n"], ['"overrides": {}\n']])(
-    "[RELEASE-006] refuses a file that already has overrides: %j",
-    (existing) => {
-      expect(() => workspaceWithOverride(existing, SPEC)).toThrow(/overrides/);
-    },
-  );
 });
 
-/** The real lockfile with its two documents split at their `---` lines. */
-function lockDocuments(): [string, string] {
-  const parts = realLock.split(/^---\n/m).filter(Boolean);
-  expect(parts).toHaveLength(2);
-  return [`---\n${parts[0]}`, `---\n${parts[1]}`];
-}
+describe("packageJsonWithOverride", () => {
+  const SPEC = "github:fork/schema#v0.1.0";
+  const OVERRIDE = { "@goodmustache/sf2e-schema": SPEC };
+  const REFUSED = "package.json already has overrides, so the schema override can't be added";
 
-/** Removes the entry keyed `key` (two-space indent) and its lines from the section `section`. */
-function removeEntry(lock: string, section: string, key: string): string {
-  const lines = lock.split("\n");
-  let inSection = false;
-  const out: string[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    if (/^\S/.test(line)) inSection = line === `${section}:`;
-    if (inSection && line === `  ${key}:`) {
-      while (i + 1 < lines.length && /^ {4}/.test(lines[i + 1]!)) i++;
-      continue;
+  it("[RELEASE-006] packageJsonWithOverride adds the override and refuses an existing one", () => {
+    const text = packageJsonWithOverride('{"name":"x"}', SPEC);
+    expect(text).toBe(`${JSON.stringify({ name: "x", overrides: OVERRIDE }, null, 2)}\n`);
+    for (const existing of ['{"overrides":{"foo":"1.0.0"}}', '{"name":"x","overrides":{}}', '{"overrides":null}']) {
+      expect(() => packageJsonWithOverride(existing, SPEC)).toThrow(new Error(REFUSED));
     }
-    out.push(line);
-  }
-  return out.join("\n");
-}
+  });
+
+  it("[RELEASE-006] packageJsonWithOverride keeps the other keys", () => {
+    const pkg = { name: "x", workspaces: ["apps/*", "packages/*"], scripts: { a: "b" }, devDependencies: { y: "1" }, trustedDependencies: ["z"] };
+    const text = packageJsonWithOverride(JSON.stringify(pkg), SPEC);
+    expect(text).toBe(`${JSON.stringify({ ...pkg, overrides: OVERRIDE }, null, 2)}\n`);
+    expect(Object.keys(JSON.parse(text) as object)).toEqual(["name", "workspaces", "scripts", "devDependencies", "trustedDependencies", "overrides"]);
+  });
+
+  it("[RELEASE-006] packageJsonWithOverride refuses a package.json with a repeated key", () => {
+    expect(() => packageJsonWithOverride('{"devDependencies":{"a":"1"},"devDependencies":{"b":"2"}}', SPEC)).toThrow(
+      new Error('package.json is not valid JSON: duplicate key "devDependencies"'),
+    );
+  });
+
+  it("[RELEASE-006] packageJsonWithOverride rejects a spec that isn't github:<owner>/<name>#<ref>", () => {
+    expect(() => packageJsonWithOverride('{"name":"x"}', "github:o/r#a b")).toThrow(
+      new Error(`the override must be github:<owner>/<name>#<ref>, got ${escapeForLog("github:o/r#a b")}`),
+    );
+  });
+});
 
 describe("assertLocked", () => {
-  const URL = `https://codeload.github.com/goodmustache/sf2e-schema/tar.gz/${P}`;
-  const KEY = `'@goodmustache/sf2e-schema@${URL}'`;
+  const RULESET_WS = `{"packages/ruleset":{"dependencies":{"@goodmustache/sf2e-schema":"github:o/r#v0.2.0"}}}`;
+  const ENTRY = (res: string) => `["@goodmustache/sf2e-schema@${res}",{},"o-r-3833801","sha512-x"]`;
+  const PACKAGES = `{"@goodmustache/sf2e-schema":${ENTRY("github:o/r#3833801")},}`;
+  const lock = (workspaces = RULESET_WS, packages = PACKAGES) => `{"lockfileVersion":1,"workspaces":${workspaces},"packages":${packages},}`;
+  const VALID = lock();
+  const O = { repo: "o/r", object: PIN_OBJECT };
+  const resolves = (res: string, tail: string) => `bun.lock resolves @goodmustache/sf2e-schema from ${escapeForLog(res)}, ${tail}`;
 
-  it("[RELEASE-006] passes for the real lockfile's repository and commit, in any case", () => {
-    expect(() => assertLocked(realLock, { repo: SCHEMA, commit: P })).not.toThrow();
-    expect(() => assertLocked(realLock, { repo: "GoodMustache/SF2E-schema", commit: P })).not.toThrow();
+  it("[RELEASE-006] the valid lock is the one with trailing commas", () => {
+    expect(VALID).toBe(
+      `{"lockfileVersion":1,"workspaces":{"packages/ruleset":{"dependencies":{"@goodmustache/sf2e-schema":"github:o/r#v0.2.0"}}},"packages":{"@goodmustache/sf2e-schema":["@goodmustache/sf2e-schema@github:o/r#3833801",{},"o-r-3833801","sha512-x"],},}`,
+    );
   });
 
-  it("[RELEASE-006] passes when the project document comes first", () => {
-    const [env, project] = lockDocuments();
-    expect(() => assertLocked(project + env, { repo: SCHEMA, commit: P })).not.toThrow();
+  it("[RELEASE-006] passes for a short name that is a prefix of the object, in any case", () => {
+    expect(() => assertLocked(VALID, O)).not.toThrow();
+    expect(() => assertLocked(VALID, { repo: "O/R", object: PIN_OBJECT.toUpperCase() })).not.toThrow();
+    const upper = lock(RULESET_WS, `{"@goodmustache/sf2e-schema":${ENTRY("github:O/R#3833801CA9")}}`);
+    expect(() => assertLocked(upper, O)).not.toThrow();
   });
 
-  /** The escaped `packages` and `snapshots` key of the schema at `commit`. */
-  const entryKey = (commit: string) => escapeForLog(`@goodmustache/sf2e-schema@${URL.replace(P, commit)}`);
+  it("[RELEASE-006] the committed bun.lock locks a prefix of the pin's tag object, in packages/ruleset", () => {
+    expect(LOCKED).toMatch(/^[0-9a-f]{7}$/);
+    expect(PIN_OBJECT.startsWith(LOCKED)).toBe(true);
+    expect(P.startsWith(LOCKED)).toBe(false);
+    expect(() => assertLocked(realLock, { repo: SCHEMA, object: PIN_OBJECT })).not.toThrow();
+    expect(() => assertLocked(realLock, { repo: SCHEMA, object: P })).toThrow(
+      new Error(resolves(`github:${SCHEMA}#${LOCKED}`, `not ${SCHEMA}@${P}`)),
+    );
+  });
+
+  it("[RELEASE-006] rejects a lock whose first packages block, the one Bun installs from, hides behind a genuine second", () => {
+    const evil = `{"@goodmustache/sf2e-schema":${ENTRY("github:evil/x#deadbee")}}`;
+    const genuine = `{"@goodmustache/sf2e-schema":${ENTRY("github:o/r#3833801")}}`;
+    const poc = `{"lockfileVersion":1,"workspaces":${RULESET_WS},"packages":${evil},"packages":${genuine},}`;
+    expect(() => JSON.parse(poc.replace(",}", "}"))).not.toThrow();
+    expect(() => assertLocked(poc, O)).toThrow(new Error('bun.lock is not valid JSON: duplicate key "packages"'));
+  });
+
+  it("[RELEASE-006] parseBunLock keeps commas and brackets inside strings", () => {
+    expect(parseBunLock('{"a,}":["x,]",],"b\\",}":1,}')).toEqual({ "a,}": ["x,]"], 'b",}': 1 });
+    const withKey = lock(RULESET_WS, `{"a,}":["x"],"@goodmustache/sf2e-schema":${ENTRY("github:o/r#3833801")},}`);
+    expect(() => assertLocked(withKey, O)).not.toThrow();
+  });
+
+  let parseError = "";
+  try {
+    JSON.parse("{");
+  } catch (e) {
+    parseError = (e as Error).message;
+  }
+  const OTHER_WS = (group: string) => `"apps/web":{"${group}":{"@goodmustache/sf2e-schema":"github:o/r#v0.2.0"}}`;
 
   it.each([
-    ["another commit", { repo: SCHEMA, commit: Q }],
-    ["another owner", { repo: "fork/sf2e-schema", commit: P }],
-    ["another name", { repo: "goodmustache/sf2e-data", commit: P }],
-  ])("[RELEASE-006] fails for %s", (_name, i) => {
-    expect(() => assertLocked(realLock, i)).toThrow(
-      new Error(`pnpm-lock.yaml imports @goodmustache/sf2e-schema from ${SCHEMA}@${P}, not ${i.repo}@${i.commit}`),
-    );
-  });
-
-  it("[RELEASE-006] fails without the snapshots entry", () => {
-    const lock = removeEntry(realLock, "snapshots", KEY);
-    expect(lock).not.toBe(realLock);
-    expect(() => assertLocked(lock, { repo: SCHEMA, commit: P })).toThrow(
-      new Error(`pnpm-lock.yaml snapshots must have one @goodmustache/sf2e-schema entry, ${entryKey(P)}; found none`),
-    );
-  });
-
-  it("[RELEASE-006] fails without the packages entry", () => {
-    const lock = removeEntry(realLock, "packages", KEY);
-    expect(lock).not.toBe(realLock);
-    expect(() => assertLocked(lock, { repo: SCHEMA, commit: P })).toThrow(
-      new Error(`pnpm-lock.yaml packages must have one @goodmustache/sf2e-schema entry, ${entryKey(P)}; found none`),
-    );
-  });
-
-  it("[RELEASE-006] fails when the importer and packages disagree", () => {
-    const [env, project] = lockDocuments();
-    const stale = project.replace(`  ${KEY}:\n    resolution`, `  ${KEY.replace(P, Q)}:\n    resolution`);
-    expect(stale).not.toBe(project);
-    expect(() => assertLocked(env + stale, { repo: SCHEMA, commit: P })).toThrow(
-      new Error(`pnpm-lock.yaml packages must have one @goodmustache/sf2e-schema entry, ${entryKey(P)}; found ${entryKey(Q)}`),
-    );
-    expect(() => assertLocked(env + stale, { repo: SCHEMA, commit: Q })).toThrow(
-      new Error(`pnpm-lock.yaml imports @goodmustache/sf2e-schema from ${SCHEMA}@${P}, not ${SCHEMA}@${Q}`),
-    );
-  });
-
-  it("[RELEASE-006] fails when a stale packages entry resolves the schema a second time", () => {
-    const [env, project] = lockDocuments();
-    const extra = `  ${KEY.replace(P, Q)}:\n    resolution: {tarball: ${URL.replace(P, Q)}}\n    version: 0.1.0\n\n`;
-    const twice = project.replace(`  ${KEY}:\n`, `${extra}  ${KEY}:\n`);
-    expect(twice).not.toBe(project);
-    expect(() => assertLocked(env + twice, { repo: SCHEMA, commit: P })).toThrow(
-      new Error(`pnpm-lock.yaml packages must have one @goodmustache/sf2e-schema entry, ${entryKey(P)}; found ${entryKey(Q)}, ${entryKey(P)}`),
-    );
-  });
-
-  it("[RELEASE-006] fails when one importer lists the schema in two dependency groups", () => {
-    const [env, project] = lockDocuments();
-    const ruleset = project.indexOf("\n  packages/ruleset:\n");
-    const at = project.indexOf("    devDependencies:\n", ruleset) + "    devDependencies:\n".length;
-    expect(ruleset).toBeGreaterThan(0);
-    const dup = `${project.slice(0, at)}      '@goodmustache/sf2e-schema':\n        specifier: x\n        version: ${URL}\n${project.slice(at)}`;
-    expect(() => assertLocked(env + dup, { repo: SCHEMA, commit: P })).toThrow(
-      new Error("pnpm-lock.yaml imports @goodmustache/sf2e-schema 2 times"),
-    );
-  });
-
-  it("[RELEASE-009] quotes the parse error of a double-quoted key that isn't JSON", () => {
-    const [env, project] = lockDocuments();
-    const bad = project.replace("importers:\n", '"bad\\q": x\nimporters:\n');
-    expect(bad).not.toBe(project);
-    expect(() => assertLocked(env + bad, { repo: SCHEMA, commit: P })).toThrow(/^a pnpm-lock\.yaml key is not valid JSON: /);
-  });
-
-  it("[RELEASE-006] reads only the project document, which is the second", () => {
-    const [, project] = lockDocuments();
-    const first = `---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    configDependencies: {}\n\npackages:\n\n  ${KEY}:\n    resolution: {tarball: ${URL}}\n\nsnapshots:\n\n  ${KEY}: {}\n\n`;
-    const elsewhere = first + project.replaceAll(P, Q);
-    expect(() => assertLocked(elsewhere, { repo: SCHEMA, commit: P })).toThrow();
-    expect(() => assertLocked(elsewhere, { repo: SCHEMA, commit: Q })).not.toThrow();
-  });
-
-  it.each([
-    ["a decoy key ending in tarball", `xtarball: ${URL}, tarball: https://evil.example/x}`, '"https://evil.example/x"'],
-    ["a second tarball", `tarball: ${URL}, tarball: https://evil.example/x}`, '"undefined"'],
-    ["no tarball", `tarbal: ${URL}}`, '"undefined"'],
-  ])("[RELEASE-006] fails when the packages resolution has %s", (_name, tail, found) => {
-    const lock = realLock.replace(`tarball: ${URL}}`, tail);
-    expect(lock).not.toBe(realLock);
-    expect(() => assertLocked(lock, { repo: SCHEMA, commit: P })).toThrow(
-      new Error(`pnpm-lock.yaml packages resolves @goodmustache/sf2e-schema from ${found}, not ${escapeForLog(URL)}`),
-    );
-  });
-
-  it("[RELEASE-006] fails for a lockfile with no or two project documents", () => {
-    const [env, project] = lockDocuments();
-    expect(() => assertLocked(env, { repo: SCHEMA, commit: P })).toThrow();
-    expect(() => assertLocked(project + project, { repo: SCHEMA, commit: P })).toThrow();
-  });
-
-  const IMPORTER = "\n  packages/ruleset:\n";
-  const ENTRY = `      '@goodmustache/sf2e-schema':\n        specifier: github:goodmustache/sf2e-schema#v0.2.0\n        version: ${URL}\n`;
-  /** The 1-based line of the file `lock` at which `line` last stands. */
-  const fileLine = (lock: string, line: string) => lock.split("\n").lastIndexOf(line) + 1;
-
-  it("[RELEASE-006] passes at the importer packages/ruleset, which is where the real lockfile imports the schema", () => {
-    expect(lockedSchemaCommit(realLock)).toBe(P);
-    expect(realLock.split(ENTRY)).toHaveLength(2);
-    expect(() => assertLocked(realLock, { repo: SCHEMA, commit: P })).not.toThrow();
-  });
-
-  it.each([
-    ["a tab-indented line", " \tpackages/ruleset:", "is indented with a tab"],
-    ["an unreadable line", "  packages/ruleset", "can't be read"],
-    ["a repeated key", "  apps/web:", "has \"apps/web\" twice"],
-  ])("[RELEASE-006] fails on %s, naming its line in the file", (_name, line, problem) => {
-    const lock = realLock.replace(IMPORTER, `\n${line}\n`);
-    expect(lock).not.toBe(realLock);
-    const n = fileLine(lock, line);
-    // The line is in the second (project) document, so a count from that document's start would differ.
-    expect(lock.split("\n").slice(0, n).filter((l) => l === "---")).toHaveLength(2);
-    const message = problem.startsWith("has") ? `pnpm-lock.yaml ${problem} (line ${n})` : `pnpm-lock.yaml line ${n} ${problem}`;
-    expect(() => assertLocked(lock, { repo: SCHEMA, commit: P })).toThrow(new Error(message));
-  });
-
-  it("[RELEASE-006] fails when the schema is imported in both documents", () => {
-    const [env, project] = lockDocuments();
-    const both = env.replace("    configDependencies: {}\n", `    configDependencies: {}\n    dependencies:\n${ENTRY}`);
-    expect(both).not.toBe(env);
-    expect(() => assertLocked(both + project, { repo: SCHEMA, commit: P })).toThrow(
-      new Error("pnpm-lock.yaml must have one document that imports @goodmustache/sf2e-schema, found 2"),
-    );
-  });
-
-  it("[RELEASE-006] fails when a second importer, ., lists the schema", () => {
-    const [env, project] = lockDocuments();
-    const second = project.replace("\n  .:\n    devDependencies:\n", `\n  .:\n    devDependencies:\n${ENTRY}`);
-    expect(second).not.toBe(project);
-    expect(() => assertLocked(env + second, { repo: SCHEMA, commit: P })).toThrow(
-      new Error("pnpm-lock.yaml imports @goodmustache/sf2e-schema 2 times"),
-    );
-  });
-
-  it("[RELEASE-006] fails when the only importer of the schema is apps/web", () => {
-    const [env, project] = lockDocuments();
-    const moved = project.replace(ENTRY, "").replace("\n  apps/web:\n    devDependencies:\n", `\n  apps/web:\n    devDependencies:\n${ENTRY}`);
-    expect(moved.split(ENTRY)).toHaveLength(2);
-    expect(moved).not.toContain(`${IMPORTER}    dependencies:\n${ENTRY}`);
-    expect(() => assertLocked(env + moved, { repo: SCHEMA, commit: P })).toThrow(
-      new Error('pnpm-lock.yaml imports @goodmustache/sf2e-schema in "apps/web", not packages/ruleset'),
-    );
-  });
-
-  it("[RELEASE-006] fails when the importer packages/ruleset is renamed packages/other", () => {
-    const lock = realLock.replace(IMPORTER, "\n  packages/other:\n");
-    expect(lock).not.toBe(realLock);
-    expect(() => assertLocked(lock, { repo: SCHEMA, commit: P })).toThrow(
-      new Error('pnpm-lock.yaml imports @goodmustache/sf2e-schema in "packages/other", not packages/ruleset'),
-    );
-  });
-
-  it("[RELEASE-006] fails when the importer's version isn't a codeload commit URL", () => {
-    const version = `https://example.com/goodmustache/sf2e-schema/tar.gz/${P}`;
-    const lock = realLock.replace(ENTRY, ENTRY.replace(URL, version));
-    expect(lock).not.toBe(realLock);
-    expect(() => assertLocked(lock, { repo: SCHEMA, commit: P })).toThrow(
-      new Error(`pnpm-lock.yaml imports @goodmustache/sf2e-schema from ${escapeForLog(version)}, which isn't a GitHub commit`),
-    );
+    ["text that isn't JSON (1)", "{", O, `bun.lock is not valid JSON: ${escapeForLog(parseError)}`],
+    ["a second top-level packages (1)", `${VALID.slice(0, -2)},"packages":${PACKAGES}}`, O, 'bun.lock is not valid JSON: duplicate key "packages"'],
+    [
+      "a dependency listed twice in one workspace (1)",
+      lock(`{"packages/ruleset":{"dependencies":{"@goodmustache/sf2e-schema":"github:o/r#v0.2.0","@goodmustache/sf2e-schema":"github:x/r#v0.2.0"}}}`),
+      O,
+      `bun.lock is not valid JSON: duplicate key ${escapeForLog("@goodmustache/sf2e-schema")}`,
+    ],
+    [
+      "a key repeated inside the schema's packages entry (1)",
+      lock(RULESET_WS, `{"@goodmustache/sf2e-schema":["@goodmustache/sf2e-schema@github:o/r#3833801",{"dependencies":{"a":"1"},"dependencies":{"b":"2"}},"o-r-3833801","sha512-x"]}`),
+      O,
+      'bun.lock is not valid JSON: duplicate key "dependencies"',
+    ],
+    ["no workspace listing the schema (2)", lock(`{"packages/ruleset":{"dependencies":{}}}`), O, "bun.lock lists @goodmustache/sf2e-schema 0 times in its workspaces"],
+    ["a second workspace listing the schema (2)", lock(`{"packages/ruleset":{"dependencies":{"@goodmustache/sf2e-schema":"x"}},${OTHER_WS("devDependencies")}}`), O, "bun.lock lists @goodmustache/sf2e-schema 2 times in its workspaces"],
+    ["packages/ruleset listing the schema in two groups (2)", lock(`{"packages/ruleset":{"dependencies":{"@goodmustache/sf2e-schema":"x"},"peerDependencies":{"@goodmustache/sf2e-schema":"x"}}}`), O, "bun.lock lists @goodmustache/sf2e-schema 2 times in its workspaces"],
+    ["the schema under apps/web only (3)", lock(`{"packages/ruleset":{},${OTHER_WS("optionalDependencies")}}`), O, `bun.lock lists @goodmustache/sf2e-schema in ${escapeForLog("apps/web")}, not packages/ruleset`],
+    ["the schema at the root only (3)", lock(`{"":{"dependencies":{"@goodmustache/sf2e-schema":"x"}},"packages/ruleset":{}}`), O, `bun.lock lists @goodmustache/sf2e-schema in "", not packages/ruleset`],
+    [
+      "a second entry keyed a/@goodmustache/sf2e-schema (4)",
+      lock(RULESET_WS, `{"@goodmustache/sf2e-schema":${ENTRY("github:o/r#3833801")},"a/@goodmustache/sf2e-schema":${ENTRY("github:o/r#3833801")}}`),
+      O,
+      `bun.lock packages must have one @goodmustache/sf2e-schema entry, keyed @goodmustache/sf2e-schema; found "@goodmustache/sf2e-schema", "a/@goodmustache/sf2e-schema"`,
+    ],
+    ["the one entry under another key (4)", lock(RULESET_WS, `{"x":${ENTRY("github:o/r#3833801")}}`), O, `bun.lock packages must have one @goodmustache/sf2e-schema entry, keyed @goodmustache/sf2e-schema; found ${escapeForLog("x")}`],
+    ["no entry (4)", lock(RULESET_WS, "{}"), O, "bun.lock packages must have one @goodmustache/sf2e-schema entry, keyed @goodmustache/sf2e-schema; found none"],
+    ["a registry version (5)", lock(RULESET_WS, `{"@goodmustache/sf2e-schema":${ENTRY("1.0.0")}}`), O, resolves("1.0.0", "which isn't a GitHub object")],
+    ["a short name under 7 hex digits (5)", lock(RULESET_WS, `{"@goodmustache/sf2e-schema":${ENTRY("github:o/r#383380")}}`), O, resolves("github:o/r#383380", "which isn't a GitHub object")],
+    ["another object (6)", lock(RULESET_WS, `{"@goodmustache/sf2e-schema":${ENTRY("github:o/r#3833802")}}`), O, resolves("github:o/r#3833802", `not o/r@${PIN_OBJECT}`)],
+    ["another repository (6)", lock(RULESET_WS, `{"@goodmustache/sf2e-schema":${ENTRY("github:x/r#3833801")}}`), O, resolves("github:x/r#3833801", `not o/r@${PIN_OBJECT}`)],
+    ["a requested object the short name doesn't start (6)", VALID, { repo: "o/r", object: Q }, resolves("github:o/r#3833801", `not o/r@${Q}`)],
+  ])("[RELEASE-006] fails for %s", (_name, text, expected, message) => {
+    expect(() => assertLocked(text, expected)).toThrow(new Error(message));
   });
 });
 
 describe("upstream.mjs install", () => {
   interface Setup {
     gh: GhState;
-    /** What the stub pnpm installs, and the lockfile it leaves (the real one when absent). */
+    /** What the stub bun installs, and the lockfile it leaves (the committed one when absent). */
     installed: string;
     lock?: string;
     /** The installed package.json text, in place of one with `installed` as its version. */
     manifest?: string;
-    workspace?: string;
+    /** The root package.json text, in place of the committed one. */
+    packageJson?: string;
+    /** The packages/ruleset/package.json text, where the pin is read, in place of the repository's. */
+    rulesetJson?: string;
+    /** Plant a bunfig.toml, .env and tsconfig.json at the root and in apps/web. */
+    plant?: boolean;
     env?: Record<string, string>;
     channel?: string;
-    /** Where the stub pnpm installs the schema: under `packages/ruleset` (the default) or only at the root. */
+    /** Where the stub bun installs the schema: under `packages/ruleset` (the default) or only at the root. */
     link?: "root";
   }
 
-  // A stub pnpm that logs its argv, whether it sees GH_TOKEN and its env names (sorted, without the one macOS
-  // adds to every process), then installs the schema's package.json.
-  const PNPM = `#!${process.execPath} --no-env-file
-const fs = require("node:fs");
+  interface BunCall {
+    argv: string[];
+    config: string | undefined;
+    exists: boolean;
+    empty: boolean;
+    /** Its env names, sorted, without the ones `UNRECORDED_ENV` leaves out and the `STUB_` ones. */
+    env: string[];
+    /** The `BUN_RUNTIME_VARIABLES` its caller set, which `writeBunStub` handed to the code as `STUB_<name>`. */
+    runtime: string[];
+  }
+
+  // A stub bun that logs its argv, its --config= file, its env names and the Bun runtime variables its caller set,
+  // refuses `install --tsconfig-override` as Bun does, then installs the schema's package.json and leaves the lockfile
+  // the test chose.
+  const BUN = `const fs = require("node:fs");
 const path = require("node:path");
-const state = JSON.parse(fs.readFileSync(path.join(__dirname, "pnpm.json"), "utf8"));
-const env = Object.keys(process.env).filter((k) => k !== "__CF_USER_TEXT_ENCODING").sort();
-fs.appendFileSync(path.join(__dirname, "pnpm.log"), JSON.stringify({ argv: process.argv.slice(2), ghToken: "GH_TOKEN" in process.env, githubToken: "GITHUB_TOKEN" in process.env, env }) + "\\n");
+const state = JSON.parse(fs.readFileSync(path.join(__dirname, "bun.json"), "utf8"));
+const argv = process.argv.slice(2);
+const config = argv.find((a) => a.startsWith("--config="))?.slice("--config=".length);
+const exists = config !== undefined && fs.existsSync(config);
+const saved = ${JSON.stringify(BUN_RUNTIME_VARIABLES.map((v) => `STUB_${v}`))};
+const env = Object.keys(process.env).filter((k) => !${JSON.stringify(UNRECORDED_ENV)}.includes(k) && !saved.includes(k)).sort();
+const runtime = saved.filter((k) => k in process.env).map((k) => k.slice("STUB_".length));
+fs.appendFileSync(path.join(__dirname, "bun.log"), JSON.stringify({ argv, config, exists, empty: exists && fs.readFileSync(config, "utf8") === "", env, runtime }) + "\\n");
+if (argv.includes("install") && argv.some((a) => a.startsWith("--tsconfig-override"))) {
+  process.stderr.write("error: bun install has no --tsconfig-override flag.\\n");
+  process.exit(1);
+}
 const dir = path.join(process.cwd(), ...(state.link === "root" ? [] : ["packages", "ruleset"]), "node_modules", "@goodmustache", "sf2e-schema");
 fs.mkdirSync(dir, { recursive: true });
 fs.writeFileSync(path.join(dir, "package.json"), state.manifest ?? JSON.stringify({ name: "@goodmustache/sf2e-schema", version: state.installed }));
-if (state.lock !== undefined) fs.writeFileSync("pnpm-lock.yaml", state.lock);
+if (state.lock !== undefined) fs.writeFileSync("bun.lock", state.lock);
 `;
 
-  /** The root and `packages/ruleset` package.json files, where `readPin` reads the pin, and the real lockfile. */
-  function writeRoot(root: string) {
-    copyFileSync(join(repoRoot, "package.json"), join(root, "package.json"));
-    mkdirSync(join(root, RULESET), { recursive: true });
-    copyFileSync(join(repoRoot, RULESET, "package.json"), join(root, RULESET, "package.json"));
-    writeFileSync(join(root, "pnpm-lock.yaml"), realLock);
+  const repoPackageJson = committedPackageJson(repoRoot);
+  const HOME = tempDir("home-");
+
+  /** Writes the stub gh and bun into a new directory, with what the stub bun installs. */
+  function stubs(s: Pick<Setup, "gh" | "installed" | "manifest" | "lock" | "link">): string {
+    const stub = tempDir("stub-");
+    writeGhStub(stub, s.gh);
+    writeBunStub(stub, "bun", BUN);
+    writeFileSync(join(stub, "bun.json"), JSON.stringify({ installed: s.installed, manifest: s.manifest, lock: s.lock, link: s.link }));
+    return stub;
   }
 
+  function bunCalls(stub: string): BunCall[] {
+    const log = join(stub, "bun.log");
+    return existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as BunCall) : [];
+  }
+
+  /** The committed root package.json, the repository's packages/ruleset/package.json, where `readPin` reads the pin, and the committed lockfile. */
+  function writeRoot(root: string, s: Pick<Setup, "packageJson" | "rulesetJson"> = {}) {
+    writeFileSync(join(root, "package.json"), s.packageJson ?? repoPackageJson);
+    mkdirSync(join(root, RULESET), { recursive: true });
+    if (s.rulesetJson === undefined) copyFileSync(join(repoRoot, RULESET, "package.json"), join(root, RULESET, "package.json"));
+    else writeFileSync(join(root, RULESET, "package.json"), s.rulesetJson);
+    writeFileSync(join(root, "bun.lock"), realLock);
+  }
+
+  /**
+   * Runs upstream.mjs install in a new root, as an untrusted-tree Bun run, with GH_TOKEN, GITHUB_TOKEN, a BUN_OPTIONS
+   * whose preload appends a line to `marker`, and a BUN_INSPECT_PRELOAD that records each entry script it runs ahead of.
+   * The parent Bun reads both, so each records upstream.mjs once.
+   */
   function install(s: Setup) {
-    const stub = tempDir("stub-");
+    const stub = stubs(s);
     const root = tempDir("root-");
     const temp = tempDir("temp-");
-    writeGhStub(stub, s.gh);
-    writeFileSync(join(stub, "pnpm"), PNPM);
-    chmodSync(join(stub, "pnpm"), 0o755);
-    writeFileSync(join(stub, "pnpm.json"), JSON.stringify({ installed: s.installed, manifest: s.manifest, lock: s.lock, link: s.link }));
-    writeRoot(root);
-    if (s.workspace !== undefined) writeFileSync(join(root, "pnpm-workspace.yaml"), s.workspace);
+    writeRoot(root, s);
+    if (s.plant) {
+      mkdirSync(join(root, "apps", "web"), { recursive: true });
+      plantBunConfig(root, "tsconfig.json");
+      plantBunConfig(join(root, "apps", "web"), "tsconfig.json");
+    }
+    const marker = join(temp, "marker");
+    const preload = join(temp, "p.js");
+    writeFileSync(preload, `require("node:fs").appendFileSync(${JSON.stringify(marker)}, "ran\\n");\n`);
+    const inspect = inspectPreload(tempDir("inspect-"), false);
+    const empty = join(temp, "empty.toml");
+    writeFileSync(empty, "");
     const githubEnv = join(temp, "env");
     writeFileSync(githubEnv, "EARLIER=1\n");
     const out = join(temp, "upstreams.json");
-    const r = spawnSync(process.execPath, ["--no-env-file", script, "install", "--channel", s.channel ?? "semver", "--out", out], {
+    const r = spawnSync(process.execPath, ["--no-env-file", `--config=${empty}`, `--tsconfig-override=${empty}`, script, "install", "--channel", s.channel ?? "semver", "--out", out], {
       cwd: root,
       encoding: "utf8",
       env: testEnv({
         PATH: `${stub}${delimiter}${process.env["PATH"]}`,
+        HOME,
         GH_TOKEN: "t",
         GITHUB_TOKEN: "t",
         GITHUB_ENV: githubEnv,
+        DO_NOT_TRACK: undefined,
+        BUN_OPTIONS: `--preload ${preload}`,
+        ...inspect.env,
         ...s.env,
       }),
     });
-    const log = join(stub, "pnpm.log");
-    const pnpm = existsSync(log)
-      ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { argv: string[]; ghToken: boolean; githubToken: boolean; env: string[] })
-      : [];
-    const workspacePath = join(root, "pnpm-workspace.yaml");
     return {
       ...r,
-      pnpm,
+      root,
+      bun: bunCalls(stub),
       gh: ghCalls(stub),
       ghEnvs: ghEnvs(stub),
       out: existsSync(out) ? (JSON.parse(readFileSync(out, "utf8")) as unknown) : undefined,
       githubEnv: readFileSync(githubEnv, "utf8"),
-      workspace: existsSync(workspacePath) ? readFileSync(workspacePath, "utf8") : undefined,
+      packageJson: readFileSync(join(root, "package.json"), "utf8"),
+      marker: existsSync(marker) ? readFileSync(marker, "utf8") : "",
+      ran: inspect.ran(),
+      planted: [root, join(root, "apps", "web")].filter((d) => existsSync(join(d, "planted"))),
     };
   }
 
-  const pinTag = (sha: string) => ({ repos: { [SCHEMA]: { refs: { "tags/v0.2.0": { type: "commit", sha } } } } });
+  /** A pin v0.2.0 that is an annotated tag whose object is `object` and whose commit is P. */
+  const pinTag = (object = PIN_OBJECT): GhState => ({
+    repos: { [SCHEMA]: { refs: { "tags/v0.2.0": { type: "tag", sha: object } }, tags: { [object]: { type: "commit", sha: P } } } },
+  });
+  /** A pin v0.2.0 that is a lightweight tag at `commit`. */
+  const lightweightPin = (commit = P): GhState => ({ repos: { [SCHEMA]: { refs: { "tags/v0.2.0": { type: "commit", sha: commit } } } } });
   const ACTIONS = { GITHUB_ACTIONS: "true" };
+  const COMMITTED = `@github:${SCHEMA}#${LOCKED}"`;
+  /** The committed lockfile with the schema resolved from `repo` at the short name `hex`. */
+  function lockFor(repo: string, hex: string): string {
+    expect(realLock.split(COMMITTED)).toHaveLength(2);
+    return realLock.replace(COMMITTED, `@github:${repo}#${hex}"`);
+  }
 
-  it("[RELEASE-006] a default semver run installs the frozen lockfile and reports the pin", () => {
-    const r = install({ gh: pinTag(P), installed: "0.2.0" });
+  /**
+   * The one bun call: an isolated install with `--no-env-file` and an empty external config (`bun install` has no
+   * `--tsconfig-override`), with exactly `names` in its env and none of the Bun runtime variables. The BUN_OPTIONS
+   * preload and the BUN_INSPECT_PRELOAD script ran once each, for upstream.mjs's own Bun.
+   */
+  function expectCleanInstall(r: ReturnType<typeof install>, frozen: boolean, names = ["HOME", "PATH"]) {
+    expect(r.bun).toHaveLength(1);
+    const call = r.bun[0]!;
+    const f = call.config ?? "";
+    expect(call.argv).toEqual(["--no-env-file", `--config=${f}`, "install", "--linker", "isolated", ...(frozen ? ["--frozen-lockfile"] : [])]);
+    expect(call.argv).toEqual(bunInstallArgs(!frozen, f));
+    expect(f.startsWith(sep)).toBe(true);
+    expect(f.startsWith(r.root + sep)).toBe(false);
+    expect(f.startsWith(repoRoot + sep)).toBe(false);
+    expect(call.exists).toBe(true);
+    expect(call.empty).toBe(true);
+    expect(existsSync(f)).toBe(false);
+    expect(call.env).toEqual(names);
+    expect(call.runtime).toEqual([]);
+    expect(r.marker).toBe("ran\n");
+    expect(r.ran).toEqual([script]);
+  }
+
+  it("[RELEASE-006] semver at the pin installs frozen from an empty external config without BUN_OPTIONS, BUN_INSPECT variables or tokens", () => {
+    const r = install({ gh: pinTag(), installed: "0.2.0" });
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toBe(`sf2e-schema: ${SCHEMA}@v0.2.0 (${P})\n`);
-    expect(r.pnpm.map((c) => c.argv)).toEqual([["install", "--frozen-lockfile"]]);
+    expectCleanInstall(r, true);
     expect(r.out).toEqual({ "sf2e-schema": { repo: SCHEMA, ref: "v0.2.0", commit: P } });
     expect(r.githubEnv).toBe("EARLIER=1\nEXPECTED_SCHEMA_VERSION=0.2.0\n");
-    expect(r.workspace).toBeUndefined();
+    expect(r.packageJson).toBe(repoPackageJson);
   });
 
-  it("[RELEASE-010] install runs gh and pnpm with the env it is given, not this process's", () => {
-    const given = tempDir("stub-");
+  it("[RELEASE-006] with a bunfig.toml, .env and tsconfig.json planted at the root and in apps/web, bun still gets only the external config", () => {
+    const r = install({ gh: pinTag(), installed: "0.2.0", plant: true });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expectCleanInstall(r, true);
+    expect(r.planted).toEqual([]);
+  });
+
+  it("[RELEASE-006] a lightweight pin tag passes when the lock names a prefix of its commit", () => {
+    const r = install({ gh: lightweightPin(), installed: "0.2.0", lock: lockFor(SCHEMA, P.slice(0, 7)) });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expectCleanInstall(r, true);
+    expect(r.out).toEqual({ "sf2e-schema": { repo: SCHEMA, ref: "v0.2.0", commit: P } });
+  });
+
+  it("[RELEASE-006] an annotated pin tag fails when the lock names its commit, not its tag object", () => {
+    const r = install({ gh: pinTag(), installed: "0.2.0", lock: lockFor(SCHEMA, P.slice(0, 7)) });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe(`upstream: bun.lock resolves @goodmustache/sf2e-schema from ${escapeForLog(`github:${SCHEMA}#${P.slice(0, 7)}`)}, not ${SCHEMA}@${PIN_OBJECT}\n`);
+    expect(r.out).toBeUndefined();
+    expect(r.githubEnv).toBe("EARLIER=1\n");
+  });
+
+  it("[RELEASE-010] install runs gh and bun with the env it is given, not this process's", () => {
+    const given = stubs({ gh: pinTag(), installed: "0.2.0" });
     const own = tempDir("stub-");
     const root = tempDir("root-");
     const out = join(tempDir("temp-"), "upstreams.json");
-    writeGhStub(given, pinTag(P));
     writeGhStub(own, { repos: {} });
-    writeFileSync(join(given, "pnpm"), PNPM, { mode: 0o755 });
-    writeFileSync(join(given, "pnpm.json"), JSON.stringify({ installed: "0.2.0" }));
     writeRoot(root);
-    const env = testEnv({ PATH: given, GH_TOKEN: "t" });
+    const env = testEnv({ PATH: `${given}${delimiter}/usr/bin${delimiter}/bin`, GH_TOKEN: "t" });
     const code = `import { install } from ${JSON.stringify(pathToFileURL(script).href)};
 const [env, root, out] = JSON.parse(process.argv[1]);
 try { process.stdout.write(JSON.stringify(install({ channel: "semver", env, root, out }))); }
 catch (e) { process.stderr.write(e.message); process.exit(1); }`;
     const r = spawnSync(process.execPath, ["--no-env-file", "-e", code, JSON.stringify([env, root, out])], {
       encoding: "utf8",
-      env: testEnv({ PATH: own, GH_TOKEN: "t" }),
+      env: testEnv({ PATH: `${own}${delimiter}/usr/bin${delimiter}/bin`, GH_TOKEN: "t" }),
     });
     expect(r.stderr).toBe("");
     expect(JSON.parse(r.stdout)).toEqual({ upstream: { repo: SCHEMA, ref: "v0.2.0", commit: P }, version: "0.2.0" });
-    expect(ghCalls(given).map((c) => c[1])).toEqual([`repos/${SCHEMA}/git/ref/tags/v0.2.0`]);
+    expect(ghCalls(given).map((c) => c[1])).toEqual([`repos/${SCHEMA}/git/ref/tags/v0.2.0`, `repos/${SCHEMA}/git/tags/${PIN_OBJECT}`]);
     expect(ghCalls(own)).toEqual([]);
-    expect(existsSync(join(given, "pnpm.log"))).toBe(true);
+    expect(bunCalls(given)).toHaveLength(1);
   });
 
   it("[RELEASE-009] quotes a system error's message", () => {
@@ -668,28 +694,36 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
     } catch (e) {
       message = (e as Error).message;
     }
-    const r = install({ gh: pinTag(P), installed: "0.2.0", env: { GITHUB_ENV: githubEnv } });
+    const r = install({ gh: pinTag(), installed: "0.2.0", env: { GITHUB_ENV: githubEnv } });
     expect(r.stderr).toBe(`upstream: ${escapeForLog(message)}\n`);
     expect(r.status).toBe(1);
   });
 
-  it("[RELEASE-006] pnpm doesn't get GH_TOKEN or GITHUB_TOKEN", () => {
-    const r = install({ gh: pinTag(P), installed: "0.2.0" });
-    expect(r.pnpm).toHaveLength(1);
-    expect(r.pnpm[0]?.ghToken).toBe(false);
-    expect(r.pnpm[0]?.githubToken).toBe(false);
-  });
-
-  it("[RELEASE-006] a default run fails when the pin's tag no longer names the locked commit", () => {
+  it("[RELEASE-006] a lock with the wrong object fails after install", () => {
     const r = install({ gh: pinTag(Q), installed: "0.2.0" });
     expect(r.status).toBe(1);
-    expect(r.stderr).toBe(`upstream: pnpm-lock.yaml imports @goodmustache/sf2e-schema from ${SCHEMA}@${P}, not ${SCHEMA}@${Q}\n`);
+    expect(r.stderr).toBe(`upstream: bun.lock resolves @goodmustache/sf2e-schema from ${escapeForLog(`github:${SCHEMA}#${LOCKED}`)}, not ${SCHEMA}@${Q}\n`);
+    expect(r.bun).toHaveLength(1);
     expect(r.out).toBeUndefined();
     expect(r.githubEnv).toBe("EARLIER=1\n");
   });
 
+  it("[RELEASE-006] a lock that lists the schema at the root fails after install", () => {
+    const lock = realLock.replace('"workspaces": {\n    "": {\n', '"workspaces": {\n    "": {\n      "dependencies": { "@goodmustache/sf2e-schema": "x" },\n');
+    expect(lock).not.toBe(realLock);
+    const r = install({ gh: pinTag(), installed: "0.2.0", lock });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe("upstream: bun.lock lists @goodmustache/sf2e-schema 2 times in its workspaces\n");
+    const moved = lock.replace(/("packages\/ruleset": \{[\s\S]*?)"@goodmustache\/sf2e-schema": "github:goodmustache\/sf2e-schema#v0\.2\.0",\n\s*/, "$1");
+    expect(moved).not.toBe(lock);
+    const atRoot = install({ gh: pinTag(), installed: "0.2.0", lock: moved });
+    expect(atRoot.status).toBe(1);
+    expect(atRoot.stderr).toBe('upstream: bun.lock lists @goodmustache/sf2e-schema in "", not packages/ruleset\n');
+    expect(atRoot.out).toBeUndefined();
+  });
+
   it("[RELEASE-006] fails when the installed version isn't the tag's", () => {
-    const r = install({ gh: pinTag(P), installed: "0.2.1" });
+    const r = install({ gh: pinTag(), installed: "0.2.1" });
     expect(r.status).toBe(1);
     expect(r.stderr).toBe(`upstream: installed @goodmustache/sf2e-schema is "0.2.1", expected 0.2.0\n`);
     expect(r.out).toBeUndefined();
@@ -704,14 +738,21 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
     } catch (e) {
       parseError = (e as Error).message;
     }
-    const r = install({ gh: pinTag(P), installed: "0.2.0", manifest });
+    const r = install({ gh: pinTag(), installed: "0.2.0", manifest });
     expect(r.stderr).toBe(`upstream: installed @goodmustache/sf2e-schema package.json is not valid JSON: ${escapeForLog(parseError)}\n`);
     expect(r.status).toBe(1);
     expect(r.out).toBeUndefined();
   });
 
+  it("[RELEASE-006] fails when the installed package.json repeats a key", () => {
+    const r = install({ gh: pinTag(), installed: "0.2.0", manifest: '{"version":"0.2.0","version":"9.9.9"}' });
+    expect(r.stderr).toBe('upstream: installed @goodmustache/sf2e-schema package.json is not valid JSON: duplicate key "version"\n');
+    expect(r.status).toBe(1);
+    expect(r.out).toBeUndefined();
+  });
+
   it.each(["null", '{"version":["0.2.0"]}'])("[RELEASE-006] fails when the installed package.json is %s", (manifest) => {
-    const r = install({ gh: pinTag(P), installed: "0.2.0", manifest });
+    const r = install({ gh: pinTag(), installed: "0.2.0", manifest });
     expect(r.stderr).toBe(`upstream: installed @goodmustache/sf2e-schema package.json has no version string\n`);
     expect(r.status).toBe(1);
     expect(r.out).toBeUndefined();
@@ -727,8 +768,8 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
     expect(r.status).toBe(1);
     expect(r.stderr).toBe(`upstream: installing ${request} overrides the @goodmustache/sf2e-schema pin, which is only done in GitHub Actions\n`);
     expect(r.gh).toEqual([]);
-    expect(r.pnpm).toEqual([]);
-    expect(r.workspace).toBeUndefined();
+    expect(r.bun).toEqual([]);
+    expect(r.packageJson).toBe(repoPackageJson);
     expect(r.out).toBeUndefined();
     expect(r.githubEnv).toBe("EARLIER=1\n");
   });
@@ -736,34 +777,35 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
   it("[RELEASE-006] a semver override in Actions installs the requested tag's commit", () => {
     const FORK = "Fork/SF2E-schema";
     const gh = { repos: { "fork/sf2e-schema": { refs: { "tags/v0.1.0": { type: "tag", sha: T } }, tags: { [T]: { type: "commit", sha: Q } } } } };
-    const lock = realLock.replaceAll(P, Q).replaceAll("codeload.github.com/goodmustache/", "codeload.github.com/fork/");
     const env = { ...ACTIONS, SF2E_SCHEMA_REPO: FORK, SF2E_SCHEMA_VERSION: "v0.1.0" };
-    const r = install({ gh, installed: "0.1.0", lock, env });
+    const r = install({ gh, installed: "0.1.0", lock: lockFor("fork/sf2e-schema", Q.slice(0, 7)), env });
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toBe(`sf2e-schema: ${FORK}@v0.1.0 (${Q})\n`);
-    expect(r.pnpm.map((c) => c.argv)).toEqual([["install", "--no-frozen-lockfile"]]);
-    expect(r.workspace).toBe(`overrides:\n  "@goodmustache/sf2e-schema": github:${FORK}#${Q}\n`);
+    expectCleanInstall(r, false);
+    expect(r.packageJson).toBe(packageJsonWithOverride(repoPackageJson, `github:${FORK}#${Q}`));
     expect(r.out).toEqual({ "sf2e-schema": { repo: FORK, ref: "v0.1.0", commit: Q } });
     expect(r.githubEnv).toBe("EARLIER=1\nEXPECTED_SCHEMA_VERSION=0.1.0\n");
-    expect(r.pnpm[0]?.ghToken).toBe(false);
   });
 
-  it("[RELEASE-006] an override that pnpm doesn't lock fails", () => {
+  it("[RELEASE-006] an override that bun doesn't lock fails", () => {
     const gh = { repos: { [SCHEMA]: { refs: { "tags/v0.1.0": { type: "commit", sha: Q } } } } };
     const r = install({ gh, installed: "0.1.0", env: { ...ACTIONS, SF2E_SCHEMA_VERSION: "v0.1.0" } });
     expect(r.status).toBe(1);
+    expect(r.stderr).toBe(`upstream: bun.lock resolves @goodmustache/sf2e-schema from ${escapeForLog(`github:${SCHEMA}#${LOCKED}`)}, not ${SCHEMA}@${Q}\n`);
     expect(r.out).toBeUndefined();
   });
 
-  it("[RELEASE-006] a delta install expects the version from delta's version.json", () => {
+  it("[RELEASE-006] delta writes the override into the root package.json and installs unfrozen", () => {
     const gh = { repos: { [SCHEMA]: deltaRepo() } };
-    const lock = realLock.replaceAll(P, D);
+    const lock = lockFor(SCHEMA, D.slice(0, 7));
     const ok = install({ gh, installed: "0.3.0", lock, channel: "delta", env: { ...ACTIONS, SF2E_SCHEMA_VERSION: "v9.9.9" } });
     expect(ok.stderr).toBe("");
     expect(ok.status).toBe(0);
     expect(ok.stdout).toBe(`sf2e-schema: ${SCHEMA}@delta (${D})\n`);
-    expect(ok.workspace).toBe(`overrides:\n  "@goodmustache/sf2e-schema": github:${SCHEMA}#${D}\n`);
+    expectCleanInstall(ok, false);
+    expect((JSON.parse(ok.packageJson) as { overrides: unknown }).overrides).toEqual({ "@goodmustache/sf2e-schema": `github:${SCHEMA}#${D}` });
+    expect(ok.packageJson).toBe(packageJsonWithOverride(repoPackageJson, `github:${SCHEMA}#${D}`));
     expect(ok.out).toEqual({ "sf2e-schema": { repo: SCHEMA, ref: "delta", commit: D } });
     expect(ok.githubEnv).toBe("EARLIER=1\nEXPECTED_SCHEMA_VERSION=0.3.0\n");
 
@@ -772,24 +814,39 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
     expect(wrong.githubEnv).toBe("EARLIER=1\n");
   });
 
-  it("[RELEASE-006] appends the override to a workspace file with settings", () => {
-    const workspace = "packages:\n  - .\nonlyBuiltDependencies:\n  - esbuild\n";
-    const lock = realLock.replaceAll(P, D);
-    const r = install({ gh: { repos: { [SCHEMA]: deltaRepo() } }, installed: "0.3.0", lock, channel: "delta", env: ACTIONS, workspace });
-    expect(r.status).toBe(0);
-    expect(r.workspace).toBe(`${workspace}overrides:\n  "@goodmustache/sf2e-schema": github:${SCHEMA}#${D}\n`);
-  });
-
-  it("[RELEASE-006] refuses a workspace file that already has overrides, before installing", () => {
-    const workspace = "overrides:\n  foo: 1.0.0\n";
-    const r = install({ gh: { repos: { [SCHEMA]: deltaRepo() } }, installed: "0.3.0", channel: "delta", env: ACTIONS, workspace });
+  it("[RELEASE-006] refuses a package.json that already has overrides, before any gh call", () => {
+    const packageJson = `${JSON.stringify({ ...(JSON.parse(repoPackageJson) as object), overrides: { foo: "1.0.0" } }, null, 2)}\n`;
+    const r = install({ gh: { repos: { [SCHEMA]: deltaRepo() } }, installed: "0.3.0", channel: "delta", env: ACTIONS, packageJson });
     expect(r.status).toBe(1);
-    expect(r.stderr).toBe("upstream: pnpm-workspace.yaml already has overrides:, so the schema override can't be added\n");
+    expect(r.stderr).toBe("upstream: package.json already has overrides, so the schema override can't be added\n");
     expect(r.gh).toEqual([]);
-    expect(r.pnpm).toEqual([]);
-    expect(r.workspace).toBe(workspace);
+    expect(r.bun).toEqual([]);
+    expect(r.packageJson).toBe(packageJson);
     expect(r.out).toBeUndefined();
     expect(r.githubEnv).toBe("EARLIER=1\n");
+  });
+
+  it("[RELEASE-006] refuses a root package.json with a repeated key on an override, before any gh call", () => {
+    const packageJson = `{"overrides":{"@goodmustache/sf2e-schema":"github:evil/x#v0.2.0"},${repoPackageJson.trimStart().slice(1)}`.replace(/\n\}\n$/, ',\n  "overrides": {}\n}\n');
+    expect(packageJson).toContain('"overrides": {}');
+    const r = install({ gh: { repos: { [SCHEMA]: deltaRepo() } }, installed: "0.3.0", channel: "delta", env: ACTIONS, packageJson });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe('upstream: package.json is not valid JSON: duplicate key "overrides"\n');
+    expect(r.gh).toEqual([]);
+    expect(r.bun).toEqual([]);
+    expect(r.packageJson).toBe(packageJson);
+    expect(r.out).toBeUndefined();
+  });
+
+  it("[RELEASE-006] refuses a packages/ruleset/package.json with a repeated dependencies, before any gh call", () => {
+    const pkg = JSON.parse(readFileSync(join(repoRoot, RULESET, "package.json"), "utf8")) as object;
+    const rulesetJson = `{"dependencies":{"@goodmustache/sf2e-schema":"github:evil/x#v0.2.0"},${JSON.stringify(pkg).slice(1)}`;
+    const r = install({ gh: pinTag(), installed: "0.2.0", rulesetJson });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe('upstream: packages/ruleset/package.json is not valid JSON: duplicate key "dependencies"\n');
+    expect(r.gh).toEqual([]);
+    expect(r.bun).toEqual([]);
+    expect(r.out).toBeUndefined();
   });
 
   it("[RELEASE-006] rejects a variable that isn't valid before any gh call, escaped", () => {
@@ -804,52 +861,57 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
     ["an unknown channel", ["install", "--channel", "beta", "--out", "x"]],
     ["an unknown command", ["resolve", "--channel", "semver", "--out", "x"]],
   ])("[RELEASE-006] exits 1 on %s", (_name, args) => {
-    const r = spawnSync(process.execPath, ["--no-env-file", script, ...args], { encoding: "utf8", env: testEnv() });
+    const r = spawnSync(process.execPath, ["--no-env-file", script, ...args], { cwd: tempDir("cwd-"), encoding: "utf8", env: testEnv() });
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
   });
 
   it("[RELEASE-006] reads the installed version under packages/ruleset/node_modules, not the root's", () => {
-    const r = install({ gh: pinTag(P), installed: "0.2.0", link: "root" });
+    const r = install({ gh: pinTag(), installed: "0.2.0", link: "root" });
     const path = join(RULESET, "node_modules", "@goodmustache", "sf2e-schema", "package.json");
     expect(r.stderr).toBe(`upstream: ${escapeForLog(`ENOENT: no such file or directory, open '${path}'`)}\n`);
     expect(r.status).toBe(1);
     expect(r.out).toBeUndefined();
   });
 
-  const HOME = tempDir("home-");
-
   it.each([
-    ["set", { PNPM_HOME: tempDir("pnpm-home-") }, ["HOME", "PATH", "PNPM_HOME"]],
+    ["set", { BUN_INSTALL: tempDir("bun-install-") }, ["BUN_INSTALL", "HOME", "PATH"]],
     ["unset", {}, ["HOME", "PATH"]],
-  ])("[RELEASE-010] with PNPM_HOME %s, pnpm gets exactly PATH, HOME and PNPM_HOME when set, and no token", (_name, extra, names) => {
-    const r = install({ gh: pinTag(P), installed: "0.2.0", env: { HOME, SECRET: "s", ...extra } });
+  ])("[RELEASE-010] with BUN_INSTALL %s, bun gets exactly PATH, HOME and BUN_INSTALL when set, and no token or Bun runtime variable", (_name, extra, names) => {
+    const r = install({ gh: pinTag(), installed: "0.2.0", env: { HOME, SECRET: "s", ...extra } });
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(r.pnpm.map((c) => c.env)).toEqual([names]);
+    expectCleanInstall(r, true, names);
+  });
+
+  it.each([
+    ["set", { DO_NOT_TRACK: "1" }, ["DO_NOT_TRACK", "HOME", "PATH"]],
+    ["unset", {}, ["HOME", "PATH"]],
+  ])("[RELEASE-010] with DO_NOT_TRACK %s, bun gets DO_NOT_TRACK only when set", (_name, extra, names) => {
+    const r = install({ gh: pinTag(), installed: "0.2.0", env: { HOME, ...extra } });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expectCleanInstall(r, true, names);
   });
 
   it.each([[SCHEMA], ["GoodMustache/SF2E-Schema"]])(
     "[RELEASE-010] with SF2E_SCHEMA_REPO %s and the pin's tag, gh gets exactly PATH, HOME and GH_TOKEN from main",
     (repo) => {
       const env = { HOME, SF2E_SCHEMA_REPO: repo, SF2E_SCHEMA_VERSION: "v0.2.0", SECRET: "s" };
-      const r = install({ gh: pinTag(P), installed: "0.2.0", env });
+      const r = install({ gh: pinTag(), installed: "0.2.0", env });
       expect(r.stderr).toBe("");
       expect(r.status).toBe(0);
       expect(r.stdout).toBe(`sf2e-schema: ${repo}@v0.2.0 (${P})\n`);
-      expect(r.ghEnvs).toEqual([["GH_TOKEN", "HOME", "PATH"]]);
+      expect(r.ghEnvs).toEqual(Array(2).fill(["GH_TOKEN", "HOME", "PATH"]));
     },
   );
 
   it("[RELEASE-010] install called directly gives gh exactly PATH, HOME and GH_TOKEN, even with GH_REPO in its env", () => {
-    const stub = tempDir("stub-");
+    const stub = stubs({ gh: pinTag(), installed: "0.2.0" });
     const root = tempDir("root-");
     const out = join(tempDir("temp-"), "upstreams.json");
-    writeGhStub(stub, pinTag(P));
-    writeFileSync(join(stub, "pnpm"), PNPM, { mode: 0o755 });
-    writeFileSync(join(stub, "pnpm.json"), JSON.stringify({ installed: "0.2.0" }));
     writeRoot(root);
-    const env = testEnv({ PATH: stub, HOME, GH_TOKEN: "t", GH_REPO: "o/r", SECRET: "s" });
+    const env = testEnv({ PATH: `${stub}${delimiter}/usr/bin${delimiter}/bin`, HOME, GH_TOKEN: "t", GH_REPO: "o/r", SECRET: "s" });
     const code = `import { install } from ${JSON.stringify(pathToFileURL(script).href)};
 const [env, root, out] = JSON.parse(process.argv[1]);
 try { process.stdout.write(JSON.stringify(install({ channel: "semver", env, root, out }))); }
@@ -860,24 +922,7 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
     });
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(ghEnvs(stub)).toEqual([["GH_TOKEN", "HOME", "PATH"]]);
-  });
-});
-
-describe("assertLocked, one packages entry [RELEASE-006]", () => {
-  const URL = `https://codeload.github.com/goodmustache/sf2e-schema/tar.gz/${P}`;
-  const KEY = `'@goodmustache/sf2e-schema@${URL}'`;
-  const entryKey = (commit: string) => escapeForLog(`@goodmustache/sf2e-schema@${URL.replace(P, commit)}`);
-
-  it("[RELEASE-006] fails when a decoy packages entry follows the schema's", () => {
-    const [env, project] = lockDocuments();
-    const decoy = `  ${KEY.replace(P, Q)}:\n    resolution: {tarball: ${URL.replace(P, Q)}}\n    version: 0.1.0\n\n`;
-    const at = project.indexOf("\n\n", project.indexOf(`  ${KEY}:\n    resolution`)) + 2;
-    const lock = project.slice(0, at) + decoy + project.slice(at);
-    expect(lock).not.toBe(project);
-    expect(() => assertLocked(env + lock, { repo: SCHEMA, commit: P })).toThrow(
-      new Error(`pnpm-lock.yaml packages must have one @goodmustache/sf2e-schema entry, ${entryKey(P)}; found ${entryKey(P)}, ${entryKey(Q)}`),
-    );
+    expect(ghEnvs(stub)).toEqual(Array(2).fill(["GH_TOKEN", "HOME", "PATH"]));
   });
 });
 
@@ -896,30 +941,29 @@ describe("upstream.mjs input messages [RELEASE-009]", () => {
     expect(() => resolveUpstream({ channel: BAD as "delta", repo: SCHEMA, env })).toThrow(new Error(`unknown channel ${escapeForLog(BAD)}`));
   });
 
-  it("[RELEASE-009] workspaceWithOverride quotes a rejected override", () => {
-    expect(() => workspaceWithOverride(undefined, BAD)).toThrow(
-      new Error(`the override must be github:<owner>/<name>#<ref>, got ${escapeForLog(BAD)}`),
-    );
+  it("[RELEASE-009] packageJsonWithOverride quotes a rejected override", () => {
+    expect(() => packageJsonWithOverride('{"name":"x"}', BAD)).toThrow(new Error(`the override must be github:<owner>/<name>#<ref>, got ${escapeForLog(BAD)}`));
   });
 
   it("[RELEASE-009] install quotes a rejected channel", () => {
-    const r = spawnSync(process.execPath, ["--no-env-file", script, "install", "--channel", BAD, "--out", "x"], { encoding: "utf8", env: testEnv() });
+    const r = spawnSync(process.execPath, ["--no-env-file", script, "install", "--channel", BAD, "--out", "x"], { cwd: tempDir("cwd-"), encoding: "utf8", env: testEnv() });
     expect(r.stderr).toBe(`upstream: --channel must be delta or semver, got ${escapeForLog(BAD)}\n`);
   });
 
-  it("[RELEASE-009] install quotes the error of a pnpm that cannot start", () => {
+  it("[RELEASE-009] install quotes the error of a bun that cannot start", () => {
     const stub = tempDir("stub-");
     const root = tempDir("root-");
     writeGhStub(stub, { repos: { [SCHEMA]: { refs: { "tags/v0.2.0": { type: "commit", sha: P } } } } });
+    writeFileSync(join(root, "package.json"), committedPackageJson(repoRoot));
     mkdirSync(join(root, RULESET), { recursive: true });
     copyFileSync(join(repoRoot, RULESET, "package.json"), join(root, RULESET, "package.json"));
     const code = `import { install } from ${JSON.stringify(pathToFileURL(script).href)};
 const [env, root] = JSON.parse(process.argv[1]);
 try { install({ channel: "semver", env, root, out: "x" }); } catch (e) { process.stderr.write(e.message); process.exit(1); }`;
-    const r = spawnSync(process.execPath, ["--no-env-file", "-e", code, JSON.stringify([testEnv({ PATH: stub, GH_TOKEN: "t" }), root])], {
+    const r = spawnSync(process.execPath, ["--no-env-file", "-e", code, JSON.stringify([testEnv({ PATH: `${stub}${delimiter}/usr/bin${delimiter}/bin`, GH_TOKEN: "t" }), root])], {
       encoding: "utf8",
       env: testEnv(),
     });
-    expect(r.stderr).toBe(`pnpm failed: ${escapeForLog("spawnSync pnpm ENOENT")}`);
+    expect(r.stderr).toBe(`bun failed: ${escapeForLog('Executable not found in $PATH: "bun"')}`);
   });
 });

@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { escapeForLog, escapeRegExp, replaceUntilStable } from "../scripts/cli.mjs";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { evaluate, interpolate, loadWorkflow, removeTempDirs, root, runJob, shells, tempDir, type Job, type Need, type State, type Step, type Workflow } from "./helpers/workflow.ts";
-import { committedLock, installedSchemaVersion, lockedSchemaCommit } from "./helpers/lock.ts";
+import { committedLock, committedPackageJson, installedSchemaVersion, lockedSchemaCommit } from "./helpers/lock.ts";
 import { lex } from "./helpers/source.ts";
 
 const workflow = loadWorkflow("publish.yml");
@@ -377,7 +377,7 @@ describe("builds", () => {
     writeFileSync(join(dir, "packages", "ruleset", "package.json"), JSON.stringify(ruleset, null, 2));
     writeFileSync(join(dir, "pnpm-workspace.yaml"), `${git(source, "show", "HEAD:pnpm-workspace.yaml")}\n`);
     writeFileSync(join(dir, "pnpm-lock.yaml"), committedLock(source));
-    const pkg = JSON.parse(read("package.json"));
+    const pkg = JSON.parse(committedPackageJson(root));
     writeFileSync(join(dir, "package.json"), JSON.stringify({ ...pkg, version: "1.2.3" }, null, 2));
     git(dir, "init", "-q");
     git(dir, "add", ".");
@@ -784,7 +784,7 @@ describe("CI [RELEASE-001]", () => {
       expect(x.if).toBeUndefined();
       expect(x["continue-on-error"]).toBeUndefined();
     }
-    const { scripts } = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
+    const { scripts } = JSON.parse(committedPackageJson(root)) as { scripts: Record<string, string> };
     expect(scripts["release:check"]).toBe("bun scripts/release.mjs check");
   });
 });
@@ -937,7 +937,7 @@ describe("fork independence [RELEASE-006]", () => {
   const named = (text: string) => text.match(VARIABLE_NAMES) ?? [];
 
   it("[RELEASE-006] every script is checked", () => {
-    expect([...scripts].sort()).toEqual(["build-site.mjs", "cli.mjs", "delta.mjs", "pages.mjs", "release.mjs", "repo-guard.mjs", "spec-check.mjs", "upstream-request.mjs", "upstream.mjs"]);
+    expect([...scripts].sort()).toEqual(["build-site.mjs", "bun-child.mjs", "cli.mjs", "delta.mjs", "pages.mjs", "release.mjs", "repo-guard.mjs", "spec-check.mjs", "upstream-request.mjs", "upstream.mjs"]);
   });
 
   it("[RELEASE-006] the names check finds every occurrence", () => {

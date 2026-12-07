@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { root, trackedFiles, workspaceDirs } from "./helpers/repo.ts";
+import { root, trackedFiles, workspaceDirs, workspaceManifest } from "./helpers/repo.ts";
 
 type Manifest = {
   packageManager?: string;
@@ -12,8 +12,7 @@ type Manifest = {
   scripts?: Record<string, string>;
 };
 
-const manifest = (dir: string): Manifest =>
-  JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8")) as Manifest;
+const manifest = (dir: string): Manifest => JSON.parse(workspaceManifest(dir)) as Manifest;
 
 const ROOT_BUNFIG =
   'env = false\ntelemetry = false\n\n[install]\nlinker = "isolated"\n\n[run]\nbun = true\n';
@@ -102,7 +101,10 @@ describe("Bun toolchain", () => {
   });
 
   it("[RELEASE-007] the repository has bun.lock and no pnpm files", () => {
-    expect(existsSync(join(root, "bun.lock"))).toBe(true);
+    const tracked = trackedFiles();
+    expect(tracked).toContain("bun.lock");
+    expect(tracked).not.toContain("pnpm-lock.yaml");
+    expect(tracked).not.toContain("pnpm-workspace.yaml");
     expect(existsSync(join(root, "pnpm-lock.yaml"))).toBe(false);
     expect(existsSync(join(root, "pnpm-workspace.yaml"))).toBe(false);
   });

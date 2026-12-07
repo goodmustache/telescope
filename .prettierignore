@@ -50,3 +50,6 @@ tests/release-workflow.test.ts
 tests/helpers/gh.ts
 tests/helpers/lock.ts
 tests/helpers/workflow.ts
+tests/bun-install.test.ts
+tests/bun-stub.test.ts
+tests/helpers/bun-stub.ts

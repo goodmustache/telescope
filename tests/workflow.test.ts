@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { escapeForLog } from "../scripts/cli.mjs";
 import { testEnv } from "./helpers/env.ts";
+import { committedPackageJson } from "./helpers/lock.ts";
 import { root, trackedFiles, trackedUnder } from "./helpers/repo.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 import { interpolate, loadWorkflow, shells, type Job } from "./helpers/workflow.ts";
@@ -167,7 +168,7 @@ describe("gitignore [REPO-001]", () => {
 
 describe("root package", () => {
   it("starts at version 0.0.0", () => {
-    const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
+    const manifest = JSON.parse(committedPackageJson(root)) as {
       version?: unknown;
     };
     expect(manifest.version).toBe("0.0.0");

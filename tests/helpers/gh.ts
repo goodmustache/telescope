@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // A stub `gh` that answers `gh api` reads for several repositories from a state file.
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { BUN_RUNTIME_VARIABLES, writeBunStub } from "./bun-stub.ts";
 
 export interface GitObject {
   type: string;
@@ -38,13 +39,22 @@ export interface GhState {
   fail?: { match: string; status: number; message?: string }[];
 }
 
+/**
+ * Names the stub leaves out of its env record: the one macOS adds to every process, and those the `/bin/sh` shim of
+ * `writeBunStub` sets itself. A `STUB_<name>` the shim saved is recorded as the caller's `<name>`.
+ */
+export const UNRECORDED_ENV = ["__CF_USER_TEXT_ENCODING", "OLDPWD", "PWD", "SHLVL", "_"];
+
 // Pages hold two items, so a script that reads only the first page is caught.
-const STUB = `#!${process.execPath} --no-env-file
-const fs = require("node:fs");
+const STUB = `const fs = require("node:fs");
 const path = require("node:path");
 const argv = process.argv.slice(2);
 fs.appendFileSync(path.join(__dirname, "calls.log"), JSON.stringify(argv) + "\\n");
-const names = Object.keys(process.env).filter((k) => k !== "__CF_USER_TEXT_ENCODING").sort();
+const saved = ${JSON.stringify(BUN_RUNTIME_VARIABLES.map((v) => `STUB_${v}`))};
+const names = Object.keys(process.env)
+  .filter((k) => !${JSON.stringify(UNRECORDED_ENV)}.includes(k))
+  .map((k) => (saved.includes(k) ? k.slice("STUB_".length) : k))
+  .sort();
 fs.appendFileSync(path.join(__dirname, "envs.log"), JSON.stringify(names) + "\\n");
 const state = JSON.parse(fs.readFileSync(path.join(__dirname, "state.json"), "utf8"));
 const httpError = (status, message) => {
@@ -103,10 +113,9 @@ if ((m = /^git\\/ref\\/(.+)$/.exec(p))) {
 } else die("unexpected " + argv.join(" "));
 `;
 
-/** Writes the stub `gh` and its state into `dir`, which goes first on PATH. */
+/** Writes the stub `gh` (through `writeBunStub`) and its state into `dir`, which goes first on PATH. */
 export function writeGhStub(dir: string, state: GhState): void {
-  writeFileSync(join(dir, "gh"), STUB);
-  chmodSync(join(dir, "gh"), 0o755);
+  writeBunStub(dir, "gh", STUB);
   writeFileSync(join(dir, "state.json"), JSON.stringify(state));
 }
 
@@ -120,7 +129,7 @@ export function ghCalls(dir: string): string[][] {
     .map((l) => JSON.parse(l) as string[]);
 }
 
-/** The env names of each call the stub in `dir` received, sorted and without `__CF_USER_TEXT_ENCODING`, in call order. */
+/** The env names of each call the stub in `dir` received, sorted and without the `UNRECORDED_ENV` names, in call order. */
 export function ghEnvs(dir: string): string[][] {
   const log = join(dir, "envs.log");
   if (!existsSync(log)) return [];

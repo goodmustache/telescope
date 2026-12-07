@@ -3,21 +3,21 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "bun@1.4.5",
   "engines": {
-    "node": ">=26"
+    "bun": ">=1.4.5"
   },
   "scripts": {
-    "dev": "pnpm --filter @telescope/web dev",
-    "build": "pnpm -r --if-present build",
-    "typecheck": "pnpm -r --if-present typecheck && node node_modules/typescript7/bin/tsc -p tsconfig.json",
+    "dev": "bun --filter @telescope/web dev",
+    "build": "bun run --filter '*' --if-present build",
+    "typecheck": "bun run --filter '*' --if-present typecheck && bun node_modules/typescript7/bin/tsc -p tsconfig.json",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write . && eslint . --fix",
-    "test": "pnpm -r --if-present test && vitest run",
-    "test:e2e": "pnpm --filter @telescope/web test:e2e",
-    "spec:check": "node scripts/spec-check.mjs",
-    "release:check": "node scripts/release.mjs check",
-    "guard": "node scripts/repo-guard.mjs"
+    "test": "bun run --filter '*' --if-present test && bun --bun vitest run",
+    "test:e2e": "bun --filter @telescope/web test:e2e",
+    "spec:check": "bun scripts/spec-check.mjs",
+    "release:check": "bun scripts/release.mjs check",
+    "guard": "bun scripts/repo-guard.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -33,5 +33,9 @@
     "typescript7": "npm:typescript@7.0.2",
     "vitest": "5.1.2",
     "yaml": "2.9.1"
-  }
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
 }

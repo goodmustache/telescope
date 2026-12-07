@@ -1,5 +1,5 @@
 # Generated / vendored
-pnpm-lock.yaml
+bun.lock
 **/build/
 **/.svelte-kit/
 **/test-results/

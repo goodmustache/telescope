@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { lockedName, parseBunLock } from "./helpers/bun-lock.ts";
 import { root, workspaceDirs } from "./helpers/repo.ts";
 
 // Analytics, telemetry, session-replay and error-reporting SDKs.
@@ -55,11 +56,8 @@ describe("no analytics or telemetry dependencies", () => {
   });
 
   it("[PRIV-003] the lockfile contains no denylisted package, even transitively", () => {
-    const lock = readFileSync(join(root, "pnpm-lock.yaml"), "utf8");
-    // Package keys look like "  '@scope/name@1.2.3':" or "  name@1.2.3(peer@x):".
-    const names = new Set(
-      [...lock.matchAll(/^ {2}'?((?:@[^/@\s]+\/)?[^@\s'(]+)@/gm)].map((m) => m[1] ?? ""),
-    );
+    const lock = parseBunLock(readFileSync(join(root, "bun.lock"), "utf8"));
+    const names = new Set(Object.values(lock.packages).map(lockedName));
     expect(names.size).toBeGreaterThan(0);
     expect([...names].filter(isDenied)).toEqual([]);
   });

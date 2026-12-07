@@ -75,12 +75,7 @@ describe("workflow hygiene [REPO-004]", () => {
   // along with anything else a 1.1 parser could read differently.
   const yamls = trackedFiles().filter((f) => /\.ya?ml$/.test(f));
   it("[REPO-004] checks the tracked YAML files there are", () => {
-    expect(yamls).toEqual([
-      ".github/workflows/ci.yml",
-      ".github/workflows/publish.yml",
-      "pnpm-lock.yaml",
-      "pnpm-workspace.yaml",
-    ]);
+    expect(yamls).toEqual([".github/workflows/ci.yml", ".github/workflows/publish.yml"]);
   });
   it.each(yamls)("[REPO-004] %s is printable ASCII", (file) => {
     const lines = readFileSync(join(root, file), "utf8").split("\n");

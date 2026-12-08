@@ -11,7 +11,7 @@
 // `sf2e-schema: <repo>@<ref> (<commit>)` on stdout, writes `{ "sf2e-schema": <upstream> }` to
 // --out and appends `EXPECTED_SCHEMA_VERSION=X.Y.Z` to GITHUB_ENV when it is set.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // cli.mjs's helpers and the sibling scripts, loaded in the try at the end; until then, errors are quoted by a copy of its escapeForLog.
@@ -24,6 +24,9 @@ const TAG = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 const SPEC = /^github:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[A-Za-z0-9_.-]+$/;
 const LOCKED = /^github:([^/#]+)\/([^/#]+)#([0-9a-fA-F]{7,40})$/;
 const DEPENDENCY_GROUPS = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
+const INTEGRITY = /^sha512-[A-Za-z0-9+/]+={0,2}$/;
+const NPMRC_REFUSED = `the tree has a ".npmrc", which an unfrozen install would read, so the schema override is refused`;
+const PATCHED_REFUSED = `package.json patches ${SCHEMA}, which would change the installed files`;
 const OVERRIDES_REFUSED = "package.json already has overrides, so the schema override can't be added";
 
 /** The `bun.lock` workspace key of the package that depends on the schema. */
@@ -53,10 +56,32 @@ export function resolveUpstream({ channel, repo, tag, env }) {
   return { upstream: { repo, ref: "delta", commit }, object: commit, version: info.version };
 }
 
-/** The parsed `package.json` text, which must be an object without an own `overrides` key. */
-function packageWithoutOverrides(text) {
+/** Whether `root` has a `.npmrc` entry of any kind, a dangling symbolic link included. */
+function hasNpmrc(root) {
+  try {
+    lstatSync(join(root, ".npmrc"));
+    return true;
+  } catch (e) {
+    if (e?.code === "ENOENT") return false;
+    throw e;
+  }
+}
+
+/** Whether a `patchedDependencies` key (`<name>` or `<name>@<version>`) names the schema. */
+const patchesSchema = (key) => key === SCHEMA || key.startsWith(`${SCHEMA}@`);
+
+/** The parsed `package.json` text, which must be an object that doesn't patch the schema. */
+function parsedPackage(text) {
   const pkg = parseJsonText(text, "package.json");
   if (pkg === null || typeof pkg !== "object" || Array.isArray(pkg)) throw new Error("package.json must be a JSON object");
+  const patched = pkg.patchedDependencies;
+  if (patched !== null && typeof patched === "object" && Object.keys(patched).some(patchesSchema)) throw new Error(PATCHED_REFUSED);
+  return pkg;
+}
+
+/** The parsed `package.json` text, which must also be an object without an own `overrides` key. */
+function packageWithoutOverrides(text) {
+  const pkg = parsedPackage(text);
   if (Object.hasOwn(pkg, "overrides")) throw new Error(OVERRIDES_REFUSED);
   return pkg;
 }
@@ -81,7 +106,8 @@ const isObject = (value) => value !== null && typeof value === "object";
 
 /**
  * Checks that `bun.lock` lists the schema once, in packages/ruleset, and resolves it from `repo` (case-insensitively)
- * at a short name that is a prefix of `object`. Throws at the first of RELEASE-006's six checks that fails.
+ * at a short name that is a prefix of `object`, with the cache label and sha512 integrity Bun records for it and no patch
+ * for it. Throws at the first of RELEASE-006's eight checks (and the patch check after them) that fails.
  */
 export function assertLocked(lockText, { repo, object }) {
   const lock = parseBunLock(lockText);
@@ -108,6 +134,11 @@ export function assertLocked(lockText, { repo, object }) {
   if (`${m[1]}/${m[2]}`.toLowerCase() !== repo.toLowerCase() || !object.toLowerCase().startsWith(m[3].toLowerCase())) {
     throw new Error(`bun.lock resolves ${SCHEMA} from ${escapeForLog(res)}, not ${repo}@${object}`);
   }
+  const label = `${`${m[1]}-${m[2]}`.toLowerCase()}-${m[3]}`;
+  if (packages[SCHEMA][2] !== label) throw new Error(`bun.lock records ${SCHEMA}'s cache as ${escapeForLog(String(packages[SCHEMA][2]))}, not ${label}`);
+  if (typeof packages[SCHEMA][3] !== "string" || !INTEGRITY.test(packages[SCHEMA][3])) throw new Error(`bun.lock has no sha512 integrity for ${SCHEMA}`);
+  const patched = Object.keys(isObject(lock.patchedDependencies) ? lock.patchedDependencies : {}).find(patchesSchema);
+  if (patched !== undefined) throw new Error(`bun.lock patches ${SCHEMA} (${escapeForLog(patched)})`);
 }
 
 /**
@@ -144,9 +175,10 @@ function bun(args, env, cwd) {
 }
 
 /**
- * Installs the requested schema in `root`. A semver request equal to the pin installs the frozen
+ * Installs the requested schema in `root`. Every install first reads the root `package.json` (an object, no key repeated)
+ * and refuses one that patches the schema, before any `gh` call or Bun run. A semver request equal to the pin installs the frozen
  * lockfile; any other request is an override in the root `package.json`, refused outside GitHub Actions or
- * when `package.json` already has `overrides`. Then checks bun.lock and the installed version, writes the
+ * when `package.json` already has `overrides` or the root has a `.npmrc`. Then checks bun.lock and the installed version, writes the
  * upstream to `out` and the expected version to GITHUB_ENV. `gh` runs with only PATH, HOME and GH_TOKEN from `env`.
  */
 export function install({ channel, env, root, out }) {
@@ -154,13 +186,14 @@ export function install({ channel, env, root, out }) {
   const request = schemaRequest({ channel, env, pin: readPin(root) });
   const override = channel === "delta" || request.overridden;
   const packagePath = join(root, "package.json");
-  let packageText;
+  const packageText = readFileSync(packagePath, "utf8");
+  parsedPackage(packageText);
   if (override) {
     if (env.GITHUB_ACTIONS !== "true") {
       throw new Error(`installing ${request.repo}@${request.tag ?? "delta"} overrides the ${SCHEMA} pin, which is only done in GitHub Actions`);
     }
-    packageText = readFileSync(packagePath, "utf8");
     packageWithoutOverrides(packageText);
+    if (hasNpmrc(root)) throw new Error(NPMRC_REFUSED);
   }
   const gh = { PATH: env.PATH, HOME: env.HOME, GH_TOKEN: env.GH_TOKEN };
   const { upstream, object, version } = resolveUpstream({ channel, repo: request.repo, tag: request.tag, env: gh });

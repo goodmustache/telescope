@@ -514,7 +514,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
   });
 
   describe.each(["missing", "broken"] as const)("with scripts/cli.mjs %s", (cli) => {
-    it.each(LOADS)(
+    it.each(LOADS.filter(([f]) => f !== "scripts/repo-guard.mjs"))(
       "[RELEASE-009] [REPO-003] %s prints the error as one escaped line and fails",
       (f, input, status, prefix) => {
         const dir = copy(cli);
@@ -535,6 +535,17 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
       },
     );
   });
+
+  it.each(["missing", "broken"] as const)(
+    "[RELEASE-009] [REPO-003] repo-guard.mjs prints one printable-ASCII line when scripts/cli.mjs is %s",
+    (cli) => {
+      const r = run(copy(cli), "scripts/repo-guard.mjs", "");
+      expect(r.status).toBe(1);
+      expect(r.stdout).toBe("");
+      expect(r.stderr).toMatch(/^repo-guard: guard-git\/ is missing or incomplete: [ -~]+\n$/);
+      expectNoCommand(r.stdout + r.stderr);
+    },
+  );
 
   /** The specifiers of the static `import` and `export … from` statements in `source`. */
   function staticImports(source: string): string[] {
@@ -566,19 +577,12 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
       .filter((i) => !tries.some(([open, end]) => open < i && i < end));
   }
 
-  /** The one static import besides node: modules: guard-git's forbidden-path rule, a module with no imports of its own. */
-  const GUARD_GIT_FORBIDDEN = "../guard-git/forbidden.mjs";
-
-  it("[RELEASE-009] [REPO-003] each imports only node: modules statically, except repo-guard's ../guard-git/forbidden.mjs, and loads the rest in a top-level try", () => {
+  it("[RELEASE-009] [REPO-003] each imports only node: modules statically, and loads the rest in a top-level try", () => {
     const problems = ENTRY_POINTS.flatMap((f) => {
       const source = readFileSync(join(root, f), "utf8");
       return [
         ...staticImports(source)
-          .filter(
-            (s) =>
-              !s.startsWith("node:") &&
-              !(f === "scripts/repo-guard.mjs" && s === GUARD_GIT_FORBIDDEN),
-          )
+          .filter((s) => !s.startsWith("node:"))
           .map((s) => `${f} imports ${s} statically`),
         ...importsOutsideTry(source).map(
           (i) => `${f} imports a module outside a top-level try at ${i}`,

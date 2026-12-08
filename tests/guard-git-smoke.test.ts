@@ -114,7 +114,7 @@ describe("the host runs guard-git from the subtree", () => {
     expect(PRE_TOOL_USE).not.toContain(".claude/hooks/guard-git.mjs");
     expect(settings.permissions.ask).toContain("Edit(guard-git/**)");
     expect(read("scripts/setup-claude.sh")).toContain("config core.hooksPath guard-git/githooks");
-    expect(read("scripts/repo-guard.mjs")).toContain('from "../guard-git/forbidden.mjs"');
+    expect(read("scripts/repo-guard.mjs")).toContain('import("../guard-git/forbidden.mjs")');
     expect(read("scripts/cli.mjs")).toContain('from "../guard-git/log.mjs"');
     expect(read("scripts/cli.d.mts")).toContain('from "../guard-git/log.d.mts"');
   });

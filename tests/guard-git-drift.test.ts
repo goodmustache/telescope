@@ -72,13 +72,25 @@ describe("guard-git drift check [REPO-006]", () => {
     expect(drift(dir, up.url)).toMatchObject({ status: 0, stderr: "" });
   });
 
-  it("[REPO-006] follows the newest subtree commit, so a pull of a later tag passes", () => {
+  it("[REPO-006] uses the newest subtree squash", () => {
     const up = upstream();
     const dir = host(up.url, "v0.1.0");
     commit(up.dir, "guard.mjs", "two\n");
     git(up.dir, "tag", "v0.2.0");
     git(dir, "subtree", "pull", "--prefix", "guard-git", "--squash", up.url, "v0.2.0");
     expect(drift(dir, up.url)).toMatchObject({ status: 0, stderr: "" });
+  });
+
+  it("[REPO-006] fails when guard-git/ is the older tag's tree after a newer squash", () => {
+    const up = upstream();
+    const dir = host(up.url, "v0.1.0");
+    commit(up.dir, "guard.mjs", "two\n");
+    git(up.dir, "tag", "v0.2.0");
+    git(dir, "subtree", "pull", "--prefix", "guard-git", "--squash", up.url, "v0.2.0");
+    commit(dir, "guard-git/guard.mjs", "one\n");
+    const r = drift(dir, up.url);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("guard-git-drift: guard-git/ is not the tree of");
   });
 
   it("[REPO-006] fails when a file under guard-git/ was edited", () => {

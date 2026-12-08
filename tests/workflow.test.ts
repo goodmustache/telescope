@@ -27,7 +27,7 @@ import {
 } from "./helpers/bun-stub.ts";
 import { testEnv } from "./helpers/env.ts";
 import { committedPackageJson } from "./helpers/lock.ts";
-import { root, trackedFiles, trackedUnder } from "./helpers/repo.ts";
+import { copyGuardGit, isSubtree, root, trackedFiles, trackedUnder } from "./helpers/repo.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 import { interpolate, loadWorkflow, shells, type Job } from "./helpers/workflow.ts";
 import {
@@ -99,7 +99,7 @@ describe("workflow hygiene [REPO-004]", () => {
 
   // GitHub reads YAML as 1.1, where U+0085, U+2028 and U+2029 are line breaks. Printable ASCII rules those out,
   // along with anything else a 1.1 parser could read differently.
-  const yamls = trackedFiles().filter((f) => /\.ya?ml$/.test(f));
+  const yamls = trackedFiles().filter((f) => /\.ya?ml$/.test(f) && !isSubtree(f));
   it("[REPO-004] checks the tracked YAML files there are", () => {
     expect(yamls).toEqual([".github/workflows/ci.yml", ".github/workflows/publish.yml"]);
   });
@@ -219,7 +219,7 @@ describe("settings [REPO-003]", () => {
 
   it.each([
     "Edit(.claude/hooks/**)",
-    "Edit(.githooks/**)",
+    "Edit(guard-git/**)",
     "Edit(scripts/repo-guard.mjs)",
     "Edit(scripts/cli.mjs)",
     "Edit(.claude/settings.json)",
@@ -413,7 +413,7 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
 
   it("[REPO-003] runs each hook with Bun from an empty external config, PreToolUse failing closed and Stop failing open", () => {
     expect(preToolUse).toBe(
-      `f=$(mktemp) || exit 2; ${ENV_U} bun --no-env-file --config="$f" --tsconfig-override="$f" "\${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-git.mjs"; s=$?; rm -f "$f"; [ "$s" -eq 0 ] || exit 2`,
+      `f=$(mktemp) || exit 2; ${ENV_U} bun --no-env-file --config="$f" --tsconfig-override="$f" "\${CLAUDE_PROJECT_DIR}/guard-git/guard-git.mjs"; s=$?; rm -f "$f"; [ "$s" -eq 0 ] || exit 2`,
     );
     expect(stop).toBe(
       `f=$(mktemp) || exit 0; ${ENV_U} bun --no-env-file --config="$f" --tsconfig-override="$f" "\${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-spec-check.mjs"; s=$?; rm -f "$f"; exit $s`,
@@ -447,17 +447,21 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
       const dir = tempDir("workflow-guard-");
       expect(spawnSync("git", ["init", "-q"], { cwd: dir, env: testEnv() }).status).toBe(0);
       expect(
-        spawnSync("git", ["config", "core.hooksPath", ".githooks"], { cwd: dir, env: testEnv() })
-          .status,
+        spawnSync("git", ["config", "core.hooksPath", "guard-git/githooks"], {
+          cwd: dir,
+          env: testEnv(),
+        }).status,
       ).toBe(0);
-      for (const d of [".claude/hooks", "scripts", ".githooks"])
+      for (const d of ["guard-git/githooks", "scripts"])
         mkdirSync(join(dir, d), { recursive: true });
       const files = [
-        ".claude/hooks/guard-git.mjs",
+        "guard-git/guard-git.mjs",
+        "guard-git/forbidden.mjs",
+        "guard-git/log.mjs",
+        "guard-git/githooks/pre-commit",
+        "guard-git/githooks/reference-transaction",
         "scripts/repo-guard.mjs",
         "scripts/cli.mjs",
-        ".githooks/pre-commit",
-        ".githooks/reference-transaction",
       ];
       for (const f of files) {
         copyFileSync(join(root, f), join(dir, f));
@@ -476,7 +480,7 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
         encoding: "utf8",
       });
       expect(result.status).toBe(2);
-      expect(result.stderr.startsWith("Blocked by .claude/hooks/guard-git.mjs:")).toBe(true);
+      expect(result.stderr.startsWith("Blocked by guard-git/guard-git.mjs:")).toBe(true);
       expect(existsSync(join(dir, "planted"))).toBe(false);
       expect(preload.ran()).toEqual([]);
     },
@@ -550,6 +554,7 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
       join(dir, ".claude/hooks/stop-spec-check.mjs"),
     );
     copyFileSync(join(root, "scripts/cli.mjs"), join(dir, "scripts/cli.mjs"));
+    copyGuardGit(dir);
     writeFileSync(
       join(dir, "scripts/spec-check.mjs"),
       'import { writeFileSync } from "node:fs";\nwriteFileSync("probe.json", JSON.stringify(Object.keys(process.env)));\nprocess.exit(1);\n',
@@ -591,6 +596,7 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
         join(dir, ".claude/hooks/stop-spec-check.mjs"),
       );
       copyFileSync(join(root, "scripts/cli.mjs"), join(dir, "scripts/cli.mjs"));
+      copyGuardGit(dir);
       writeFileSync(
         join(dir, "scripts/spec-check.mjs"),
         'import { writeFileSync } from "node:fs";\nwriteFileSync("probe.json", JSON.stringify(Object.keys(process.env)));\nprocess.exit(1);\n',
@@ -626,6 +632,7 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
         join(dir, ".claude/hooks/stop-spec-check.mjs"),
       );
       copyFileSync(join(root, "scripts/cli.mjs"), join(dir, "scripts/cli.mjs"));
+      copyGuardGit(dir);
       writeFileSync(
         join(dir, "scripts/spec-check.mjs"),
         'import { writeFileSync } from "node:fs";\nwriteFileSync("probe.json", JSON.stringify({ planted: process.env.PLANTED ?? null, bunOptions: process.env.BUN_OPTIONS ?? null }));\nconsole.log("x");\nprocess.exit(1);\n',
@@ -681,6 +688,7 @@ describe.each(shells)("CI checks every commit the event brings [REPO-001] under 
   function scriptsRepo(): string {
     const dir = tempDir("repo-");
     cpSync(join(root, "scripts"), join(dir, "scripts"), { recursive: true });
+    copyGuardGit(dir);
     git(dir, "init", "-q");
     return dir;
   }
@@ -688,7 +696,7 @@ describe.each(shells)("CI checks every commit the event brings [REPO-001] under 
   /** A repository with commits c0 (the real scripts), c1 (adds x.pdf) and c2 (removes it). */
   function history() {
     const dir = scriptsRepo();
-    git(dir, "add", "scripts");
+    git(dir, "add", "scripts", "guard-git");
     git(dir, "commit", "-q", "-m", "c0");
     writeFileSync(join(dir, "x.pdf"), "x");
     git(dir, "add", "x.pdf");
@@ -764,6 +772,30 @@ describe.each(shells)("CI checks every commit the event brings [REPO-001] under 
       `${PREFIX}"$guard" --commits "$head"`,
       `${PREFIX}"$guard" --commits "$base..$head"`,
     ]);
+  });
+
+  it("[REPO-001] extracts the base commit's guard modules with its repo-guard and cli", () => {
+    // Kills dropping guard-git/ from the archive, which scripts/cli.mjs and scripts/repo-guard.mjs import from.
+    expect(step.run).toContain(
+      `git archive "$base" scripts/repo-guard.mjs scripts/cli.mjs guard-git/forbidden.mjs guard-git/log.mjs 2>/dev/null | tar -x -C "$copy" 2>/dev/null`,
+    );
+  });
+
+  it("[REPO-001] the base copy runs next to the base commit's guard-git/ modules", () => {
+    // A base repo-guard that reports whether its sibling guard-git/ modules were extracted.
+    const BASE_GUARD =
+      `import { existsSync } from "node:fs";\n` +
+      `if (process.argv[2] === "--commits" && process.argv.length === 3) { console.error("repo-guard: --commits needs a commit"); process.exit(1); }\n` +
+      `const here = import.meta.dirname;\n` +
+      `console.log(existsSync(here + "/../guard-git/forbidden.mjs") && existsSync(here + "/../guard-git/log.mjs") ? "BASE-HAS-GUARD-GIT" : "BASE-LACKS-GUARD-GIT");\n`;
+    const { dir } = history();
+    const base = commit(dir, { "scripts/repo-guard.mjs": BASE_GUARD });
+    const head = commit(dir, { "z.txt": "z" });
+    expect(runStep(dir, { event_name: "pull_request", base, head })).toMatchObject({
+      status: 0,
+      stdout: "BASE-HAS-GUARD-GIT\n",
+      stderr: "",
+    });
   });
 
   it("[REPO-001] the per-commit fallback fails when scripts/repo-guard.mjs is missing, even with a package script of that name", () => {
@@ -887,11 +919,13 @@ describe.each(shells)("CI checks every commit the event brings [REPO-001] under 
     ["has a repo-guard that ignores --commits", { "scripts/repo-guard.mjs": OLD }],
     ["has a repo-guard that refuses --commits", { "scripts/repo-guard.mjs": REFUSES }],
     ["has no scripts/cli.mjs", { "scripts/cli.mjs": null }],
+    ["has no guard-git/log.mjs", { "guard-git/log.mjs": null }],
+    ["has no guard-git/forbidden.mjs", { "guard-git/forbidden.mjs": null }],
   ])("runs the checked-out repo-guard when the base commit %s", (_name, base) => {
     // Kills dropping the fallback (the base copy would pass or fail to extract), and a probe that accepts any refusal.
     const { dir, c0 } = history();
     const old = commit(dir, base);
-    git(dir, "checkout", "-q", c0, "--", "scripts");
+    git(dir, "checkout", "-q", c0, "--", "scripts", "guard-git");
     const head = commit(dir, { "y.pdf": "y" });
     const r = runStep(dir, { event_name: "pull_request", base: old, head });
     expect(r.status).toBe(1);
@@ -1330,6 +1364,13 @@ echo "$stub" >> "$GITHUB_PATH"
       run: "bun run guard",
     });
     expect(runs(ci.jobs["check"]!)[3]).toEqual(UPSTREAM);
+  });
+
+  it("[REPO-006] runs the guard-git drift check in its own step after the schema install", () => {
+    expect(runs(ci.jobs["check"]!)[4]).toEqual({
+      name: "guard-git is the tagged release it was pulled from",
+      run: "bun scripts/guard-git-drift.mjs",
+    });
   });
 
   it("[REPO-005] CI's check job runs lint unconditionally", () => {

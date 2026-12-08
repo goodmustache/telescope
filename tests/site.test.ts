@@ -794,7 +794,7 @@ function oneEscapedLine(r: { status: number | null; stdout: string; stderr: stri
 }
 
 describe("build-site.mjs modules [RELEASE-008] [RELEASE-009]", () => {
-  const scriptFiles = SCRIPTS.map((f) => `scripts/${f}`);
+  const scriptFiles = [...SCRIPTS.map((f) => `scripts/${f}`), "guard-git/log.mjs"];
   const cliArgs = (dir: string) => [
     "--channel",
     "semver",

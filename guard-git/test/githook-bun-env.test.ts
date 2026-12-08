@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tests for docs/specs/repo-hygiene.md: what the git hooks pass to Bun, observed through a recording `bun` stub (REPO-003).
+// Tests for docs/spec.md: what the git hooks pass to Bun, observed through a recording `bun` stub (GUARD-001).
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { escapeRegExp } from "../scripts/cli.mjs";
 import { testEnv } from "./helpers/env.ts";
 import { root } from "./helpers/repo.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
@@ -26,10 +25,12 @@ function run(hook: string, edit: (text: string) => string = (t) => t) {
   const dir = tempDir("githook-bun-env-");
   const bin = tempDir("githook-bun-stub-");
   expect(spawnSync("git", ["init", "-q"], { cwd: dir, env: testEnv() }).status).toBe(0);
-  mkdirSync(join(dir, ".githooks"));
-  for (const f of HOOKS.map((h) => `.githooks/${h}`)) {
-    writeFileSync(join(dir, f), edit(readFileSync(join(root, f), "utf8")));
-    chmodSync(join(dir, f), statSync(join(root, f)).mode);
+  mkdirSync(join(dir, "guard-git", "githooks"), { recursive: true });
+  for (const h of HOOKS) {
+    const f = join("guard-git", "githooks", h);
+    const source = join(root, "githooks", h);
+    writeFileSync(join(dir, f), edit(readFileSync(source, "utf8")));
+    chmodSync(join(dir, f), statSync(source).mode);
   }
   const record = join(bin, "record");
   writeFileSync(
@@ -47,8 +48,8 @@ function run(hook: string, edit: (text: string) => string = (t) => t) {
   });
   const args =
     hook === "pre-commit"
-      ? [".githooks/pre-commit"]
-      : [".githooks/reference-transaction", "prepared"];
+      ? ["guard-git/githooks/pre-commit"]
+      : ["guard-git/githooks/reference-transaction", "prepared"];
   const input = hook === "pre-commit" ? "" : `${"0".repeat(40)} ${SHA} refs/heads/main\n`;
   const result = spawnSync("sh", args, { cwd: dir, env, input, encoding: "utf8" });
   expect(result.status, result.stderr).toBe(0);
@@ -59,16 +60,20 @@ function run(hook: string, edit: (text: string) => string = (t) => t) {
   };
 }
 
-const mutate = (hook: string, pattern: RegExp) =>
+/** `hook` with `part` removed, or, when `wholeWord` is set, through the end of the word it starts. */
+const mutate = (hook: string, part: string, wholeWord = false) =>
   run(hook, (t) => {
-    const mutant = t.replace(pattern, "");
+    const start = t.indexOf(part);
+    let end = start + part.length;
+    while (wholeWord && start >= 0 && end < t.length && !/\s/.test(t.charAt(end))) end++;
+    const mutant = start < 0 ? t : t.slice(0, start) + t.slice(end);
     expect(mutant).not.toBe(t);
     return mutant;
   });
 
-describe("git hooks start Bun cleanly [REPO-003]", () => {
+describe("git hooks start Bun cleanly [GUARD-001]", () => {
   it.each(HOOKS)(
-    "[REPO-003] %s passes none of BUN_OPTIONS, BUN_INSPECT, BUN_INSPECT_PRELOAD or BUN_INSPECT_CONNECT_TO to Bun",
+    "[GUARD-001] %s passes none of BUN_OPTIONS, BUN_INSPECT, BUN_INSPECT_PRELOAD or BUN_INSPECT_CONNECT_TO to Bun",
     (hook) => {
       const seen = run(hook);
       expect(seen.env).toContain("PATH");
@@ -77,7 +82,7 @@ describe("git hooks start Bun cleanly [REPO-003]", () => {
   );
 
   it.each(HOOKS)(
-    "[REPO-003] %s runs Bun without .env and with an empty config and tsconfig outside the tree",
+    "[GUARD-001] %s runs Bun without .env and with an empty config and tsconfig outside the tree",
     (hook) => {
       const { args } = run(hook);
       expect(args[0]).toBe("--no-env-file");
@@ -88,16 +93,16 @@ describe("git hooks start Bun cleanly [REPO-003]", () => {
   );
 
   it.each(HOOKS.flatMap((h) => STRIPPED.map((n) => [h, n] as const)))(
-    "[REPO-003] the detector catches a copy of %s that no longer strips %s",
+    "[GUARD-001] the detector catches a copy of %s that no longer strips %s",
     (hook, name) => {
-      expect(mutate(hook, new RegExp(` -u ${escapeRegExp(name)}`)).env).toContain(name);
+      expect(mutate(hook, ` -u ${name}`).env).toContain(name);
     },
   );
 
   it.each(HOOKS.flatMap((h) => FLAGS.map((f) => [h, f] as const)))(
-    "[REPO-003] the detector catches a copy of %s that no longer passes %s",
+    "[GUARD-001] the detector catches a copy of %s that no longer passes %s",
     (hook, flag) => {
-      const seen = mutate(hook, new RegExp(` ${escapeRegExp(flag)}\\S*`));
+      const seen = mutate(hook, ` ${flag}`, true);
       expect(seen.args.some((a) => a.startsWith(flag))).toBe(false);
     },
   );

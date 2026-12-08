@@ -36,7 +36,7 @@
       "Edit(LICENSE)",
       "Edit(NOTICE)",
       "Edit(.claude/hooks/**)",
-      "Edit(.githooks/**)",
+      "Edit(guard-git/**)",
       "Edit(scripts/repo-guard.mjs)",
       "Edit(scripts/cli.mjs)",
       "Edit(.claude/settings.json)"
@@ -65,7 +65,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=$(mktemp) || exit 2; env -u BUN_OPTIONS -u BUN_INSPECT -u BUN_INSPECT_PRELOAD -u BUN_INSPECT_CONNECT_TO bun --no-env-file --config=\"$f\" --tsconfig-override=\"$f\" \"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-git.mjs\"; s=$?; rm -f \"$f\"; [ \"$s\" -eq 0 ] || exit 2"
+            "command": "f=$(mktemp) || exit 2; env -u BUN_OPTIONS -u BUN_INSPECT -u BUN_INSPECT_PRELOAD -u BUN_INSPECT_CONNECT_TO bun --no-env-file --config=\"$f\" --tsconfig-override=\"$f\" \"${CLAUDE_PROJECT_DIR}/guard-git/guard-git.mjs\"; s=$?; rm -f \"$f\"; [ \"$s\" -eq 0 ] || exit 2"
           }
         ]
       }

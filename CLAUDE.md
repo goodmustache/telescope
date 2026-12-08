@@ -9,6 +9,7 @@ Telescope is a free, no-tracking, static single-page app for **Starfinder Second
 | `apps/web` | SvelteKit (Svelte 5 runes) UI **only**: routes, components, styling. Static SPA via `adapter-static`, hash routing, CSP in `apps/web/csp.ts`, SvelteKit config in `apps/web/vite.config.ts` (Kit 3 has no `svelte.config.js`). App-internal imports use `#lib/*`. The app works under the configured base path (empty by default; `/telescope` in e2e and on the published site, which takes it from `actions/configure-pages`). |
 | `packages/ruleset`, `packages/character`, `packages/society` | Pure TypeScript engines (`@telescope/*`). They must **never** import Svelte, SvelteKit, DOM APIs or app code. Enforced by `lib: ["ES2024"]`, Oxlint `no-restricted-imports` and `tests/architecture.test.ts` (ARCH-001). The only runtime dependencies allowed are `@bufbuild/protobuf` and `@goodmustache/sf2e-schema`. |
 | `tests/` | Repo-level vitest tests (architecture, privacy, legal, and the scripts and workflows). |
+| `guard-git/` | The shared [guard-git](https://github.com/goodmustache/guard-git) subtree: the git hooks, the Claude Code hook and the log helpers. Never edit it here; update it with `git subtree` as its README says. `bun scripts/guard-git-drift.mjs` checks that it is a tagged release. |
 | `scripts/` | The guard, spec-check, setup-claude and the release scripts; `.github/workflows/publish.yml` runs the release scripts. |
 | `apps/web/e2e` | Playwright tests against the production build served by `vite preview` under `BASE_PATH` (`/telescope` when unset). |
 | `docs/specs` | Living specs (source of truth for behavior); `docs/versioning.md` is the semver policy. The cross-repo roadmap is the GitHub Project [goodmustache #1](https://github.com/orgs/goodmustache/projects/1). |
@@ -80,7 +81,7 @@ Every feature and every bug fix follows this loop, using the **Superpowers** plu
 
 ## Hard rules
 
-- **Never commit source PDFs** or raw extraction output (`*.pdf`, `raw/`). The user's books live outside the repos, at `~/Downloads/Starfinder PDFs`. The pre-commit and reference-transaction hooks in `.githooks/` refuse a commit or a branch update that would add them, a Claude Code hook blocks commands that would add them or turn those hooks off, and CI, which checks the tree and every commit a push or pull request brings, is the gate.
+- **Never commit source PDFs** or raw extraction output (`*.pdf`, `raw/`). The user's books live outside the repos, at `~/Downloads/Starfinder PDFs`. The pre-commit and reference-transaction hooks in `guard-git/githooks` refuse a commit or a branch update that would add them, guard-git's Claude Code hook (`guard-git/guard-git.mjs`) blocks commands that would add them or turn those hooks off, and CI, which checks the tree and every commit a push or pull request brings, is the gate.
 - **Legal.**
   - Keep the Paizo Community Use Policy (CUP) notice verbatim, along with the ORC notice and attribution in `LEGAL.md`. In telescope, the app's footer and `/legal` page also carry them.
   - Game *mechanics* text may be reproduced verbatim under ORC, with attribution.
@@ -93,9 +94,10 @@ Every feature and every bug fix follows this loop, using the **Superpowers** plu
   - It tracks state the player enters.
   - It doesn't adjudicate outcomes against the GM's numbers, and it doesn't run encounters or NPCs.
   - An optional dice roller is planned for later.
+- **`guard-git/` is a subtree.** Never edit it or run `bun install` inside it; its changes go through the guard-git repository and a `git subtree pull`.
 - **No force-pushes**, and only push when the user asks you to.
 
 ## Tooling
 - Bun 1.4.5 (the package manager and runtime), `bash` (setup-claude, the guard tests and the workflow tests run it), `dash` (`/bin/dash`, which the Bun and gh test stubs run under), `jq` (the workflow tests need it), `git`, `gh` and `tar` (the release scripts), TypeScript 7 (native compiler, invoked as `tsc`), and Oxlint 1.96.0 with oxlint-tsgolint 7.0.2009 (type-aware lint; ESLint remains for Svelte files).
 - Set `DO_NOT_TRACK=1` in your shell. `bunfig.toml` has `telemetry = false`, but the guards, the Claude Code hooks, the language-server wrapper, the schema install and the site build run Bun with an empty `--config` that skips it, and CI sets the variable at workflow level.
-- Run `scripts/setup-claude.sh` once per clone. It sets `core.hooksPath` to `.githooks` (the pre-commit and reference-transaction hooks; the Claude Code hook blocks commits and branch moves until it is set) and installs the Claude Code plugins enabled in `.claude/settings.json` (Superpowers and the TypeScript LSP).
+- Run `scripts/setup-claude.sh` once per clone. It sets `core.hooksPath` to `guard-git/githooks` (the pre-commit and reference-transaction hooks; the Claude Code hook blocks commits and branch moves until it is set) and installs the Claude Code plugins enabled in `.claude/settings.json` (Superpowers and the TypeScript LSP).

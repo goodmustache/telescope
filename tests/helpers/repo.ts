@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The repository root and its tracked files, as git records them, so an untracked or ignored file never counts.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { testEnv } from "./env.ts";
 import { committedPackageJson } from "./lock.ts";
@@ -17,6 +17,16 @@ export function trackedFiles(base: string = root): string[] {
   });
   return out.split("\0").filter(Boolean).sort();
 }
+
+/** Copies the `guard-git/` modules that `scripts/cli.mjs` and `scripts/repo-guard.mjs` import into `dir`, where they sit in the repository. */
+export function copyGuardGit(dir: string): void {
+  mkdirSync(join(dir, "guard-git"), { recursive: true });
+  for (const f of ["forbidden.mjs", "log.mjs"])
+    copyFileSync(join(root, "guard-git", f), join(dir, "guard-git", f));
+}
+
+/** True for a file of the `guard-git/` subtree, which has its own tests and scans and which no host scan reads (REPO-006). */
+export const isSubtree = (file: string): boolean => file.startsWith("guard-git/");
 
 /** The tracked files under `dir` (repo-relative, without a trailing slash). */
 export function trackedUnder(dir: string): string[] {
@@ -50,12 +60,12 @@ const SCANNED =
  * scanned before it is added. CI's checkout has only tracked files.
  */
 export function scannedFiles(base: string = root): string[] {
-  return listedFiles(base).filter((f) => SCANNED.test(f));
+  return listedFiles(base).filter((f) => SCANNED.test(f) && !isSubtree(f));
 }
 
 /** The TypeScript test files and helpers (`isTest`) of every workspace, listed as `scannedFiles` lists its files. */
 export function testFiles(base: string = root): string[] {
-  return listedFiles(base).filter((f) => f.endsWith(".ts") && isTest(f));
+  return listedFiles(base).filter((f) => f.endsWith(".ts") && isTest(f) && !isSubtree(f));
 }
 
 /** The files that exist and are tracked, or untracked and not ignored, relative to `base` with `/`, sorted. */

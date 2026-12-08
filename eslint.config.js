@@ -22,6 +22,7 @@ const TS_FILES = ["**/*.ts", "**/*.mts", "**/*.cts", "**/*.tsx"];
 
 export default defineConfig(
   globalIgnores([
+    "guard-git/",
     "**/node_modules/",
     "**/build/",
     "**/dist/",

@@ -5,6 +5,9 @@ bun.lock
 **/test-results/
 **/playwright-report/
 
+# A subtree with its own formatting (REPO-006).
+guard-git/
+
 # Legal texts are kept byte-for-byte as written.
 LEGAL.md
 LICENSE
@@ -14,14 +17,11 @@ NOTICE
 **/*.md
 
 # Copied from sf2e-data and kept in its formatting, so a diff against the source stays readable.
-.claude/hooks/guard-git.mjs
 scripts/cli.mjs
 scripts/cli.d.mts
 scripts/repo-guard.mjs
-scripts/repo-guard.d.mts
 tests/cli.test.ts
 tests/env.test.ts
-tests/guard-git.test.ts
 tests/regexp.test.ts
 tests/setup-claude.test.ts
 tests/source.test.ts
@@ -29,7 +29,6 @@ tests/helpers/env.ts
 tests/helpers/env-scan.ts
 tests/helpers/regexp-scan.ts
 tests/helpers/source.ts
-.githooks/
 scripts/release.mjs
 scripts/release.d.mts
 scripts/upstream-request.mjs

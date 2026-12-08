@@ -17,7 +17,7 @@ import { builtinRules } from "eslint/use-at-your-own-risk";
 import tsPlugin from "@typescript-eslint/eslint-plugin";
 import sveltePlugin from "eslint-plugin-svelte";
 import { testEnv } from "./helpers/env.ts";
-import { root, trackedFiles, workspaceManifest } from "./helpers/repo.ts";
+import { isSubtree, root, trackedFiles, workspaceManifest } from "./helpers/repo.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 
 afterAll(removeTempDirs);
@@ -168,6 +168,7 @@ describe("Oxlint", () => {
 
   it("[REPO-005] the config ignores generated and build output", () => {
     expect(config.ignorePatterns).toEqual([
+      "guard-git/",
       "**/gen/",
       "**/dist/",
       "**/build/",
@@ -509,7 +510,9 @@ describe("ESLint", () => {
   });
 
   it("[REPO-005] every tracked lintable file gets the rules its kind needs", async () => {
-    const files = trackedFiles().filter((f) => /\.(ts|mts|cts|tsx|js|mjs|cjs|svelte)$/.test(f));
+    const files = trackedFiles().filter(
+      (f) => /\.(ts|mts|cts|tsx|js|mjs|cjs|svelte)$/.test(f) && !isSubtree(f),
+    );
     expect(files.length).toBeGreaterThan(50);
     const eslint = new ESLint({ cwd: root });
     for (const file of files) {

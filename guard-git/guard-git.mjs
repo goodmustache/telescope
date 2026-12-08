@@ -1,13 +1,15 @@
 #!/usr/bin/env bun
-// PreToolUse hook (Bash), early feedback for REPO-003: blocks a git command that would add a source PDF or raw
-// extraction output, force an add, or skip the pre-commit hook; and a git command that makes commits or moves a branch
-// while the git hooks in .githooks/ that refuse them may not run: core.hooksPath isn't .githooks, the command sets
-// config (-c, --config-env) or a variable outside an allowlist, or the hooks or the scripts they run differ from HEAD,
-// in the repository the command runs in (after the input's `cd`s and `git -C`) or in any of its worktrees. Best-effort:
-// a shell can still disable a local hook, so CI's per-commit repo-guard (REPO-001) is the gate.
+// SPDX-License-Identifier: Apache-2.0
+// PreToolUse hook (Bash), early feedback for the GUARD requirements in docs/spec.md: blocks a git command that would add a
+// source PDF or raw extraction output, force an add, or skip the pre-commit hook (GUARD-004); and a git command that makes
+// commits or moves a branch while the git hooks in guard-git/githooks/ that refuse them may not run: core.hooksPath isn't
+// guard-git/githooks, the command sets config (-c, --config-env) or a variable outside an allowlist (GUARD-005), or
+// guard-git/ or the scripts the githooks run differ from HEAD (GUARD-006), in the repository the command runs in (after the
+// input's `cd`s and `git -C`) or in any of its worktrees (GUARD-007). Best-effort: a shell can still disable a local hook,
+// so the host CI's per-commit repo-guard is the gate.
 // Exit code 2 blocks the tool call; stderr is shown to Claude.
 import { spawnSync } from "node:child_process";
-import { lstatSync, statSync } from "node:fs";
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import { posix } from "node:path";
 
 // The environment of the git commands the hook runs, built by name.
@@ -16,15 +18,16 @@ const GIT_ENV = {
   ...(process.env.HOME === undefined ? {} : { HOME: process.env.HOME }),
 };
 
-// cli.mjs's log helpers and repo-guard's forbidden-path rule. If either can't be loaded, check() throws, so a git command
-// is blocked; until cli.mjs loads, errors are quoted by a copy of its escapeForLog.
+// The log helpers of ./log.mjs and the forbidden-path rule of ./forbidden.mjs, beside this file. If either can't be loaded,
+// check() throws, so a git command is blocked (GUARD-009); until log.mjs loads, errors are quoted by a copy of its
+// escapeForLog.
 let errorForLog = (e) => JSON.stringify(String(e?.message ?? e)).split("#").join("\\u0023").split("\u2028").join("\\u2028").split("\u2029").join("\\u2029").split("\u007f").join("\\u007f");
 let escapeForLog;
 let forbidden;
 let importError;
 try {
-  ({ errorForLog, escapeForLog } = await import("../../scripts/cli.mjs"));
-  ({ forbidden } = await import("../../scripts/repo-guard.mjs"));
+  ({ errorForLog, escapeForLog } = await import("./log.mjs"));
+  ({ forbidden } = await import("./forbidden.mjs"));
 } catch (error) {
   importError = error;
 }
@@ -47,7 +50,7 @@ try {
  * change a word in ways the hook does not read (an ANSI-C `$'…'` or locale `$"…"` quote, a `${…}` holding a space,
  * quote, `$`, backtick, backslash, `{`, `(`, `)` or operator, zsh's `$=`, `$~`, `$^`, `${=…}`, `${~…}` and `${^…}`, a brace expansion `{a,b}` or `{a..b}`, a glob `*`, `?` or
  * `[` in a word that starts with `-`, and a `(` inside a word that is not an array assignment's `NAME=(` or a function
- * definition's `name()`: an extglob or a zsh glob qualifier) add an `{ unparsable: true }` token.
+ * definition's `name()`: an extglob or a zsh glob qualifier) add an `{ unparsable: true }` token (GUARD-008).
  */
 export function tokenize(text, heredoc = false) {
   const tokens = [];
@@ -381,6 +384,13 @@ function setsVariable(name, args) {
 }
 // Commands that only read the files they name.
 const READS = new Set(["cat", "less", "head", "tail", "ls", "grep", "rg", "wc", "diff", "stat", "file"]);
+// Commands that change nothing in a directory, so one run from inside a protected path is not a change of it: the READS,
+// the shell's directory and test builtins, and these git subcommands (`add`, `stage` and `commit` change no file in the
+// work tree; a commit has its own rules).
+const HARMLESS = new Set([...READS, "cd", "chdir", "pushd", "popd", "pwd", "echo", "true", "false", ":", "test", "[", "[["]);
+const HARMLESS_GIT = new Set(["status", "log", "diff", "show", "add", "stage", "commit"]);
+// A path segment that is, or is in, a protected path (GUARD-006's guard-git/ and scripts, and .git/) of the host or one of its worktrees.
+const PROTECTED_SEGMENT = /(^|\/)(guard-git|githooks|\.git)(\/|$)/i;
 
 /**
  * The index of the command after a wrapper's options in `words` from `i`, or -1 when an option isn't in `spec`. Each
@@ -453,7 +463,7 @@ function pathOf(pathspec) {
 /** Why `paths` are blocked, when any of them is a source PDF or raw extraction output, or undefined. An excluding pathspec (`:!`, `:^`, `:(exclude)`) adds nothing. */
 function forbiddenPaths(paths) {
   const excludes = (p) => /^:[/!^]*[!^]/.test(p) || /^:\((?:[^)]*,)?exclude[,)]/.test(p);
-  // A directory named raw, in any case, is forbidden too: repo-guard's rule is for the files in it.
+  // A directory named raw, in any case, is forbidden too: forbidden.mjs's rule is for the files in it.
   const bad = paths.filter((p) => !excludes(p) && (forbidden(pathOf(p)) || /(^|\/)raw$/i.test(pathOf(p))));
   if (bad.length) return `source PDFs / raw extraction output must never be committed: ${bad.map((p) => escapeForLog(p)).join(", ")}`;
   return undefined;
@@ -507,7 +517,7 @@ function writesConfig(args) {
 }
 
 const SKIPS = "the pre-commit hook that refuses PDFs and raw/ output";
-const HOOKS = "the git hooks in .githooks/ that refuse PDFs and raw/ output";
+const HOOKS = "the git hooks in guard-git/githooks/ that refuse PDFs and raw/ output";
 const NO_VERIFY = `\`git commit --no-verify\` and \`-n\` are not allowed: they skip ${SKIPS}.`;
 const UNPARSABLE =
   "this command has a quote or a substitution that is not closed, or a form the hook can't read (`$'…'`, `$\"…\"`, a brace expansion, a glob in an option or a command name, a zsh `=`, `~` or `$=` expansion, or a wrapper option it doesn't know), so a command that contains git is blocked.";
@@ -515,25 +525,29 @@ const READS_PATHS =
   "`git add --pathspec-from-file`, `git update-index --index-info` and `git update-index --add --stdin` are not allowed: the hook can't check the paths they read.";
 const HOOKS_PATH = /hookspath/i;
 const MENTIONS_HOOKS_PATH = `a command that mentions core.hooksPath is not allowed: ${HOOKS} depend on it.`;
-// git subcommands that make commits or move a branch.
-const MOVES = new Set(["am", "branch", "checkout", "cherry-pick", "commit", "fast-import", "merge", "pull", "rebase", "reset", "revert", "stash", "switch", "update-ref"]);
+// git subcommands that make commits or move a branch (GUARD-005); subtree runs commit-tree and merge.
+const MOVES = new Set(["am", "branch", "checkout", "cherry-pick", "commit", "fast-import", "merge", "pull", "rebase", "reset", "revert", "stash", "subtree", "switch", "update-ref"]);
 const CONFIG = `\`git -c\` and \`--config-env\` are not allowed on a git command that makes commits or moves a branch: they can turn off ${HOOKS}.`;
 const KEEPS =
   "GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_AUTHOR_DATE, GIT_COMMITTER_NAME, GIT_COMMITTER_EMAIL, GIT_COMMITTER_DATE, GIT_EDITOR, GIT_SEQUENCE_EDITOR, EDITOR, VISUAL, LANG, LC_* and TZ";
 const ENVIRONMENT = `setting, unsetting or clearing a variable other than ${KEEPS} is not allowed on a git command that makes commits or moves a branch: git and the hooks' sh and bun read others that can turn off ${HOOKS}.`;
 const HASH_OBJECT = `\`git hash-object -t\` with a type other than blob or tree is not allowed: it can make a commit that skips ${SKIPS}.`;
 const GIT_WRITE = `a redirection into .git/ is not allowed: it can move a branch without ${HOOKS}.`;
-const SAME_INPUT = `a git command that makes commits or moves a branch is not allowed after a command in the same input that writes git config, sets or unsets a variable other than ${KEEPS}, or names .git, .githooks, a git config file or a script the hooks run: ${HOOKS} are checked before the input runs. Run that command on its own first.`;
+const SAME_INPUT = `a git command that makes commits or moves a branch is not allowed after a command in the same input that writes git config, sets or unsets a variable other than ${KEEPS}, or names .git, guard-git, a git config file or a script the hooks run: ${HOOKS} are checked before the input runs. Run that command on its own first.`;
 // A path in .git/.
 const IN_GIT_DIR = /(^|\/)\.git(\/|$)/i;
-// Words that name .git, .githooks, a git config file or a script the hooks run, and the names a glob is matched with.
-const NAMES_HOOKS = [/\.githooks/i, /(^|[/=])\.git(\/|$)/i, /gitconfig/i, /(^|\/)git\/config$/i, /repo-guard|cli\.mjs/i];
-const HOOK_NAMES = [".git", ".githooks", ".gitconfig", "repo-guard.mjs", "cli.mjs"];
-// The hooks and the scripts they run, which must match HEAD.
-const GUARDED = [".githooks", "scripts/repo-guard.mjs", "scripts/cli.mjs"];
+// Words that name .git, guard-git or a file in it that the hook or the githooks load (guard-git.mjs, forbidden.mjs, log.mjs,
+// pre-commit, reference-transaction), a git config file or a script the githooks run; and the names a glob is matched with.
+// .git and guard-git count at the end of a word or before a `/`, and the files and git/config at the end of a word, wherever
+// the word starts, so an option with its value attached (-C.git, -Cguard-git, -tlog.mjs) counts and guard-git-seed or
+// x.git-seed doesn't; a name that only ends like one (foo.git/) counts too.
+const NAMES_HOOKS = [/guard-git(\/|$)/i, /githooks(\/|$)/i, /guard-git\.mjs/i, /(forbidden|log)\.mjs$/i, /(pre-commit|reference-transaction)$/i, /\.git(\/|$)/i, /gitconfig/i, /git\/config$/i, /repo-guard|cli\.mjs/i];
+const HOOK_NAMES = [".git", "guard-git", "githooks", "guard-git.mjs", "forbidden.mjs", "log.mjs", "pre-commit", "reference-transaction", ".gitconfig", "repo-guard.mjs", "cli.mjs"];
+// guard-git/ (this hook, the githooks and the modules they load) and the scripts the githooks run, which must match HEAD (GUARD-006).
+const GUARDED = ["guard-git", "scripts/repo-guard.mjs", "scripts/cli.mjs"];
 // Short options of `git commit` whose value is the rest of the word.
 const SHORT_VALUES = "mFcCtSu";
-const NO_HOOKS = `HEAD does not have .githooks/pre-commit and .githooks/reference-transaction as executable files, so ${HOOKS} would not run.`;
+const NO_HOOKS = `HEAD does not have guard-git/githooks/pre-commit and guard-git/githooks/reference-transaction as executable files, so ${HOOKS} would not run.`;
 const WHERE = `a git command that makes commits or moves a branch is not allowed where the hook can't tell which directory it runs in (after \`cd -\`, \`pushd\` or \`popd\`, a \`cd\` or \`git -C\` to a directory that doesn't exist yet or comes from a variable, a substitution or CDPATH, or a \`cd\` after it or in an input with a loop or a function): ${HOOKS} are checked in that directory's repository. Run the \`cd\` on its own first.`;
 const NEW_REPO = `a git command that makes commits or moves a branch is not allowed after \`git init\`, \`git clone\`, \`git submodule\` or \`git worktree\` in the same input: ${HOOKS} are checked in the repositories that exist before the input runs. Run that command on its own first.`;
 const GIT_DIR = `\`git --git-dir\`, \`--work-tree\` and \`--bare\` are not allowed on a git command that makes commits or moves a branch: they can run it where ${HOOKS} don't run.`;
@@ -581,9 +595,9 @@ function outsideRepository(dir) {
 }
 
 /**
- * Why a command that makes commits or moves a branch in `dir` is blocked: core.hooksPath there isn't `.githooks`, `dir`
+ * Why a command that makes commits or moves a branch in `dir` is blocked (GUARD-006): core.hooksPath there isn't `guard-git/githooks`, `dir`
  * is not in a work tree, a worktree of its repository is missing or bare, or in any worktree core.hooksPath isn't
- * `.githooks` or the hooks would not run as HEAD has them (see worktreeProblem). Git runs the hooks of the worktree a
+ * `guard-git/githooks` or the hooks would not run as HEAD has them (see worktreeProblem). Git runs the hooks of the worktree a
  * branch moves in, and a branch checked out in another worktree can move from here.
  */
 function hooksProblem(dir) {
@@ -619,7 +633,7 @@ function hooksProblem(dir) {
   return undefined;
 }
 
-/** Why core.hooksPath, as git reads it in `dir`, keeps the hooks from running, or undefined when it is `.githooks`. */
+/** Why core.hooksPath, as git reads it in `dir`, keeps the hooks from running, or undefined when it is `guard-git/githooks`. */
 function hooksPathProblem(dir) {
   const fix = `so ${HOOKS} would not run. Run scripts/setup-claude.sh first.`;
   const r = spawnSync("git", ["config", "--get", "core.hooksPath"], { cwd: dir, env: GIT_ENV, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -627,7 +641,7 @@ function hooksPathProblem(dir) {
   if (r.status === 1 && r.stdout === "") return `core.hooksPath is not set, ${fix}`;
   if (r.status !== 0) return `could not read core.hooksPath (${failure(r)}), ${fix}`;
   const value = r.stdout.replace(/\n$/, "");
-  if (value !== ".githooks") return `core.hooksPath is ${escapeForLog(value)}, not ".githooks", ${fix}`;
+  if (value !== "guard-git/githooks") return `core.hooksPath is ${escapeForLog(value)}, not "guard-git/githooks", ${fix}`;
   return undefined;
 }
 
@@ -639,7 +653,7 @@ function hooksPathProblem(dir) {
 function worktreeProblem(dir) {
   const files = GUARDED.join(", ");
   const asCommitted = `so ${HOOKS} may not run as committed.`;
-  // Staged, unstaged, untracked and ignored changes all count: git runs any executable file in .githooks/. Replace
+  // Staged, unstaged, untracked and ignored changes all count: git runs any executable file in guard-git/githooks/. Replace
   // refs are off, so HEAD is the commit itself, not a replacement that matches the changes.
   // core.fsmonitor is off because its hook can report an edited file as unchanged.
   const flags = spawnSync("git", ["-c", "core.fsmonitor=false", "ls-files", "-v", "-z", "--", ...GUARDED], {
@@ -672,7 +686,7 @@ function worktreeProblem(dir) {
   // Each entry is "<mode> <type> <id>\t<path>". A submodule, a path with a newline or a failed hash-object differs.
   const entries = tree.stdout.split("\0").filter((entry) => entry !== "");
   const modes = new Map(entries.map((entry) => [entry.slice(entry.indexOf("\t") + 1), entry.split(" ", 1)[0]]));
-  if (modes.get(".githooks/pre-commit") !== "100755" || modes.get(".githooks/reference-transaction") !== "100755") return NO_HOOKS;
+  if (modes.get("guard-git/githooks/pre-commit") !== "100755" || modes.get("guard-git/githooks/reference-transaction") !== "100755") return NO_HOOKS;
   // status and hash-object honor core.fileMode and core.symlinks, so a file's type and executable bit are read here.
   for (const [path, mode] of modes) {
     const stat = lstatSync(posix.join(dir, path));
@@ -706,7 +720,7 @@ function globMatches(segment, name) {
   return match(0, 0);
 }
 
-/** True if `token` names .git, .githooks, a git config file or a script the hooks run, or is a glob that can match one. */
+/** True if `token` names .git, guard-git, a git config file or a script the hooks run, or is a glob that can match one. */
 function namesHooks(token) {
   if (NAMES_HOOKS.some((name) => name.test(token.word))) return true;
   return token.glob === true && token.word.split("/").some((segment) => HOOK_NAMES.some((name) => globMatches(segment, name)));
@@ -761,6 +775,7 @@ function checkCommand(tokens, state) {
   // A `[[ … ]]` ends at its `]]`.
   const close = words[i] === "[[" ? words.indexOf("]]", i + 1) : -1;
   const name = posix.basename(words[i]);
+  state.stepped = false;
   const moves = changeDirectory(tokens.slice(i), name, state);
   if (moves !== undefined) return moves;
   const blocked = checkGit(tokens.slice(i), name, setsEnvironment, state);
@@ -768,10 +783,34 @@ function checkCommand(tokens, state) {
   if (setsVariable(name, words.slice(i + 1)) || (!READS.has(name) && (close === -1 ? tokens : tokens.slice(0, close + 1)).some(namesHooks))) {
     state.changed = true;
   }
+  // From inside a protected path, any command that may write, name nothing the hook reads: `rm -rf .`, `find . -delete`.
+  if (!state.stepped && !changesNothing(tokens.slice(i), name) && inProtectedPath(state)) state.changed = true;
   // The words after the next word in STARTS are read as a command too; a word in STARTS that is only an argument can
   // block a command that does not run.
   const next = words.findIndex((w, j) => j > Math.max(i, close) && STARTS.has(words[j - 1]));
   return next === -1 ? undefined : checkCommand(tokens.slice(next), state);
+}
+
+/** True if the command `tokens`, whose base name is `name`, only reads or moves the shell (HARMLESS, HARMLESS_GIT). */
+function changesNothing(tokens, name) {
+  if (HARMLESS.has(name)) return true;
+  if (name.toLowerCase() === "git") return HARMLESS_GIT.has(gitInvocation(tokens.slice(1).map((t) => t.word)).subcommand);
+  return name.toLowerCase().startsWith("git-") && HARMLESS_GIT.has(name.slice(4));
+}
+
+/** True if `dir` or its real path is in a protected path (PROTECTED_SEGMENT). */
+function isProtectedDirectory(dir) {
+  if (PROTECTED_SEGMENT.test(dir)) return true;
+  try {
+    return PROTECTED_SEGMENT.test(realpathSync(dir));
+  } catch {
+    return false;
+  }
+}
+
+/** True if the shell may be in a protected path: the hook can't tell where it is, or any directory it can be in is one. */
+function inProtectedPath(state) {
+  return state.lost || [state.primary, ...state.dirs].some(isProtectedDirectory);
 }
 
 /**
@@ -787,7 +826,7 @@ function directoryOf(token, from) {
 }
 
 /**
- * Follows a command that changes the shell's directory: cd and chdir to one directory, which must exist, a directory
+ * Follows a command that changes the shell's directory (GUARD-007): cd and chdir to one directory, which must exist, a directory
  * alone (zsh's AUTO_CD); `state.lost` is set when the hook can't tell where it goes (pushd, popd, CDPATH, see
  * directoryOf). Each directory the shell can be in is kept in `state.dirs`, since a cd can fail; `state.primary` is
  * the one where every cd succeeds. Returns WHERE for a cd after a command that makes commits or moves a branch.
@@ -797,6 +836,7 @@ function changeDirectory(tokens, name, state) {
   if (!["cd", "chdir", "pushd", "popd"].includes(name) && !auto) return undefined;
   if (state.moved) return WHERE;
   state.cd = true;
+  state.stepped = true;
   if (name === "pushd" || name === "popd" || tokens.some((t) => t.dynamic)) {
     state.lost = true;
     return undefined;
@@ -819,7 +859,7 @@ function changeDirectory(tokens, name, state) {
 }
 
 /**
- * Why a command that makes commits or moves a branch, `tokens` (git and its words, with the subcommand at `at + 1`), is
+ * Why a command that makes commits or moves a branch (GUARD-007), `tokens` (git and its words, with the subcommand at `at + 1`), is
  * blocked by where it runs: the hook can't tell the directory, or the hooks would not run in a repository it can run in
  * (from each directory the shell can be in, after `git -C`). A directory other than the input's first that doesn't
  * exist or is in no repository is skipped: a git command there fails.
@@ -893,6 +933,7 @@ export function check(command, projectDir = process.env.CLAUDE_PROJECT_DIR || pr
     dirs: [start],
     lost: false,
     cd: false,
+    stepped: false,
     moved: false,
     repository: false,
     cdpath: /cdpath/i.test(command),
@@ -902,7 +943,7 @@ export function check(command, projectDir = process.env.CLAUDE_PROJECT_DIR || pr
   // Why the command `c` is blocked: its redirections open before it runs, and a redirection into .git/ is blocked.
   const finish = (c) => {
     const writes = c.targets.filter((t) => !t.input);
-    if (writes.some(namesHooks)) state.changed = true;
+    if (writes.some(namesHooks) || (writes.length > 0 && inProtectedPath(state))) state.changed = true;
     // The word a substitution is in is dynamic: the hook can't tell what it is.
     const tokens = c.dynamic === undefined ? c.tokens : c.tokens.map((t, k) => (c.dynamic.some((d) => Math.min(d, c.tokens.length - 1) === k) ? { ...t, dynamic: true } : t));
     const blocked = checkCommand(tokens, state);
@@ -959,7 +1000,7 @@ function failed(text, message) {
   return `guard-git failed, so this git command is blocked: ${message}`;
 }
 
-/** `checker`'s verdict on `command`; if it throws, a command that contains `git` is blocked (fail closed). */
+/** `checker`'s verdict on `command`; if it throws (GUARD-009), a command that contains `git` is blocked (fail closed). */
 export function verdict(command, checker = check) {
   try {
     return checker(command);
@@ -992,7 +1033,7 @@ if (import.meta.main) {
     blocked = failed(input, errorForLog(error));
   }
   if (blocked !== undefined) {
-    process.stderr.write(`Blocked by .claude/hooks/guard-git.mjs: ${blocked}\n`);
+    process.stderr.write(`Blocked by guard-git/guard-git.mjs: ${blocked}\n`);
     process.exit(2);
   }
   process.exit(0);

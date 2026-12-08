@@ -78,7 +78,7 @@ Changing the Pages URL (a custom domain or a repository rename) leaves both publ
 
 ## Contributing with Claude Code
 
-1. Run `scripts/setup-claude.sh` once per clone. It sets `core.hooksPath` to `.githooks`, whose hooks refuse a commit or a branch update that would add a PDF or `raw/` output, and installs the Claude Code plugins this repo enables (Superpowers and the TypeScript LSP).
+1. Run `scripts/setup-claude.sh` once per clone. It sets `core.hooksPath` to `guard-git/githooks`, whose hooks refuse a commit or a branch update that would add a PDF or `raw/` output, and installs the Claude Code plugins this repo enables (Superpowers and the TypeScript LSP). The hooks are the [guard-git](https://github.com/goodmustache/guard-git) subtree in `guard-git/`; its [README](guard-git/README.md) describes how the maintainer updates it, and `bun scripts/guard-git-drift.mjs` checks that it is a tagged release.
 2. Work **specs first**: brainstorm the change, update the living spec in `docs/specs/` before writing code, then write tests that cite the requirement IDs (`[AREA-NNN]`) and implement with TDD. Finish with `bun run spec:check` and the `spec-gap-audit` skill.
 3. Bug fixes are classified first (spec missing, spec wrong, or code violates spec) and get a regression test that cites the requirement ID.
 

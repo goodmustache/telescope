@@ -74,7 +74,7 @@ jobs:
           if [[ $base != 0000000000000000000000000000000000000000 ]]; then
             copy=${RUNNER_TEMP:?}/guard
             mkdir -p "$copy"
-            if git archive "$base" scripts/repo-guard.mjs scripts/cli.mjs 2>/dev/null | tar -x -C "$copy" 2>/dev/null \
+            if git archive "$base" scripts/repo-guard.mjs scripts/cli.mjs guard-git/forbidden.mjs guard-git/log.mjs 2>/dev/null | tar -x -C "$copy" 2>/dev/null \
               && ! probe=$(env -u BUN_OPTIONS -u BUN_INSPECT -u BUN_INSPECT_PRELOAD -u BUN_INSPECT_CONNECT_TO bun --no-env-file --config="$cfg" --tsconfig-override="$cfg" "$copy/scripts/repo-guard.mjs" --commits 2>&1 >/dev/null) \
               && [[ $probe == "repo-guard: --commits needs a commit" ]]; then
               guard=$copy/scripts/repo-guard.mjs
@@ -103,6 +103,9 @@ jobs:
           SF2E_SCHEMA_REPO: ${{ vars.SF2E_SCHEMA_REPO }}
           SF2E_SCHEMA_VERSION: ${{ vars.SF2E_SCHEMA_VERSION }}
         run: bun scripts/upstream.mjs install --channel semver --out "$RUNNER_TEMP/upstreams.json"
+
+      - name: guard-git is the tagged release it was pulled from
+        run: bun scripts/guard-git-drift.mjs
 
       - name: Spec traceability
         run: bun run spec:check

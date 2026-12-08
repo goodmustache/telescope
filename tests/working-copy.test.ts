@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Tests for docs/specs/release.md: tests read package.json and bun.lock as committed, because an install that overrides
 // the schema rewrites the working tree's copies before CI's test step (RELEASE-006).
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -82,6 +82,22 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
       "a pin-reading script in the root",
       'const repoRoot = join(import.meta.dirname, "..");\nspawnSync(process.execPath, ["--no-env-file", "scripts/upstream.mjs"], { cwd: repoRoot, env: testEnv() });',
     ],
+    [
+      "a root read through a template literal",
+      'import { root } from "./helpers/repo.ts";\nfor (const dir of workspaceDirs()) readFileSync(`${root}/${dir}/package.json`);',
+    ],
+    [
+      "a template literal joined with the root",
+      'import { root } from "./helpers/repo.ts";\nreadFileSync(join(root, `${dir}/bun.lock`));',
+    ],
+    [
+      "a loop variable that another scope's constant shares its name with",
+      'import { root } from "./helpers/repo.ts";\nfunction a() { const dir = "pkg"; }\nfor (const dir of workspaceDirs()) readFileSync(join(root, dir, "package.json"));',
+    ],
+    [
+      "a parameter that a constant elsewhere shares its name with",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nconst read = (dir: string) => readFileSync(join(root, dir, "package.json"));\nread(".");',
+    ],
   ])("[RELEASE-006] flags %s", (_name, source) => {
     expect(violations(source)).toHaveLength(1);
   });
@@ -119,6 +135,10 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
     [
       "the workspace manifest helper",
       'import { workspaceDirs, workspaceManifest } from "./helpers/repo.ts";\nfor (const dir of workspaceDirs()) JSON.parse(workspaceManifest(dir));',
+    ],
+    [
+      "a template literal with a literal workspace directory",
+      'import { root } from "./helpers/repo.ts";\nreadFileSync(`${root}/apps/web/package.json`);',
     ],
     [
       "a join with a literal workspace directory",
@@ -166,6 +186,15 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
     expect(
       violations(`${source}readFileSync(join(root, dir, "bun.lock"));\n`, "tests/helpers/repo.ts"),
     ).toHaveLength(1);
+  });
+
+  it("[RELEASE-006] pins the body of workspaceManifest, the one reader that joins the root and a directory", () => {
+    const text = readFileSync(join(import.meta.dirname, "helpers", "repo.ts"), "utf8");
+    const head = text.indexOf("export function workspaceManifest(");
+    const body = text.slice(head, text.indexOf("\n}\n", head) + 3).replace(/\s+/g, " ");
+    expect(body).toBe(
+      'export function workspaceManifest(dir: string): string { return dir === "." ? committedPackageJson(root) : readFileSync(join(root, dir, "package.json"), "utf8"); } ',
+    );
   });
 
   it("[RELEASE-006] scans every file under the directories", () => {

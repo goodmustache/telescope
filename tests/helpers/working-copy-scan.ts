@@ -113,6 +113,41 @@ function rootNames(lexed: Lexed, depth: number, cwdIsRoot: boolean): Set<string>
 }
 
 /**
+ * The arguments of the join a template literal with `${…}` pieces spells: `${root}/${dir}/package.json` is `root`,
+ * `dir` and `"package.json"`. A segment that mixes text and an expression stays one template argument. Any other
+ * argument is returned as it is.
+ */
+function templateSegments(arg: Arg): Arg[] {
+  const t = arg.text.trim();
+  if (!t.startsWith("`") || !t.endsWith("`") || !t.includes("${")) return [arg];
+  const segments: string[] = [];
+  let current = "";
+  const flush = (): void => {
+    if (current !== "") segments.push(current);
+    current = "";
+  };
+  for (let i = 1; i < t.length - 1; i++) {
+    if (t[i] === "$" && t[i + 1] === "{") {
+      let depth = 0;
+      let end = i + 1;
+      for (; end < t.length - 1; end++) {
+        if (t[end] === "{") depth++;
+        else if (t[end] === "}" && --depth === 0) break;
+      }
+      current += t.slice(i, end + 1);
+      i = end;
+    } else if (t[i] === "/") flush();
+    else current += t[i];
+  }
+  flush();
+  return segments.map((s) => {
+    const whole = /^\$\{([^${}]*)\}$/.exec(s)?.[1]?.trim();
+    const text = whole ?? (s.includes("${") ? `\`${s}\`` : JSON.stringify(s));
+    return { text, masked: text, start: arg.start };
+  });
+}
+
+/**
  * Whether the arguments join a root and a path to package.json or bun.lock: `join(root, "package.json")`,
  * `new URL("../bun.lock", import.meta.url)`, or `join(root, dir, "package.json")`, whose `dir` can be `"."`.
  */
@@ -218,6 +253,19 @@ function endsInTarget(text: string): boolean {
   return /["'`/](?:\.\/)?(?:package\.json|bun\.lock)["'`]\s*\)?\s*$/.test(text.trim());
 }
 
+/** How many times `name` is declared in `lexed`: as a `const`, `let` or `var` (a loop variable or a destructured name too), a function parameter or a `catch` binding. */
+function declarations(lexed: Lexed, name: string): number {
+  const declared = lexed.masked.match(
+    new RegExp(
+      `\\b(?:const|let|var)\\s+(?:${escapeRegExp(name)}\\b|[{\\[][^=;]*?\\b${escapeRegExp(name)}\\b)`,
+      "g",
+    ),
+  );
+  const parameters = functions(lexed).filter((f) => f.params.includes(name));
+  const caught = lexed.masked.match(new RegExp(`\\bcatch\\s*\\(\\s*${escapeRegExp(name)}\\b`, "g"));
+  return (declared?.length ?? 0) + parameters.length + (caught?.length ?? 0);
+}
+
 /** The index of the bracket closing the one at `open`. */
 function closing(masked: string, open: number): number {
   let depth = 0;
@@ -237,8 +285,11 @@ export function violations(source: string, file?: string): string[] {
   const sanctioned =
     file === SANCTIONED.file ? functions(lexed).filter((f) => f.name === SANCTIONED.name) : [];
   // A segment bound to literal path segments, none of them "." or "": `const RULESET = join("packages", "ruleset")`.
+  // A name bound anywhere else in the file too (another scope, a loop variable, a parameter) is not known to be fixed.
   const fixed = (text: string): boolean => {
-    const init = initializer(text.trim());
+    const name = text.trim();
+    if (declarations(lexed, name) !== 1) return false;
+    const init = initializer(name);
     if (init === undefined) return false;
     const parts = /^(?:path\s*\.\s*)?join\s*\(([\s\S]*)\)$/.exec(init)?.[1]?.split(",") ?? [init];
     return parts.every((p) => /^[\w@-][\w@.-]*$/.test(literal(p) ?? ""));
@@ -255,7 +306,10 @@ export function violations(source: string, file?: string): string[] {
   const out: string[] = [];
 
   for (const { index, args } of calls(lexed, ANY_CALL)) {
-    if (!allowed(index) && rootedTarget(args, roots, depth, cwdIsRoot, fixed))
+    if (
+      !allowed(index) &&
+      rootedTarget(args.flatMap(templateSegments), roots, depth, cwdIsRoot, fixed)
+    )
       out.push(`the working tree's file: \`${show(index, args)}\``);
   }
   for (const { name, index, args } of calls(lexed, FS_READ_CALL)) {

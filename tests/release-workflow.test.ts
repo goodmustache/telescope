@@ -47,7 +47,12 @@ echo "$stub" >> "$GITHUB_PATH"
 `;
 const BUN = /\bbun\b/;
 const allSteps = (wf: Workflow) => Object.values(wf.jobs).flatMap((j) => j.steps);
-const isNoNode = (s: Step) => s.name === "No node";
+const isNoNode = (s: Step) => s.run === NO_NODE;
+/** The steps that use a Node or pnpm action, or run `node` or `pnpm`; only the exact No node step is exempt. */
+const forbidden = (wf: Workflow) =>
+  allSteps(wf).filter(
+    (s) => /^(actions\/setup-node|pnpm\/action-setup)@/.test(s.uses ?? "") || (!isNoNode(s) && /\b(pnpm|node)\b/.test(s.run ?? "")),
+  );
 const commitObject = (sha: string) => ({ type: "commit", sha });
 
 const needsOf = (job: Job) => (job.needs === undefined ? [] : [job.needs].flat());
@@ -433,7 +438,7 @@ describe("builds", () => {
           const overrides = { "@goodmustache/sf2e-schema": `github:fork/schema#${"1".repeat(40)}` };
           writeFileSync(pkg, JSON.stringify({ ...JSON.parse(readFileSync(pkg, "utf8")), overrides }, null, 2));
           const lock = join(dir, "bun.lock");
-          writeFileSync(lock, readFileSync(lock, "utf8").replace(/("@goodmustache\/sf2e-schema@github:)[^#"]+#[0-9a-f]+/, "$1fork/schema#1111111"));
+          writeFileSync(lock, readFileSync(lock, "utf8").replace(/("@goodmustache\/sf2e-schema@github:)[^#"]+#[0-9a-f]+/, "$1fork/schema#1111111").replace(/"goodmustache-sf2e-schema-[0-9a-f]+"/, '"fork-schema-1111111"'));
         }),
     ],
     [
@@ -784,10 +789,16 @@ describe("pinned actions and replaced workflows", () => {
   });
 
   it.each(WORKFLOWS)("[RELEASE-007] %s: no job uses setup-node or pnpm/action-setup, or runs node or pnpm", (_file, wf) => {
-    for (const s of allSteps(wf)) {
-      expect(s.uses ?? "").not.toMatch(/^(actions\/setup-node|pnpm\/action-setup)@/);
-      if (!isNoNode(s)) expect(s.run ?? "").not.toMatch(/\b(pnpm|node)\b/);
-    }
+    expect(forbidden(wf)).toEqual([]);
+  });
+
+  it("[RELEASE-007] the No node exemption is keyed on the step body, not its name", () => {
+    const [, wf] = WORKFLOWS[0]!;
+    const copy: Workflow = structuredClone(wf);
+    const job = Object.values(copy.jobs)[0]!;
+    job.steps.push({ name: "No node", run: "pnpm install" });
+    expect(forbidden(copy).map((s) => s.run)).toEqual(["pnpm install"]);
+    expect(forbidden(wf)).toEqual([]);
   });
 
   it.each(WORKFLOWS)("[RELEASE-007] %s: every job that runs Bun sets up the pinned Bun once, then the No node step", (_file, wf) => {

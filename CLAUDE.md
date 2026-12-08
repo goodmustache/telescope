@@ -96,6 +96,6 @@ Every feature and every bug fix follows this loop, using the **Superpowers** plu
 - **No force-pushes**, and only push when the user asks you to.
 
 ## Tooling
-- Bun 1.4.5 (the package manager and runtime), `bash` (setup-claude, the guard tests and the workflow tests run it), `jq` (the workflow tests need it), `git`, `gh` and `tar` (the release scripts), TypeScript 7 (native compiler, invoked as `tsc`), and Oxlint 1.96.0 with oxlint-tsgolint 7.0.2009 (type-aware lint; ESLint remains for Svelte files).
-- Set `DO_NOT_TRACK=1` in your shell. `bunfig.toml` has `telemetry = false`, but the guard and install steps run Bun with an empty `--config` that skips it, and CI sets the variable at workflow level.
+- Bun 1.4.5 (the package manager and runtime), `bash` (setup-claude, the guard tests and the workflow tests run it), `dash` (`/bin/dash`, which the Bun and gh test stubs run under), `jq` (the workflow tests need it), `git`, `gh` and `tar` (the release scripts), TypeScript 7 (native compiler, invoked as `tsc`), and Oxlint 1.96.0 with oxlint-tsgolint 7.0.2009 (type-aware lint; ESLint remains for Svelte files).
+- Set `DO_NOT_TRACK=1` in your shell. `bunfig.toml` has `telemetry = false`, but the guards, the Claude Code hooks, the language-server wrapper, the schema install and the site build run Bun with an empty `--config` that skips it, and CI sets the variable at workflow level.
 - Run `scripts/setup-claude.sh` once per clone. It sets `core.hooksPath` to `.githooks` (the pre-commit and reference-transaction hooks; the Claude Code hook blocks commits and branch moves until it is set) and installs the Claude Code plugins enabled in `.claude/settings.json` (Superpowers and the TypeScript LSP).

@@ -15,6 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import ts from "typescript";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { escapeForLog } from "../scripts/cli.mjs";
 import {
@@ -481,12 +482,58 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
     },
   );
 
+  /** The argument texts of the one `spawnSync(process.execPath, [...])` call in `source`, whatever the formatting. */
+  const spawnArgv = (source: string): string[] => {
+    const sf = ts.createSourceFile("hook.mjs", source, ts.ScriptTarget.Latest, true);
+    const consts = new Map<string, ts.Expression>();
+    const calls: ts.CallExpression[] = [];
+    const visit = (n: ts.Node): void => {
+      if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer)
+        consts.set(n.name.text, n.initializer);
+      if (
+        ts.isCallExpression(n) &&
+        n.expression.getText(sf) === "spawnSync" &&
+        n.arguments[0]?.getText(sf) === "process.execPath"
+      )
+        calls.push(n);
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    expect(calls).toHaveLength(1);
+    let arg = calls[0]!.arguments[1]!;
+    if (ts.isIdentifier(arg)) arg = consts.get(arg.text)!;
+    if (!ts.isArrayLiteralExpression(arg))
+      throw new Error("spawnSync argv is not an array literal");
+    return arg.elements.map((e) =>
+      ts.isStringLiteralLike(e) && !ts.isTemplateExpression(e)
+        ? e.text
+        : e.getText(sf).replace(/\s+/g, " "),
+    );
+  };
+
+  it("[REPO-003] spawnArgv reads the argv whatever its formatting", () => {
+    const want = ["--no-env-file", "`--config=${config}`", "x", "--quiet"];
+    const src = (call: string) =>
+      `import { spawnSync } from "node:child_process";\nconst config = 1;\n${call}`;
+    for (const call of [
+      'spawnSync(process.execPath, ["--no-env-file", `--config=${config}`, "x", "--quiet"], { cwd: root });',
+      'spawnSync(\n  process.execPath,\n  [\n    "--no-env-file",\n    `--config=${config}`,\n    "x",\n    "--quiet",\n  ],\n  {},\n);',
+      'const args = [\n"--no-env-file", `--config=${config}`, "x", "--quiet"];\nspawnSync(process.execPath, args, {});',
+    ])
+      expect(spawnArgv(src(call))).toEqual(want);
+    expect(
+      spawnArgv(src('spawnSync(process.execPath, ["a", [1, 2][0], process.env["B"]], {});')),
+    ).toEqual(["a", "[1, 2][0]", 'process.env["B"]']);
+  });
+
   it("[REPO-003] stop-spec-check starts its child without .env or the tree's bunfig.toml and tsconfig", () => {
     const text = readFileSync(join(root, ".claude", "hooks", "stop-spec-check.mjs"), "utf8");
-    expect(text.match(/spawnSync\(\s*process\.execPath,\s*\[[^\]]*\]/g)).toEqual([
-      expect.stringMatching(
-        /\["--no-env-file", `--config=\$\{config\}`, `--tsconfig-override=\$\{config\}`, script, "--quiet"\]$/,
-      ),
+    expect(spawnArgv(text)).toEqual([
+      "--no-env-file",
+      "`--config=${config}`",
+      "`--tsconfig-override=${config}`",
+      "script",
+      "--quiet",
     ]);
   });
 

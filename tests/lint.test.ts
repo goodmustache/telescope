@@ -17,7 +17,7 @@ import { builtinRules } from "eslint/use-at-your-own-risk";
 import tsPlugin from "@typescript-eslint/eslint-plugin";
 import sveltePlugin from "eslint-plugin-svelte";
 import { testEnv } from "./helpers/env.ts";
-import { root, workspaceManifest } from "./helpers/repo.ts";
+import { root, trackedFiles, workspaceManifest } from "./helpers/repo.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 
 afterAll(removeTempDirs);
@@ -42,6 +42,7 @@ interface Override {
   globals?: Record<string, string>;
 }
 interface Config {
+  env?: Record<string, boolean>;
   categories: Record<string, string>;
   plugins: string[];
   rules: Record<string, unknown>;
@@ -308,6 +309,71 @@ describe("Oxlint", () => {
     expect(ts.stdout).toContain("triple-slash-reference");
   });
 
+  it("[REPO-005] ban-ts-comment's description minimum counts UTF-8 bytes in Oxlint", () => {
+    const dir = oxlintDir();
+    const cases: [string, boolean][] = [
+      ["€", true],
+      ["\u{1F44D}", true],
+      ["éé", true],
+      ["é", false],
+      ["ab", false],
+    ];
+    cases.forEach(([description, passes], i) => {
+      const file = `c${i}.ts`;
+      writeFileSync(
+        join(dir, file),
+        `// @ts-expect-error ${description}\nexport const x: number = "a";\n`,
+      );
+      const res = oxlint(dir, [file]);
+      const flagged = res.stdout.includes("ban-ts-comment");
+      expect(flagged, JSON.stringify(description) + res.stdout).toBe(!passes);
+    });
+  });
+
+  it("[REPO-005] the enforced rules are the recommended core and TypeScript rules minus a named list Oxlint lacks, plus the type-aware rules", () => {
+    const OXLINT_LACKS: Record<string, string> = {
+      "no-dupe-args": "Oxlint has no such rule",
+      "no-octal": "Oxlint has no such rule",
+      "no-undef": "ESLint runs it on JavaScript and Svelte",
+      "no-useless-assignment": "ESLint runs it everywhere",
+      "typescript/no-array-constructor": "Oxlint runs the core rule of that name",
+      "typescript/no-unused-expressions": "Oxlint runs the core rule of that name",
+      "typescript/no-unused-vars": "Oxlint runs the core rule of that name",
+    };
+    const core = [...builtinRules]
+      .filter(([, rule]) => rule.meta?.docs?.recommended)
+      .map(([name]) => name);
+    const ts = Object.keys(
+      Object.assign(
+        {},
+        ...(tsPlugin.configs["flat/recommended"] as FlatConfig[])
+          .filter((c) => !c.files)
+          .map((c) => c.rules),
+      ),
+    ).map((name) => name.replace("@typescript-eslint/", "typescript/"));
+    const typeAware = TYPE_AWARE.map((name) => `typescript/${name}`);
+    const expected = [...core, ...ts, ...typeAware].filter((name) => !(name in OXLINT_LACKS));
+    const enforced = Object.keys(config.rules).filter((n) => !offRules(config.rules).includes(n));
+    expect(enforced.sort()).toEqual([...new Set(expected)].sort());
+    expect(tsOverride(config)?.files).toEqual(["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"]);
+    const eslintRecommended = tsPlugin.configs["flat/eslint-recommended"] as FlatConfig;
+    const enabledForTs = Object.entries(eslintRecommended.rules ?? {})
+      .filter(([, setting]) => ENFORCING.includes(levelOf(setting) as string | number))
+      .map(([name]) => name)
+      .sort();
+    expect(enabledForTs).toContain("prefer-const");
+    expect(eslintRecommended.files).toEqual(tsOverride(config)?.files);
+    for (const c of [config, base]) {
+      const rules = tsOverride(c)?.rules ?? {};
+      expect(
+        Object.keys(rules)
+          .filter((n) => !offRules(rules).includes(n))
+          .sort(),
+      ).toEqual(enabledForTs);
+    }
+    expect(config.env).toEqual({ builtin: true, node: true });
+  });
+
   it("[REPO-005] type-aware Oxlint reports a floating promise", () => {
     const dir = oxlintDir();
     writeFileSync(join(dir, "floating.ts"), "async function f(): Promise<void> {}\nf();\n");
@@ -417,6 +483,52 @@ describe("ESLint", () => {
       "no-undef",
       "no-useless-assignment",
     ]);
+  });
+
+  it("[REPO-005] ESLint checks unused imports and type parameters in a declaration file, which Oxlint skips", async () => {
+    const source = [
+      'import type { Stats } from "node:fs";',
+      "export type Id<T> = number;",
+      "",
+    ].join("\n");
+    for (const name of ["x.d.ts", "x.d.mts", "x.d.cts"]) {
+      const [result] = await new ESLint({ cwd: root }).lintText(source, {
+        filePath: join(root, "scripts", name),
+      });
+      const hits = result?.messages.map((m) => m.message) ?? [];
+      expect(
+        hits.filter((m) => m.includes("Stats")),
+        name,
+      ).toHaveLength(1);
+      expect(
+        hits.filter((m) => m.includes("'T'")),
+        name,
+      ).toHaveLength(1);
+    }
+    expect(await rulesOn("scripts/cli.d.mts")).toContain("no-useless-assignment");
+  });
+
+  it("[REPO-005] every tracked lintable file gets the rules its kind needs", async () => {
+    const files = trackedFiles().filter((f) => /\.(ts|mts|cts|tsx|js|mjs|cjs|svelte)$/.test(f));
+    expect(files.length).toBeGreaterThan(50);
+    const eslint = new ESLint({ cwd: root });
+    for (const file of files) {
+      const rules = await rulesOn(file);
+      expect(rules, file).toContain("no-useless-assignment");
+      if (/\.(js|mjs|cjs|svelte)$/.test(file)) expect(rules, file).toContain("no-undef");
+      if (file.endsWith(".svelte"))
+        expect(rules, file).toContain("@typescript-eslint/no-explicit-any");
+      if (/\.d\.(ts|mts|cts)$/.test(file))
+        expect(rules, file).toContain("@typescript-eslint/no-unused-vars");
+      if (/\.(ts|mts|cts|tsx)$/.test(file)) {
+        const calculated = (await eslint.calculateConfigForFile(join(root, file))) as {
+          languageOptions?: { parser?: { meta?: { name?: string } } };
+        };
+        expect(calculated.languageOptions?.parser?.meta?.name, file).toBe(
+          "typescript-eslint/parser",
+        );
+      }
+    }
   });
 
   it("[REPO-005] ESLint reports a goto without resolve() in a TypeScript file", async () => {

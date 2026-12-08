@@ -47,18 +47,22 @@ function shellPath(path: string): string {
   return path;
 }
 
+/** The POSIX shell of the shims: dash adds only `PWD` to an environment, where macOS's `/bin/sh` (bash) adds `PWD`, `SHLVL` and `_` too. */
+const SHELL = "/bin/dash";
+
 /**
- * Writes `source` to `dir/<name>.js` and a `/bin/sh` shim `dir/<name>` that runs it on this Bun without
+ * Writes `source` to `dir/<name>.js` and a `SHELL` shim `dir/<name>` that runs it on this Bun without
  * `BUN_RUNTIME_VARIABLES`, `.env` files, or any `bunfig.toml` or tsconfig but the empty `dir/empty.toml`. Each of
  * those variables the caller set reaches the code as `STUB_<name>`, such as `STUB_BUN_OPTIONS`.
  */
 export function writeBunStub(dir: string, name: string, source: string): void {
+  if (!existsSync(SHELL)) throw new Error(`the stubs need ${SHELL}`);
   writeFileSync(join(dir, `${name}.js`), source);
   writeFileSync(join(dir, "empty.toml"), "");
   const empty = shellPath(join(dir, "empty.toml"));
   const save = BUN_RUNTIME_VARIABLES.map((v) => `if [ "\${${v}+set}" = set ]; then STUB_${v}=$${v}; export STUB_${v}; fi\n`).join("");
   const unset = BUN_RUNTIME_VARIABLES.map((v) => `-u ${v}`).join(" ");
-  const shim = `#!/bin/sh
+  const shim = `#!${SHELL}
 ${save}exec env ${unset} "${shellPath(process.execPath)}" --no-env-file --config="${empty}" --tsconfig-override="${empty}" "${shellPath(join(dir, `${name}.js`))}" "$@"
 `;
   writeFileSync(join(dir, name), shim);

@@ -40,10 +40,11 @@ export interface GhState {
 }
 
 /**
- * Names the stub leaves out of its env record: the one macOS adds to every process, and those the `/bin/sh` shim of
- * `writeBunStub` sets itself. A `STUB_<name>` the shim saved is recorded as the caller's `<name>`.
+ * Names the stub leaves out of its env record: the one macOS adds to every process, and `PWD`, which the shell of the
+ * `writeBunStub` shim sets whether or not its caller did. Every other name, `SHLVL`, `OLDPWD` and `_` included, reaches
+ * the record as the caller passed it. A `STUB_<name>` the shim saved is recorded as the caller's `<name>`.
  */
-export const UNRECORDED_ENV = ["__CF_USER_TEXT_ENCODING", "OLDPWD", "PWD", "SHLVL", "_"];
+export const UNRECORDED_ENV = ["__CF_USER_TEXT_ENCODING", "PWD"];
 
 // Pages hold two items, so a script that reads only the first page is caught.
 const STUB = `const fs = require("node:fs");

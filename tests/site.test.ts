@@ -12,7 +12,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { delimiter, join, sep } from "node:path";
+import { delimiter, dirname, join, sep } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildSite } from "../scripts/build-site.mjs";
 import { escapeForLog } from "../scripts/cli.mjs";
@@ -513,6 +513,10 @@ describe("buildSite [RELEASE-008]", () => {
     const o = { ...options(bin), out: tempDir("site-out-") };
     expect(() => buildSite(o)).toThrow(new Error(message));
     expect(readdirSync(o.out)).toEqual([]);
+    const [call] = bunCalls(bin);
+    expect(call?.exists).toBe(true);
+    expect(existsSync(call?.config as string)).toBe(false);
+    expect(existsSync(dirname(call?.config as string))).toBe(false);
     expect(bunCalls(bin)).toHaveLength(1);
   });
 });

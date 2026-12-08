@@ -18,6 +18,8 @@ const tsRecommended = Object.assign(
   ...tsPlugin.configs["flat/recommended"].filter((config) => !config.files).map((c) => c.rules),
 );
 
+const TS_FILES = ["**/*.ts", "**/*.mts", "**/*.cts", "**/*.tsx"];
+
 export default defineConfig(
   globalIgnores([
     "**/node_modules/",
@@ -33,8 +35,16 @@ export default defineConfig(
     rules: { "no-useless-assignment": "error" },
   },
   {
-    files: ["**/*.ts"],
+    files: TS_FILES,
     languageOptions: { parser: tsParser },
+  },
+  {
+    // Oxlint doesn't check a declaration file's unused imports and type parameters.
+    files: ["**/*.d.ts", "**/*.d.mts", "**/*.d.cts"],
+    // A directive here may name a rule only Oxlint runs.
+    linterOptions: { reportUnusedDisableDirectives: "off" },
+    plugins: { "@typescript-eslint": tsPlugin },
+    rules: { "@typescript-eslint/no-unused-vars": "error" },
   },
   {
     files: ["apps/web/src/**"],

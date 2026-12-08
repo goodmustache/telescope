@@ -42,3 +42,13 @@ it.each(TSCONFIGS)("[RELEASE-010] a stub written by writeBunStub ignores a plant
   expect(existsSync(join(planted, "planted"))).toBe(false);
   expect(existsSync(inspectMarker)).toBe(false);
 });
+
+it("[RELEASE-010] a stub sees SHLVL, OLDPWD and _ as its caller passed them, and PWD is the shell's own", () => {
+  const stub = tempDir("stub-");
+  writeBunStub(stub, "probe", `process.stdout.write(JSON.stringify(Object.keys(process.env).filter((k) => /^(PWD|OLDPWD|SHLVL|_)$/.test(k)).map((k) => k + "=" + process.env[k])));\n`);
+  const set = spawnSync(join(stub, "probe"), [], { encoding: "utf8", env: testEnv({ SHLVL: "3", OLDPWD: "/old", _: "/caller" }) });
+  expect(set.stderr).toBe("");
+  expect(JSON.parse(set.stdout)).toEqual(expect.arrayContaining(["SHLVL=3", "OLDPWD=/old", "_=/caller"]));
+  const unset = spawnSync(join(stub, "probe"), [], { encoding: "utf8", env: testEnv({}) });
+  expect(JSON.parse(unset.stdout).filter((v: string) => !v.startsWith("PWD="))).toEqual([]);
+});

@@ -39,12 +39,18 @@ function commit(dir: string, file: string, text: string): string {
   return git(dir, "rev-parse", "HEAD");
 }
 
+/** Commits a change to the upstream `dir` and tags it `tag`; returns the commit. */
+function release(dir: string, tag: string): string {
+  const sha = commit(dir, "guard.mjs", `${tag}\n`);
+  git(dir, "tag", tag);
+  return sha;
+}
+
 /** A guard-git upstream with v0.1.0 at its first commit, as a `file://` URL. */
 function upstream() {
   const dir = tempDir("guard-git-upstream-");
   git(dir, "init", "-q", "-b", "main");
-  const v1 = commit(dir, "guard.mjs", "one\n");
-  git(dir, "tag", "v0.1.0");
+  const v1 = release(dir, "v0.1.0");
   return { dir, url: `file://${dir}`, v1 };
 }
 
@@ -65,6 +71,17 @@ function drift(dir: string, remote: string) {
   });
 }
 
+function pull(dir: string, url: string, ref: string) {
+  git(dir, "subtree", "pull", "--prefix", "guard-git", "--squash", url, ref);
+}
+
+/** The exact stderr for the tree of `dir`'s guard-git/ not being the tree of upstream commit `split`. */
+function mismatch(dir: string, up: string, split: string): string {
+  const head = git(dir, "rev-parse", "HEAD:guard-git");
+  const tree = git(up, "rev-parse", `${split}^{tree}`);
+  return `guard-git-drift: guard-git/ is not the tree of ${split} (${head} is not ${tree})\n`;
+}
+
 describe("guard-git drift check [REPO-006]", () => {
   it("[REPO-006] passes when guard-git/ is the tree of a tagged upstream commit", () => {
     const up = upstream();
@@ -75,22 +92,31 @@ describe("guard-git drift check [REPO-006]", () => {
   it("[REPO-006] uses the newest subtree squash", () => {
     const up = upstream();
     const dir = host(up.url, "v0.1.0");
-    commit(up.dir, "guard.mjs", "two\n");
-    git(up.dir, "tag", "v0.2.0");
-    git(dir, "subtree", "pull", "--prefix", "guard-git", "--squash", up.url, "v0.2.0");
+    release(up.dir, "v0.2.0");
+    pull(dir, up.url, "v0.2.0");
+    expect(drift(dir, up.url)).toMatchObject({ status: 0, stderr: "" });
+  });
+
+  it("[REPO-006] uses the newest squash, not the highest tag, after a pull back to an older tag", () => {
+    const up = upstream();
+    const dir = host(up.url, "v0.1.0");
+    release(up.dir, "v0.2.0");
+    pull(dir, up.url, "v0.2.0");
+    pull(dir, up.url, "v0.1.0");
+    expect(git(dir, "rev-parse", "HEAD:guard-git")).toBe(git(up.dir, "rev-parse", "v0.1.0^{tree}"));
     expect(drift(dir, up.url)).toMatchObject({ status: 0, stderr: "" });
   });
 
   it("[REPO-006] fails when guard-git/ is the older tag's tree after a newer squash", () => {
     const up = upstream();
     const dir = host(up.url, "v0.1.0");
-    commit(up.dir, "guard.mjs", "two\n");
-    git(up.dir, "tag", "v0.2.0");
-    git(dir, "subtree", "pull", "--prefix", "guard-git", "--squash", up.url, "v0.2.0");
-    commit(dir, "guard-git/guard.mjs", "one\n");
+    release(up.dir, "v0.2.0");
+    pull(dir, up.url, "v0.2.0");
+    commit(dir, "guard-git/guard.mjs", "v0.1.0\n");
+    expect(git(dir, "rev-parse", "HEAD:guard-git")).toBe(git(up.dir, "rev-parse", "v0.1.0^{tree}"));
     const r = drift(dir, up.url);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("guard-git-drift: guard-git/ is not the tree of");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe(mismatch(dir, up.dir, git(up.dir, "rev-parse", "v0.2.0")));
   });
 
   it("[REPO-006] fails when a file under guard-git/ was edited", () => {
@@ -98,25 +124,29 @@ describe("guard-git drift check [REPO-006]", () => {
     const dir = host(up.url, "v0.1.0");
     commit(dir, "guard-git/guard.mjs", "edited\n");
     const r = drift(dir, up.url);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("guard-git-drift: guard-git/ is not the tree of");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe(mismatch(dir, up.dir, up.v1));
   });
 
   it("[REPO-006] fails when a file was added under guard-git/", () => {
     const up = upstream();
     const dir = host(up.url, "v0.1.0");
     commit(dir, "guard-git/extra.mjs", "extra\n");
-    expect(drift(dir, up.url).status).not.toBe(0);
+    const r = drift(dir, up.url);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe(mismatch(dir, up.dir, up.v1));
   });
 
   it("[REPO-006] fails when the squashed upstream commit is not reachable from a v* tag", () => {
     const up = upstream();
     git(up.dir, "checkout", "-q", "-b", "dev");
-    commit(up.dir, "guard.mjs", "untagged\n");
+    const untagged = commit(up.dir, "guard.mjs", "untagged\n");
     const dir = host(up.url, "dev");
     const r = drift(dir, up.url);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("is not reachable from a v* tag");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe(
+      `guard-git-drift: ${untagged} is not reachable from a v* tag of ${JSON.stringify(up.url)}\n`,
+    );
   });
 
   it("[REPO-006] fails when no commit has a git-subtree-dir: guard-git trailer", () => {
@@ -125,8 +155,8 @@ describe("guard-git drift check [REPO-006]", () => {
     git(dir, "init", "-q", "-b", "main");
     commit(dir, "guard-git/guard.mjs", "one\n");
     const r = drift(dir, up.url);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("no commit has git-subtree-dir: guard-git");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe("guard-git-drift: no commit has git-subtree-dir: guard-git\n");
   });
 
   it("[REPO-006] fails when the subtree commit has no git-subtree-split trailer", () => {
@@ -136,16 +166,18 @@ describe("guard-git drift check [REPO-006]", () => {
     commit(dir, "guard-git/guard.mjs", "one\n");
     git(dir, "commit", "-q", "--allow-empty", "-m", "Squashed\n\ngit-subtree-dir: guard-git\n");
     const r = drift(dir, up.url);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("has no git-subtree-split trailer");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toBe(
+      "guard-git-drift: the newest git-subtree-dir: guard-git commit has no git-subtree-split trailer\n",
+    );
   });
 
   it("[REPO-006] fails when the remote can't be reached", () => {
     const up = upstream();
     const dir = host(up.url, "v0.1.0");
     const r = drift(dir, `file://${join(dir, "no-such-repository")}`);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("guard-git-drift: ");
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/^guard-git-drift: git fetch failed \(exit 128\): "[^\n]*"\n$/);
   });
 
   it("[REPO-006] defaults to the goodmustache/guard-git remote", () => {

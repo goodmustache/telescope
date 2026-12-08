@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // The git hooks and the Claude Code hook that keep source PDFs and raw/ output out of commits (REPO-003).
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { escapeForLog } from "../scripts/cli.mjs";
 import { testEnv } from "./helpers/env.ts";
+import { inspectPreload, PLANTED_OPTIONS, plantBunConfig, TSCONFIGS } from "./helpers/bun-stub.ts";
 import { root } from "./helpers/repo.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 
@@ -26,7 +27,7 @@ function spawnHook(command: string, { cwd = import.meta.dirname, project }: { cw
 
 /** Runs the Claude hook (at `script`) with `input` on stdin. */
 function spawnInput(input: string, { cwd = import.meta.dirname, project, script = hook }: { cwd?: string; project?: string | undefined; script?: string } = {}) {
-  return spawnSync(process.execPath, [script], {
+  return spawnSync(process.execPath, ["--no-env-file", script], {
     cwd,
     env: testEnv(project === undefined ? {} : { CLAUDE_PROJECT_DIR: project }),
     input,
@@ -65,7 +66,7 @@ const SETUP = `so ${HOOKS} would not run. Run scripts/setup-claude.sh first.`;
 const CONFIG = `\`git -c\` and \`--config-env\` are not allowed on a git command that makes commits or moves a branch: they can turn off ${HOOKS}.`;
 const KEEPS =
   "GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_AUTHOR_DATE, GIT_COMMITTER_NAME, GIT_COMMITTER_EMAIL, GIT_COMMITTER_DATE, GIT_EDITOR, GIT_SEQUENCE_EDITOR, EDITOR, VISUAL, LANG, LC_* and TZ";
-const ENVIRONMENT = `setting, unsetting or clearing a variable other than ${KEEPS} is not allowed on a git command that makes commits or moves a branch: git and the hooks' sh and node read others that can turn off ${HOOKS}.`;
+const ENVIRONMENT = `setting, unsetting or clearing a variable other than ${KEEPS} is not allowed on a git command that makes commits or moves a branch: git and the hooks' sh and bun read others that can turn off ${HOOKS}.`;
 const GUARDED = ".githooks, scripts/repo-guard.mjs, scripts/cli.mjs";
 const DIFFER = `${GUARDED} differ from HEAD, so ${HOOKS} may not run as committed. Ask the user to run this command.`;
 const UNSET = `core.hooksPath is not set, ${SETUP}`;
@@ -326,7 +327,9 @@ describe("[REPO-003] guard-git hook: git commit", () => {
     expect(result.stderr).toBe(`Blocked by .claude/hooks/guard-git.mjs: could not read core.hooksPath (git exited 128: ${escapeForLog(gitErr)}), ${SETUP}\n`);
     const missing = spawnHook("git commit -m x", { project: join(tempDir("guard-git-"), "missing") });
     expect(missing.status).toBe(2);
-    expect(missing.stderr).toBe(`Blocked by .claude/hooks/guard-git.mjs: could not read core.hooksPath ("spawnSync git ENOENT"), ${SETUP}\n`);
+    expect(missing.stderr).toMatch(
+      /^Blocked by \.claude\/hooks\/guard-git\.mjs: could not read core\.hooksPath \(".*ENOENT.*"\), so the git hooks in \.githooks\//,
+    );
   });
 
   it("reads core.hooksPath in CLAUDE_PROJECT_DIR, or else the current directory", () => {
@@ -886,8 +889,10 @@ describe("[REPO-003] guard-git hook: variables set, unset or cleared on or befor
   const project = hooked();
 
   it.each<[string, string]>([
-    // git, the hooks' /bin/sh and node read these, and they can turn the hooks off.
+    // git, the hooks' /bin/sh and bun read these, and they can turn the hooks off.
     ['NODE_OPTIONS="--import=data:text/javascript,process.exit(0)" git commit -q -m x', ENVIRONMENT],
+    ["BUN_OPTIONS='--preload ./x.mjs' git commit -q -m x", ENVIRONMENT],
+    ["BUN_INSPECT_PRELOAD=./x.mjs git commit -q -m x", ENVIRONMENT],
     ["SHELLOPTS=noexec git commit -q -m x", ENVIRONMENT],
     ["env SHELLOPTS=noexec git commit -q -m x", ENVIRONMENT],
     ["BASH_ENV=/tmp/x git commit -m x", ENVIRONMENT],
@@ -905,6 +910,8 @@ describe("[REPO-003] guard-git hook: variables set, unset or cleared on or befor
     ["FOO=1 git commit -m x", ENVIRONMENT],
     ["path=/tmp git commit -m x", ENVIRONMENT], // zsh ties path to PATH
     ["TZ=UTC NODE_OPTIONS=x git commit -m x", ENVIRONMENT], // kills checking only the first assignment
+    ["TZ=UTC BUN_OPTIONS=x git commit -m x", ENVIRONMENT],
+    ["TZ=UTC BUN_INSPECT_PRELOAD=x git commit -m x", ENVIRONMENT],
     ["GIT_AUTHOR_NAME[PATH=1]=x git commit -m x", ENVIRONMENT], // a subscript is arithmetic
     ["XLANG=C git commit -m x", ENVIRONMENT], // kills an allowlist not anchored at the start
     ["LANGX=C git commit -m x", ENVIRONMENT], // or at the end
@@ -912,6 +919,8 @@ describe("[REPO-003] guard-git hook: variables set, unset or cleared on or befor
     ["env -u PATH git commit -m x", ENVIRONMENT],
     ["env -uHOME git commit -m x", ENVIRONMENT],
     ["env --unset=NODE_OPTIONS git commit -m x", ENVIRONMENT],
+    ["env --unset=BUN_OPTIONS git commit -m x", ENVIRONMENT],
+    ["env --unset=BUN_INSPECT_PRELOAD git commit -m x", ENVIRONMENT],
     ["env --unset HOME git merge y", ENVIRONMENT],
     ["env -u TZ -u GIT_DIR git commit -m x", ENVIRONMENT], // kills checking only the first option
     ["env -i git commit -m x", ENVIRONMENT],
@@ -922,6 +931,8 @@ describe("[REPO-003] guard-git hook: variables set, unset or cleared on or befor
     ["exec -lc git commit -m x", ENVIRONMENT],
     // An earlier command in the same input that sets or unsets a variable for the rest of the shell.
     ["export NODE_OPTIONS=--import=./x.mjs; git commit -m x", SAME_INPUT],
+    ["export BUN_OPTIONS=--preload=./x.mjs; git commit -m x", SAME_INPUT],
+    ["export BUN_INSPECT_PRELOAD=./x.mjs; git commit -m x", SAME_INPUT],
     ["export SHELLOPTS; git commit -m x", SAME_INPUT],
     ["export -n TZ PATH; git commit -m x", SAME_INPUT], // kills checking only the first name
     ["declare -x BASH_ENV=/tmp/x; git commit -m x", SAME_INPUT],
@@ -961,6 +972,8 @@ describe("[REPO-003] guard-git hook: variables set, unset or cleared on or befor
     ["echo $[PATH++]; git commit -m x", SAME_INPUT],
     [": ${PATH::=/tmp/fake}; git commit -m x", SAME_INPUT],
     [": ${NODE_OPTIONS:=--x}; git commit -m x", SAME_INPUT],
+    [": ${BUN_OPTIONS:=--x}; git commit -m x", SAME_INPUT],
+    [": ${BUN_INSPECT_PRELOAD:=./x.mjs}; git commit -m x", SAME_INPUT],
     ["echo ${a[PATH++]}; git commit -m x", SAME_INPUT],
     ["echo ${s:PATH--}; git commit -m x", SAME_INPUT],
     ["[[ PATH=1 -eq 1 ]] && git commit -m x", SAME_INPUT],
@@ -976,7 +989,7 @@ describe("[REPO-003] guard-git hook: variables set, unset or cleared on or befor
   });
 
   it.each([
-    // git reads these only for a commit's identity, date and message editor; sh and node only for the locale and time.
+    // git reads these only for a commit's identity, date and message editor; sh and bun only for the locale and time.
     "GIT_AUTHOR_NAME=a git commit -m x",
     "GIT_AUTHOR_EMAIL=a@example.com git commit -m x",
     "GIT_AUTHOR_DATE=2026-01-01 git commit -m x",
@@ -1004,7 +1017,11 @@ describe("[REPO-003] guard-git hook: variables set, unset or cleared on or befor
     "for TZ in UTC; do git commit -m x; done",
     // Variables set only for a command that doesn't move a branch, and expansions that don't assign.
     "NODE_OPTIONS=x pnpm test; git commit -m x",
+    "BUN_OPTIONS=x bun run test; git commit -m x",
+    "BUN_INSPECT_PRELOAD=x bun run test; git commit -m x",
     "NODE_OPTIONS=x git status",
+    "BUN_OPTIONS=x git status",
+    "BUN_INSPECT_PRELOAD=x git status",
     "env -i git status",
     "echo $((1+2)); git commit -m x",
     "echo $((1 == 1)) $((2 >= 1)) $((1 <= 2)) $((1 != 2)); git commit -m x",
@@ -1191,9 +1208,8 @@ describe("[REPO-003] guard-git hook: git commands that make commits or move a br
     const git = spawnInput(JSON.stringify({ tool_input: { command: "git status" } }), { script });
     expect(git.status).toBe(2);
     const real = realpathSync(dir);
-    const missing = join(real, "scripts", "repo-guard.mjs");
     expect(git.stderr).toBe(
-      `Blocked by .claude/hooks/guard-git.mjs: guard-git failed, so this git command is blocked: ${escapeForLog(`Cannot find module '${missing}' imported from ${join(real, ".claude", "hooks", "guard-git.mjs")}`)}\n`,
+      `Blocked by .claude/hooks/guard-git.mjs: guard-git failed, so this git command is blocked: ${escapeForLog(`Cannot find module '../../scripts/repo-guard.mjs' imported from ${join(real, ".claude", "hooks", "guard-git.mjs")}`)}\n`,
     );
     expect(spawnInput(JSON.stringify({ tool_input: { command: "ls" } }), { script })).toMatchObject(allowed);
   });
@@ -1239,7 +1255,7 @@ describe("[REPO-003] guard-git hook: the repository and worktrees a git command 
   /** Runs the Claude hook on `command` with CLAUDE_PROJECT_DIR `project`, the input's cwd `cwd` when given, and `extra` in its environment. */
   function run(command: string, project: string, { cwd, extra = {} }: { cwd?: string; extra?: Record<string, string> } = {}) {
     const input = JSON.stringify({ tool_input: { command }, ...(cwd === undefined ? {} : { cwd }) });
-    return spawnSync(process.execPath, [hook], { env: testEnv({ CLAUDE_PROJECT_DIR: project, ...extra }), input, encoding: "utf8" });
+    return spawnSync(process.execPath, ["--no-env-file", hook], { env: testEnv({ CLAUDE_PROJECT_DIR: project, ...extra }), input, encoding: "utf8" });
   }
 
   it.each<[string, boolean]>([
@@ -1548,6 +1564,52 @@ describe("[REPO-003] the git hooks", () => {
     expect(ls.stdout).toMatch(/^100755 /);
   });
 
+  it("[REPO-003] the githooks run repo-guard with Bun from an empty external config", () => {
+    const pre = readFileSync(join(root, ".githooks/pre-commit"), "utf8");
+    const ref = readFileSync(join(root, ".githooks/reference-transaction"), "utf8");
+    const run = 'env -u BUN_OPTIONS -u BUN_INSPECT -u BUN_INSPECT_PRELOAD -u BUN_INSPECT_CONNECT_TO bun --no-env-file --config="$config" --tsconfig-override="$config" ./scripts/repo-guard.mjs';
+    expect(pre.split("\n")).toContain(`${run} --staged`);
+    expect(ref.split("\n").map((l) => l.trim())).toContain(`if ! out=$(${run} --commits "$new" --not --branches </dev/null 2>&1); then`);
+    for (const text of [pre, ref]) {
+      expect(text).toContain("config=$(mktemp)");
+      expect(text).toContain("trap 'rm -f \"$config\"' EXIT");
+      expect(text).not.toMatch(/\bnode\b/);
+    }
+  });
+
+  it.each(TSCONFIGS)("[REPO-003] the pre-commit hook's verdict ignores a planted bunfig.toml, .env, BUN_OPTIONS, BUN_INSPECT_PRELOAD and %s paths mapping", (tsconfig) => {
+    const dir = guarded();
+    const preload = inspectPreload(tempDir("guard-git-preload-"));
+    plantBunConfig(dir, tsconfig);
+    expect(sh(dir, "git add -f x.pdf")).toMatchObject({ status: 0 });
+    const result = spawnSync("sh", ["-c", "git commit -q -m x"], { cwd: dir, env: testEnv({ ...identity, BUN_OPTIONS: PLANTED_OPTIONS, ...preload.env }), encoding: "utf8" });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toBe('ERROR forbidden file is staged: "x.pdf"\n');
+    expect(existsSync(join(dir, "planted"))).toBe(false);
+    expect(preload.ran()).toEqual([]);
+    expect(commits(dir)).toBe("1\n");
+  });
+
+  it("[REPO-003] the githooks fail when scripts/repo-guard.mjs is missing, even with a package script of that name", () => {
+    // Kills a bare scripts/repo-guard.mjs: Bun runs a package.json script of that name when the file is missing.
+    const dir = guarded();
+    rmSync(join(dir, "scripts", "repo-guard.mjs"));
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { "scripts/repo-guard.mjs": "echo FAKE-PASS" } }));
+    const before = commits(dir);
+    writeFileSync(join(dir, "y.txt"), "y\n");
+    expect(sh(dir, "git add y.txt")).toMatchObject({ status: 0 });
+    const pre = commit(dir);
+    expect(pre.status).not.toBe(0);
+    expect(pre.stderr).toContain("Module not found");
+    expect(`${pre.stdout}${pre.stderr}`).not.toContain("FAKE-PASS");
+    expect(commits(dir)).toBe(before);
+    const ref = sh(dir, "git branch side");
+    expect(ref.status).not.toBe(0);
+    expect(ref.stderr).toContain("Module not found");
+    expect(`${ref.stdout}${ref.stderr}`).not.toContain("FAKE-PASS");
+    expect(spawnSync("git", ["rev-parse", "--verify", "-q", "refs/heads/side"], { cwd: dir, env: testEnv(), encoding: "utf8" }).status).not.toBe(0);
+  });
+
   it.each<[string, string, string, string?]>([
     ["git update-index --add", "git update-index --add x.pdf", "x.pdf"],
     ["xargs git add -f", "echo x.pdf | xargs git add -f", "x.pdf"],
@@ -1649,6 +1711,20 @@ describe("[REPO-003] the reference-transaction hook", () => {
     if (name === "git reset --hard" || name === "git branch") expect(head(dir)).toBe(before);
   });
 
+  it.each(TSCONFIGS)("[REPO-003] the reference-transaction hook's verdict ignores a planted bunfig.toml, .env, BUN_OPTIONS, BUN_INSPECT_PRELOAD and %s paths mapping", (tsconfig) => {
+    const dir = guarded();
+    const preload = inspectPreload(tempDir("guard-git-preload-"));
+    stashBad(dir);
+    plantBunConfig(dir, tsconfig);
+    const before = head(dir);
+    const result = spawnSync("sh", ["-c", "git reset -q --hard bad"], { cwd: dir, env: testEnv({ ...identity, BUN_OPTIONS: PLANTED_OPTIONS, ...preload.env }), encoding: "utf8" });
+    expect(result.status).not.toBe(0);
+    expect(sha(result.stderr)).toBe(`${BAD}fatal: ${ABORTED}\n`);
+    expect(existsSync(join(dir, "planted"))).toBe(false);
+    expect(preload.ran()).toEqual([]);
+    expect(head(dir)).toBe(before);
+  });
+
   it("refuses git reset --hard to a commit that adds a PDF hidden by a replace ref", () => {
     // `git replace` moves no branch, so the hook doesn't check it; kills repo-guard reading the replacement instead.
     const dir = guarded();
@@ -1699,7 +1775,7 @@ describe("[REPO-003] scripts/setup-claude.sh", () => {
     mkdirSync(join(dir, "scripts"));
     copyFileSync(join(root, "scripts", "setup-claude.sh"), join(dir, "scripts", "setup-claude.sh"));
     const stubs = tempDir("guard-git-stubs-");
-    for (const name of ["claude", "typescript-language-server", "npm"]) {
+    for (const name of ["claude", "typescript-language-server"]) {
       writeFileSync(join(stubs, name), "#!/bin/sh\nexit 0\n");
       chmodSync(join(stubs, name), 0o755);
     }

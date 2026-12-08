@@ -62,7 +62,7 @@ function commitVersion(r: { dir: string; git: (...args: string[]) => string }, v
 }
 
 function cli(dir: string, ...args: string[]) {
-  return spawnSync("node", [script, ...args], {
+  return spawnSync(process.execPath, ["--no-env-file", script, ...args], {
     cwd: dir,
     encoding: "utf8",
     env: testEnv({ GIT_CEILING_DIRECTORIES: dirname(dir) }),
@@ -756,7 +756,7 @@ describe("the environment of release.mjs's git [RELEASE-010]", () => {
     env: string[];
   }
 
-  /** A directory holding a Node `git` wrapper that records each call's argv and env names, then runs the real git. */
+  /** A directory holding a `git` wrapper that records each call's argv and env names, then runs the real git. */
   function gitWrapper(): { bin: string; calls: () => GitCall[] } {
     if (realGit === undefined) throw new Error("no git on PATH");
     const bin = madeDir("telescope-git-wrapper-");
@@ -764,7 +764,7 @@ describe("the environment of release.mjs's git [RELEASE-010]", () => {
     writeFileSync(log, "");
     writeFileSync(
       join(bin, "git"),
-      `#!${process.execPath}
+      `#!${process.execPath} --no-env-file
 const fs = require("node:fs");
 const { spawnSync } = require("node:child_process");
 const argv = process.argv.slice(2);
@@ -810,7 +810,7 @@ process.exit(r.status === null ? 1 : r.status);
   }
 
   function plan(dir: string, bin: string, home: string, ...args: string[]) {
-    return spawnSync(process.execPath, [releaseScript, "plan", ...args], {
+    return spawnSync(process.execPath, ["--no-env-file", releaseScript, "plan", ...args], {
       cwd: dir,
       encoding: "utf8",
       env: testEnv({ PATH: `${bin}${delimiter}${process.env["PATH"] ?? ""}`, HOME: home, SECRET: "s" }),

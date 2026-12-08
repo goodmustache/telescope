@@ -35,7 +35,7 @@ describe("build settings", () => {
 
 /**
  * The module specifiers a file imports at run time. Only an `import type` or `export type` declaration is
- * erased; `import { type X } from "y"` still imports `y` under Node's type stripping, so it counts.
+ * erased; `import { type X } from "y"` still imports `y` under a runtime's type stripping, so it counts.
  */
 function valueImports(fileName: string, text: string): string[] {
   const source = ts.createSourceFile(

@@ -45,7 +45,7 @@ function project(files: Record<string, string>): string {
 }
 
 function specCheck(cwd: string) {
-  return spawnSync(process.execPath, [join(root, "scripts", "spec-check.mjs")], {
+  return spawnSync(process.execPath, ["--no-env-file", join(root, "scripts", "spec-check.mjs")], {
     cwd,
     env: testEnv(),
     encoding: "utf8",
@@ -127,12 +127,16 @@ describe("the Stop hook [RELEASE-010]", () => {
       "scripts/spec-check.mjs":
         'console.log(Object.keys(process.env).filter((k) => k !== "__CF_USER_TEXT_ENCODING").sort().join(","));\nprocess.exit(1);\n',
     });
-    return spawnSync(process.execPath, [join(root, ".claude", "hooks", "stop-spec-check.mjs")], {
-      env: testEnv({ CLAUDE_PROJECT_DIR: dir, HOME: dir, SECRET: "x" }),
-      input,
-      encoding: "utf8",
-      timeout: 20000,
-    });
+    return spawnSync(
+      process.execPath,
+      ["--no-env-file", join(root, ".claude", "hooks", "stop-spec-check.mjs")],
+      {
+        env: testEnv({ CLAUDE_PROJECT_DIR: dir, HOME: dir, SECRET: "x", DO_NOT_TRACK: undefined }),
+        input,
+        encoding: "utf8",
+        timeout: 20000,
+      },
+    );
   }
 
   it("[RELEASE-010] runs spec-check with only PATH and HOME", () => {
@@ -172,10 +176,10 @@ const LEGAL_NOTICES = [
 ];
 
 describe("repo-guard.mjs log escaping [RELEASE-009]", () => {
-  /** A program on PATH, run by the current node whatever PATH holds. */
+  /** A program on PATH, run by the current runtime whatever PATH holds. */
   function stub(name: string, body: string): string {
     const dir = tempDir("log-stub-");
-    writeFileSync(join(dir, name), `#!${process.execPath}\n${body}\n`);
+    writeFileSync(join(dir, name), `#!${process.execPath} --no-env-file\n${body}\n`);
     chmodSync(join(dir, name), 0o755);
     return dir;
   }
@@ -183,7 +187,7 @@ describe("repo-guard.mjs log escaping [RELEASE-009]", () => {
   /** Runs repo-guard in `cwd` with `before` ahead of the real PATH. */
   function guard(cwd: string, before?: string) {
     const path = process.env["PATH"] ?? "";
-    return spawnSync(process.execPath, [join(root, "scripts", "repo-guard.mjs")], {
+    return spawnSync(process.execPath, ["--no-env-file", join(root, "scripts", "repo-guard.mjs")], {
       cwd,
       env: testEnv({ PATH: before === undefined ? path : `${before}${delimiter}${path}` }),
       encoding: "utf8",
@@ -309,15 +313,21 @@ describe("repo-guard.mjs log escaping [RELEASE-009]", () => {
   });
 
   it("[RELEASE-009] quotes the error of a git that cannot start", () => {
-    const r = spawnSync(process.execPath, [join(root, "scripts", "repo-guard.mjs")], {
-      cwd: tempDir("log-guard-"),
-      env: testEnv({ PATH: tempDir("log-bin-") }),
-      encoding: "utf8",
-      timeout: 20000,
-    });
+    const r = spawnSync(
+      process.execPath,
+      ["--no-env-file", join(root, "scripts", "repo-guard.mjs")],
+      {
+        cwd: tempDir("log-guard-"),
+        env: testEnv({ PATH: tempDir("log-bin-") }),
+        encoding: "utf8",
+        timeout: 20000,
+      },
+    );
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
-    expect(r.stderr).toBe('repo-guard: git ls-files failed: "spawnSync git ENOENT"\n');
+    expect(r.stderr).toBe(
+      'repo-guard: git ls-files failed: "Executable not found in $PATH: \\"git\\""\n',
+    );
   });
 
   it("[RELEASE-009] prints an uncaught system error escaped, without a stack", () => {
@@ -462,7 +472,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
     const r = spawnSync(
       process.execPath,
       [
-        "--input-type=module",
+        "--no-env-file",
         "-e",
         "try { await import(process.argv[1]); } catch (e) { process.stdout.write(e.message); }",
         pathToFileURL(file).href,
@@ -474,7 +484,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
 
   /** Runs entry point `f` of the copy `dir`, in `dir`. */
   function run(dir: string, f: string, input = "{}") {
-    return spawnSync(process.execPath, [join(dir, f)], {
+    return spawnSync(process.execPath, ["--no-env-file", join(dir, f)], {
       cwd: dir,
       env: testEnv({ CLAUDE_PROJECT_DIR: dir }),
       input,
@@ -525,7 +535,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
         const message = JSON.parse(quoted) as string;
         // The entry point's own escape agrees with escapeForLog.
         expect(quoted).toBe(escapeForLog(message));
-        if (cli === "missing") expect(message).toContain(join(NAME, "scripts", "cli.mjs"));
+        if (cli === "missing") expect(message).toContain(join(NAME, f));
         else expect(message).toBe(importError(join(dir, "scripts", "cli.mjs")));
         expectNoCommand(out);
       },
@@ -646,13 +656,17 @@ describe("guard-git.mjs log escaping [RELEASE-009]", () => {
   }
 
   function hook(command: string, project?: string) {
-    return spawnSync(process.execPath, [join(root, ".claude", "hooks", "guard-git.mjs")], {
-      cwd: root,
-      env: testEnv(project === undefined ? {} : { CLAUDE_PROJECT_DIR: project }),
-      input: JSON.stringify({ tool_input: { command } }),
-      encoding: "utf8",
-      timeout: 20000,
-    });
+    return spawnSync(
+      process.execPath,
+      ["--no-env-file", join(root, ".claude", "hooks", "guard-git.mjs")],
+      {
+        cwd: root,
+        env: testEnv(project === undefined ? {} : { CLAUDE_PROJECT_DIR: project }),
+        input: JSON.stringify({ tool_input: { command } }),
+        encoding: "utf8",
+        timeout: 20000,
+      },
+    );
   }
 
   it("prints a rejected path escaped", () => {
@@ -734,8 +748,8 @@ describe("guard-git.mjs log escaping [RELEASE-009]", () => {
   it("prints an error that is not a plain Error once", () => {
     const r = hook("git commit -m x", join(tempDir("log-hook-"), "missing"));
     expect(r.status).toBe(2);
-    expect(r.stderr).toBe(
-      `${BLOCKED}could not read core.hooksPath ("spawnSync git ENOENT"), so the git hooks in .githooks/ that refuse PDFs and raw/ output would not run. Run scripts/setup-claude.sh first.\n`,
+    expect(r.stderr).toMatch(
+      /^Blocked by \.claude\/hooks\/guard-git\.mjs: could not read core\.hooksPath \(".*ENOENT.*"\), so the git hooks in \.githooks\/ that refuse PDFs and raw\/ output would not run\. Run scripts\/setup-claude\.sh first\.\n$/,
     );
   });
 });
@@ -744,13 +758,13 @@ const scripts = join(root, "scripts");
 const SHA = "a".repeat(40);
 const GIT_ENV = testEnv({ HOME: tempDir("log-home-") }) as Record<string, string>;
 
-function node(
+function runScript(
   script: string,
   args: string[],
   cwd: string,
   vars: Record<string, string | undefined>,
 ) {
-  return spawnSync(process.execPath, [join(scripts, script), ...args], {
+  return spawnSync(process.execPath, ["--no-env-file", join(scripts, script), ...args], {
     cwd,
     env: testEnv(vars),
     encoding: "utf8",
@@ -805,7 +819,7 @@ describe("release.mjs log escaping [RELEASE-009]", () => {
     return dir;
   }
   const run = (version: string, ...args: string[]) =>
-    node("release.mjs", ["plan", ...args], repo(version), GIT_ENV);
+    runScript("release.mjs", ["plan", ...args], repo(version), GIT_ENV);
 
   it("[RELEASE-009] prints a rejected event escaped", () => {
     expectEscaped(run("1.0.0", "--event", HOSTILE), HOSTILE);
@@ -834,14 +848,14 @@ describe("release.mjs log escaping [RELEASE-009]", () => {
     const dir = tempDir("log-release-");
     writeFileSync(join(dir, "package.json"), NOT_JSON);
     expectQuotedMessage(
-      node("release.mjs", ["check"], dir, GIT_ENV),
+      runScript("release.mjs", ["check"], dir, GIT_ENV),
       'release: package.json is not valid JSON: "',
     );
   });
 
   it("[RELEASE-009] prints a rejected version escaped in release:check", () => {
     const dir = repo(`1.0.0${HOSTILE}`);
-    expectEscaped(node("release.mjs", ["check"], dir, GIT_ENV), `1.0.0${HOSTILE}`);
+    expectEscaped(runScript("release.mjs", ["check"], dir, GIT_ENV), `1.0.0${HOSTILE}`);
   });
 });
 
@@ -850,7 +864,7 @@ describe("relayed git stderr [RELEASE-009]", () => {
   function stubGit(failing: Record<string, number>): string {
     const stub = tempDir("log-git-");
     const git = join(stub, "git");
-    const script = `#!/usr/bin/env node\nconst f = ${JSON.stringify(failing)};\nconst c = f[process.argv[2]];\nif (c === undefined) process.exit(0);\nprocess.stderr.write(${JSON.stringify(RELAYED)} + "\\n");\nprocess.exit(c);\n`;
+    const script = `#!${process.execPath} --no-env-file\nconst f = ${JSON.stringify(failing)};\nconst c = f[process.argv[2]];\nif (c === undefined) process.exit(0);\nprocess.stderr.write(${JSON.stringify(RELAYED)} + "\\n");\nprocess.exit(c);\n`;
     writeFileSync(git, script);
     chmodSync(git, 0o755);
     return stub;
@@ -862,7 +876,9 @@ describe("relayed git stderr [RELEASE-009]", () => {
     return dir;
   }
   const run = (failing: Record<string, number>, args: string[]) =>
-    node("release.mjs", args, repo(), { PATH: `${stubGit(failing)}${delimiter}${GIT_ENV.PATH}` });
+    runScript("release.mjs", args, repo(), {
+      PATH: `${stubGit(failing)}${delimiter}${GIT_ENV.PATH}`,
+    });
   const expectRelayed = (r: { status: number | null; stderr: string }) => {
     expect(r.status, r.stderr).toBe(1);
     expect(r.stderr).toContain(escapeForLog(RELAYED));
@@ -885,14 +901,14 @@ describe("relayed git stderr [RELEASE-009]", () => {
   });
 });
 
-describe("quoted fixed values and Node errors [RELEASE-009]", () => {
+describe("quoted fixed values and Bun errors [RELEASE-009]", () => {
   /** A directory without any program on it, as a PATH. */
   const emptyBin = () => tempDir("log-bin-");
   const lines = (r: { stderr: string }) => r.stderr.trimEnd().split("\n");
-  /** A program on PATH, run by the current node whatever PATH holds. */
+  /** A program on PATH, run by the current runtime whatever PATH holds. */
   function stub(name: string, body: string): string {
     const dir = tempDir("log-stub-");
-    writeFileSync(join(dir, name), `#!${process.execPath}\n${body}\n`);
+    writeFileSync(join(dir, name), `#!${process.execPath} --no-env-file\n${body}\n`);
     chmodSync(join(dir, name), 0o755);
     return dir;
   }
@@ -938,7 +954,7 @@ describe("quoted fixed values and Node errors [RELEASE-009]", () => {
 
     it("[RELEASE-009] release.mjs quotes the before of a force-push", () => {
       const git = stub("git", "process.exit(process.argv[2] === 'cat-file' ? 1 : 0);");
-      const r = node(
+      const r = runScript(
         "release.mjs",
         ["plan", "--event", "push", "--before", SHA],
         releaseProject(),
@@ -957,7 +973,7 @@ describe("quoted fixed values and Node errors [RELEASE-009]", () => {
         "git",
         `if (process.argv[2] === "rev-parse" && process.argv.includes("--verify")) { process.stderr.write(${JSON.stringify(RELAYED)}); process.exit(2); }\nif (process.argv[2] === "rev-parse") process.stdout.write("${"b".repeat(40)}\\n");`,
       );
-      const r = node(
+      const r = runScript(
         "release.mjs",
         ["plan", "--event", "push", "--before", "0".repeat(40)],
         releaseProject(),
@@ -970,8 +986,10 @@ describe("quoted fixed values and Node errors [RELEASE-009]", () => {
     });
 
     it("[RELEASE-009] release.mjs quotes the message of a git that cannot start", () => {
-      const r = node("release.mjs", ["check"], releaseProject(), { PATH: emptyBin() });
-      expect(r.stderr).toMatch(/^release: git tag failed: "spawnSync git ENOENT"$/m);
+      const r = runScript("release.mjs", ["check"], releaseProject(), { PATH: emptyBin() });
+      expect(r.stderr).toMatch(
+        /^release: git tag failed: "Executable not found in \$PATH: \\"git\\""$/m,
+      );
       expect(lines(r)).toHaveLength(1);
     });
 
@@ -979,7 +997,9 @@ describe("quoted fixed values and Node errors [RELEASE-009]", () => {
       const dir = releaseProject();
       rmSync(join(dir, "CHANGELOG.md"));
       mkdirSync(join(dir, "CHANGELOG.md"));
-      const r = node("release.mjs", ["plan", "--event", "manual"], dir, { PATH: GIT_ENV.PATH });
+      const r = runScript("release.mjs", ["plan", "--event", "manual"], dir, {
+        PATH: GIT_ENV.PATH,
+      });
       expect(r.stderr).toMatch(/^release: "EISDIR/m);
       expect(lines(r)).toHaveLength(1);
     });
@@ -987,7 +1007,7 @@ describe("quoted fixed values and Node errors [RELEASE-009]", () => {
 
   describe("parseOptions messages", () => {
     const delta = (...args: string[]) =>
-      node("delta.mjs", ["plan", ...args], planCwd(), { PATH: GIT_ENV.PATH });
+      runScript("delta.mjs", ["plan", ...args], planCwd(), { PATH: GIT_ENV.PATH });
 
     it("[RELEASE-009] quotes a flag given twice", () => {
       expect(delta("--event", "push", "--event", "push").stderr).toContain('"--event" given twice');
@@ -1006,17 +1026,17 @@ describe("quoted fixed values and Node errors [RELEASE-009]", () => {
 
   describe("programs that cannot start", () => {
     it("[RELEASE-009] delta.mjs quotes the error of a gh that cannot start", () => {
-      const r = node("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
+      const r = runScript("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
         PATH: emptyBin(),
         GH_REPO: "o/r",
         GH_TOKEN: "t",
       });
-      expect(r.stderr).toMatch(/^delta: gh failed: "spawnSync gh ENOENT"$/m);
+      expect(r.stderr).toMatch(/^delta: gh failed: "Executable not found in \$PATH: \\"gh\\""$/m);
     });
 
     it("[RELEASE-009] delta.mjs quotes the path of a gh api output that is not JSON", () => {
       const gh = stub("gh", 'process.stdout.write("not json");');
-      const r = node("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
+      const r = runScript("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
         PATH: gh,
         GH_REPO: "o/r",
         GH_TOKEN: "t",
@@ -1033,7 +1053,7 @@ describe("quoted fixed values and Node errors [RELEASE-009]", () => {
         "gh",
         `const a = process.argv.slice(2).join(" ");\nif (a.includes("git/ref/tags/delta")) process.stdout.write(JSON.stringify({ object: { type: "commit", sha: "${SHA}" } }));\nelse if (a.includes("releases/tags/delta")) process.stdout.write(JSON.stringify({ id: 7 }));\nelse process.stdout.write(${JSON.stringify(NOT_JSON)});`,
       );
-      const r = node("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
+      const r = runScript("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
         PATH: gh,
         GH_REPO: "o/r",
         GH_TOKEN: "t",
@@ -1054,7 +1074,7 @@ describe("quoted fixed values and Node errors [RELEASE-009]", () => {
       `const a = process.argv.slice(2).join(" ");\nif (a.includes("git/ref/tags/delta")) process.stdout.write(JSON.stringify({ object: { type: "commit", sha: "${SHA}" } }));\nelse if (a.includes("--slurp")) process.stdout.write(JSON.stringify([[${JSON.stringify(release)}]]));\nelse { ${rest} }`;
     const gh = () => stub("gh", ghBody(""));
     const run = (vars: Record<string, string>) =>
-      node("pages.mjs", ["--out", join(tempDir("log-out-"), "site")], tempDir("log-cwd-"), {
+      runScript("pages.mjs", ["--out", join(tempDir("log-out-"), "site")], tempDir("log-cwd-"), {
         GH_REPO: "o/r",
         GH_TOKEN: "t",
         ...vars,
@@ -1089,12 +1109,12 @@ describe("quoted fixed values and Node errors [RELEASE-009]", () => {
       );
       const r = run({ PATH: stubbed });
       expect(r.status, r.stderr).toBe(1);
-      expect(r.stderr).toBe('pages: gh failed: "spawnSync gh ENOENT"\n');
+      expect(r.stderr).toBe('pages: gh failed: "Executable not found in $PATH: \\"gh\\""\n');
     });
 
     it("[RELEASE-009] quotes the error of a tar that cannot start", () => {
       const r = run({ PATH: gh() });
-      expect(r.stderr).toMatch(/^pages: tar failed: "spawnSync tar ENOENT"$/m);
+      expect(r.stderr).toMatch(/^pages: tar failed: "Executable not found in \$PATH: \\"tar\\""$/m);
     });
 
     it("[RELEASE-009] prints what a failed tar writes to stderr escaped", () => {
@@ -1121,7 +1141,7 @@ describe("values read from tool output are validated before use [RELEASE-009]", 
     function git(head: string, tagged: string | undefined): string {
       const dir = tempDir("log-git-");
       const body = `const a = process.argv.slice(2);\nif (a[0] === "rev-parse" && a.includes("HEAD")) process.stdout.write(${JSON.stringify(head)});\nelse if (a[0] === "rev-parse") { ${tagged === undefined ? "process.exit(1)" : `process.stdout.write(${JSON.stringify(tagged)})`}; }\nelse if (a[0] === "show") process.exit(1);`;
-      writeFileSync(join(dir, "git"), `#!${process.execPath}\n${body}\n`);
+      writeFileSync(join(dir, "git"), `#!${process.execPath} --no-env-file\n${body}\n`);
       chmodSync(join(dir, "git"), 0o755);
       return dir;
     }
@@ -1132,7 +1152,7 @@ describe("values read from tool output are validated before use [RELEASE-009]", 
       return dir;
     }
     const plan = (g: string) =>
-      node("release.mjs", ["plan", "--event", "push", "--before", SHA], releasedProject(), {
+      runScript("release.mjs", ["plan", "--event", "push", "--before", SHA], releasedProject(), {
         PATH: `${g}${delimiter}${GIT_ENV.PATH}`,
       });
 
@@ -1206,19 +1226,19 @@ describe("values read from tool output are validated before use [RELEASE-009]", 
     const dir = tempDir("log-gh-");
     const log = join(dir, "calls");
     const body = `const fs = require("node:fs");\nconst s = process.argv.slice(2).join(" ");\nfs.appendFileSync(${JSON.stringify(log)}, s + "\\n");\nconst routes = ${JSON.stringify(routes)};\nconst r = routes.find(([k]) => s.includes(k));\nif (!r) { process.stderr.write("unexpected " + s + "\\n"); process.exit(1); }\nconst v = r[1];\nprocess.stdout.write(v !== null && typeof v === "object" && Object.hasOwn(v, "raw") ? v.raw : JSON.stringify(v));`;
-    writeFileSync(join(dir, "gh"), `#!${process.execPath}\n${body}\n`);
+    writeFileSync(join(dir, "gh"), `#!${process.execPath} --no-env-file\n${body}\n`);
     chmodSync(join(dir, "gh"), 0o755);
     return { path: dir, calls: () => (existsSync(log) ? readFileSync(log, "utf8") : "") };
   }
   const plan = (path: string) =>
-    node("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
+    runScript("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
       PATH: path,
       GH_REPO: "o/r",
       GH_TOKEN: "t",
     });
 
   const pages = (path: string) =>
-    node("pages.mjs", ["--out", join(tempDir("log-out-"), "site")], tempDir("log-cwd-"), {
+    runScript("pages.mjs", ["--out", join(tempDir("log-out-"), "site")], tempDir("log-cwd-"), {
       PATH: path,
       GH_REPO: "o/r",
       GH_TOKEN: "t",
@@ -1394,7 +1414,7 @@ describe("values read from tool output are validated before use [RELEASE-009]", 
       const url = pathToFileURL(join(scripts, "delta.mjs")).href;
       const code =
         "import(process.argv[1]).then((m) => { try { m.deltaCommit(process.argv[2], { PATH: process.env.PATH }); } catch (e) { console.error(e.message); } });";
-      const r = spawnSync(process.execPath, ["-e", code, url, `o/r${HOSTILE}`], {
+      const r = spawnSync(process.execPath, ["--no-env-file", "-e", code, url, `o/r${HOSTILE}`], {
         cwd: tempDir("log-cwd-"),
         encoding: "utf8",
         env: testEnv({ PATH: g.path }),
@@ -1508,27 +1528,32 @@ describe("values read from tool output are validated before use [RELEASE-009]", 
     });
   });
 
-  describe("a working directory that is gone", () => {
-    it("[RELEASE-009] pages.mjs quotes the error of a working directory that is gone", () => {
-      const dir = tempDir("log-gone-");
-      const r = spawnSync(
-        "sh",
-        ["-c", `cd "$D" && rmdir "$D" && exec "$NODE" "$SCRIPT" --out site`],
-        {
-          encoding: "utf8",
-          env: testEnv({
-            D: dir,
+  describe("an output directory that cannot be read", () => {
+    it.skipIf(process.getuid?.() === 0)(
+      "[RELEASE-009] pages.mjs quotes the error of an output directory it can't read",
+      () => {
+        const dir = tempDir("log-locked-");
+        const bin = tempDir("log-bin-");
+        const marker = join(dir, "gh-called");
+        writeFileSync(join(bin, "gh"), `#!/bin/sh\ntouch ${JSON.stringify(marker)}\nexit 9\n`);
+        chmodSync(join(bin, "gh"), 0o755);
+        mkdirSync(join(dir, "locked"));
+        chmodSync(join(dir, "locked"), 0o000);
+        try {
+          const r = runScript("pages.mjs", ["--out", "locked"], dir, {
+            PATH: `${bin}${delimiter}${GIT_ENV.PATH}`,
             GH_REPO: "o/r",
             GH_TOKEN: "t",
-            NODE: process.execPath,
-            SCRIPT: join(scripts, "pages.mjs"),
-          }),
-        },
-      );
-      expect(r.status, r.stderr).toBe(1);
-      expect(r.stderr).toMatch(/^pages: "ENOENT: process\.cwd failed/);
-      expect(r.stderr.trimEnd().split("\n")).toHaveLength(1);
-    });
+          });
+          expect(r.status, r.stderr).toBe(1);
+          expect(r.stderr.trimEnd().split("\n")).toHaveLength(1);
+          expect(r.stderr).toMatch(/^pages: "EACCES: permission denied, scandir '/);
+          expect(existsSync(marker)).toBe(false);
+        } finally {
+          chmodSync(join(dir, "locked"), 0o755);
+        }
+      },
+    );
   });
 });
 
@@ -1554,7 +1579,7 @@ function expectQuoted(r: { status: number | null; stderr: string }, value: strin
 
 describe("parseOptions log escaping [RELEASE-009]", () => {
   const run = (...args: string[]) =>
-    node("delta.mjs", ["plan", ...args], planCwd(), { PATH: GIT_ENV.PATH });
+    runScript("delta.mjs", ["plan", ...args], planCwd(), { PATH: GIT_ENV.PATH });
 
   it("[RELEASE-009] prints a rejected positional argument escaped", () => {
     expectEscaped(run("--event", "push", "--head", SHA, HOSTILE), HOSTILE);
@@ -1574,7 +1599,7 @@ describe("parseOptions log escaping [RELEASE-009]", () => {
 
 describe("delta.mjs log escaping [RELEASE-009]", () => {
   const run = (...args: string[]) =>
-    node("delta.mjs", ["plan", ...args], planCwd(), { PATH: GIT_ENV.PATH });
+    runScript("delta.mjs", ["plan", ...args], planCwd(), { PATH: GIT_ENV.PATH });
 
   it("[RELEASE-009] prints a rejected event escaped", () => {
     expectEscaped(run("--event", HOSTILE, "--head", SHA), HOSTILE);
@@ -1594,7 +1619,7 @@ describe("GH_REPO and gh failures [RELEASE-009]", () => {
     const gh = join(dir, "gh");
     writeFileSync(
       gh,
-      `#!/usr/bin/env node\nrequire("node:fs").appendFileSync(${JSON.stringify(calls)}, "x\\n");\nprocess.stderr.write(${JSON.stringify(stderr)});\nprocess.exit(1);\n`,
+      `#!${process.execPath} --no-env-file\nrequire("node:fs").appendFileSync(${JSON.stringify(calls)}, "x\\n");\nprocess.stderr.write(${JSON.stringify(stderr)});\nprocess.exit(1);\n`,
     );
     chmodSync(gh, 0o755);
     return { dir, calls };
@@ -1605,18 +1630,22 @@ describe("GH_REPO and gh failures [RELEASE-009]", () => {
     const url = pathToFileURL(join(scripts, "delta.mjs")).href;
     const code =
       "import(process.argv[1]).then((m) => { try { m.api([process.argv[2]], { PATH: process.env.PATH }); } catch (e) { console.error(e.message); } });";
-    const r = spawnSync(process.execPath, ["-e", code, url, `repos/o/r${HOSTILE}/x`], {
-      cwd: tempDir("log-cwd-"),
-      encoding: "utf8",
-      env: testEnv({ PATH: `${dir}${delimiter}${GIT_ENV.PATH}` }),
-    });
+    const r = spawnSync(
+      process.execPath,
+      ["--no-env-file", "-e", code, url, `repos/o/r${HOSTILE}/x`],
+      {
+        cwd: tempDir("log-cwd-"),
+        encoding: "utf8",
+        env: testEnv({ PATH: `${dir}${delimiter}${GIT_ENV.PATH}` }),
+      },
+    );
     expect(r.stderr).toContain(escapeForLog(`repos/o/r${HOSTILE}/x`));
     expectNoCommand(r.stderr);
   });
 
   it("[RELEASE-009] delta.mjs prints what a failed gh writes to stderr escaped", () => {
     const { dir } = stubGh(RELAYED);
-    const r = node("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
+    const r = runScript("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
       PATH: `${dir}${delimiter}${GIT_ENV.PATH}`,
       GH_REPO: "o/r",
       GH_TOKEN: "t",
@@ -1629,7 +1658,7 @@ describe("GH_REPO and gh failures [RELEASE-009]", () => {
 
   it("[RELEASE-009] delta.mjs rejects a malformed GH_REPO before calling gh", () => {
     const { dir, calls } = stubGh("boom");
-    const r = node("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
+    const r = runScript("delta.mjs", ["plan", "--event", "schedule", "--head", SHA], planCwd(), {
       PATH: `${dir}${delimiter}${GIT_ENV.PATH}`,
       GH_REPO: REPO,
       GH_TOKEN: "t",
@@ -1657,7 +1686,7 @@ describe("build-site.mjs log escaping [RELEASE-009]", () => {
   }
   /** `--base-path` is required, so every row passes a valid one and fails on its own value. */
   const run = (args: string[], vars: Record<string, string> = {}) =>
-    node("build-site.mjs", [...args, "--upstreams", upstreams(), "--base-path", ""], root(), {
+    runScript("build-site.mjs", [...args, "--upstreams", upstreams(), "--base-path", ""], root(), {
       PATH: GIT_ENV.PATH,
       ...vars,
     });
@@ -1691,14 +1720,19 @@ describe("pages.mjs GH_REPO [RELEASE-009]", () => {
     const calls = join(dir, "calls");
     writeFileSync(
       join(dir, "gh"),
-      `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(calls)}, "x\\n");\nprocess.stderr.write("boom");\nprocess.exit(1);\n`,
+      `#!${process.execPath} --no-env-file\nrequire("node:fs").appendFileSync(${JSON.stringify(calls)}, "x\\n");\nprocess.stderr.write("boom");\nprocess.exit(1);\n`,
     );
     chmodSync(join(dir, "gh"), 0o755);
-    const r = node("pages.mjs", ["--out", join(tempDir("log-out-"), "site")], tempDir("log-cwd-"), {
-      PATH: `${dir}${delimiter}${GIT_ENV.PATH}`,
-      GH_REPO: REPO,
-      GH_TOKEN: "t",
-    });
+    const r = runScript(
+      "pages.mjs",
+      ["--out", join(tempDir("log-out-"), "site")],
+      tempDir("log-cwd-"),
+      {
+        PATH: `${dir}${delimiter}${GIT_ENV.PATH}`,
+        GH_REPO: REPO,
+        GH_TOKEN: "t",
+      },
+    );
     expectEscaped(r, REPO);
     expect(readdirSync(dir)).toEqual(["gh"]);
   });
@@ -1710,10 +1744,10 @@ describe("pages.mjs log escaping [RELEASE-009]", () => {
     const gh = join(stub, "gh");
     writeFileSync(
       gh,
-      `#!${process.execPath}\nprocess.stderr.write("gh: Not Found (HTTP 404)\\n");\nprocess.exit(1);\n`,
+      `#!${process.execPath} --no-env-file\nprocess.stderr.write("gh: Not Found (HTTP 404)\\n");\nprocess.exit(1);\n`,
     );
     chmodSync(gh, 0o755);
-    return node("pages.mjs", args, tempDir("log-cwd-"), {
+    return runScript("pages.mjs", args, tempDir("log-cwd-"), {
       PATH: `${stub}${delimiter}${GIT_ENV.PATH}`,
       GH_REPO: repo,
       GH_TOKEN: "t",

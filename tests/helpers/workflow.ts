@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// Loads .github/workflows/*.yml, evaluates its expressions and runs a job's steps against a stub `gh` and `pnpm`.
+// Loads .github/workflows/*.yml, evaluates its expressions and runs a job's steps against a stub `gh` and `bun`.
 import { execFile, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { parse } from "yaml";
+import { BUN_RUNTIME_VARIABLES, writeBunStub } from "./bun-stub.ts";
 import { testEnv } from "./env.ts";
 import { root } from "./repo.ts";
 import { removeTempDirs, tempDir } from "./temp.ts";
@@ -17,6 +18,7 @@ export interface Step {
   uses?: string;
   run?: string;
   shell?: string;
+  "working-directory"?: string;
   "continue-on-error"?: boolean;
   with?: Record<string, unknown>;
   env?: Record<string, string>;
@@ -198,8 +200,7 @@ export interface State extends RepoState {
 }
 
 // Pages hold two items, so a script that reads only the first page is caught.
-const STUB = `#!${process.execPath}
-const fs = require("node:fs");
+const STUB = `const fs = require("node:fs");
 const path = require("node:path");
 const dir = __dirname;
 const argv = process.argv.slice(2);
@@ -348,40 +349,84 @@ if (argv[0] === "release" && (argv[1] === "create" || argv[1] === "upload")) {
 `;
 
 /**
- * A stub pnpm that logs each call, whether it sees a GitHub token, the schema version it is told to expect and its
- * `BASE_PATH`. `install` links the real repository's node_modules into the root and, unless `links` is "root", into
- * `packages/ruleset`, where the schema is installed, and an override in pnpm-workspace.yaml locks what it names. The
- * web app's build writes `apps/web/build/index.html`.
+ * A stub bun that logs each call, whether it sees a GitHub token, the schema version it is told to expect and its
+ * `BASE_PATH`. The options --no-env-file, --bun, --config=<path> and --tsconfig-override=<path> are accepted ahead of
+ * the command, and each path is logged as `<f>`, with the config file's path and size kept apart. `install` rejects
+ * --tsconfig-override, as Bun does, links the real repository's node_modules into the root and, unless `links` is
+ * "root", into `packages/ruleset`, where the schema is installed; an override in the root package.json is what bun.lock
+ * then records. The web app's build writes `apps/web/build/index.html`. `-e`, and a call whose first argument after the
+ * options is a .mjs or .ts path, run on the real Bun with the BUN_* variables the caller set restored, so a step that
+ * forgets to unset one shows, and a missing script fails as Bun's `Module not found`.
  */
-const pnpmStub = (links: "root" | "both") => `#!${process.execPath}
-const fs = require("node:fs");
+const bunStub = (links: "root" | "both") => `const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const argv = process.argv.slice(2);
-fs.appendFileSync(path.join(__dirname, "pnpm.log"), JSON.stringify({ argv, ghToken: "GH_TOKEN" in process.env || "GITHUB_TOKEN" in process.env, expected: process.env.EXPECTED_SCHEMA_VERSION ?? null, basePath: process.env.BASE_PATH ?? null }) + "\\n");
+let configFile = null;
+let tsconfigOverride = false;
+let i = 0;
+const logged = [];
+for (; i < argv.length; i++) {
+  const a = argv[i];
+  if (a === "--no-env-file" || a === "--bun") logged.push(a);
+  else if (a.startsWith("--config=")) { configFile = a.slice("--config=".length); logged.push("--config=<f>"); }
+  else if (a.startsWith("--tsconfig-override=")) { tsconfigOverride = true; logged.push("--tsconfig-override=<f>"); }
+  else break;
+}
+const command = argv[i];
+const rest = argv.slice(i);
+if (command === "install" && tsconfigOverride) {
+  process.stderr.write("error: bun install has no --tsconfig-override flag.\\n");
+  process.exit(1);
+}
+if (command === "-e" || (command !== undefined && /\\.(mjs|ts)$/.test(command))) {
+  const env = { ...process.env };
+  for (const name of ${JSON.stringify([...BUN_RUNTIME_VARIABLES])}) {
+    if (("STUB_" + name) in process.env) env[name] = process.env["STUB_" + name];
+  }
+  const r = spawnSync(${JSON.stringify(process.execPath)}, ["--no-env-file", ...argv], { stdio: "inherit", env });
+  process.exit(r.status ?? 1);
+}
+fs.appendFileSync(path.join(__dirname, "bun.log"), JSON.stringify({
+  argv: [...logged, ...rest],
+  configFile,
+  configSize: configFile !== null && fs.existsSync(configFile) ? fs.statSync(configFile).size : null,
+  ghToken: "GH_TOKEN" in process.env || "GITHUB_TOKEN" in process.env,
+  expected: process.env.EXPECTED_SCHEMA_VERSION ?? null,
+  basePath: process.env.BASE_PATH ?? null,
+}) + "\\n");
 const link = (real, modules) => {
   fs.mkdirSync(modules, { recursive: true });
   for (const entry of fs.readdirSync(real)) {
     if (!fs.existsSync(path.join(modules, entry))) fs.symlinkSync(path.join(real, entry), path.join(modules, entry));
   }
 };
-if (argv[0] === "install") {
+if (command === "install") {
   link(${JSON.stringify(join(root, "node_modules"))}, path.join(process.cwd(), "node_modules"));
   if (${JSON.stringify(links)} === "both") link(${JSON.stringify(join(root, "packages", "ruleset", "node_modules"))}, path.join(process.cwd(), "packages", "ruleset", "node_modules"));
-  const workspace = path.join(process.cwd(), "pnpm-workspace.yaml");
-  const m = fs.existsSync(workspace) && /github:([^#\\s]+)#([0-9a-f]{40})/.exec(fs.readFileSync(workspace, "utf8"));
+  const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+  const m = /^github:([^#]+)#([0-9a-f]{40})$/.exec(pkg.overrides?.["@goodmustache/sf2e-schema"] ?? "");
   if (m) {
-    const lock = fs.readFileSync("pnpm-lock.yaml", "utf8");
-    fs.writeFileSync("pnpm-lock.yaml", lock.replace(/codeload\\.github\\.com\\/[^/]+\\/[^/]+\\/tar\\.gz\\/[0-9a-f]{40}/g, "codeload.github.com/" + m[1] + "/tar.gz/" + m[2]));
+    const lock = fs.readFileSync("bun.lock", "utf8");
+    fs.writeFileSync("bun.lock", lock.replace(/("@goodmustache\\/sf2e-schema@github:)[^#"]+#[0-9a-f]+/, "$1" + m[1] + "#" + m[2].slice(0, 7)));
   }
-} else if (argv.join(" ") === "--filter @telescope/web build") {
+} else if (rest.join(" ") === "--filter @telescope/web build") {
   const build = path.join(process.cwd(), "apps", "web", "build");
   fs.mkdirSync(build, { recursive: true });
   fs.writeFileSync(path.join(build, "index.html"), "<!doctype html>\\n");
+} else if (command !== "run") {
+  process.stderr.write("unexpected " + argv.join(" ") + "\\n");
+  process.exit(1);
 }
 `;
 
-export interface PnpmCall {
+export interface BunCall {
+  /** The arguments as the stub got them, each option's path written `<f>`. */
   argv: string[];
+  /** The path of the `--config=` option, or null. */
+  configFile: string | null;
+  /** The size of that file when the call was made, or null when it didn't exist. */
+  configSize: number | null;
   /** Whether GH_TOKEN or GITHUB_TOKEN was set. */
   ghToken: boolean;
   /** EXPECTED_SCHEMA_VERSION, or null when unset. */
@@ -405,7 +450,7 @@ export interface JobRun {
   outputs: Record<string, string>;
   /** Files of each uploaded artifact, by artifact name. */
   uploads: Record<string, string[]>;
-  pnpm: PnpmCall[];
+  bun: BunCall[];
 }
 
 export interface JobInput {
@@ -430,8 +475,10 @@ export interface JobInput {
   vars?: Record<string, string>;
   /** The `base_path` output of actions/configure-pages, which a job with that step needs. "" is a base. */
   pagesBase?: string;
-  /** The node_modules the stub `pnpm install` links: the root's, or the root's and `packages/ruleset`'s (the default). */
-  pnpmLinks?: "root" | "both";
+  /** The node_modules the stub `bun install` links: the root's, or the root's and `packages/ruleset`'s (the default). */
+  bunLinks?: "root" | "both";
+  /** Runs these steps in place of the job's own. */
+  steps?: Step[];
 }
 
 export interface Need {
@@ -439,9 +486,13 @@ export interface Need {
   outputs: Record<string, string>;
 }
 
+/** What `hashFiles()` returns here: the files aren't read. */
+export const HASH_FILES = "0".repeat(64);
+
 /**
  * Evaluates an Actions expression without its `${{ }}`: paths, strings, `== != && || !`, parentheses,
- * format() and cancelled() (never). Anything else, a missing job or step included, throws.
+ * format(), hashFiles() (HASH_FILES) and cancelled() (never). `runner.os` is "Linux" unless the context sets
+ * `runner`. Anything else, a missing job or step included, throws.
  */
 export function evaluate(expr: string, context: Record<string, unknown>): string | boolean {
   const get = (path: string) => {
@@ -452,8 +503,10 @@ export function evaluate(expr: string, context: Record<string, unknown>): string
       throw new Error(`"${path}" refers to a missing ${head === "needs" ? "job" : "step"}`);
     }
     if ((head === "needs" || head === "steps") && v === undefined) throw new Error(`"${path}" doesn't exist`);
+    if (v === undefined && path === "runner.os") return "Linux";
     return v ?? "";
   };
+  const hashFiles = () => HASH_FILES;
   const format = (text: string, ...args: unknown[]) => text.replace(/\{(\d)\}/g, (_, i: string) => String(args[Number(i)]));
   const token = /\s*('[^']*'|==|!=|&&|\|\||[!(),]|[A-Za-z_][\w-]*(?:\.[\w-]+)*)/y;
   let js = "";
@@ -461,10 +514,10 @@ export function evaluate(expr: string, context: Record<string, unknown>): string
     const t = token.exec(expr)?.[1];
     if (t === undefined) throw new Error(`can't evaluate "${expr}"`);
     if (t.startsWith("'")) js += JSON.stringify(t.slice(1, -1));
-    else if (t === "format" || t === "cancelled") js += t;
+    else if (t === "format" || t === "hashFiles" || t === "cancelled") js += t;
     else js += /^\w/.test(t) ? `get(${JSON.stringify(t)})` : t;
   }
-  return new Function("get", "format", "cancelled", `return ${js};`)(get, format, () => false) as string | boolean;
+  return new Function("get", "format", "hashFiles", "cancelled", `return ${js};`)(get, format, hashFiles, () => false) as string | boolean;
 }
 
 /** Replaces each `${{ }}` in `text`. */
@@ -483,7 +536,7 @@ function exec(file: string, args: string[], opts: { cwd: string; env: Record<str
 
 const isConfigurePages = (step: Step) => step.uses?.startsWith("actions/configure-pages@") ?? false;
 
-/** Runs a job of publish.yml as Actions would: one bash per `run` step, sharing GITHUB_OUTPUT and GITHUB_ENV. */
+/** Runs a job of publish.yml as Actions would: one bash per `run` step, sharing GITHUB_OUTPUT, GITHUB_ENV and GITHUB_PATH. */
 export async function runJob(input: JobInput): Promise<JobRun> {
   const workflow = input.workflow ?? loadWorkflow("publish.yml");
   const job = workflow.jobs[input.job]!;
@@ -493,10 +546,8 @@ export async function runJob(input: JobInput): Promise<JobRun> {
   const stub = tempDir("stub-");
   const work = input.work ?? tempDir("work-");
   const temp = tempDir("temp-");
-  writeFileSync(join(stub, "gh"), STUB);
-  chmodSync(join(stub, "gh"), 0o755);
-  writeFileSync(join(stub, "pnpm"), pnpmStub(input.pnpmLinks ?? "both"));
-  chmodSync(join(stub, "pnpm"), 0o755);
+  writeBunStub(stub, "gh", STUB);
+  writeBunStub(stub, "bun", bunStub(input.bunLinks ?? "both"));
   const repo = (s: Partial<RepoState> = {}): RepoState => ({ refs: {}, tags: {}, compare: {}, releases: [], ...s });
   const { repos = {}, fail = [], ...own } = input.state ?? {};
   const stored = { repos: { ...Object.fromEntries(Object.entries(repos).map(([k, v]) => [k, repo(v)])), "o/r": repo(own) }, fail };
@@ -521,9 +572,12 @@ export async function runJob(input: JobInput): Promise<JobRun> {
   const tolerated: string[] = [];
   const uploads: Record<string, string[]> = {};
   const githubEnv = join(temp, "env");
-  for (const [i, step] of job.steps.entries()) {
+  const githubPath = join(temp, "path");
+  /** Directories steps added to GITHUB_PATH, last written first. */
+  const pathDirs = () => (existsSync(githubPath) ? readFileSync(githubPath, "utf8").split("\n").filter(Boolean) : []);
+  for (const [i, step] of (input.steps ?? job.steps).entries()) {
     if (step.if !== undefined && !evaluate(step.if, context)) continue;
-    if (/^(actions\/(checkout|setup-node)|pnpm\/action-setup)@/.test(step.uses ?? "")) continue;
+    if (/^(actions\/(checkout|cache)|oven-sh\/setup-bun)@/.test(step.uses ?? "")) continue;
     if (isConfigurePages(step)) {
       if (step.id) steps[step.id] = { outputs: { base_path: input.pagesBase! } };
       continue;
@@ -539,7 +593,8 @@ export async function runJob(input: JobInput): Promise<JobRun> {
       const files = input.artifacts?.[name];
       if (!files) throw new Error(`no artifact "${name}"`);
       for (const [file, text] of Object.entries(files)) {
-        const target = join(work, String(step.with?.["path"] ?? "."), file);
+        const path = step.with?.["path"];
+        const target = join(work, path == null ? "." : String(step.with?.["path"]), file);
         mkdirSync(dirname(target), { recursive: true });
         writeFileSync(target, text);
       }
@@ -552,7 +607,7 @@ export async function runJob(input: JobInput): Promise<JobRun> {
     const r = await exec(input.shell, ["--noprofile", "--norc", "-eo", "pipefail", script], {
       cwd: work,
       env: testEnv({
-        PATH: `${stub}${delimiter}${process.env["PATH"]}`,
+        PATH: [...pathDirs().reverse(), stub, process.env["PATH"]].join(delimiter),
         HOME: work,
         RUNNER_TEMP: temp,
         GITHUB_ACTIONS: "true",
@@ -563,6 +618,7 @@ export async function runJob(input: JobInput): Promise<JobRun> {
         GITHUB_RUN_ATTEMPT: input.attempt ?? "1",
         GITHUB_OUTPUT: outputs,
         GITHUB_ENV: githubEnv,
+        GITHUB_PATH: githubPath,
         ...parseFile(githubEnv),
         ...expand(workflow.env),
         ...expand(job.env),
@@ -595,6 +651,6 @@ export async function runJob(input: JobInput): Promise<JobRun> {
     state: { ...ownAfter!, repos: othersAfter, fail: after.fail },
     outputs: failed === undefined ? expand(job.outputs) : {},
     uploads,
-    pnpm: lines(join(stub, "pnpm.log")) as PnpmCall[],
+    bun: lines(join(stub, "bun.log")) as BunCall[],
   };
 }

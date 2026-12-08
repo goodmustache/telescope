@@ -1,12 +1,12 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // SPDX-License-Identifier: Apache-2.0
 // Builds one channel's site (docs/specs/release.md, RELEASE-008), run from the repository root.
 //
 //   build-site.mjs --channel <delta|semver> --commit <sha> --upstreams <file> --base-path <pages base> --out <dir>
 //
 // `--upstreams` names the JSON file `upstream.mjs install` wrote, and `--base-path` is the Pages
-// base (empty for a user or organization site). Every input is checked before pnpm runs or a file
-// is written. pnpm builds the app with BASE_PATH set to the pages base on semver and to the pages
+// base (empty for a user or organization site). Every input is checked before bun runs or a file
+// is written. Bun builds the app with BASE_PATH set to the pages base on semver and to the pages
 // base plus `/delta` on delta. `apps/web/build` is then copied into the output directory, which
 // must be absent or empty, with version.json beside it. Nothing is deleted.
 import { spawnSync } from "node:child_process";
@@ -25,6 +25,7 @@ let errorForLog = (e) =>
     .split("\u007f")
     .join("\\u007f");
 let escapeForLog,
+  withEmptyBunConfig,
   parseJson,
   parseOptions,
   parseVersion,
@@ -117,8 +118,10 @@ function checkBuild(buildDir) {
 /**
  * Builds one channel's site into `out`, which must be absent or an empty directory. `root` (the
  * working directory by default) holds `package.json` and `apps/web/build`, and `out` resolves
- * against it. pnpm gets `PATH`, `HOME` and `BASE_PATH`, plus `PNPM_HOME`, `SF2E_DATA_URL` and
- * `GITHUB_REPOSITORY` from `env`. Throws before running pnpm or writing on invalid input.
+ * against it. Bun gets `PATH`, `HOME` and `BASE_PATH`, plus `BUN_INSTALL`, `SF2E_DATA_URL` and
+ * `GITHUB_REPOSITORY` from `env`, and an empty external config in place of any `bunfig.toml` in the tree; no
+ * `.env` file is loaded, and no `BUN_OPTIONS` or `BUN_INSPECT` variable reaches it. Throws before running bun or
+ * writing on invalid input.
  */
 export function buildSite({ channel, commit, upstreams, pagesBase, out, root = ".", env }) {
   checkChannelAndCommit(channel, commit);
@@ -138,20 +141,27 @@ export function buildSite({ channel, commit, upstreams, pagesBase, out, root = "
   const buildDir = join(rootDir, BUILD);
   checkOut(out, outDir, buildDir);
 
-  // pnpm's report goes to stderr, so stdout stays empty.
-  const r = spawnSync("pnpm", ["--filter", "@telescope/web", "build"], {
-    cwd: rootDir,
-    env: {
-      PATH: env.PATH,
-      HOME: env.HOME,
-      BASE_PATH: siteBase,
-      PNPM_HOME: env.PNPM_HOME,
-      SF2E_DATA_URL: env.SF2E_DATA_URL,
-      GITHUB_REPOSITORY: env.GITHUB_REPOSITORY,
-    },
-    stdio: ["ignore", 2, 2],
-  });
-  if (r.error || r.status !== 0) throw new Error("pnpm --filter @telescope/web build failed");
+  // Bun's report goes to stderr, so stdout stays empty. The tree's own tsconfig applies: the build needs it.
+  const r = withEmptyBunConfig((configFlag) =>
+    spawnSync(
+      "bun",
+      ["--no-env-file", configFlag, "--bun", "--filter", "@telescope/web", "build"],
+      {
+        cwd: rootDir,
+        env: {
+          PATH: env.PATH,
+          HOME: env.HOME,
+          BASE_PATH: siteBase,
+          BUN_INSTALL: env.BUN_INSTALL,
+          SF2E_DATA_URL: env.SF2E_DATA_URL,
+          GITHUB_REPOSITORY: env.GITHUB_REPOSITORY,
+          ...(env.DO_NOT_TRACK === undefined ? {} : { DO_NOT_TRACK: env.DO_NOT_TRACK }),
+        },
+        stdio: ["ignore", 2, 2],
+      },
+    ),
+  );
+  if (r.error || r.status !== 0) throw new Error("bun --filter @telescope/web build failed");
   checkBuild(buildDir);
 
   cpSync(buildDir, outDir, { recursive: true });
@@ -182,15 +192,17 @@ function main(args) {
     env: {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
-      PNPM_HOME: process.env.PNPM_HOME,
+      BUN_INSTALL: process.env.BUN_INSTALL,
       SF2E_DATA_URL: process.env.SF2E_DATA_URL,
       GITHUB_REPOSITORY: process.env.GITHUB_REPOSITORY,
+      DO_NOT_TRACK: process.env.DO_NOT_TRACK,
     },
   });
 }
 
 try {
   ({ errorForLog, escapeForLog, parseJson, parseOptions } = await import("./cli.mjs"));
+  ({ withEmptyBunConfig } = await import("./bun-child.mjs"));
   ({ parseVersion } = await import("./release.mjs"));
   ({ validRepo } = await import("./upstream-request.mjs"));
   ({ basePath } = await import("../apps/web/base-path.ts"));

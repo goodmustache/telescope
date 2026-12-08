@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // The repository root and its tracked files, as git records them, so an untracked or ignored file never counts.
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { testEnv } from "./env.ts";
+import { committedPackageJson } from "./lock.ts";
 
 export const root = join(import.meta.dirname, "..", "..");
 
@@ -30,6 +31,16 @@ export function workspaceDirs(): string[] {
   return [".", ...packages];
 }
 
+/**
+ * The text of the `package.json` of `dir`, one of `workspaceDirs()`: the root's as committed at HEAD, since an install
+ * that overrides the schema rewrites it before CI's test step (RELEASE-006), and a workspace's from the working tree.
+ */
+export function workspaceManifest(dir: string): string {
+  return dir === "."
+    ? committedPackageJson(root)
+    : readFileSync(join(root, dir, "package.json"), "utf8");
+}
+
 /** Where the RELEASE-009 and RELEASE-010 scans look: their directories, the app's config files and the packages' tests. */
 const SCANNED =
   /^(?:(?:scripts|tests|\.claude\/hooks|apps\/web\/e2e)\/.+|apps\/web\/[^/]+|packages\/[^/]+\/src\/.+\.test)\.(?:mjs|ts)$/;
@@ -39,13 +50,23 @@ const SCANNED =
  * scanned before it is added. CI's checkout has only tracked files.
  */
 export function scannedFiles(base: string = root): string[] {
+  return listedFiles(base).filter((f) => SCANNED.test(f));
+}
+
+/** The TypeScript test files and helpers (`isTest`) of every workspace, listed as `scannedFiles` lists its files. */
+export function testFiles(base: string = root): string[] {
+  return listedFiles(base).filter((f) => f.endsWith(".ts") && isTest(f));
+}
+
+/** The files that exist and are tracked, or untracked and not ignored, relative to `base` with `/`, sorted. */
+function listedFiles(base: string): string[] {
   const out = execFileSync(
     "git",
     ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
     { cwd: base, env: testEnv(), encoding: "utf8" },
   );
   return [...new Set(out.split("\0").filter(Boolean))]
-    .filter((f) => SCANNED.test(f) && existsSync(join(base, f)))
+    .filter((f) => existsSync(join(base, f)))
     .sort();
 }
 

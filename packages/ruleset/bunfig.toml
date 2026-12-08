@@ -1,0 +1,5 @@
+env = false
+telemetry = false
+
+[run]
+bun = true

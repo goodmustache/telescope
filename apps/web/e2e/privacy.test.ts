@@ -9,7 +9,7 @@ import { resourceUrls } from "./resource-urls.ts";
 const DATA_ORIGIN = parseDataUrl(process.env.SF2E_DATA_URL);
 const ALLOWED_THIRD_PARTY = new Set<string>([DATA_ORIGIN]);
 
-/** The build `pnpm test:e2e` serves. */
+/** The build `bun run test:e2e` serves. */
 const BUILD_DIR = fileURLToPath(new URL("../build/", import.meta.url));
 
 /** Stands in for the site's own origin when resolving the built HTML's relative URLs. */

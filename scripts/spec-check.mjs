@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Spec traceability check (zero dependencies).
 //
 // Living specs live in docs/specs/*.md. Each requirement is a bullet that

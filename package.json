@@ -3,35 +3,41 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "bun@1.4.5",
   "engines": {
-    "node": ">=26"
+    "bun": ">=1.4.5"
   },
   "scripts": {
-    "dev": "pnpm --filter @telescope/web dev",
-    "build": "pnpm -r --if-present build",
-    "typecheck": "pnpm -r --if-present typecheck && node node_modules/typescript7/bin/tsc -p tsconfig.json",
-    "lint": "eslint . && prettier --check .",
-    "format": "prettier --write . && eslint . --fix",
-    "test": "pnpm -r --if-present test && vitest run",
-    "test:e2e": "pnpm --filter @telescope/web test:e2e",
-    "spec:check": "node scripts/spec-check.mjs",
-    "release:check": "node scripts/release.mjs check",
-    "guard": "node scripts/repo-guard.mjs"
+    "dev": "bun --filter @telescope/web dev",
+    "build": "bun run --filter '*' --if-present build",
+    "typecheck": "bun run --filter '*' --if-present typecheck && bun node_modules/typescript7/bin/tsc -p tsconfig.json",
+    "lint": "bun --filter @telescope/web prepare && oxlint --type-aware && eslint . && prettier --check .",
+    "format": "prettier --write . && oxlint --fix && eslint . --fix",
+    "test": "bun run --filter '*' --if-present test && bun --bun vitest run",
+    "test:e2e": "bun --filter @telescope/web test:e2e",
+    "spec:check": "bun scripts/spec-check.mjs",
+    "release:check": "bun scripts/release.mjs check",
+    "guard": "bun scripts/repo-guard.mjs"
   },
   "devDependencies": {
-    "@eslint/js": "10.0.1",
     "@types/node": "26.6.11",
+    "@typescript-eslint/eslint-plugin": "8.74.0",
+    "@typescript-eslint/parser": "8.74.0",
     "eslint": "10.15.0",
     "eslint-plugin-svelte": "3.24.1",
     "globals": "17.14.0",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "prettier": "3.10.1",
     "prettier-plugin-svelte": "4.2.0",
     "svelte": "5.59.2",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.74.0",
     "typescript7": "npm:typescript@7.0.2",
     "vitest": "5.1.2",
     "yaml": "2.9.1"
-  }
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
 }

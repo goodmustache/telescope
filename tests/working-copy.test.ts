@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: Apache-2.0
+// Tests for docs/specs/release.md: tests read package.json and bun.lock as committed, because an install that overrides
+// the schema rewrites the working tree's copies before CI's test step (RELEASE-006).
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { testFiles } from "./helpers/repo.ts";
+import { scan, scanFiles, violations } from "./helpers/working-copy-scan.ts";
+
+describe("working-tree package.json and bun.lock in every workspace's tests [RELEASE-006]", () => {
+  it("[RELEASE-006] no test reads the working tree's package.json or bun.lock", () => {
+    expect(scanFiles(testFiles())).toEqual([]);
+  });
+
+  it.each([
+    [
+      "a join with the root of helpers/repo.ts",
+      'import { root } from "./helpers/repo.ts";\nreadFileSync(join(root, "bun.lock"), "utf8");',
+    ],
+    [
+      "a join with the imported root",
+      'import { root } from "./helpers/workflow.ts";\nreadFileSync(join(root, "package.json"), "utf8");',
+    ],
+    [
+      "a renamed import of root",
+      'import { tempDir, root as repo } from "./helpers/workflow.js";\nexistsSync(join(repo, "bun.lock"));',
+    ],
+    [
+      "a root bound to the test's parent directory",
+      'const repoRoot = join(import.meta.dirname, "..");\nreadFileSync(join(repoRoot, "package.json"));',
+    ],
+    [
+      "a root from import.meta.url",
+      'const here = fileURLToPath(new URL("..", import.meta.url));\nconst r = here;\nreadFileSync(path.join(r, "./package.json"));',
+    ],
+    [
+      "import.meta climbed in the same call",
+      'readFileSync(join(import.meta.dirname, "..", "package.json"));',
+    ],
+    [
+      "import.meta climbed in the file name",
+      'readFileSync(new URL("../bun.lock", import.meta.url));',
+    ],
+    ["process.cwd()", 'readFileSync(join(process.cwd(), "package.json"));'],
+    ["a path relative to the working directory", 'readFileSync("package.json", "utf8");'],
+    [
+      "a copy of the working tree",
+      'const REPO = join(import.meta.dirname, "..");\ncpSync(REPO, dir, { recursive: true });',
+    ],
+    [
+      "a reader helper",
+      'import { root } from "./helpers/workflow.ts";\nconst read = (path: string) => readFileSync(join(root, path), "utf8");\nJSON.parse(read("package.json"));',
+    ],
+    [
+      "a reader function",
+      'const ROOT = process.cwd();\nfunction load(p) {\n  return readFileSync(resolve(ROOT, p));\n}\nload("bun.lock");',
+    ],
+    ["readPin of the working directory", "readPin();"],
+    ["readPin of the root", 'readPin(join(import.meta.dirname, ".."));'],
+    [
+      "a pin-reading script in the working directory",
+      'const script = join(root, "scripts", "delta.mjs");\nspawnSync(process.execPath, ["--no-env-file", script, "plan"], { encoding: "utf8", env: testEnv() });',
+    ],
+    [
+      'a workspaceDirs() loop joining the root and a directory that can be "."',
+      'import { root, workspaceDirs } from "./helpers/repo.ts";\nfor (const dir of workspaceDirs()) readFileSync(join(root, dir, "package.json"), "utf8");',
+    ],
+    [
+      "a manifest helper whose body joins the root and its parameter",
+      'import { root } from "./helpers/repo.ts";\nconst manifest = (dir: string) => JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8"));\nmanifest(".");',
+    ],
+    [
+      'process.cwd() joined with a directory that can be "."',
+      'for (const dir of dirs) readFileSync(join(process.cwd(), dir, "bun.lock"));',
+    ],
+    [
+      "a reader helper given a joined path",
+      'import { root } from "./helpers/repo.ts";\nconst read = (p: string) => readFileSync(join(root, p), "utf8");\nfor (const dir of workspaceDirs()) read(join(dir, "package.json"));',
+    ],
+    [
+      "a pin-reading script in the root",
+      'const repoRoot = join(import.meta.dirname, "..");\nspawnSync(process.execPath, ["--no-env-file", "scripts/upstream.mjs"], { cwd: repoRoot, env: testEnv() });',
+    ],
+  ])("[RELEASE-006] flags %s", (_name, source) => {
+    expect(violations(source)).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "the committed file",
+      'import { root } from "./helpers/workflow.ts";\nJSON.parse(committedPackageJson(root));\ncommittedLock(root);',
+    ],
+    [
+      "a temporary directory",
+      'const dir = tempDir("x-");\nreadFileSync(join(dir, "package.json"));\nreadPin(dir);',
+    ],
+    [
+      "an installed package's manifest",
+      'import { root } from "./helpers/workflow.ts";\nreadFileSync(join(root, "node_modules", "@goodmustache", "sf2e-schema", "package.json"));',
+    ],
+    [
+      "another file of the root",
+      'import { root } from "./helpers/workflow.ts";\nreadFileSync(join(root, ".oxlintrc.json"));\nconst read = (p) => readFileSync(join(root, p));\nread("ci.yml");',
+    ],
+    [
+      "a directory above the root",
+      'readFileSync(join(import.meta.dirname, "..", "..", "package.json"));',
+    ],
+    ["the test's own directory", 'readFileSync(join(import.meta.dirname, "package.json"));'],
+    [
+      "a pin-reading script in a temporary directory",
+      'const script = join(root, "scripts", "delta.mjs");\nspawnSync(process.execPath, ["--no-env-file", script], { cwd: dir, env: testEnv() });',
+    ],
+    [
+      "a script that reads no pin",
+      'spawnSync(process.execPath, ["--no-env-file", join(root, "scripts", "pages.mjs")], { env: testEnv() });',
+    ],
+    [
+      "the workspace manifest helper",
+      'import { workspaceDirs, workspaceManifest } from "./helpers/repo.ts";\nfor (const dir of workspaceDirs()) JSON.parse(workspaceManifest(dir));',
+    ],
+    [
+      "a join with a literal workspace directory",
+      'import { root } from "./helpers/repo.ts";\nreadFileSync(join(root, "apps", "web", "package.json"));',
+    ],
+    [
+      "a directory bound to literal segments",
+      'import { root } from "./helpers/repo.ts";\nconst RULESET = join("packages", "ruleset");\nreadFileSync(join(root, RULESET, "package.json"));',
+    ],
+    [
+      "a reader helper given a workspace's path",
+      'import { root } from "./helpers/repo.ts";\nconst read = (p: string) => readFileSync(join(root, p), "utf8");\nread("packages/ruleset/package.json");',
+    ],
+    [
+      "names inside strings",
+      'const stub = `fs.readFileSync(path.join(process.cwd(), "package.json"))`;\nconst s = "readPin()";',
+    ],
+  ])("[RELEASE-006] accepts %s", (_name, source) => {
+    expect(violations(source)).toEqual([]);
+  });
+
+  it("[RELEASE-006] climbs as many levels as the file is deep", () => {
+    const source =
+      'readFileSync(join(import.meta.dirname, "..", "..", "package.json"));\nreadPin(join(import.meta.dirname, ".."));';
+    expect(violations(source, "apps/web/a.test.ts")).toHaveLength(1);
+    expect(violations(source, "tests/a.ts")).toHaveLength(1);
+    expect(violations(source, "tests/helpers/a.ts")).toHaveLength(1);
+  });
+
+  it("[RELEASE-006] reads the working directory as the root only in root-level tests", () => {
+    const source =
+      'readFileSync("package.json");\nreadFileSync(join(process.cwd(), "bun.lock"));\nreadPin();';
+    expect(violations(source, "tests/a.test.ts")).toHaveLength(3);
+    expect(violations(source, "apps/web/e2e/a.spec.ts")).toHaveLength(3);
+    expect(violations(source, "packages/ruleset/src/a.test.ts")).toEqual([]);
+    expect(violations(source, "apps/web/src/lib/a.test.ts")).toEqual([]);
+  });
+
+  it("[RELEASE-006] accepts workspaceManifest's own body and nothing else in it", () => {
+    const body =
+      'export function workspaceManifest(dir: string): string {\n  return dir === "." ? committedPackageJson(root) : readFileSync(join(root, dir, "package.json"), "utf8");\n}\n';
+    const source = `import { root } from "./repo.ts";\n${body}`;
+    expect(violations(source, "tests/helpers/repo.ts")).toEqual([]);
+    expect(violations(source, "tests/helpers/other.ts")).toHaveLength(1);
+    expect(
+      violations(`${source}readFileSync(join(root, dir, "bun.lock"));\n`, "tests/helpers/repo.ts"),
+    ).toHaveLength(1);
+  });
+
+  it("[RELEASE-006] scans every file under the directories", () => {
+    const dir = mkdtempSync(join(tmpdir(), "working-copy-"));
+    try {
+      mkdirSync(join(dir, "tests", "sub"), { recursive: true });
+      writeFileSync(join(dir, "tests", "sub", "a.ts"), 'readFileSync("bun.lock");');
+      writeFileSync(join(dir, "tests", "b.ts"), "committedLock(root);");
+      expect(scan(["tests"], [".ts"], dir)).toEqual([
+        `${join("tests", "sub", "a.ts")}: a path relative to the working directory: \`readFileSync("bun.lock")\``,
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

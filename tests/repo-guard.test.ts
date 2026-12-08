@@ -30,12 +30,16 @@ function guard(cwd: string, ...args: string[]) {
 
 /** Runs repo-guard with `args` in `cwd`, with `vars` added to its environment. */
 function guardWith(cwd: string, vars: Record<string, string>, ...args: string[]) {
-  return spawnSync(process.execPath, [join(root, "scripts", "repo-guard.mjs"), ...args], {
-    cwd,
-    env: testEnv(vars),
-    encoding: "utf8",
-    timeout: 20000,
-  });
+  return spawnSync(
+    process.execPath,
+    ["--no-env-file", join(root, "scripts", "repo-guard.mjs"), ...args],
+    {
+      cwd,
+      env: testEnv(vars),
+      encoding: "utf8",
+      timeout: 20000,
+    },
+  );
 }
 
 /** A repository on `main` with one commit, and `side` for the test to commit on. */

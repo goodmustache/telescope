@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env:
+  DO_NOT_TRACK: "1"
+
 defaults:
   run:
     shell: bash
@@ -26,15 +29,23 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 26
+          bun-version: 1.4.5
 
-      # pnpm guard checks the tree; this runs before any of the commits' own code and checks every commit the push or pull request brings, so a forbidden file
-      # added in one commit and deleted in a later one is still refused (REPO-001). It runs the base commit's
-      # repo-guard, so the commits it checks can't weaken it; the base copy is used when, run with a bare --commits,
-      # it refuses with "needs a commit", which an older copy without --commits doesn't. Otherwise, and for a push
-      # with no base, the checked-out copy runs.
+      - name: No node
+        run: |
+          stub=${RUNNER_TEMP:?}/no-node
+          mkdir -p "$stub"
+          printf '#!/bin/sh\necho "node is not used here" >&2\nexit 1\n' > "$stub/node"
+          chmod +x "$stub/node"
+          echo "$stub" >> "$GITHUB_PATH"
+
+      # bun run guard, which follows, checks the tree with the pull request's own script, so it is advisory. This step is
+      # the gate: it checks every commit the push or pull request brings, so a forbidden file added in one commit and
+      # deleted in a later one is still refused (REPO-001). It runs the base commit's repo-guard, so the commits it checks
+      # can't weaken it; the base copy is used when, run with a bare --commits, it refuses with "needs a commit", which
+      # an older copy without --commits doesn't. Otherwise, and for a push with no base, the checked-out copy runs.
       - name: Every commit adds no forbidden file
         env:
           EVENT: ${{ github.event_name }}
@@ -53,12 +64,18 @@ jobs:
             echo "::error::the event's commits are not full SHAs"
             exit 1
           fi
-          guard=scripts/repo-guard.mjs
+          # The checkout is untrusted: its bunfig.toml, .env and tsconfig.json or jsconfig.json (whose paths can replace even an
+          # absolute entry script) must not change what runs, so bun reads an empty config and tsconfig outside it and no .env.
+          # The variables that make Bun run other code (BUN_OPTIONS, BUN_INSPECT, BUN_INSPECT_PRELOAD, BUN_INSPECT_CONNECT_TO)
+          # are unset. The fallback is spelled ./ so that a missing script fails instead of running a package.json script.
+          cfg=${RUNNER_TEMP:?}/bunfig.toml
+          : > "$cfg"
+          guard=./scripts/repo-guard.mjs
           if [[ $base != 0000000000000000000000000000000000000000 ]]; then
             copy=${RUNNER_TEMP:?}/guard
             mkdir -p "$copy"
             if git archive "$base" scripts/repo-guard.mjs scripts/cli.mjs 2>/dev/null | tar -x -C "$copy" 2>/dev/null \
-              && ! probe=$(node "$copy/scripts/repo-guard.mjs" --commits 2>&1 >/dev/null) \
+              && ! probe=$(env -u BUN_OPTIONS -u BUN_INSPECT -u BUN_INSPECT_PRELOAD -u BUN_INSPECT_CONNECT_TO bun --no-env-file --config="$cfg" --tsconfig-override="$cfg" "$copy/scripts/repo-guard.mjs" --commits 2>&1 >/dev/null) \
               && [[ $probe == "repo-guard: --commits needs a commit" ]]; then
               guard=$copy/scripts/repo-guard.mjs
             else
@@ -67,50 +84,50 @@ jobs:
           fi
           # A push that creates the branch has an all-zero before: check every commit on it.
           if [[ $base == 0000000000000000000000000000000000000000 ]]; then
-            node "$guard" --commits "$head"
+            env -u BUN_OPTIONS -u BUN_INSPECT -u BUN_INSPECT_PRELOAD -u BUN_INSPECT_CONNECT_TO bun --no-env-file --config="$cfg" --tsconfig-override="$cfg" "$guard" --commits "$head"
           else
-            node "$guard" --commits "$base..$head"
+            env -u BUN_OPTIONS -u BUN_INSPECT -u BUN_INSPECT_PRELOAD -u BUN_INSPECT_CONNECT_TO bun --no-env-file --config="$cfg" --tsconfig-override="$cfg" "$guard" --commits "$base..$head"
           fi
 
-      - uses: pnpm/action-setup@v6
+      - name: Repository guard (no PDFs, legal notices present)
+        run: bun run guard
 
-      - uses: actions/setup-node@v7
+      - uses: actions/cache@v6
         with:
-          node-version: 26
-          cache: pnpm
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
 
       - name: Install the schema
         env:
           GH_TOKEN: ${{ github.token }}
           SF2E_SCHEMA_REPO: ${{ vars.SF2E_SCHEMA_REPO }}
           SF2E_SCHEMA_VERSION: ${{ vars.SF2E_SCHEMA_VERSION }}
-        run: node scripts/upstream.mjs install --channel semver --out "$RUNNER_TEMP/upstreams.json"
-
-      - name: Repository guard (no PDFs, legal notices present)
-        run: pnpm guard
+        run: bun scripts/upstream.mjs install --channel semver --out "$RUNNER_TEMP/upstreams.json"
 
       - name: Spec traceability
-        run: pnpm spec:check
+        run: bun run spec:check
 
       - name: Release version and changelog
-        run: pnpm release:check
+        run: bun run release:check
 
-      - run: pnpm lint
+      - name: Lint
+        run: bun run lint
 
-      - run: pnpm typecheck
+      - run: bun run typecheck
 
-      - run: pnpm test
+      - run: bun run test
 
       - name: Build
-        run: pnpm build
+        run: bun run build
         env:
           BASE_PATH: /telescope
 
       - name: Install Playwright Chromium
-        run: pnpm --filter @telescope/web exec playwright install --with-deps chromium
+        run: bunx --bun playwright install --with-deps chromium
+        working-directory: apps/web
 
       - name: End-to-end tests
-        run: pnpm test:e2e
+        run: bun run test:e2e
 
       - name: Upload Playwright report
         if: failure()
@@ -130,30 +147,41 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
-
-      - uses: actions/setup-node@v7
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 26
-          cache: pnpm
+          bun-version: 1.4.5
+
+      - name: No node
+        run: |
+          stub=${RUNNER_TEMP:?}/no-node
+          mkdir -p "$stub"
+          printf '#!/bin/sh\necho "node is not used here" >&2\nexit 1\n' > "$stub/node"
+          chmod +x "$stub/node"
+          echo "$stub" >> "$GITHUB_PATH"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
 
       - name: Install the schema
         env:
           GH_TOKEN: ${{ github.token }}
           SF2E_SCHEMA_REPO: ${{ vars.SF2E_SCHEMA_REPO }}
           SF2E_SCHEMA_VERSION: ${{ vars.SF2E_SCHEMA_VERSION }}
-        run: node scripts/upstream.mjs install --channel semver --out "$RUNNER_TEMP/upstreams.json"
+        run: bun scripts/upstream.mjs install --channel semver --out "$RUNNER_TEMP/upstreams.json"
 
       - name: Build
-        run: pnpm build
+        run: bun run build
         env:
           BASE_PATH: /telescope/delta
 
       - name: Install Playwright Chromium
-        run: pnpm --filter @telescope/web exec playwright install --with-deps chromium
+        run: bunx --bun playwright install --with-deps chromium
+        working-directory: apps/web
 
       - name: End-to-end tests
-        run: pnpm test:e2e
+        run: bun run test:e2e
         env:
           BASE_PATH: /telescope/delta
 

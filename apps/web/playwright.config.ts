@@ -32,7 +32,7 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
   webServer: {
-    command: `${ISOLATED} sh -c 'pnpm build && pnpm preview --port ${PORT} --strictPort'`,
+    command: `${ISOLATED} sh -c 'bun run build && bun run preview --port ${PORT} --strictPort'`,
     env: { BASE_PATH },
     url: `http://localhost:${PORT}${BASE_PATH}/`,
     // A server already on the port may have been built for another base; --strictPort then fails

@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { root, workspaceDirs } from "./helpers/repo.ts";
+import { parseBunLock } from "../scripts/upstream.mjs";
+import { committedLock } from "./helpers/lock.ts";
+import { root, workspaceDirs, workspaceManifest } from "./helpers/repo.ts";
 
 // Analytics, telemetry, session-replay and error-reporting SDKs.
 const DENYLIST = [
@@ -44,7 +44,7 @@ describe("no analytics or telemetry dependencies", () => {
   it("[PRIV-003] no workspace package.json declares a denylisted dependency", () => {
     const found: string[] = [];
     for (const dir of workspaceDirs()) {
-      const manifest = JSON.parse(readFileSync(join(root, dir, "package.json"), "utf8"));
+      const manifest = JSON.parse(workspaceManifest(dir));
       for (const field of DEP_FIELDS) {
         for (const name of Object.keys(manifest[field] ?? {})) {
           if (isDenied(name)) found.push(`${dir}/package.json ${field}: ${name}`);
@@ -55,10 +55,10 @@ describe("no analytics or telemetry dependencies", () => {
   });
 
   it("[PRIV-003] the lockfile contains no denylisted package, even transitively", () => {
-    const lock = readFileSync(join(root, "pnpm-lock.yaml"), "utf8");
-    // Package keys look like "  '@scope/name@1.2.3':" or "  name@1.2.3(peer@x):".
+    const lock = parseBunLock(committedLock(root)) as { packages: Record<string, string[]> };
+    // Each entry's [0] is name@spec; a nested entry's key is parent/name, so the name comes from the value.
     const names = new Set(
-      [...lock.matchAll(/^ {2}'?((?:@[^/@\s]+\/)?[^@\s'(]+)@/gm)].map((m) => m[1] ?? ""),
+      Object.values(lock.packages).map(([id = ""]) => id.slice(0, id.indexOf("@", 1))),
     );
     expect(names.size).toBeGreaterThan(0);
     expect([...names].filter(isDenied)).toEqual([]);

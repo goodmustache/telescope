@@ -219,7 +219,7 @@ describe("settings [REPO-003]", () => {
 
   it.each([
     "Edit(.claude/hooks/**)",
-    "Edit(.githooks/**)",
+    "Edit(guard-git/**)",
     "Edit(scripts/repo-guard.mjs)",
     "Edit(scripts/cli.mjs)",
     "Edit(.claude/settings.json)",
@@ -413,7 +413,7 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
 
   it("[REPO-003] runs each hook with Bun from an empty external config, PreToolUse failing closed and Stop failing open", () => {
     expect(preToolUse).toBe(
-      `f=$(mktemp) || exit 2; ${ENV_U} bun --no-env-file --config="$f" --tsconfig-override="$f" "\${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-git.mjs"; s=$?; rm -f "$f"; [ "$s" -eq 0 ] || exit 2`,
+      `f=$(mktemp) || exit 2; ${ENV_U} bun --no-env-file --config="$f" --tsconfig-override="$f" "\${CLAUDE_PROJECT_DIR}/guard-git/guard-git.mjs"; s=$?; rm -f "$f"; [ "$s" -eq 0 ] || exit 2`,
     );
     expect(stop).toBe(
       `f=$(mktemp) || exit 0; ${ENV_U} bun --no-env-file --config="$f" --tsconfig-override="$f" "\${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-spec-check.mjs"; s=$?; rm -f "$f"; exit $s`,
@@ -447,17 +447,21 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
       const dir = tempDir("workflow-guard-");
       expect(spawnSync("git", ["init", "-q"], { cwd: dir, env: testEnv() }).status).toBe(0);
       expect(
-        spawnSync("git", ["config", "core.hooksPath", ".githooks"], { cwd: dir, env: testEnv() })
-          .status,
+        spawnSync("git", ["config", "core.hooksPath", "guard-git/githooks"], {
+          cwd: dir,
+          env: testEnv(),
+        }).status,
       ).toBe(0);
-      for (const d of [".claude/hooks", "scripts", ".githooks"])
+      for (const d of ["guard-git/githooks", "scripts"])
         mkdirSync(join(dir, d), { recursive: true });
       const files = [
-        ".claude/hooks/guard-git.mjs",
+        "guard-git/guard-git.mjs",
+        "guard-git/forbidden.mjs",
+        "guard-git/log.mjs",
+        "guard-git/githooks/pre-commit",
+        "guard-git/githooks/reference-transaction",
         "scripts/repo-guard.mjs",
         "scripts/cli.mjs",
-        ".githooks/pre-commit",
-        ".githooks/reference-transaction",
       ];
       for (const f of files) {
         copyFileSync(join(root, f), join(dir, f));
@@ -476,7 +480,7 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
         encoding: "utf8",
       });
       expect(result.status).toBe(2);
-      expect(result.stderr.startsWith("Blocked by .claude/hooks/guard-git.mjs:")).toBe(true);
+      expect(result.stderr.startsWith("Blocked by guard-git/guard-git.mjs:")).toBe(true);
       expect(existsSync(join(dir, "planted"))).toBe(false);
       expect(preload.ran()).toEqual([]);
     },

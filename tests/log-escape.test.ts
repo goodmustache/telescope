@@ -398,7 +398,6 @@ describe("entry points [RELEASE-009]", () => {
 
   it("[RELEASE-009] the entry points are every executable script and hook", () => {
     expect(entryPoints).toEqual([
-      ".claude/hooks/guard-git.mjs",
       ".claude/hooks/stop-spec-check.mjs",
       "scripts/build-site.mjs",
       "scripts/delta.mjs",
@@ -443,7 +442,6 @@ describe("entry points [RELEASE-009]", () => {
 
 describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]", () => {
   const ENTRY_POINTS = [
-    ".claude/hooks/guard-git.mjs",
     ".claude/hooks/stop-spec-check.mjs",
     "scripts/build-site.mjs",
     "scripts/delta.mjs",
@@ -496,16 +494,8 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
     });
   }
 
-  const GIT = JSON.stringify({ tool_input: { command: "git commit -n -m x" } });
-
   /** Each entry point, the input it reads, the status it fails with and the prefix of its error line. */
   const LOADS: [string, string, number, string][] = [
-    [
-      ".claude/hooks/guard-git.mjs",
-      GIT,
-      2,
-      "Blocked by .claude/hooks/guard-git.mjs: guard-git failed, so this git command is blocked: ",
-    ],
     [".claude/hooks/stop-spec-check.mjs", "{}", 1, "stop-spec-check: "],
     ["scripts/build-site.mjs", "", 1, "build-site: "],
     ["scripts/delta.mjs", "", 1, "delta: "],
@@ -544,16 +534,6 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
         expectNoCommand(out);
       },
     );
-
-    it("[REPO-003] guard-git lets a command without git run", () => {
-      const r = run(
-        copy(cli),
-        ".claude/hooks/guard-git.mjs",
-        JSON.stringify({ tool_input: { command: "ls" } }),
-      );
-      expect(r.status, r.stderr).toBe(0);
-      expect(r.stderr).toBe("");
-    });
   });
 
   /** The specifiers of the static `import` and `export … from` statements in `source`. */
@@ -586,12 +566,19 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
       .filter((i) => !tries.some(([open, end]) => open < i && i < end));
   }
 
-  it("[RELEASE-009] [REPO-003] each imports only node: modules statically, and loads the rest in a top-level try", () => {
+  /** The one static import besides node: modules: guard-git's forbidden-path rule, a module with no imports of its own. */
+  const GUARD_GIT_FORBIDDEN = "../guard-git/forbidden.mjs";
+
+  it("[RELEASE-009] [REPO-003] each imports only node: modules statically, except repo-guard's ../guard-git/forbidden.mjs, and loads the rest in a top-level try", () => {
     const problems = ENTRY_POINTS.flatMap((f) => {
       const source = readFileSync(join(root, f), "utf8");
       return [
         ...staticImports(source)
-          .filter((s) => !s.startsWith("node:"))
+          .filter(
+            (s) =>
+              !s.startsWith("node:") &&
+              !(f === "scripts/repo-guard.mjs" && s === GUARD_GIT_FORBIDDEN),
+          )
           .map((s) => `${f} imports ${s} statically`),
         ...importsOutsideTry(source).map(
           (i) => `${f} imports a module outside a top-level try at ${i}`,
@@ -646,115 +633,6 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
     ],
   ])("[RELEASE-009] the entry-point check allows %s", (_case, source) => {
     expect(catchesAndPrints(source)).toBe(true);
-  });
-});
-
-describe("guard-git.mjs log escaping [RELEASE-009]", () => {
-  const BLOCKED = "Blocked by .claude/hooks/guard-git.mjs: ";
-  const HOOKS = "the git hooks in .githooks/ that refuse PDFs and raw/ output";
-  const GUARDED = ".githooks, scripts/repo-guard.mjs, scripts/cli.mjs";
-
-  /** What git writes to stderr for `args` in `dir`, trimmed. */
-  function gitStderr(dir: string, ...args: string[]): string {
-    return spawnSync("git", args, { cwd: dir, env: testEnv(), encoding: "utf8" }).stderr.trim();
-  }
-
-  function hook(command: string, project?: string) {
-    return spawnSync(
-      process.execPath,
-      ["--no-env-file", join(root, ".claude", "hooks", "guard-git.mjs")],
-      {
-        cwd: root,
-        env: testEnv(project === undefined ? {} : { CLAUDE_PROJECT_DIR: project }),
-        input: JSON.stringify({ tool_input: { command } }),
-        encoding: "utf8",
-        timeout: 20000,
-      },
-    );
-  }
-
-  it("prints a rejected path escaped", () => {
-    const path = `a${HOSTILE}\u2028\u007f.pdf`;
-    const r = hook(`git add '${path}'`);
-    expect(r.status).toBe(2);
-    expect(r.stderr).toBe(
-      `${BLOCKED}source PDFs / raw extraction output must never be committed: ${escapeForLog(path)}\n`,
-    );
-    expectNoCommand(r.stdout + r.stderr);
-  });
-
-  it("prints a core.hooksPath value escaped", () => {
-    const dir = tempDir("log-hook-");
-    spawnSync("git", ["init", "-q"], { cwd: dir, env: testEnv() });
-    spawnSync("git", ["config", "core.hooksPath", HOSTILE], { cwd: dir, env: testEnv() });
-    const r = hook("git commit -m x", dir);
-    expect(r.status).toBe(2);
-    expect(r.stderr).toBe(
-      `${BLOCKED}core.hooksPath is ${escapeForLog(HOSTILE)}, not ".githooks", so the git hooks in .githooks/ that refuse PDFs and raw/ output would not run. Run scripts/setup-claude.sh first.\n`,
-    );
-    expectNoCommand(r.stdout + r.stderr);
-  });
-
-  it("prints what git writes to stderr escaped", () => {
-    const dir = tempDir("log-hook-");
-    spawnSync("git", ["init", "-q"], { cwd: dir, env: testEnv() });
-    writeFileSync(join(dir, ".git", "config"), `[core\n${HOSTILE}`);
-    const r = hook("git commit -m x", dir);
-    expect(r.status).toBe(2);
-    expect(r.stdout).toBe("");
-    expect(r.stderr).toBe(
-      `${BLOCKED}could not read core.hooksPath (git exited 128: ${escapeForLog(gitStderr(dir, "config", "--get", "core.hooksPath"))}), so ${HOOKS} would not run. Run scripts/setup-claude.sh first.\n`,
-    );
-    expectNoCommand(r.stdout + r.stderr);
-  });
-
-  it("prints what git writes to stderr when it can't read core.hooksPath escaped", () => {
-    const dir = join(tempDir("log-hook-"), "h#x");
-    mkdirSync(dir);
-    writeFileSync(join(dir, ".git"), "gitdir: /nonexistent/h#x\n");
-    const r = hook("git commit -m x", dir);
-    expect(r.status).toBe(2);
-    const git = gitStderr(dir, "config", "--get", "core.hooksPath");
-    expect(git).toContain("#");
-    expect(r.stdout).toBe("");
-    expect(r.stderr).toBe(
-      `${BLOCKED}could not read core.hooksPath (git exited 128: ${escapeForLog(git)}), so ${HOOKS} would not run. Run scripts/setup-claude.sh first.\n`,
-    );
-  });
-
-  it("prints what git writes to stderr when it can't compare the guarded files escaped", () => {
-    const dir = tempDir("log-hook-");
-    spawnSync("git", ["init", "-q"], { cwd: dir, env: testEnv() });
-    spawnSync("git", ["config", "core.hooksPath", ".githooks"], { cwd: dir, env: testEnv() });
-    spawnSync("git", ["config", "status.showUntrackedFiles", "x#y"], { cwd: dir, env: testEnv() });
-    const r = hook("git commit -m x", dir);
-    expect(r.status).toBe(2);
-    const git = gitStderr(
-      dir,
-      "-c",
-      "core.fsmonitor=false",
-      "status",
-      "--porcelain",
-      "--ignored",
-      "--untracked-files=all",
-      "--",
-      ".githooks",
-      "scripts/repo-guard.mjs",
-      "scripts/cli.mjs",
-    );
-    expect(git).toContain("x#y");
-    expect(r.stdout).toBe("");
-    expect(r.stderr).toBe(
-      `${BLOCKED}could not compare ${GUARDED} with HEAD (git exited 128: ${escapeForLog(git)}), so ${HOOKS} may not run as committed.\n`,
-    );
-  });
-
-  it("prints an error that is not a plain Error once", () => {
-    const r = hook("git commit -m x", join(tempDir("log-hook-"), "missing"));
-    expect(r.status).toBe(2);
-    expect(r.stderr).toMatch(
-      /^Blocked by \.claude\/hooks\/guard-git\.mjs: could not read core\.hooksPath \(".*ENOENT.*"\), so the git hooks in \.githooks\/ that refuse PDFs and raw\/ output would not run\. Run scripts\/setup-claude\.sh first\.\n$/,
-    );
   });
 });
 

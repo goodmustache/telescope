@@ -3,19 +3,17 @@
 // Repository hygiene checks (zero dependencies). By default, as CI runs it:
 //   - no source PDFs or raw extraction output are tracked (REPO-001)
 //   - required legal files exist and contain the required notices (REPO-002)
-// With --staged, as .githooks/pre-commit runs it: no source PDFs or raw extraction output are staged (REPO-003).
-// With --commits <revisions>, as .githooks/reference-transaction and CI run it: no commit that `git rev-list <revisions>`
+// With --staged, as guard-git/githooks/pre-commit runs it: no source PDFs or raw extraction output are staged (REPO-003).
+// With --commits <revisions>, as guard-git/githooks/reference-transaction and CI run it: no commit that `git rev-list <revisions>`
 // lists adds one (REPO-001, REPO-003).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { forbidden } from "../guard-git/forbidden.mjs";
 
-// cli.mjs's log helpers, loaded in the try at the end when this runs as a script (a module that imports `forbidden` loads
-// nothing else); until then, errors are quoted by a copy of its escapeForLog.
+// cli.mjs's log helpers, loaded in the try at the end when this runs as a script (the only other module it loads, forbidden.mjs,
+// is imported statically and imports nothing); until then, errors are quoted by a copy of its escapeForLog.
 let errorForLog = (e) => JSON.stringify(String(e?.message ?? e)).split("#").join("\\u0023").split("\u2028").join("\\u2028").split("\u2029").join("\\u2029").split("\u007f").join("\\u007f");
 let escapeForLog;
-
-/** True for a path that must never be committed: a PDF, or anything under a `raw/` directory, in any case. */
-export const forbidden = (path) => /\.pdf$/i.test(path) || /(^|\/)raw\//i.test(path);
 
 /**
  * The paths `git <args>` lists, NUL-separated. Paths come from `-z`, so a path git would quote (non-ASCII, control

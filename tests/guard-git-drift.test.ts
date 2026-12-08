@@ -68,6 +68,7 @@ function drift(dir: string, remote: string) {
     cwd: dir,
     encoding: "utf8",
     env: testEnv(),
+    timeout: 20_000,
   });
 }
 
@@ -86,7 +87,7 @@ describe("guard-git drift check [REPO-006]", () => {
   it("[REPO-006] passes when guard-git/ is the tree of a tagged upstream commit", () => {
     const up = upstream();
     const dir = host(up.url, "v0.1.0");
-    expect(drift(dir, up.url)).toMatchObject({ status: 0, stderr: "" });
+    expect(drift(dir, up.url)).toMatchObject({ status: 0, stdout: "", stderr: "" });
   });
 
   it("[REPO-006] uses the newest subtree squash", () => {
@@ -94,17 +95,18 @@ describe("guard-git drift check [REPO-006]", () => {
     const dir = host(up.url, "v0.1.0");
     release(up.dir, "v0.2.0");
     pull(dir, up.url, "v0.2.0");
-    expect(drift(dir, up.url)).toMatchObject({ status: 0, stderr: "" });
+    expect(drift(dir, up.url)).toMatchObject({ status: 0, stdout: "", stderr: "" });
   });
 
-  it("[REPO-006] uses the newest squash, not the highest tag, after a pull back to an older tag", () => {
+  it("[REPO-006] uses the newest squash, not the oldest or the highest tag, after a pull back", () => {
     const up = upstream();
     const dir = host(up.url, "v0.1.0");
     release(up.dir, "v0.2.0");
+    release(up.dir, "v0.3.0");
+    pull(dir, up.url, "v0.3.0");
     pull(dir, up.url, "v0.2.0");
-    pull(dir, up.url, "v0.1.0");
-    expect(git(dir, "rev-parse", "HEAD:guard-git")).toBe(git(up.dir, "rev-parse", "v0.1.0^{tree}"));
-    expect(drift(dir, up.url)).toMatchObject({ status: 0, stderr: "" });
+    expect(git(dir, "rev-parse", "HEAD:guard-git")).toBe(git(up.dir, "rev-parse", "v0.2.0^{tree}"));
+    expect(drift(dir, up.url)).toMatchObject({ status: 0, stdout: "", stderr: "" });
   });
 
   it("[REPO-006] fails when guard-git/ is the older tag's tree after a newer squash", () => {
@@ -116,6 +118,7 @@ describe("guard-git drift check [REPO-006]", () => {
     expect(git(dir, "rev-parse", "HEAD:guard-git")).toBe(git(up.dir, "rev-parse", "v0.1.0^{tree}"));
     const r = drift(dir, up.url);
     expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
     expect(r.stderr).toBe(mismatch(dir, up.dir, git(up.dir, "rev-parse", "v0.2.0")));
   });
 
@@ -125,6 +128,7 @@ describe("guard-git drift check [REPO-006]", () => {
     commit(dir, "guard-git/guard.mjs", "edited\n");
     const r = drift(dir, up.url);
     expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
     expect(r.stderr).toBe(mismatch(dir, up.dir, up.v1));
   });
 
@@ -134,6 +138,7 @@ describe("guard-git drift check [REPO-006]", () => {
     commit(dir, "guard-git/extra.mjs", "extra\n");
     const r = drift(dir, up.url);
     expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
     expect(r.stderr).toBe(mismatch(dir, up.dir, up.v1));
   });
 
@@ -144,6 +149,7 @@ describe("guard-git drift check [REPO-006]", () => {
     const dir = host(up.url, "dev");
     const r = drift(dir, up.url);
     expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
     expect(r.stderr).toBe(
       `guard-git-drift: ${untagged} is not reachable from a v* tag of ${JSON.stringify(up.url)}\n`,
     );
@@ -156,6 +162,7 @@ describe("guard-git drift check [REPO-006]", () => {
     commit(dir, "guard-git/guard.mjs", "one\n");
     const r = drift(dir, up.url);
     expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
     expect(r.stderr).toBe("guard-git-drift: no commit has git-subtree-dir: guard-git\n");
   });
 
@@ -167,6 +174,7 @@ describe("guard-git drift check [REPO-006]", () => {
     git(dir, "commit", "-q", "--allow-empty", "-m", "Squashed\n\ngit-subtree-dir: guard-git\n");
     const r = drift(dir, up.url);
     expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
     expect(r.stderr).toBe(
       "guard-git-drift: the newest git-subtree-dir: guard-git commit has no git-subtree-split trailer\n",
     );
@@ -177,6 +185,7 @@ describe("guard-git drift check [REPO-006]", () => {
     const dir = host(up.url, "v0.1.0");
     const r = drift(dir, `file://${join(dir, "no-such-repository")}`);
     expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
     expect(r.stderr).toMatch(/^guard-git-drift: git fetch failed \(exit 128\): "[^\n]*"\n$/);
   });
 

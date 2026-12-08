@@ -15,7 +15,7 @@ import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { errorForLog, escapeForLog } from "../scripts/cli.mjs";
 import { testEnv } from "./helpers/env.ts";
-import { root, scannedFiles } from "./helpers/repo.ts";
+import { copyGuardGit, root, scannedFiles } from "./helpers/repo.ts";
 import { lex } from "./helpers/source.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 import { rmSync } from "node:fs";
@@ -402,6 +402,7 @@ describe("entry points [RELEASE-009]", () => {
       ".claude/hooks/stop-spec-check.mjs",
       "scripts/build-site.mjs",
       "scripts/delta.mjs",
+      "scripts/guard-git-drift.mjs",
       "scripts/pages.mjs",
       "scripts/release.mjs",
       "scripts/repo-guard.mjs",
@@ -446,6 +447,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
     ".claude/hooks/stop-spec-check.mjs",
     "scripts/build-site.mjs",
     "scripts/delta.mjs",
+    "scripts/guard-git-drift.mjs",
     "scripts/pages.mjs",
     "scripts/release.mjs",
     "scripts/repo-guard.mjs",
@@ -463,6 +465,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
       mkdirSync(join(dir, f, ".."), { recursive: true });
       copyFileSync(join(root, f), join(dir, f));
     }
+    copyGuardGit(dir);
     if (cli === "broken") writeFileSync(join(dir, "scripts", "cli.mjs"), BROKEN);
     return dir;
   }
@@ -506,6 +509,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
     [".claude/hooks/stop-spec-check.mjs", "{}", 1, "stop-spec-check: "],
     ["scripts/build-site.mjs", "", 1, "build-site: "],
     ["scripts/delta.mjs", "", 1, "delta: "],
+    ["scripts/guard-git-drift.mjs", "", 1, "guard-git-drift: "],
     ["scripts/pages.mjs", "", 1, "pages: "],
     ["scripts/release.mjs", "", 1, "release: "],
     ["scripts/repo-guard.mjs", "", 1, "repo-guard: "],

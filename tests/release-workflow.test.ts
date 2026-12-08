@@ -8,6 +8,7 @@ import { escapeForLog, escapeRegExp, replaceUntilStable } from "../scripts/cli.m
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { HASH_FILES, evaluate, interpolate, loadWorkflow, removeTempDirs, root, runJob, shells, tempDir, type BunCall, type Job, type Need, type State, type Step, type Workflow } from "./helpers/workflow.ts";
 import { committedLock, committedPackageJson, installedSchemaVersion, lockedSchemaObject } from "./helpers/lock.ts";
+import { copyGuardGit } from "./helpers/repo.ts";
 import { lex } from "./helpers/source.ts";
 
 const workflow = loadWorkflow("publish.yml");
@@ -74,6 +75,7 @@ const git = (dir: string, ...args: string[]) => {
 function scriptsRepo(): string {
   const dir = tempDir("repo-");
   cpSync(join(root, "scripts"), join(dir, "scripts"), { recursive: true });
+  copyGuardGit(dir);
   git(dir, "init", "-q");
   return dir;
 }
@@ -402,6 +404,7 @@ describe("builds", () => {
   function workRepo(source = root) {
     const dir = tempDir("repo-");
     cpSync(join(root, "scripts"), join(dir, "scripts"), { recursive: true });
+    copyGuardGit(dir);
     mkdirSync(join(dir, "apps", "web"), { recursive: true });
     for (const f of APP_FILES) cpSync(join(root, "apps", "web", f), join(dir, "apps", "web", f));
     mkdirSync(join(dir, "packages", "ruleset"), { recursive: true });
@@ -454,9 +457,9 @@ describe("builds", () => {
   it("[RELEASE-008] the work repository holds the scripts, the build-setting modules, the pin, HEAD's lockfile, and HEAD's root package at 1.2.3", () => {
     const { work } = workRepo();
     const scripts = readdirSync(join(root, "scripts")).map((f) => `scripts/${f}`);
-    const files = [...scripts, ...APP_FILES.map((f) => `apps/web/${f}`), "bun.lock", "package.json", "packages/ruleset/package.json"];
+    const files = [...scripts, "guard-git/forbidden.mjs", "guard-git/log.mjs", ...APP_FILES.map((f) => `apps/web/${f}`), "bun.lock", "package.json", "packages/ruleset/package.json"];
     expect(git(work, "ls-files").split("\n")).toEqual(files.sort());
-    expect(readdirSync(work).sort()).toEqual([".git", "apps", "bun.lock", "package.json", "packages", "scripts"]);
+    expect(readdirSync(work).sort()).toEqual([".git", "apps", "bun.lock", "guard-git", "package.json", "packages", "scripts"]);
     expect(readdirSync(join(work, "apps", "web")).sort()).toEqual(APP_FILES);
     const pkg = JSON.parse(readFileSync(join(work, "package.json"), "utf8"));
     expect(pkg).toEqual({ ...JSON.parse(committedPackageJson(root)), version: "1.2.3" });
@@ -884,6 +887,7 @@ describe("CI [RELEASE-001]", () => {
       ["Repository guard (no PDFs, legal notices present)", REPO_GUARD],
       [null, "actions/cache@v6"],
       ["Install the schema", upstreamRun("semver")],
+      ["guard-git is the tagged release it was pulled from", "bun scripts/guard-git-drift.mjs"],
       ["Spec traceability", "bun run spec:check"],
       ["Release version and changelog", "bun run release:check"],
       ["Lint", "bun run lint"],
@@ -1066,7 +1070,7 @@ describe("fork independence [RELEASE-006]", () => {
   const named = (text: string) => text.match(VARIABLE_NAMES) ?? [];
 
   it("[RELEASE-006] every script is checked", () => {
-    expect([...scripts].sort()).toEqual(["build-site.mjs", "bun-child.mjs", "cli.mjs", "delta.mjs", "pages.mjs", "release.mjs", "repo-guard.mjs", "spec-check.mjs", "upstream-request.mjs", "upstream.mjs"]);
+    expect([...scripts].sort()).toEqual(["build-site.mjs", "bun-child.mjs", "cli.mjs", "delta.mjs", "guard-git-drift.mjs", "pages.mjs", "release.mjs", "repo-guard.mjs", "spec-check.mjs", "upstream-request.mjs", "upstream.mjs"]);
   });
 
   it("[RELEASE-006] the names check finds every occurrence", () => {

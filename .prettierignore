@@ -5,6 +5,9 @@ bun.lock
 **/test-results/
 **/playwright-report/
 
+# A subtree with its own formatting (REPO-006).
+guard-git/
+
 # Legal texts are kept byte-for-byte as written.
 LEGAL.md
 LICENSE

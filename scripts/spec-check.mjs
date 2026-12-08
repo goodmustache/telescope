@@ -31,6 +31,8 @@ let escapeForLog;
 const root = process.cwd();
 const quiet = process.argv.includes("--quiet");
 const SPEC_DIR = join(root, "docs", "specs");
+// guard-git/ is a subtree with its own specs and tests (REPO-006).
+const SUBTREE = join(root, "guard-git");
 const ID = "[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\\d{3}";
 const DEF_RE = new RegExp(`^\\s*[-*]\\s+\\*\\*\\[(${ID})\\]\\*\\*`, "gm");
 const REF_RE = new RegExp(`\\[(${ID})\\]`, "g");
@@ -58,6 +60,7 @@ function walk(dir, out = []) {
   for (const name of entries) {
     if (SKIP_DIRS.has(name)) continue;
     const p = join(dir, name);
+    if (p === SUBTREE) continue;
     const st = statSync(p);
     if (st.isDirectory()) walk(p, out);
     else out.push(p);

@@ -1025,15 +1025,17 @@ describe("upstream steps [RELEASE-006]", () => {
     if (file === "ci.yml") expect(job.if).toBeUndefined();
   });
 
+  it.each(["build-delta", "build-semver"])("[RELEASE-006] the upstream file is $RUNNER_TEMP/upstreams.json wherever it is named %j", (name) => {
+    expect(jobs[name]!.steps.filter((s) => s.run?.includes(`--upstreams ${UPSTREAMS}`))).toHaveLength(1);
+  });
+
+
   it("[RELEASE-006] the upstream file is $RUNNER_TEMP/upstreams.json wherever it is named", () => {
     for (const [file] of WORKFLOWS) {
       const text = read(join(".github/workflows", file));
       const named = [...text.matchAll(/\S*upstreams\.json\S*/g)].map((m) => m[0]);
       expect(named.length, file).toBeGreaterThan(0);
       for (const n of named) expect(n, file).toBe(UPSTREAMS);
-    }
-    for (const name of ["build-delta", "build-semver"]) {
-      expect(jobs[name]!.steps.filter((s) => s.run?.includes(`--upstreams ${UPSTREAMS}`))).toHaveLength(1);
     }
   });
 });

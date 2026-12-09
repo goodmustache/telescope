@@ -398,12 +398,14 @@ describe("assertLocked", () => {
     );
   });
 
+  it.each(["@goodmustache/sf2e-schema", "@goodmustache/sf2e-schema@0.2.0", "@goodmustache/sf2e-schema@github:o/r#3833801"])("[RELEASE-006] fails for a lock with a patch for the schema (patchedDependencies) %j", (key) => {
+    const patched = VALID.replace('"packages":', `"patchedDependencies":{${JSON.stringify(key)}:"patches/x.patch"},"packages":`);
+    expect(patched).not.toBe(VALID);
+    expect(() => assertLocked(patched, O)).toThrow(new Error(`bun.lock patches @goodmustache/sf2e-schema (${escapeForLog(key)})`));
+  });
+
+
   it("[RELEASE-006] fails for a lock with a patch for the schema (patchedDependencies)", () => {
-    for (const key of ["@goodmustache/sf2e-schema", "@goodmustache/sf2e-schema@0.2.0", "@goodmustache/sf2e-schema@github:o/r#3833801"]) {
-      const patched = VALID.replace('"packages":', `"patchedDependencies":{${JSON.stringify(key)}:"patches/x.patch"},"packages":`);
-      expect(patched).not.toBe(VALID);
-      expect(() => assertLocked(patched, O)).toThrow(new Error(`bun.lock patches @goodmustache/sf2e-schema (${escapeForLog(key)})`));
-    }
     const other = VALID.replace('"packages":', '"patchedDependencies":{"left-pad@1.0.0":"patches/x.patch","@goodmustache/sf2e-schema-x@1.0.0":"patches/y.patch"},"packages":');
     expect(() => assertLocked(other, O)).not.toThrow();
   });

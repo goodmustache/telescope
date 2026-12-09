@@ -197,10 +197,12 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
     expect(violations(source), source).toEqual([]);
   });
 
+  it.each(["fn(repo, process.env);", "api([], process?.env);", "f(process.env);"])("[RELEASE-010] the scan flags the whole of process.env passed as a call argument %j", (source) => {
+    expect(violations(source), source).toEqual(["the whole environment of the test run: `process.env`"]);
+  });
+
+
   it("[RELEASE-010] the scan flags the whole of process.env passed as a call argument", () => {
-    for (const source of ["fn(repo, process.env);", "api([], process?.env);", "f(process.env);"]) {
-      expect(violations(source), source).toEqual(["the whole environment of the test run: `process.env`"]);
-    }
     expect(violations("f(process.env.PATH);")).toEqual([]);
   });
 
@@ -230,29 +232,31 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
     expect(files.filter((f) => f.endsWith(".d.mts")), "declarations define nothing").toEqual([]);
   });
 
-  it("[RELEASE-010] the scan flags a shorthand env that is destructured", () => {
-    for (const source of [
+  it.each([
       'const env = testEnv();\nfunction run({ cwd, env }) { spawnSync("a", [], { cwd, env }) }',
       'const env = testEnv();\nconst { env } = o;\nspawnSync("a", [], { env });',
       'const env = testEnv();\nconst { cwd, env: e2, env } = o;\nspawnSync("a", [], { env });',
-    ]) {
-      expect(violations(source), source).not.toEqual([]);
-    }
+])("[RELEASE-010] the scan flags a shorthand env that is destructured %j", (source) => {
+    expect(violations(source), source).not.toEqual([]);
+  });
+
+
+  it("[RELEASE-010] the scan flags a shorthand env that is destructured", () => {
     expect(violations('const env = testEnv();\nconst { cwd } = o;\nfunction run({ cwd }) { return 1; }\nspawnSync("a", [], { cwd, env });'), "unrelated destructuring").toEqual([]);
   });
 
-  it("[RELEASE-010] the scan allows a type query, an object key and a ternary that name a call", () => {
-    for (const source of [
+  it.each([
       "let r: ReturnType<typeof spawnSync>;",
       "const o = { exec: 1 };",
       "const o = { a: 1, exec: 2, fork: 3 };",
-    ]) {
-      expect(violations(source), source).toEqual([]);
-    }
-    for (const source of ["const f = ok ? exec : x;", "const f = ok ? 1 : exec;", "const o = { f: spawnSync };", "const f = typeof x === 'y' ? spawnSync : 1;"]) {
-      expect(violations(source), source).not.toEqual([]);
-    }
+])("[RELEASE-010] the scan allows a type query, an object key and a ternary that name a call %j", (source) => {
+    expect(violations(source), source).toEqual([]);
   });
+
+  it.each(["const f = ok ? exec : x;", "const f = ok ? 1 : exec;", "const o = { f: spawnSync };", "const f = typeof x === 'y' ? spawnSync : 1;"])("[RELEASE-010] the scan allows a type query, an object key and a ternary that name a call %j", (source) => {
+    expect(violations(source), source).not.toEqual([]);
+  });
+
 
   it.each([
       'function run(env?) { spawnSync("a", [], { env }) }',
@@ -264,8 +268,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
     expect(violations(source), source).not.toEqual([]);
   });
 
-  it("[RELEASE-010] a regex after a control-flow parenthesis or default is a regex, a division after a call is not", () => {
-    for (const source of [
+  it.each([
       'if (ok) /"/.test(s); spawnSync("git", []);',
       'while (ok) /"/.test(s); spawnSync("git", []);',
       'for (const a of b) /"/.test(s); spawnSync("git", []);',
@@ -273,17 +276,18 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'if (f(x)) /"/.test(s); spawnSync("git", []);',
       'export default /`/;\nspawnSync("git", []);\nconst t = `x`;',
       "if (ok) /`/.test(s);\nspawnSync(...);\nconst t = `x`;",
-    ]) {
-      expect(violations(source), source).not.toEqual([]);
-    }
-    for (const source of [
+])("[RELEASE-010] a regex after a control-flow parenthesis or default is a regex, a division after a call is not %j", (source) => {
+    expect(violations(source), source).not.toEqual([]);
+  });
+
+  it.each([
       'const x = (a) / 2; const y = "a"; spawnSync("a", [], { env: testEnv() });',
       'const x = f(x) / 2 / 3; spawnSync("a", [], { env: testEnv() });',
       'const x = (a) / 2; /* " */ spawnSync("a", [], { env: testEnv() });',
-    ]) {
-      expect(violations(source), source).toEqual([]);
-    }
+])("[RELEASE-010] a regex after a control-flow parenthesis or default is a regex, a division after a call is not %j", (source) => {
+    expect(violations(source), source).toEqual([]);
   });
+
 
   it("[RELEASE-010] a comment or a literal never hides code or counts as code", () => {
     // A line comment that names a block comment opener must not open a block.
@@ -298,15 +302,17 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
     expect(violations('const s = "// not a comment"; spawnSync("a");')).not.toEqual([]);
   });
 
-  it("[RELEASE-010] the scan flags a computed member of process, a method call on any receiver, and an env of the first object only", () => {
-    for (const source of [
+  it.each([
       "const e = process[key];",
       'foo.spawnSync("a", []);',
       'this.spawn("a", [], { cwd });',
       'spawnSync("a", { env: testEnv() }, { cwd });',
-    ]) {
-      expect(violations(source), source).not.toEqual([]);
-    }
+])("[RELEASE-010] the scan flags a computed member of process, a method call on any receiver, and an env of the first object only %j", (source) => {
+    expect(violations(source), source).not.toEqual([]);
+  });
+
+
+  it("[RELEASE-010] the scan flags a computed member of process, a method call on any receiver, and an env of the first object only", () => {
     expect(violations('const found = RE.exec(text);\nconst id = cluster.fork();')).toEqual([]);
   });
 
@@ -321,15 +327,17 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
     expect(violations('const e = testEnv();\nconst run = e => spawnSync("a", [], { env: e });')).not.toEqual([]);
   });
 
-  it("[RELEASE-010] <parameter>.env counts only when every declared type requires env", () => {
-    for (const source of [
+  it.each([
       'function f(o: { env?: Record<string, string> }) { spawnSync("a", [], { env: o.env }); }',
       'interface O { env?: Record<string, string> }\nfunction f(o: O) { spawnSync("a", [], { env: o.env }); }',
       'function f(o: { env: Record<string, string> }) {}\nfunction g(o: { cwd: string }) { spawnSync("a", [], { env: o.env }); }',
       'function f(o: Missing) { spawnSync("a", [], { env: o.env }); }',
-    ]) {
-      expect(violations(source), source).not.toEqual([]);
-    }
+])("[RELEASE-010] <parameter>.env counts only when every declared type requires env %j", (source) => {
+    expect(violations(source), source).not.toEqual([]);
+  });
+
+
+  it("[RELEASE-010] <parameter>.env counts only when every declared type requires env", () => {
     expect(violations('function f(o: { env: Record<string, string> }) { spawnSync("a", [], { env: o.env }); }')).toEqual([]);
   });
 

@@ -81,11 +81,13 @@ const changelog = "# Changelog\n\n## 0.3.0\n\nAdded things.\n\n## 0.2.0\n\nOlder
 const NO_TAG = "v0.3.0 has no tag, and this push doesn't change the version. If no run is publishing it, a manual semver run of publish.yml releases it";
 
 describe("versions", () => {
+  it.each(["01.0.0", "0.3", "v0.3.0", "0.3.0-rc.1", "0.3.0 ", "1.2.3.4", ""])("[RELEASE-001] parseVersion accepts exact X.Y.Z without leading zeros %j", (bad) => {
+    expect(parseVersion(bad), bad).toBeUndefined();
+  });
+
+
   it("[RELEASE-001] parseVersion accepts exact X.Y.Z without leading zeros", () => {
     expect(parseVersion("0.10.3")).toEqual([0, 10, 3]);
-    for (const bad of ["01.0.0", "0.3", "v0.3.0", "0.3.0-rc.1", "0.3.0 ", "1.2.3.4", ""]) {
-      expect(parseVersion(bad), bad).toBeUndefined();
-    }
   });
 
   it("[RELEASE-001] parseVersion and tagVersion accept only strings", () => {
@@ -94,9 +96,13 @@ describe("versions", () => {
     expect(tagVersion({ toString: () => "v1.0.0" } as unknown as string)).toBeUndefined();
   });
 
+  it.each(["v1.0.0\n::error::x", "x\nv1.0.0", "vnext", "1.0.0", "v1.0", "v01.0.0"])("[RELEASE-001] tagVersion reads only a whole vX.Y.Z %j", (bad) => {
+    expect(tagVersion(bad), bad).toBeUndefined();
+  });
+
+
   it("[RELEASE-001] tagVersion reads only a whole vX.Y.Z", () => {
     expect(tagVersion("v1.0.0")).toBe("1.0.0");
-    for (const bad of ["v1.0.0\n::error::x", "x\nv1.0.0", "vnext", "1.0.0", "v1.0", "v01.0.0"]) expect(tagVersion(bad), bad).toBeUndefined();
   });
 
   it("[RELEASE-001] compareVersions compares numerically and throws on a malformed version", () => {

@@ -64,10 +64,14 @@ describe("no analytics or telemetry dependencies", () => {
     expect([...names].filter(isDenied)).toEqual([]);
   });
 
-  it("[PRIV-003] the denylist matches known tracking packages", () => {
-    for (const name of ["@sentry/browser", "posthog-js", "@vercel/analytics", "newrelic"]) {
+  it.each(["@sentry/browser", "posthog-js", "@vercel/analytics", "newrelic"])(
+    "[PRIV-003] the denylist matches known tracking packages %j",
+    (name) => {
       expect(isDenied(name), name).toBe(true);
-    }
+    },
+  );
+
+  it("[PRIV-003] the denylist matches known tracking packages", () => {
     expect(isDenied("svelte")).toBe(false);
   });
 });

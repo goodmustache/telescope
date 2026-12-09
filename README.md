@@ -41,7 +41,7 @@ The repository is a Bun workspace:
 - `apps/web`: the SvelteKit single-page app (UI only).
 - `packages/ruleset`, `packages/character`, `packages/society`: pure TypeScript engines with no UI or browser dependencies.
 
-`bun install` installs the schema pinned in `packages/ruleset/package.json`. CI installs it through `bun scripts/upstream.mjs install --channel semver` and runs the checks above. `main`'s ruleset requires the CI jobs `check` and `e2e-delta` (the end-to-end tests under the delta base, `/telescope/delta`) as well as CodeQL, and a fork that protects its `main` should require both jobs too. Pushes to `main` publish the channels with `.github/workflows/publish.yml`.
+`bun install` installs the schema pinned in `packages/ruleset/package.json`. CI installs it through `bun scripts/upstream.mjs install --channel semver` and runs the checks above. `main`'s ruleset requires the CI jobs `check`, `e2e-delta` (the end-to-end tests under the delta base, `/telescope/delta`) and `e2e-root` (the same tests with an empty base path) as well as CodeQL, and a fork that protects its `main` should require all three jobs too. Pushes to `main` publish the channels with `.github/workflows/publish.yml`.
 
 ## Channels
 
@@ -60,7 +60,7 @@ A fork publishes both channels under its own name with no code change. Its foote
 
 1. Enable Actions and the schedule on the fork. GitHub disables schedules in new forks, and again after 60 days without activity.
 2. Set Pages to "GitHub Actions" (Settings, Pages, Source) before the first run, because the build jobs run `actions/configure-pages`.
-3. Leave immutable releases off, because publishing adds assets to the delta release, prunes old ones and moves its tag. Rebuilding a semver release also adds an asset to a published release. Immutable releases don't allow any of this.
+3. Leave immutable releases off, because publishing adds assets to the delta release, prunes old ones (sparing any uploaded in the last 30 minutes) and moves its tag. Rebuilding a semver release also adds an asset to a published release. Immutable releases don't allow any of this.
 4. Update the contact in [LEGAL.md](LEGAL.md). This is legal text, and the one intended edit.
 5. After the first publish, once telescope has a semver release, run `publish.yml` by hand with `channel` set to `semver`. A fork inherits a released `version`, and its pushes don't change it, so no push publishes its semver site. The run releases that version if the fork has no `vX.Y.Z` tag for it, and otherwise rebuilds the highest tag, creating that tag's release if the fork has none. Until then the fork's root redirects to `delta/`.
 
@@ -72,7 +72,7 @@ A fork builds with the schema pinned in `packages/ruleset/package.json` (semver)
 | `SF2E_SCHEMA_VERSION` | A schema tag, `vX.Y.Z`; semver builds only, delta ignores it | The tag in the `packages/ruleset/package.json` pin |
 | `SF2E_DATA_URL` | The game data URL: `https://` with a lowercase DNS host name (not an IP address) and no credentials, port, query, fragment or `*`, written in canonical form (as the URL parser prints it, with or without the trailing `/`). Only its origin is used, as the one data origin the Content Security Policy allows. Write an internationalized host in its punycode form (`xn--…`). | `https://goodmustache.github.io/sf2e-data` |
 
-Only the schema install steps and the delta plan read the schema variables, and only the publish build steps read `SF2E_DATA_URL`. A fork's own variables never apply to the pull requests it opens here: CI runs those with this repository's settings. A schema repository set in `SF2E_SCHEMA_REPO` must publish its own delta channel (Actions enabled there); semver builds need only its tags. After changing a variable, run `publish.yml` by hand with `channel` set to `delta`, then, once telescope has a semver release, with `channel` set to `semver`: the schedule compares the delta commit of the configured schema repository with the recorded one, so it misses a changed `SF2E_SCHEMA_VERSION`, a changed `SF2E_DATA_URL` and a changed repository whose delta commit is the same.
+Only the schema install steps and the delta plan read the schema variables (the plan reads only `SF2E_SCHEMA_REPO`), and only the publish build steps read `SF2E_DATA_URL`. A fork's own variables never apply to the pull requests it opens here: CI runs those with this repository's settings. A schema repository set in `SF2E_SCHEMA_REPO` must publish its own delta channel (Actions enabled there); semver builds need only its tags. After changing a variable, run `publish.yml` by hand with `channel` set to `delta`, then, once telescope has a semver release, with `channel` set to `semver`: the schedule compares the delta commit of the configured schema repository with the recorded one, so it misses a changed `SF2E_SCHEMA_VERSION`, a changed `SF2E_DATA_URL` and a changed repository whose delta commit is the same.
 
 Changing the Pages URL (a custom domain or a repository rename) leaves both published sites built with the old base. After changing it, run `publish.yml` by hand with `channel` set to `delta`, then, once telescope has a semver release, with `channel` set to `semver`. See [docs/versioning.md](docs/versioning.md).
 

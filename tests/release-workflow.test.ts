@@ -145,6 +145,7 @@ describe("publish order [RELEASE-004]", () => {
     ["publish.yml", "build-semver"],
     ["ci.yml", "check"],
     ["ci.yml", "e2e-delta"],
+    ["ci.yml", "e2e-root"],
   ])("[RELEASE-007] no check or build step of %s %s can be skipped", (file, name) => {
     const job = loadWorkflow(file).jobs[name]!;
     const conditional = job.steps.filter((s) => s.run !== undefined && "if" in s).map((s) => s.name ?? s.run);
@@ -962,6 +963,7 @@ describe("upstream steps [RELEASE-006]", () => {
     ["publish.yml", "build-delta", "delta"],
     ["publish.yml", "build-semver", "semver"],
     ["ci.yml", "e2e-delta", "semver"],
+    ["ci.yml", "e2e-root", "semver"],
   ];
   const workflowOf = (file: string) => (file === "ci.yml" ? ci : workflow);
   const GUARD_STEP = "Every commit adds no forbidden file";
@@ -978,10 +980,10 @@ describe("upstream steps [RELEASE-006]", () => {
     const steps = job.steps.filter((s) => s.run?.includes("scripts/upstream.mjs"));
     expect(steps).toHaveLength(1);
     const step = steps[0]!;
-    // CI's check job first checks every commit, before any of their code runs (REPO-001); every job but e2e-delta
-    // then runs the tree guard.
+    // CI's check job first checks every commit, before any of their code runs (REPO-001); every job but the e2e
+    // ones then runs the tree guard.
     const perCommit = file === "ci.yml" && name === "check";
-    const treeGuard = name !== "e2e-delta";
+    const treeGuard = !name.startsWith("e2e-");
     const before = job.steps.slice(0, job.steps.indexOf(step)).map((s) => s.uses ?? s.name);
     expect(before).toEqual([
       "actions/checkout@v7",
@@ -1068,9 +1070,10 @@ describe("fork independence [RELEASE-006]", () => {
       { at: "publish.yml build-semver: Build the site", env: DATA_URL, outside: false },
       { at: "ci.yml check: Install the schema", env: SCHEMA_VARS, outside: false },
       { at: "ci.yml e2e-delta: Install the schema", env: SCHEMA_VARS, outside: false },
+      { at: "ci.yml e2e-root: Install the schema", env: SCHEMA_VARS, outside: false },
     ]);
     expect(read(".github/workflows/publish.yml").match(/\bvars\b/g)).toHaveLength(7);
-    expect(read(".github/workflows/ci.yml").match(/\bvars\b/g)).toHaveLength(4);
+    expect(read(".github/workflows/ci.yml").match(/\bvars\b/g)).toHaveLength(6);
   });
 
   it("[RELEASE-006] GH_TOKEN reaches only the steps that call gh", () => {
@@ -1083,6 +1086,7 @@ describe("fork independence [RELEASE-006]", () => {
       { at: "publish.yml deploy: Assemble the site", env: TOKEN, outside: false },
       { at: "ci.yml check: Install the schema", env: TOKEN, outside: false },
       { at: "ci.yml e2e-delta: Install the schema", env: TOKEN, outside: false },
+      { at: "ci.yml e2e-root: Install the schema", env: TOKEN, outside: false },
     ]);
     expect(places(/github\.token|GITHUB_TOKEN|secrets/).map((p) => p.at)).toEqual(places(/GH_TOKEN/).map((p) => p.at));
   });

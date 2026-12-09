@@ -1359,12 +1359,12 @@ echo "$stub" >> "$GITHUB_PATH"
 `,
   };
 
-  it("[ARCH-002] has exactly the check and e2e-delta jobs", () => {
-    // Kills renaming check, which the main ruleset requires, and dropping e2e-delta.
-    expect(Object.keys(ci.jobs)).toEqual(["check", "e2e-delta"]);
+  it("[ARCH-002] has exactly the check, e2e-delta and e2e-root jobs", () => {
+    // Kills renaming check, which the main ruleset requires, and dropping e2e-delta or e2e-root.
+    expect(Object.keys(ci.jobs)).toEqual(["check", "e2e-delta", "e2e-root"]);
   });
 
-  it.each(["check", "e2e-delta"])("gives %s a 20-minute timeout", (name) => {
+  it.each(["check", "e2e-delta", "e2e-root"])("gives %s a 20-minute timeout", (name) => {
     expect(ci.jobs[name]!["timeout-minutes"]).toBe(20);
   });
 
@@ -1395,11 +1395,14 @@ echo "$stub" >> "$GITHUB_PATH"
     expect(ci.jobs["check"]!.steps.filter((s) => s.run === "bun run lint")).toEqual(lint);
   });
 
-  it("[ARCH-002] builds and runs e2e under the delta base in e2e-delta", () => {
-    // Kills skipping or dropping a step, the delta base on either step, and the install after the build.
-    const job = ci.jobs["e2e-delta"]!;
+  it.each([
+    ["e2e-delta", "the delta base", "/telescope/delta", "playwright-report-delta"],
+    ["e2e-root", "an empty base", "", "playwright-report-root"],
+  ])("[ARCH-002] %s builds and runs e2e under %s", (name, _base, basePath, report) => {
+    // Kills skipping or dropping a step, the base on either step, and the install after the build.
+    const job = ci.jobs[name]!;
     expect(job.if).toBeUndefined();
-    const BASE = { BASE_PATH: "/telescope/delta" };
+    const BASE = { BASE_PATH: basePath };
     expect(job.steps).toEqual([
       {
         uses: "actions/checkout@v7",
@@ -1427,7 +1430,7 @@ echo "$stub" >> "$GITHUB_PATH"
         if: "failure()",
         uses: "actions/upload-artifact@v7",
         with: {
-          name: "playwright-report-delta",
+          name: report,
           path: "apps/web/playwright-report/",
           "retention-days": 7,
         },

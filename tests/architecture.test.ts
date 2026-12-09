@@ -80,24 +80,21 @@ describe("engine package boundaries", () => {
     expect(hits).toHaveLength(4);
   });
 
-  it("[ARCH-001] engine packages compile without DOM types", () => {
-    for (const pkg of ENGINES) {
-      const tsconfig = JSON.parse(
-        readFileSync(join(root, "packages", pkg, "tsconfig.json"), "utf8"),
-      );
-      const lib: string[] = tsconfig.compilerOptions.lib;
-      expect(lib.map((l) => l.toLowerCase())).toEqual(["es2024"]);
-    }
+  it.each(ENGINES)("[ARCH-001] engine packages compile without DOM types %j", (pkg) => {
+    const tsconfig = JSON.parse(readFileSync(join(root, "packages", pkg, "tsconfig.json"), "utf8"));
+    const lib: string[] = tsconfig.compilerOptions.lib;
+    expect(lib.map((l) => l.toLowerCase())).toEqual(["es2024"]);
   });
 
-  it("[ARCH-001] engine packages have only the allowed runtime dependencies", () => {
-    for (const pkg of ENGINES) {
+  it.each(ENGINES)(
+    "[ARCH-001] engine packages have only the allowed runtime dependencies %j",
+    (pkg) => {
       const manifest = JSON.parse(
         readFileSync(join(root, "packages", pkg, "package.json"), "utf8"),
       );
       expect(dependencyProblems(manifest), pkg).toEqual([]);
-    }
-  });
+    },
+  );
 
   it("[ARCH-001] the dependency check accepts the allowed dependencies", () => {
     expect(dependencyProblems({})).toEqual([]);

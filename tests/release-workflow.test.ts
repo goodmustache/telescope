@@ -226,10 +226,8 @@ describe("channel independence and permissions [RELEASE-007]", () => {
     expect(jobs[name]!.concurrency).toEqual({ group: name.replace("publish-", ""), queue: "max" });
   });
 
-  it("[RELEASE-007] checkouts don't keep credentials", () => {
-    for (const [name, job] of Object.entries(jobs)) {
-      for (const s of uses(job, "actions/checkout")) expect(s.with, name).toMatchObject({ "persist-credentials": false });
-    }
+  it.each(Object.entries(jobs))("[RELEASE-007] checkouts don't keep credentials %j %j", (name, job) => {
+    for (const s of uses(job, "actions/checkout")) expect(s.with, name).toMatchObject({ "persist-credentials": false });
   });
 
   it.each(["publish.yml", "ci.yml"])("[RELEASE-007] %s run blocks use bash and take values only from the environment", (file) => {

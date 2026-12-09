@@ -52,12 +52,10 @@ describe("escapeRegExp [RELEASE-009]", () => {
     expect(escapeRegExp("plain-text 1")).toBe("plain-text 1");
   });
 
-  it("[RELEASE-009] a regex built from escaped text matches exactly that text", () => {
-    for (const text of ["\\.*+?^${}()|[]/-", "a\\.b", "\\", "(a|b)+"]) {
-      const exact = new RegExp(`^${escapeRegExp(text)}$`);
-      expect(exact.test(text), text).toBe(true);
-      expect(exact.test(`${text}x`), text).toBe(false);
-    }
+  it.each(["\\.*+?^${}()|[]/-", "a\\.b", "\\", "(a|b)+"])("[RELEASE-009] a regex built from escaped text matches exactly that text %j", (text) => {
+    const exact = new RegExp(`^${escapeRegExp(text)}$`);
+    expect(exact.test(text), text).toBe(true);
+    expect(exact.test(`${text}x`), text).toBe(false);
   });
 });
 

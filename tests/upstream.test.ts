@@ -194,16 +194,14 @@ describe("resolveUpstream, semver", () => {
     expect(r.stderr).toContain("Server Error (HTTP 500)");
   });
 
-  it("[RELEASE-006] rejects a repository or tag that isn't valid before any gh call", () => {
-    for (const input of [
+  it.each([
       { channel: "semver" as const, repo: "../x", tag: "v0.2.0" },
       { channel: "semver" as const, repo: SCHEMA, tag: "main" },
       { channel: "semver" as const, repo: SCHEMA },
-    ]) {
-      const r = resolve({ repos: {} }, input);
-      expect(r.status).toBe(1);
-      expect(r.paths).toEqual([]);
-    }
+])("[RELEASE-006] rejects a repository or tag that isn't valid before any gh call %j", (input) => {
+    const r = resolve({ repos: {} }, input);
+    expect(r.status).toBe(1);
+    expect(r.paths).toEqual([]);
   });
 });
 

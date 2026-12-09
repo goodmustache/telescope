@@ -300,13 +300,11 @@ ${answer}
     expect(r.stderr.trimEnd().split("\n")).toHaveLength(1);
   });
 
-  it("push and workflow_dispatch build without calling gh", () => {
-    for (const event of ["push", "workflow_dispatch"]) {
-      const r = run(`fail("must not be called");`, ["--event", event, "--head", A]);
-      expect(r.status).toBe(0);
-      expect(r.stdout).toBe("build=true\n");
-      expect(r.calls).toBe("");
-    }
+  it.each(["push", "workflow_dispatch"])("push and workflow_dispatch build without calling gh %j", (event) => {
+    const r = run(`fail("must not be called");`, ["--event", event, "--head", A]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("build=true\n");
+    expect(r.calls).toBe("");
   });
 
   it("a 404 for the ref builds", () => {

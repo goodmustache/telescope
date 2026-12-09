@@ -336,15 +336,16 @@ describe("createCatalog supersedes checks", () => {
     ]);
   });
 
-  it("[RULESET-001] checks a bundle without a name", () => {
-    for (const unnamed of [{ sourceId: "" }, { releaseDate: "" }]) {
+  it.each([{ sourceId: "" }, { releaseDate: "" }])(
+    "[RULESET-001] checks a bundle without a name %j",
+    (unnamed) => {
       const supersedes = [{ sourceId: "gone", releaseDate: "2029-01-01" }];
       expect(problemsOf([core(), coreWith("release", { ...unnamed, supersedes })])).toEqual([
         expect.stringMatching(/^bundle #2: /),
         gone("bundle #2"),
       ]);
-    }
-  });
+    },
+  );
 
   it("[RULESET-001] does not check an unparseable bundle", () => {
     expectProblem([{ ...core({ supersedes: [GONE] }), nope: 1 }], '"nope"');

@@ -420,15 +420,13 @@ describe("plan command", () => {
     expect(out.stderr).toContain("0.1.0");
   });
 
-  it("[RELEASE-002] does not warn at 0.0.0, with a tag, or when releasing", () => {
-    for (const [before, version, tag] of [["0.0.0", "0.0.0", "v0.1.0"], ["0.2.0", "0.2.0", "v0.2.0"], ["0.2.0", "0.3.0", "v0.2.0"]] as const) {
-      const r = pushRepo(before);
-      r.git("tag", tag);
-      commitVersion(r, version, "next");
-      const out = cli(r.dir, "plan", "--event", "push", "--before", r.before);
-      expect(out.status, out.stderr).toBe(0);
-      expect(out.stderr).toBe("");
-    }
+  it.each([["0.0.0", "0.0.0", "v0.1.0"], ["0.2.0", "0.2.0", "v0.2.0"], ["0.2.0", "0.3.0", "v0.2.0"]] as const)("[RELEASE-002] does not warn at 0.0.0, with a tag, or when releasing %j %j %j", (before, version, tag) => {
+    const r = pushRepo(before);
+    r.git("tag", tag);
+    commitVersion(r, version, "next");
+    const out = cli(r.dir, "plan", "--event", "push", "--before", r.before);
+    expect(out.status, out.stderr).toBe(0);
+    expect(out.stderr).toBe("");
   });
 
   it("[RELEASE-002] an invalid version fails without a warning", () => {

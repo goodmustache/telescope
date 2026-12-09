@@ -119,14 +119,15 @@ describe("applyPatch", () => {
       expect(patched(base, "traits", { traits: [] })).toEqual({ id: ID, name: "Old" });
     });
 
-    it("[RULESET-008] creates no parents, even when the partial has them", () => {
-      for (const partial of [{}, { feat: {} }, { feat: { actionCost: {} } }]) {
+    it.each([{}, { feat: {} }, { feat: { actionCost: {} } }])(
+      "[RULESET-008] creates no parents, even when the partial has them %j",
+      (partial) => {
         expect(patched(base, "feat.actionCost.actions", partial)).toEqual(base);
         expect(
           patched({ ...base, feat: { level: 1 } }, "feat.actionCost.actions", partial),
         ).toEqual({ ...base, feat: { level: 1 } });
-      }
-    });
+      },
+    );
   });
 
   describe("oneofs", () => {
@@ -314,11 +315,12 @@ describe("toJsonPath", () => {
     expect(toJsonPath(path)).toBe(json);
   });
 
-  it("[RULESET-010] throws a RangeError for a path that is not on Entity", () => {
-    for (const path of ["", "nope", "feat.nope", "name.x", "traits.name", "classFeature"]) {
+  it.each(["", "nope", "feat.nope", "name.x", "traits.name", "classFeature"])(
+    "[RULESET-010] throws a RangeError for a path that is not on Entity %j",
+    (path) => {
       expect(() => toJsonPath(path), path).toThrow(RangeError);
-    }
-  });
+    },
+  );
 });
 
 describe("pathsOverlap", () => {

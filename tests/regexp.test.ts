@@ -29,8 +29,7 @@ describe("regular expressions in scripts, hooks, configs and tests [RELEASE-009]
     expect(scanFiles(scannedFiles())).toEqual([]);
   });
 
-  it("[RELEASE-009] the scan flags a partial escape and a bare variable", () => {
-    for (const source of [
+  it.each([
       'new RegExp(`^${GUARD.replace(/\\./g, "\\\\.")}$`)',
       'const x = text.replace(/\\./g, "\\\\.");',
       'const x = text.replaceAll(/\\./g, "\\\\.");',
@@ -41,26 +40,22 @@ describe("regular expressions in scripts, hooks, configs and tests [RELEASE-009]
       'const ID = f(x);\nnew RegExp(`^${ID}$`)',
       "const ID = `a${b}`;\nnew RegExp(`^${ID}$`)",
       "new RegExp(`^${ID}$`)",
-    ]) {
-      expect(violations(source), source).not.toEqual([]);
-    }
+])("[RELEASE-009] the scan flags a partial escape and a bare variable %j", (source) => {
+    expect(violations(source), source).not.toEqual([]);
   });
 
-  it("[RELEASE-009] the scan flags a non-literal match or search argument", () => {
-    for (const source of [
+  it.each([
       "const m = text.match(x);",
       "const m = text.search(x);",
       "const m = text.match(parts[1]);",
       "const m = text.matchAll(x);",
       "const pattern = build();\nconst m = text.match(pattern);",
       "const m = text.match(`^${name}$`);",
-    ]) {
-      expect(violations(source), source).not.toEqual([]);
-    }
+])("[RELEASE-009] the scan flags a non-literal match or search argument %j", (source) => {
+    expect(violations(source), source).not.toEqual([]);
   });
 
-  it("[RELEASE-009] the scan allows literals, escaped text, pattern constants and stub matches", () => {
-    for (const source of [
+  it.each([
       'new RegExp("^a+$", "m")',
       "new RegExp(`^${escapeRegExp(name)}\\\\.x`)",
       "const ID = /[a-z]+/;\nnew RegExp(`\\\\[(${ID})\\\\]`, \"g\")",
@@ -73,13 +68,11 @@ describe("regular expressions in scripts, hooks, configs and tests [RELEASE-009]
       "const re = /a+/g;\nconst m = text.match(re);\nconst n = text.search(re);",
       "const m = text.match(new RegExp(\"a\"));",
       "const m = text.match(`^${escapeRegExp(name)}$`);",
-    ]) {
-      expect(violations(source), source).toEqual([]);
-    }
+])("[RELEASE-009] the scan allows literals, escaped text, pattern constants and stub matches %j", (source) => {
+    expect(violations(source), source).toEqual([]);
   });
 
-  it("[RELEASE-009] the scan flags a one-pass removal of a tag, a link, a comment or a group", () => {
-    for (const source of [
+  it.each([
       `const full = decoded.replace(${TAG}, "");`,
       `const TAG = ${TAG};\nconst full = decoded.replace(TAG, "");`,
       `const tag = ${TAG};\nconst full = decoded.replace(tag, "");`,
@@ -95,9 +88,8 @@ describe("regular expressions in scripts, hooks, configs and tests [RELEASE-009]
       `x.replace(${TAG}, "$&");`,
       `x.replace(${TAG}, "$<name>");`,
       `x.replace(${TAG}, " $1 ");`,
-    ]) {
-      expect(violations(source), source).not.toEqual([]);
-    }
+])("[RELEASE-009] the scan flags a one-pass removal of a tag, a link, a comment or a group %j", (source) => {
+    expect(violations(source), source).not.toEqual([]);
   });
 
   it("[RELEASE-009] the scan reports the violations of every file under the directories it is given", () => {
@@ -129,10 +121,8 @@ describe("regular expressions in scripts, hooks, configs and tests [RELEASE-009]
     expect(violations("new RegExp(`^${other.source}$`);")).not.toEqual([]);
   });
 
-  it("[RELEASE-009] the scan reads the scripts, hooks, app configs and tests", () => {
-    for (const file of ["scripts/cli.mjs", "scripts/spec-check.mjs", ".claude/hooks/stop-spec-check.mjs", "tests/regexp.test.ts", "apps/web/vite.config.ts", "apps/web/e2e/helpers.ts"]) {
-      expect(scannedFiles(), file).toContain(file);
-    }
+  it.each(["scripts/cli.mjs", "scripts/spec-check.mjs", ".claude/hooks/stop-spec-check.mjs", "tests/regexp.test.ts", "apps/web/vite.config.ts", "apps/web/e2e/helpers.ts"])("[RELEASE-009] the scan reads the scripts, hooks, app configs and tests %j", (file) => {
+    expect(scannedFiles(), file).toContain(file);
   });
 
   it("[RELEASE-009] the scan allows a function replacement that does not return an empty string, and a built regex whose text is a literal's", () => {
@@ -154,16 +144,14 @@ describe("regular expressions in scripts, hooks, configs and tests [RELEASE-009]
     }
   });
 
-  it("[RELEASE-009] the scan allows replaceUntilStable and unrelated replacements", () => {
-    for (const source of [
+  it.each([
       `x.replace(${TAG}, "x");`,
       `x.replace(${TAG}, "<$1>");`,
       'replaceUntilStable(x, /<[^>]*>/g, "");',
       'x.replace(/\\s+/g, " ");',
       'x.replace(/(?<![a-z])y/g, "");',
-    ]) {
-      expect(violations(source), source).toEqual([]);
-    }
+])("[RELEASE-009] the scan allows replaceUntilStable and unrelated replacements %j", (source) => {
+    expect(violations(source), source).toEqual([]);
   });
 
   it("[RELEASE-009] the scan does not trust an escapeRegExp defined anywhere but scripts/cli.mjs", () => {

@@ -65,8 +65,9 @@ describe("resolveRuleset", () => {
     expect(ruleset.gaps).toEqual([]);
   });
 
-  it("[RULESET-006] resolves no pins, or an empty catalog, to an empty ruleset", () => {
-    for (const ruleset of [resolve([]), resolve([release("core@2031-01-01")])]) {
+  it.each([resolve([]), resolve([release("core@2031-01-01")])])(
+    "[RULESET-006] resolves no pins, or an empty catalog, to an empty ruleset %j",
+    (ruleset) => {
       expect(plain(ruleset)).toEqual({
         selection: { pins: [], added: [] },
         releases: [],
@@ -74,8 +75,8 @@ describe("resolveRuleset", () => {
         removed: [],
         gaps: [],
       });
-    }
-  });
+    },
+  );
 
   it("[RULESET-006] throws a SelectionError for an unknown pin", () => {
     expect(() => resolve([], "core@2031-01-01")).toThrow(SelectionError);

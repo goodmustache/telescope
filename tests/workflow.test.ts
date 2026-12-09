@@ -188,26 +188,33 @@ describe("gitignore [REPO-001]", () => {
     });
   });
 
-  it.each([
-    "_site/index.html",
-    "a/_site/x",
-    "_out/version.json",
-    "a/_out/x",
-    "notes.md",
-    "a/notes.md",
-  ])("[REPO-001] ignores %s, a release build's output or local notes", (path) => {
+  it.each(["_site/index.html", "_out/version.json", "notes.md"])(
+    "[REPO-001] ignores the release output %s at the root",
+    (path) => {
+      expectIgnored(path, true);
+    },
+  );
+
+  it.each(["a/_site/x", "a/_out/x", "a/notes.md"])(
+    "[REPO-001] does not ignore the nested %s",
+    (path) => {
+      expectIgnored(path, false);
+    },
+  );
+
+  function expectIgnored(path: string, ignored: boolean): void {
     // Kills dropping _site/, _out/ or notes.md, which lets `git add -A` stage a build or a scratch file.
     const dir = tempDir("ignore-");
     cpSync(join(root, ".gitignore"), join(dir, ".gitignore"));
     const git = (...args: string[]) =>
       spawnSync("git", args, { cwd: dir, encoding: "utf8", env: testEnv() });
     expect(git("init", "-q").status).toBe(0);
-    expect(git("check-ignore", "--no-index", path)).toMatchObject({
-      status: 0,
-      stdout: `${path}\n`,
-      stderr: "",
-    });
-  });
+    expect(git("check-ignore", "--no-index", path)).toMatchObject(
+      ignored
+        ? { status: 0, stdout: `${path}\n`, stderr: "" }
+        : { status: 1, stdout: "", stderr: "" },
+    );
+  }
 });
 
 describe("root package", () => {

@@ -359,13 +359,37 @@ else fail("unexpected " + s);
     expect(readdirSync(join(out, "delta")).sort()).toEqual(["index.html", "v1"]);
     expect(read(join(out, "delta", "index.html"))).toBe("delta");
     expect(read(join(out, "delta", "v1", "a.json"))).toBe("{}");
-    expect(r.stdout).toBe(`root=delta/${DSITE}\ndelta=delta/${DSITE}\n`);
+    expect(r.stdout).toBe(`root=redirect to delta/\ndelta=delta/${DSITE}\n`);
   });
 
-  it("[RELEASE-005] the redirect is exactly the design's page: no script, a CSP of default-src 'none', one trailing newline", () => {
-    expect(REDIRECT).toBe(
-      '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="default-src \'none\'">\n<meta http-equiv="refresh" content="0; url=delta/">\n<title>Telescope</title>\n</head>\n<body><p><a href="delta/">Telescope (delta)</a></p></body>\n</html>\n',
-    );
+  it("[RELEASE-005] the written redirect sends the browser to delta/ with a refresh and a link, and has no script or event handler", () => {
+    const out = join(tmp("out-"), "site");
+    const r = run({ pages: [[delta(A)]], assets: { [DSITE]: archive("d.tar.gz", { "index.html": "delta" }) } }, ["--out", out]);
+    expect(r.status).toBe(0);
+    const page = read(join(out, "index.html"));
+    expect(page).toContain('<meta http-equiv="refresh" content="0; url=delta/">');
+    expect(page).toContain('<a href="delta/">');
+    expect(page).toContain(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'">`);
+    expect(page).not.toMatch(/<script/i);
+    expect(page).not.toMatch(/\son[a-z]+\s*=/i);
+    expect(page.endsWith("</html>\n")).toBe(true);
+    expect(page.endsWith("\n\n")).toBe(false);
+  });
+
+  it("[RELEASE-005] the redirect is a fixed page: no tag or asset name reaches it", () => {
+    const pages = [`site-${B}-9-3.tar.gz`, `site-${A}-1-1.tar.gz`].map((site) => {
+      const sha = site === DSITE ? A : B;
+      const out = join(tmp("out-"), "site");
+      const r = run(
+        { pages: [[delta(sha, {}, sha === A ? 1 : 9, sha === A ? 1 : 3), rel("v1.0.0", ["version.json"])]], ref: `out(JSON.stringify({ object: { type: "commit", sha: "${sha}" } }));`, assets: { [site]: archive("d.tar.gz", { "index.html": "delta" }) } },
+        ["--out", out],
+      );
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      return read(join(out, "index.html"));
+    });
+    expect(pages[0]).toBe(pages[1]);
+    for (const leaked of [A, B, "v1.0.0", "site-"]) expect(pages[0]).not.toContain(leaked);
   });
 
   it("[RELEASE-005] with no semver site, a delta archive with a top-level delta entry still gets the redirect", () => {
@@ -640,6 +664,37 @@ else fail("unexpected " + s);
     expect(requests[0]).toContain("git/ref/tags/delta");
     expect(requests[1]).toContain("/releases?per_page=100");
     expect(read(join(out, "delta", "index.html"))).toBe("delta A");
+  });
+
+  it("[RELEASE-005] a release published after the listing is left for the next run", () => {
+    const listed = join(tmp("state-"), "listed");
+    const later = semver("1.0.0");
+    const assets = {
+      "site.tar.gz": archive("site.tar.gz", { "index.html": "root" }),
+      [DSITE]: archive(DSITE, { "index.html": "delta" }),
+    };
+    // v1.0.0 is published once the releases have been listed: it is in every listing after the first.
+    const publishAfterListing = `if (s.includes("/releases?per_page=100")) {
+  const releases = fs.existsSync(${JSON.stringify(listed)}) ? ${JSON.stringify([[delta(A), later]])} : ${JSON.stringify([[delta(A)]])};
+  fs.writeFileSync(${JSON.stringify(listed)}, "");
+  out(JSON.stringify(releases));
+  process.exit(0);
+}`;
+    const first = join(tmp("out-"), "site");
+    const r = run({ fail: publishAfterListing, assets }, ["--out", first]);
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.calls.split("\n").filter((c) => c.includes("/releases?per_page=100"))).toHaveLength(1);
+    expect(r.calls).not.toContain("release download v1.0.0");
+    expect(readFileSync(join(first, "index.html"))).toEqual(Buffer.from(REDIRECT, "utf8"));
+    expect(r.stdout).toBe(`root=redirect to delta/\ndelta=delta/${DSITE}\n`);
+
+    const second = join(tmp("out-"), "site");
+    const next = run({ fail: publishAfterListing, assets }, ["--out", second]);
+    expect(next.stderr).toBe("");
+    expect(next.status).toBe(0);
+    expect(read(join(second, "index.html"))).toBe("root");
+    expect(next.stdout).toBe(`root=v1.0.0/site.tar.gz\ndelta=delta/${DSITE}\n`);
   });
 
   describe("temporary files", () => {

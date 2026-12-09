@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { ALLOWED_ENV, E2E_ENV_FILES, ENV_FLAGS, envReadViolations, envReads, readChecked, scan, scanFiles, violations } from "./helpers/env-scan.ts";
+import { ALLOWED_ENV, E2E_ENV_FILES, ENV_FLAGS, envReadViolations, envReads, readChecked, scan, scanFiles, SHELL_ENV, violations } from "./helpers/env-scan.ts";
 import { isTest, root, scannedFiles } from "./helpers/repo.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { testEnv } from "./helpers/env.ts";
@@ -414,6 +414,12 @@ describe("environment reads outside tests [RELEASE-010]", () => {
     expect(ALLOWED_ENV.find(([area]) => area === E2E_ENV_FILES)?.[1]).toEqual(["GITHUB_REPOSITORY", "SF2E_DATA_URL"]);
   });
 
+  it("[RELEASE-010] the shell-string allowlists are exact", () => {
+    expect(SHELL_ENV.map(([area, names]) => [area.source, [...names]])).toEqual([
+      ["^apps\\/web\\/playwright\\.config\\.ts$", ["BASE_PATH", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
+    ]);
+  });
+
   it("[RELEASE-010] the flags are exact", () => {
     expect([...ENV_FLAGS]).toEqual(["CI", "GITHUB_ACTIONS"]);
   });
@@ -463,6 +469,11 @@ describe("environment reads outside tests [RELEASE-010]", () => {
     ["the data origin in the base path module", "apps/web/base-path.ts", "const u = process.env.SF2E_DATA_URL;"],
     ["a token in the release script", "scripts/release.mjs", "const t = process.env.GH_TOKEN;"],
     ["the schema repository in the pages script", "scripts/pages.mjs", "const r = process.env.SF2E_SCHEMA_REPO;"],
+    ["a $NAME outside the web server's names in a shell string", "apps/web/playwright.config.ts", `const c = 'env -i PATH="$PATH" GH_TOKEN="$GH_TOKEN"';`],
+    ["a ${NAME} in a double-quoted shell string", "apps/web/playwright.config.ts", 'const c = "env -i HOME=${GH_TOKEN}";'],
+    ["a $NAME in template text", "apps/web/playwright.config.ts", "const c = `${ISOLATED} sh -c 'echo $GH_TOKEN'`;"],
+    ["an escaped ${NAME} in template text", "apps/web/playwright.config.ts", "const c = `sh -c 'echo \\${GH_TOKEN}'`;"],
+    ["a $NAME outside the area's allowlist in a script's shell string", "scripts/a.mjs", `const c = "sh -c 'echo $GITHUB_TOKEN'";`],
   ])("[RELEASE-010] flags %s", (_case, file, source) => {
     expect(envReadViolations(source, file)).toHaveLength(1);
   });
@@ -479,6 +490,9 @@ describe("environment reads outside tests [RELEASE-010]", () => {
     ["scripts/delta.mjs", "const token = process.env.GH_TOKEN;"],
     ["scripts/upstream.mjs", "const store = process.env.BUN_INSTALL;"],
     ["scripts/build-site.mjs", "const origin = process.env.SF2E_DATA_URL;"],
+    ["apps/web/playwright.config.ts", `const c = 'env -i SF2E_DATA_URL="$SF2E_DATA_URL" GITHUB_REPOSITORY="\${GITHUB_REPOSITORY}"';`],
+    ["apps/web/playwright.config.ts", "const c = `${ISOLATED} sh -c 'bun run preview --port ${PORT}'`;"],
+    ["scripts/a.mjs", "const anchored = /^\\$HOME$/; const s = \"$1 $@\";"],
   ])("[RELEASE-010] allows, in %s, %s", (file, source) => {
     expect(envReadViolations(source, file)).toEqual([]);
   });

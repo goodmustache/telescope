@@ -15,8 +15,10 @@ defaults:
   run:
     shell: bash
 
+# A newer pull request run cancels an older one. Each push run has a group of its own, so none is
+# cancelled or replaced while pending (REPO-001). queue is not set: Actions documents it only as a literal.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

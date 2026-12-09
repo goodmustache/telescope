@@ -145,12 +145,28 @@ describe("CI [REPO-001]", () => {
   });
 
   it("[REPO-001] cancels a superseded pull request run, never a push run", () => {
-    // Kills cancel-in-progress: true, which lets a second push to main cancel the first one's check.
+    // Kills cancel-in-progress: true, which lets a second push to main cancel the first one's check, and a
+    // queue key, which Actions documents only as a literal and rejects as max with cancel-in-progress: true.
     expect(ci.concurrency).toEqual({
-      group: "ci-${{ github.ref }}",
+      group: "ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
       "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
     });
   });
+
+  it.each([
+    ["push", "refs/heads/main", false, false],
+    ["pull_request", "refs/pull/7/merge", true, true],
+  ])(
+    "[REPO-001] two %s runs for %s share a group: %s, and cancel in progress: %s",
+    (event, ref, shared, cancel) => {
+      // Kills a group keyed on the ref alone, where the default queue (single) replaces a push's pending
+      // run when a third push arrives, so its commits go unchecked.
+      const context = (runId: string) => ({ github: { event_name: event, ref, run_id: runId } });
+      const group = (runId: string) => interpolate(ci.concurrency!.group, context(runId));
+      expect(group("1") === group("2")).toBe(shared);
+      expect(interpolate(ci.concurrency!["cancel-in-progress"], context("1"))).toBe(String(cancel));
+    },
+  );
 });
 
 describe("gitignore [REPO-001]", () => {

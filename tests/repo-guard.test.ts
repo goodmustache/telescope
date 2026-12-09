@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Tests for docs/specs/repo-hygiene.md: what `repo-guard.mjs --commits` and its arguments accept (REPO-001, REPO-003).
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { escapeForLog } from "../scripts/cli.mjs";
@@ -192,5 +192,76 @@ describe("repo-guard with no arguments, the tracked check [REPO-001] [REPO-003]"
         "",
       ].join("\n"),
     );
+  });
+});
+
+describe("repo-guard without a working guard-git/ [REPO-003]", () => {
+  /** A repository with a copy of scripts/ and the guard-git/ files named in `files` (name -> text; `null` copies the real file). */
+  function hostWithout(files: Record<string, string | null>): string {
+    const dir = tempDir("repo-guard-no-guard-git-");
+    expect(sh(dir, "git init -q").status).toBe(0);
+    cpSync(join(root, "scripts"), join(dir, "scripts"), { recursive: true });
+    for (const [name, text] of Object.entries(files)) {
+      mkdirSync(join(dir, "guard-git"), { recursive: true });
+      if (text === null) cpSync(join(root, "guard-git", name), join(dir, "guard-git", name));
+      else writeFileSync(join(dir, "guard-git", name), text);
+    }
+    return dir;
+  }
+
+  /** Runs the copy's repo-guard with `--staged` in `dir`. */
+  const guardCopy = (dir: string) =>
+    spawnSync(
+      process.execPath,
+      ["--no-env-file", join(dir, "scripts", "repo-guard.mjs"), "--staged"],
+      {
+        cwd: dir,
+        env: testEnv(),
+        encoding: "utf8",
+        timeout: 20000,
+      },
+    );
+
+  it("[REPO-003] prints one line and fails when guard-git/ is missing", () => {
+    const r = guardCopy(hostWithout({}));
+    expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toMatch(/^repo-guard: guard-git\/ is missing or incomplete: [ -~]+\n$/);
+  });
+
+  it("[REPO-003] prints one line and fails when guard-git/forbidden.mjs throws", () => {
+    const dir = hostWithout({
+      "forbidden.mjs": 'throw new Error("boom\\nsecond\\u00e9 ##[warning]x");\n',
+    });
+    const r = guardCopy(dir);
+    expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toBe(
+      "repo-guard: guard-git/ is missing or incomplete: boom?second?? ??[warning]x\n",
+    );
+  });
+
+  it("[REPO-003] prints one line and fails when guard-git/forbidden.mjs has no forbidden export", () => {
+    const r = guardCopy(
+      hostWithout({ "forbidden.mjs": "export const other = 1;\n", "log.mjs": null }),
+    );
+    expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toBe(
+      "repo-guard: guard-git/ is missing or incomplete: guard-git/forbidden.mjs has no forbidden export\n",
+    );
+  });
+
+  it("[REPO-003] prints one line and fails when guard-git/log.mjs is missing", () => {
+    const r = guardCopy(hostWithout({ "forbidden.mjs": null }));
+    expect(r.status).toBe(1);
+    expect(r.stdout).toBe("");
+    expect(r.stderr).toMatch(/^repo-guard: guard-git\/ is missing or incomplete: [ -~]+\n$/);
+  });
+
+  it("[REPO-003] runs as before when guard-git/ is complete", () => {
+    const dir = hostWithout({ "forbidden.mjs": null, "log.mjs": null });
+    const r = guardCopy(dir);
+    expect(r).toMatchObject({ status: 0, stdout: "repo-guard: ok\n", stderr: "" });
   });
 });

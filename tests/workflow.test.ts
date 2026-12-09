@@ -749,7 +749,7 @@ describe.each(shells)("CI checks every commit the event brings [REPO-001] under 
   const OLD = 'console.log("repo-guard: ok");\n';
   const REFUSES = 'console.error("repo-guard: unknown argument --commits");\nprocess.exit(1);\n';
   const FALLBACK =
-    "::notice::the base commit's repo-guard has no --commits, so this commit's runs\n";
+    "::notice::the base commit has no guard-git/forbidden.mjs, guard-git/log.mjs or scripts/cli.mjs, or its repo-guard has no --commits, so this commit's own repo-guard checks each commit\n";
 
   it("is unconditional and takes the event's commits only through env", () => {
     expect(step.if).toBeUndefined();

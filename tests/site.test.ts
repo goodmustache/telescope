@@ -496,6 +496,54 @@ describe("buildSite [RELEASE-008]", () => {
     expect(bunCalls(bin)).toEqual([]);
   });
 
+  it("[RELEASE-008] refuses an out inside apps/web/build whose name starts with ..", () => {
+    const bin = stub();
+    const o = options(bin);
+    const out = join(o.root as string, "apps", "web", "build", "..x");
+    expect(() => buildSite({ ...o, out })).toThrow(new Error(inBuild(out)));
+    expect(bunCalls(bin)).toEqual([]);
+  });
+
+  it.each([
+    ["a link to apps/web/build", "build", ["x"]],
+    ["a link to apps/web/build, deeper", "build", ["x", "y"]],
+    ["a link to apps/web, reaching inside build", "web", ["build", "x"]],
+    ["a link to apps, containing build", "apps", []],
+  ])("[RELEASE-008] refuses an out through %s", (_name, target, rest) => {
+    const bin = stub();
+    const o = options(bin);
+    const root = o.root as string;
+    const real = join(root, "apps", "web", "build");
+    mkdirSync(real, { recursive: true });
+    writeFileSync(join(real, "index.html"), "x");
+    const dest =
+      target === "build" ? real : target === "web" ? join(root, "apps", "web") : join(root, "apps");
+    const link = join(tempDir("site-link-"), "link");
+    symlinkSync(dest, link);
+    const out = join(link, ...rest);
+    expect(() => buildSite({ ...o, out })).toThrow(
+      new Error(rest.length === 0 ? isLink(out) : inBuild(out)),
+    );
+    expect(bunCalls(bin)).toEqual([]);
+  });
+
+  it("[RELEASE-008] refuses an out under a linked root that holds apps/web/build", () => {
+    const bin = stub();
+    const o = options(bin);
+    const alias = join(tempDir("site-alias-"), "alias");
+    symlinkSync(o.root as string, alias);
+    const out = join(alias, "apps", "web", "build", "x");
+    expect(() => buildSite({ ...o, out })).toThrow(new Error(inBuild(out)));
+    expect(bunCalls(bin)).toEqual([]);
+  });
+
+  it("[RELEASE-008] allows an out beside apps/web/build whose name shares its prefix", () => {
+    const o = options(stub());
+    const out = join(o.root as string, "apps", "web", "buildx");
+    buildSite({ ...o, out });
+    expect(existsSync(join(out, "version.json"))).toBe(true);
+  });
+
   it("[RELEASE-008] allows an out beside apps/web/build", () => {
     const o = options(stub());
     const out = join(o.root as string, "apps", "web", "build-site");

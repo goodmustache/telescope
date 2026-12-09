@@ -875,6 +875,23 @@ describe("pinned actions and replaced workflows", () => {
     expect(grants(parse(text))).not.toEqual([]);
   });
 
+  // These pin the harness, not a requirement.
+  it.each([
+    ["secrets.TOKEN", {}, 'the harness has no "secrets" context'],
+    ["env.X", { github: {} }, 'the harness has no "env" context'],
+    ["github.run_id", { github: { sha: "s" } }, '"github.run_id" isn\'t set in the harness'],
+    ["runner.arch", { runner: { os: "Linux" } }, '"runner.arch" isn\'t set in the harness'],
+  ])("the harness rejects %s, which it doesn't model", (expr, context, message) => {
+    // Kills evaluating an unknown context or property to "", which hides a typo or a value the job needs.
+    expect(() => evaluate(expr, context)).toThrow(new Error(message));
+  });
+
+  it("the harness reads an unset variable, input or event field as empty, as Actions does", () => {
+    expect(evaluate("vars.SF2E_DATA_URL", { vars: {} })).toBe("");
+    expect(evaluate("github.event.pull_request.base.sha", { github: { event: { before: "b" } } })).toBe("");
+    expect(evaluate("inputs.channel != 'semver'", { inputs: {} })).toBe(true);
+  });
+
   it("[RELEASE-007] publish.yml is the only publishing workflow", () => {
     const dir = join(root, ".github/workflows");
     const others = readdirSync(dir).filter((f) => f !== "publish.yml");

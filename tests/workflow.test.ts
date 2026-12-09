@@ -719,7 +719,7 @@ describe.each(shells)("CI checks every commit the event brings [REPO-001] under 
     const context = {
       github: {
         event_name: e.event_name,
-        sha: e.sha,
+        sha: e.sha ?? "",
         event: { before: e.before, pull_request: { base: { sha: e.base }, head: { sha: e.head } } },
       },
     };

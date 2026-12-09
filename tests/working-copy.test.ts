@@ -98,6 +98,70 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
       "a parameter that a constant elsewhere shares its name with",
       'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nconst read = (dir: string) => readFileSync(join(root, dir, "package.json"));\nread(".");',
     ],
+    [
+      "a callback parameter that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nworkspaceDirs().forEach((dir) => readFileSync(join(root, dir, "package.json")));',
+    ],
+    [
+      "an unparenthesized arrow parameter that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nworkspaceDirs().map(dir => readFileSync(join(root, dir, "bun.lock")));',
+    ],
+    [
+      "a method parameter that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nclass A {\n  read(dir) {\n    return readFileSync(join(root, dir, "package.json"));\n  }\n}',
+    ],
+    [
+      "a destructured parameter that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nentries.forEach(({ name: dir }) => readFileSync(join(root, dir, "package.json")));',
+    ],
+    [
+      "a later declarator of a declaration list that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nfunction f(x) {\n  const a = 1, dir = x;\n  return readFileSync(join(root, dir, "package.json"));\n}',
+    ],
+    [
+      "a var in a nested block that shadows a constant in its function",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nfunction f(x) {\n  if (x) {\n    var dir = x;\n  }\n  return readFileSync(join(root, dir, "package.json"));\n}',
+    ],
+    [
+      "a catch binding that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\ntry {} catch (dir) {\n  readFileSync(join(root, dir, "package.json"));\n}',
+    ],
+    [
+      "an imported name that a constant in another scope shares",
+      'import { root } from "./helpers/repo.ts";\nimport { dir } from "./helpers/dirs.ts";\nfunction a() {\n  const dir = "pkg";\n}\nreadFileSync(join(root, dir, "package.json"));',
+    ],
+    [
+      "a pin-reading script bound in scope of the call, whose name another scope binds to another script",
+      'function a() {\n  const script = "other.mjs";\n}\nconst script = join(root, "scripts", "delta.mjs");\nspawnSync(process.execPath, ["--no-env-file", script], { env: testEnv() });',
+    ],
+    [
+      "a name that only a constant in a closed block binds",
+      'import { root } from "./helpers/repo.ts";\n{\n  const dir = "pkg";\n}\nreadFileSync(join(root, dir, "package.json"));',
+    ],
+    [
+      "an object-destructured constant that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nfunction f(o) {\n  const { dir } = o;\n  return readFileSync(join(root, dir, "package.json"));\n}',
+    ],
+    [
+      "an array-destructured constant that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nfunction f(o) {\n  const [dir] = o;\n  return readFileSync(join(root, dir, "package.json"));\n}',
+    ],
+    [
+      "a nested destructured constant that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nfunction f(o) {\n  const { a: [, { dir }] } = o;\n  return readFileSync(join(root, dir, "package.json"));\n}',
+    ],
+    [
+      "a destructured loop variable that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nfor (const [k, dir] of Object.entries(m)) readFileSync(join(root, dir, "package.json"));',
+    ],
+    [
+      "an arrow parameter with an object-literal return type that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nconst f = (dir: string): { a: 1 } => readFileSync(join(root, dir, "package.json"));',
+    ],
+    [
+      "a function parameter with an object-literal return type that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nfunction f(dir: string): { a: 1 } {\n  return readFileSync(join(root, dir, "package.json"));\n}',
+    ],
   ])("[RELEASE-006] flags %s", (_name, source) => {
     expect(violations(source)).toHaveLength(1);
   });
@@ -149,12 +213,20 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
       'import { root } from "./helpers/repo.ts";\nconst RULESET = join("packages", "ruleset");\nreadFileSync(join(root, RULESET, "package.json"));',
     ],
     [
+      "a directory bound to literal segments in the use's scope, whose name another scope also binds",
+      'import { root } from "./helpers/repo.ts";\nconst DIR = join("packages", "ruleset");\nconst f = (DIR: string) => DIR;\nfor (const dir of dirs) {\n  const DIR = "packages";\n  readFileSync(join(root, DIR, "package.json"));\n}\nreadFileSync(join(root, DIR, "bun.lock"));',
+    ],
+    [
       "a reader helper given a workspace's path",
       'import { root } from "./helpers/repo.ts";\nconst read = (p: string) => readFileSync(join(root, p), "utf8");\nread("packages/ruleset/package.json");',
     ],
     [
       "names inside strings",
       'const stub = `fs.readFileSync(path.join(process.cwd(), "package.json"))`;\nconst s = "readPin()";',
+    ],
+    [
+      "a directory bound to literal segments, whose name a destructuring in a closed function binds",
+      'import { root } from "./helpers/repo.ts";\nconst dir = join("packages", "ruleset");\nfunction f(o) {\n  const { dir } = o;\n  for (const [k, dir] of o) k;\n}\nreadFileSync(join(root, dir, "package.json"));',
     ],
   ])("[RELEASE-006] accepts %s", (_name, source) => {
     expect(violations(source)).toEqual([]);

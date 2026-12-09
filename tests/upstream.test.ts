@@ -217,6 +217,7 @@ const [repo, tag] = JSON.parse(process.argv[1]);
 try { process.stdout.write(String(tagCommit(repo, tag, process.env))); }
 catch (e) { process.stderr.write(e.message); process.exit(1); }`;
     const r = spawnSync(process.execPath, ["--no-env-file", "-e", code, JSON.stringify([repo, tag])], {
+      cwd: tempDir("cwd-"),
       encoding: "utf8",
       env: testEnv({ PATH: `${stub}${delimiter}${process.env["PATH"]}`, GH_TOKEN: "t" }),
     });

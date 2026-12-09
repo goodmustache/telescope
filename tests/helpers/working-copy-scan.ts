@@ -7,6 +7,7 @@ import { escapeRegExp } from "../../scripts/cli.mjs";
 import { code, sourceFiles } from "./regexp-scan.ts";
 import { callArgs, splitTop, type Arg, type Lexed } from "./source.ts";
 import { root } from "./repo.ts";
+import { closing, expressionEnd, resolve } from "./scope.ts";
 
 const TARGET = /^(?:\.\/)?(?:package\.json|bun\.lock)$/;
 const ANY_CALL = /(?<![\w$])([A-Za-z_$][\w$]*)\s*\(/g;
@@ -64,20 +65,6 @@ function isRoot(text: string, roots: Set<string>, depth: number, cwdIsRoot = tru
   const t = text.trim();
   if (roots.has(t) || (cwdIsRoot && isCwd(t))) return true;
   return /\bimport\s*\.\s*meta\s*\.\s*(?:dirname|url)\b/.test(t) && dots(t) === depth;
-}
-
-/** The end of the expression starting at `start`: the first `;`, `,` or line break outside brackets. */
-function expressionEnd(masked: string, start: number): number {
-  let depth = 0;
-  for (let i = start; i < masked.length; i++) {
-    const c = masked[i]!;
-    if ("([{".includes(c)) depth++;
-    else if (")]}".includes(c)) {
-      if (depth === 0) return i;
-      depth--;
-    } else if (depth === 0 && (c === ";" || c === "," || c === "\n")) return i;
-  }
-  return masked.length;
 }
 
 /** Each `const`/`let`/`var` binding of a plain name, with its initializer. */
@@ -156,7 +143,7 @@ function rootedTarget(
   roots: Set<string>,
   depth: number,
   cwdIsRoot: boolean,
-  fixed: (text: string) => boolean,
+  fixed: (arg: Arg) => boolean,
 ): boolean {
   const at = args.findIndex((a) => TARGET.test(literal(a.text)?.split("/").at(-1) ?? ""));
   if (at === -1) return false;
@@ -168,7 +155,7 @@ function rootedTarget(
   const base = args.filter((_a, i) => i !== at);
   const literals = base.filter((a) => literal(a.text) !== undefined);
   // A segment bound to literal directory names leads below the root, as a literal one does.
-  if (base.some((a, i) => i > 0 && fixed(a.text))) return false;
+  if (base.some((a, i) => i > 0 && fixed(a))) return false;
   const others = base.filter((a) => literal(a.text) === undefined);
   const climbed = literals.reduce((n, a) => n + (dots(a.text) ?? Number.NaN), climbs.length);
   if (others.length > 1) {
@@ -253,29 +240,6 @@ function endsInTarget(text: string): boolean {
   return /["'`/](?:\.\/)?(?:package\.json|bun\.lock)["'`]\s*\)?\s*$/.test(text.trim());
 }
 
-/** How many times `name` is declared in `lexed`: as a `const`, `let` or `var` (a loop variable or a destructured name too), a function parameter or a `catch` binding. */
-function declarations(lexed: Lexed, name: string): number {
-  const declared = lexed.masked.match(
-    new RegExp(
-      `\\b(?:const|let|var)\\s+(?:${escapeRegExp(name)}\\b|[{\\[][^=;]*?\\b${escapeRegExp(name)}\\b)`,
-      "g",
-    ),
-  );
-  const parameters = functions(lexed).filter((f) => f.params.includes(name));
-  const caught = lexed.masked.match(new RegExp(`\\bcatch\\s*\\(\\s*${escapeRegExp(name)}\\b`, "g"));
-  return (declared?.length ?? 0) + parameters.length + (caught?.length ?? 0);
-}
-
-/** The index of the bracket closing the one at `open`. */
-function closing(masked: string, open: number): number {
-  let depth = 0;
-  for (let i = open; i < masked.length; i++) {
-    if ("([{".includes(masked[i]!)) depth++;
-    else if (")]}".includes(masked[i]!) && --depth === 0) return i + 1;
-  }
-  return masked.length;
-}
-
 /** Every read of the working-tree package.json or bun.lock in `source`; `file` (relative, `/`-separated) sets how far up the root is. */
 export function violations(source: string, file?: string): string[] {
   const lexed = code(source);
@@ -284,20 +248,20 @@ export function violations(source: string, file?: string): string[] {
   const roots = rootNames(lexed, depth, cwdIsRoot);
   const sanctioned =
     file === SANCTIONED.file ? functions(lexed).filter((f) => f.name === SANCTIONED.name) : [];
-  // A segment bound to literal path segments, none of them "." or "": `const RULESET = join("packages", "ruleset")`.
-  // A name bound anywhere else in the file too (another scope, a loop variable, a parameter) is not known to be fixed.
-  const fixed = (text: string): boolean => {
-    const name = text.trim();
-    if (declarations(lexed, name) !== 1) return false;
-    const init = initializer(name);
-    if (init === undefined) return false;
+  // A segment whose declaration in scope of the use binds it to literal path segments, none of them "." or "":
+  // `const RULESET = join("packages", "ruleset")`.
+  const fixed = (arg: Arg): boolean => {
+    const binding = resolve(lexed, arg.text.trim(), arg.start);
+    if (binding?.kind !== "const" || binding.init === undefined) return false;
+    const init = binding.init;
     const parts = /^(?:path\s*\.\s*)?join\s*\(([\s\S]*)\)$/.exec(init)?.[1]?.split(",") ?? [init];
     return parts.every((p) => /^[\w@-][\w@.-]*$/.test(literal(p) ?? ""));
   };
   const allowed = (index: number): boolean =>
     sanctioned.some((f) => index >= f.start && index < f.end);
-  const all = bindings(lexed);
-  const initializer = (name: string): string | undefined => all.find(([n]) => n === name)?.[1];
+  // What the declaration of `name` in scope at `at` binds it to.
+  const initializer = (name: string, at: number): string | undefined =>
+    resolve(lexed, name, at)?.init;
   const show = (index: number, args: Arg[]): string =>
     `${lexed.stripped.slice(index, lexed.stripped.indexOf("(", index))}(${args.map((a) => a.text.trim()).join(", ")})`.replace(
       /\s+/g,
@@ -342,7 +306,9 @@ export function violations(source: string, file?: string): string[] {
       continue;
     const texts = args.flatMap((a) => [
       a.text,
-      ...[...a.masked.matchAll(/[A-Za-z_$][\w$]*/g)].map((n) => initializer(n[0]) ?? ""),
+      ...[...a.masked.matchAll(/[A-Za-z_$][\w$]*/g)].map(
+        (n) => initializer(n[0], a.start + n.index) ?? "",
+      ),
     ]);
     const script = scripts.find((s) =>
       texts.some((t) => new RegExp(`["'\`/]${escapeRegExp(s)}["'\`]`).test(t)),
@@ -356,7 +322,7 @@ export function violations(source: string, file?: string): string[] {
       );
     else if (
       isRoot(cwd, roots, depth, cwdIsRoot) ||
-      isRoot(initializer(cwd) ?? "", roots, depth, cwdIsRoot)
+      isRoot(initializer(cwd, options!.start) ?? "", roots, depth, cwdIsRoot)
     )
       out.push(
         `${name}(…) runs scripts/${script}, which reads package.json, in the repository root`,

@@ -513,9 +513,9 @@ describe("builds", () => {
         expect(c.configSize).toBe(0);
       }
       expect(r.bun.every((c) => !c.ghToken)).toBe(true);
-      // The installed schema's version reaches the checks through GITHUB_ENV.
+      // The installed schema's version is checked by install, not passed to the checks.
       const test = r.bun.filter((c) => c.argv.join(" ") === "run test");
-      expect(test.map((c) => c.expected)).toEqual([INSTALLED]);
+      expect(test.map((c) => c.expected)).toEqual([null]);
 
       const uploaded = uses(jobs[`build-${channel}`]!, "actions/upload-artifact")[0]!.with!;
       expect(uploaded).toMatchObject({ name: channel, path: "_out", "if-no-files-found": "error" });
@@ -1136,8 +1136,8 @@ describe("fork independence [RELEASE-006]", () => {
     } else expect(all).toEqual([]);
   });
 
-  it.each(scripts)("[RELEASE-006] scripts/%s reads GITHUB_ACTIONS and GITHUB_ENV only if it installs the schema", (file) => {
-    expect(/GITHUB_ACTIONS|GITHUB_ENV/.test(code(file))).toBe(file === "upstream.mjs");
+  it.each(scripts)("[RELEASE-006] scripts/%s reads GITHUB_ACTIONS only if it installs the schema", (file) => {
+    expect(/GITHUB_ACTIONS/.test(code(file))).toBe(file === "upstream.mjs");
   });
 
   it.each(WORKFLOWS)("[RELEASE-006] %s takes its repository from the running repository", (file) => {

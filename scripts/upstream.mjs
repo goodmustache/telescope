@@ -9,9 +9,9 @@
 // current directory with an empty external config and only PATH, HOME, BUN_INSTALL and DO_NOT_TRACK, and checks bun.lock
 // and the version installed under packages/ruleset. Prints
 // `sf2e-schema: <repo>@<ref> (<commit>)` on stdout, writes `{ "sf2e-schema": <upstream> }` to
-// --out and appends `EXPECTED_SCHEMA_VERSION=X.Y.Z` to GITHUB_ENV when it is set.
+// --out.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // cli.mjs's helpers and the sibling scripts, loaded in the try at the end; until then, errors are quoted by a copy of its escapeForLog.
@@ -179,7 +179,7 @@ function bun(args, env, cwd) {
  * and refuses one that patches the schema, before any `gh` call or Bun run. A semver request equal to the pin installs the frozen
  * lockfile; any other request is an override in the root `package.json`, refused outside GitHub Actions or
  * when `package.json` already has `overrides` or the root has a `.npmrc`. Then checks bun.lock and the installed version, writes the
- * upstream to `out` and the expected version to GITHUB_ENV. `gh` runs with only PATH, HOME and GH_TOKEN from `env`.
+ * upstream to `out`. `gh` runs with only PATH, HOME and GH_TOKEN from `env`.
  */
 export function install({ channel, env, root, out }) {
   if (channel !== "delta" && channel !== "semver") throw new Error(`--channel must be delta or semver, got ${escapeForLog(String(channel))}`);
@@ -204,7 +204,6 @@ export function install({ channel, env, root, out }) {
   if (typeof installed !== "string") throw new Error(`installed ${SCHEMA} package.json has no version string`);
   if (installed !== version) throw new Error(`installed ${SCHEMA} is ${escapeForLog(installed)}, expected ${version}`);
   writeFileSync(out, `${JSON.stringify({ "sf2e-schema": upstream }, null, 2)}\n`);
-  if (env.GITHUB_ENV) appendFileSync(env.GITHUB_ENV, `EXPECTED_SCHEMA_VERSION=${version}\n`);
   return { upstream, version };
 }
 
@@ -223,7 +222,6 @@ function main(args) {
       SF2E_SCHEMA_REPO: process.env.SF2E_SCHEMA_REPO,
       SF2E_SCHEMA_VERSION: process.env.SF2E_SCHEMA_VERSION,
       GITHUB_ACTIONS: process.env.GITHUB_ACTIONS === "true" ? "true" : undefined,
-      GITHUB_ENV: process.env.GITHUB_ENV,
     },
     root: ".",
     out: opts["--out"],

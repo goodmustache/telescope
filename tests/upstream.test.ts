@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Tests for the schema upstream's resolution and install in docs/specs/release.md (RELEASE-006).
 import { spawnSync } from "node:child_process";
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -504,6 +504,8 @@ describe("upstream.mjs install", () => {
     /** Plant a bunfig.toml, .env and tsconfig.json at the root and in apps/web. */
     plant?: boolean;
     env?: Record<string, string>;
+    /** The `--out` path, in place of a file in the temp directory. */
+    out?: string;
     channel?: string;
     /** Where the stub bun installs the schema: under `packages/ruleset` (the default) or only at the root. */
     link?: "root";
@@ -599,7 +601,7 @@ if (state.lock !== undefined) fs.writeFileSync("bun.lock", state.lock);
     writeFileSync(empty, "");
     const githubEnv = join(temp, "env");
     writeFileSync(githubEnv, "EARLIER=1\n");
-    const out = join(temp, "upstreams.json");
+    const out = s.out ?? join(temp, "upstreams.json");
     const r = spawnSync(process.execPath, ["--no-env-file", `--config=${empty}`, `--tsconfig-override=${empty}`, script, "install", "--channel", s.channel ?? "semver", "--out", out], {
       cwd: root,
       encoding: "utf8",
@@ -675,7 +677,7 @@ if (state.lock !== undefined) fs.writeFileSync("bun.lock", state.lock);
     expect(r.stdout).toBe(`sf2e-schema: ${SCHEMA}@v0.2.0 (${P})\n`);
     expectCleanInstall(r, true);
     expect(r.out).toEqual({ "sf2e-schema": { repo: SCHEMA, ref: "v0.2.0", commit: P } });
-    expect(r.githubEnv).toBe("EARLIER=1\nEXPECTED_SCHEMA_VERSION=0.2.0\n");
+    expect(r.githubEnv).toBe("EARLIER=1\n");
     expect(r.packageJson).toBe(repoPackageJson);
   });
 
@@ -727,14 +729,14 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
   });
 
   it("[RELEASE-009] quotes a system error's message", () => {
-    const githubEnv = join(tempDir("temp-"), "no\n::error::x", "env");
+    const out = join(tempDir("temp-"), "no\n::error::x", "upstreams.json");
     let message = "";
     try {
-      appendFileSync(githubEnv, "");
+      writeFileSync(out, "");
     } catch (e) {
       message = (e as Error).message;
     }
-    const r = install({ gh: pinTag(), installed: "0.2.0", env: { GITHUB_ENV: githubEnv } });
+    const r = install({ gh: pinTag(), installed: "0.2.0", out });
     expect(r.stderr).toBe(`upstream: ${escapeForLog(message)}\n`);
     expect(r.status).toBe(1);
   });
@@ -825,7 +827,7 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
     expectCleanInstall(r, false);
     expect(r.packageJson).toBe(packageJsonWithOverride(repoPackageJson, `github:${FORK}#${Q}`));
     expect(r.out).toEqual({ "sf2e-schema": { repo: FORK, ref: "v0.1.0", commit: Q } });
-    expect(r.githubEnv).toBe("EARLIER=1\nEXPECTED_SCHEMA_VERSION=0.1.0\n");
+    expect(r.githubEnv).toBe("EARLIER=1\n");
   });
 
   it("[RELEASE-006] an override that bun doesn't lock fails", () => {
@@ -847,7 +849,7 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
     expect((JSON.parse(ok.packageJson) as { overrides: unknown }).overrides).toEqual({ "@goodmustache/sf2e-schema": `github:${SCHEMA}#${D}` });
     expect(ok.packageJson).toBe(packageJsonWithOverride(repoPackageJson, `github:${SCHEMA}#${D}`));
     expect(ok.out).toEqual({ "sf2e-schema": { repo: SCHEMA, ref: "delta", commit: D } });
-    expect(ok.githubEnv).toBe("EARLIER=1\nEXPECTED_SCHEMA_VERSION=0.3.0\n");
+    expect(ok.githubEnv).toBe("EARLIER=1\n");
 
     const wrong = install({ gh, installed: "0.2.0", lock, channel: "delta", env: ACTIONS });
     expect(wrong.status).toBe(1);
@@ -914,6 +916,32 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
     }
     const other = JSON.stringify({ ...JSON.parse(repoPackageJson), patchedDependencies: { "left-pad@1.0.0": "patches/x.patch" } });
     expect(install({ gh: pinTag(), installed: "0.2.0", packageJson: other }).status).toBe(0);
+  });
+
+  it("[RELEASE-006] the patch refusal comes before the Actions check on an override", () => {
+    const refused = "upstream: package.json patches @goodmustache/sf2e-schema, which would change the installed files\n";
+    const packageJson = JSON.stringify({ ...JSON.parse(repoPackageJson), patchedDependencies: { "@goodmustache/sf2e-schema": "patches/x.patch" } });
+    for (const s of [
+      { gh: { repos: { [SCHEMA]: deltaRepo() } }, installed: "0.3.0", channel: "delta" as const, env: {} },
+      { gh: pinTag(), installed: "0.2.0", env: { SF2E_SCHEMA_VERSION: "v0.1.0" } },
+    ]) {
+      const r = install({ ...s, packageJson });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toBe(refused);
+      expect(r.gh).toEqual([]);
+      expect(r.bun).toEqual([]);
+    }
+  });
+
+  it("[RELEASE-006] the repository the pin names is recorded as written, without case folding", () => {
+    const written = "GoodMustache/SF2E-Schema";
+    const pkg = JSON.parse(readFileSync(join(repoRoot, RULESET, "package.json"), "utf8")) as { dependencies: Record<string, string> };
+    pkg.dependencies["@goodmustache/sf2e-schema"] = `github:${written}#v0.2.0`;
+    const r = install({ gh: pinTag(), installed: "0.2.0", rulesetJson: JSON.stringify(pkg) });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe(`sf2e-schema: ${written}@v0.2.0 (${P})\n`);
+    expect(r.out).toEqual({ "sf2e-schema": { repo: written, ref: "v0.2.0", commit: P } });
   });
 
   it("[RELEASE-006] a frozen install of the pin still runs with a .npmrc", () => {

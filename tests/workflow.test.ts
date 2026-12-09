@@ -598,6 +598,38 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
     expect(preload.ran()).toEqual([realpathSync(hook)]);
   });
 
+  it("[REPO-003] stop-spec-check removes its temporary directory and reports a spawn error as one escaped line", () => {
+    // Output past spawnSync's default 1 MB buffer makes the spawn fail with ENOBUFS and no stdout or stderr.
+    const dir = tempDir("workflow-stop-err-");
+    const tmp = tempDir("workflow-stop-tmp-");
+    mkdirSync(join(dir, ".claude/hooks"), { recursive: true });
+    mkdirSync(join(dir, "scripts"));
+    copyFileSync(
+      join(root, ".claude/hooks/stop-spec-check.mjs"),
+      join(dir, ".claude/hooks/stop-spec-check.mjs"),
+    );
+    copyFileSync(join(root, "scripts/cli.mjs"), join(dir, "scripts/cli.mjs"));
+    copyGuardGit(dir);
+    writeFileSync(
+      join(dir, "scripts/spec-check.mjs"),
+      'process.stdout.write("x".repeat(3_000_000), () => process.exit(1));\n',
+    );
+    const result = spawnSync(
+      process.execPath,
+      ["--no-env-file", join(dir, ".claude/hooks/stop-spec-check.mjs")],
+      {
+        cwd: dir,
+        env: testEnv({ HOME: process.env["HOME"], CLAUDE_PROJECT_DIR: dir, TMPDIR: tmp }),
+        input: "{}",
+        encoding: "utf8",
+      },
+    );
+    expect(result.stderr).toMatch(/^stop-spec-check: "[^\n]*ENOBUFS[^\n]*"\n$/);
+    expect(result.stdout).toBe("");
+    expect(result.status).toBe(1);
+    expect(readdirSync(tmp).filter((n) => n.startsWith("stop-spec-check-"))).toEqual([]);
+  });
+
   it.each([
     ["set", "1", ["DO_NOT_TRACK", "HOME", "PATH"]],
     ["unset", undefined, ["HOME", "PATH"]],

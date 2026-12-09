@@ -73,25 +73,16 @@ const TYPE_AWARE = [
   "no-duplicate-type-constituents",
 ];
 
+/** Rules that typescript-eslint's `eslint-recommended` turns off for the TypeScript compiler but that Oxlint has no rule for, or runs elsewhere. */
+const TS_CHECKED_NOT_IN_OXLINT = ["no-dupe-args", "no-new-symbol", "no-undef"];
+
 /** The base rules typescript-eslint's `eslint-recommended` leaves to the TypeScript compiler. */
-const TS_CHECKED = [
-  "constructor-super",
-  "getter-return",
-  "no-class-assign",
-  "no-const-assign",
-  "no-dupe-class-members",
-  "no-dupe-keys",
-  "no-func-assign",
-  "no-import-assign",
-  "no-new-native-nonconstructor",
-  "no-obj-calls",
-  "no-redeclare",
-  "no-setter-return",
-  "no-this-before-super",
-  "no-unreachable",
-  "no-unsafe-negation",
-  "no-with",
-];
+const TS_CHECKED = Object.entries(
+  (tsPlugin.configs["flat/eslint-recommended"] as FlatConfig).rules ?? {},
+)
+  .filter(([, setting]) => (Array.isArray(setting) ? setting[0] : setting) === "off")
+  .map(([name]) => name)
+  .filter((name) => !TS_CHECKED_NOT_IN_OXLINT.includes(name));
 
 const PROTECTED = ["scripts/cli.mjs", "scripts/repo-guard.mjs"];
 const HARNESS = "tests/helpers/workflow.ts";

@@ -398,6 +398,30 @@ describe("builds", () => {
     expect(job.steps[site]!.env).toEqual({ BASE_PATH_INPUT: "${{ steps.pages.outputs.base_path }}", SF2E_DATA_URL: "${{ vars.SF2E_DATA_URL }}" });
   });
 
+  it.each(["delta", "semver"])("[RELEASE-007] the site build of build-%s runs under DO_NOT_TRACK from the workflow's env", (channel) => {
+    const job = jobs[`build-${channel}`]!;
+    const site = job.steps.find((s) => s.run?.includes("scripts/build-site.mjs"))!;
+    expect(workflow.env?.["DO_NOT_TRACK"]).toBe("1");
+    expect(job.env?.["DO_NOT_TRACK"]).toBeUndefined();
+    expect(site.env?.["DO_NOT_TRACK"]).toBeUndefined();
+  });
+
+  it("[RELEASE-006] the README says what the code does: the schema variables are read by the install steps and the delta plan reads only SF2E_SCHEMA_REPO", () => {
+    const readme = read("README.md");
+    expect(readme).toContain("Only the schema install steps and the delta plan read the schema variables (the plan reads only `SF2E_SCHEMA_REPO`), and only the publish build steps read `SF2E_DATA_URL`.");
+    const steps = [workflow, ci].flatMap((w) => Object.values(w.jobs)).flatMap((j) => j.steps);
+    const reading = (name: string) => {
+      const found = steps.filter((s) => JSON.stringify(s.env ?? {}).includes(`vars.${name}`));
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    };
+    expect(reading("SF2E_SCHEMA_VERSION").every((s) => s.run?.includes("scripts/upstream.mjs install"))).toBe(true);
+    const plans = reading("SF2E_SCHEMA_REPO").filter((s) => s.run?.includes("scripts/delta.mjs plan"));
+    expect(plans).toHaveLength(1);
+    expect(Object.keys(plans[0]!.env!).filter((n) => n.startsWith("SF2E_"))).toEqual(["SF2E_SCHEMA_REPO"]);
+    expect(reading("SF2E_DATA_URL").every((s) => s.run?.includes("scripts/build-site.mjs"))).toBe(true);
+  });
+
   /**
    * A repository with the real scripts, the web app's build-setting modules, the schema pin and the root package.json at
    * version 1.2.3, whose HEAD isn't the run's commit. Its lockfile and root package.json are `source`'s at HEAD, because an

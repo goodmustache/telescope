@@ -173,7 +173,7 @@ describe("parseJson [RELEASE-009]", () => {
       message = (e as Error).message;
     }
     expect(message).not.toBe("");
-    expect(() => parseJson(text, "t")).toThrow(`t is not valid JSON: ${escapeForLog(message)}`);
+    expect(() => parseJson(text, "t")).toThrow(new Error(`t is not valid JSON: ${escapeForLog(message)}`));
     try {
       parseJson(text, "t");
     } catch (e) {
@@ -191,6 +191,6 @@ describe("checkRepository [RELEASE-009]", () => {
   });
 
   it.each(["../..", "./x", "x/..", "./.", "../x", "x/."])("[RELEASE-009] rejects %s, quoted", (repo) => {
-    expect(() => checkRepository(repo)).toThrow(`repository must be owner/name, got ${escapeForLog(repo)}`);
+    expect(() => checkRepository(repo)).toThrow(new Error(`repository must be owner/name, got ${escapeForLog(repo)}`));
   });
 });

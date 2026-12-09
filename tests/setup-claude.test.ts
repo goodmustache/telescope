@@ -290,8 +290,9 @@ describe("setup-claude.sh", () => {
     const globalBin = tempDir("setup-claude-globalbin-");
     const { res } = setup([], 0, 0, false, globalBin);
     expect(res.status, res.stderr).toBe(0);
-    expect(res.stderr).toContain(`Warning: ${globalBin} is not on your PATH`);
-    expect(res.stderr).toContain("Add it to PATH");
+    expect(res.stderr).toBe(
+      `Warning: ${globalBin} is not on your PATH, so Claude Code can't find typescript-language-server there. Add it to PATH (for example in your shell profile) and restart Claude Code.\n`,
+    );
   });
 
   it("[REPO-003] does not warn when Bun's global bin is on PATH", () => {

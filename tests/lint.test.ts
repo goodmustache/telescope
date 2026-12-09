@@ -189,7 +189,7 @@ describe("Oxlint", () => {
     }
   });
 
-  it("[REPO-005] a rule is turned off only for a file that can't be edited or the workflow harness's evaluator, with a reason", () => {
+  it("[REPO-005] a rule is turned off only for a guarded file, whose edits need maintainer approval, or the workflow harness's evaluator, with a reason", () => {
     const generated = tsOverride(config);
     expect(generated).toBeDefined();
     expect(offRules(generated!.rules ?? {}).sort()).toEqual([...TS_CHECKED].sort());
@@ -272,17 +272,17 @@ describe("Oxlint", () => {
     expect(res.stdout).toContain("'x' is declared here");
   });
 
-  it("[REPO-005] no-irregular-whitespace flags a no-break space in a template, a regex and JSX text", () => {
+  const nbsp = "\u00a0";
+  it.each([
+    ["a template", "template.ts", "export const t = \x60a" + nbsp + "b\x60;\n"],
+    ["a regex", "regex.ts", "export const r = /a" + nbsp + "b/;\n"],
+    ["JSX text", "jsx.tsx", "export const j = <p>a" + nbsp + "b</p>;\n"],
+  ])("[REPO-005] no-irregular-whitespace flags a no-break space in %s", (_where, file, source) => {
     const dir = oxlintDir();
-    const nbsp = "\u00a0";
-    writeFileSync(join(dir, "template.ts"), "export const t = \x60a" + nbsp + "b\x60;\n");
-    writeFileSync(join(dir, "regex.ts"), "export const r = /a" + nbsp + "b/;\n");
-    writeFileSync(join(dir, "jsx.tsx"), "export const j = <p>a" + nbsp + "b</p>;\n");
-    for (const file of ["template.ts", "regex.ts", "jsx.tsx"]) {
-      const res = oxlint(dir, [file]);
-      expect(res.status, file + res.stdout + res.stderr).toBe(1);
-      expect(res.stdout, file).toContain("no-irregular-whitespace");
-    }
+    writeFileSync(join(dir, file), source);
+    const res = oxlint(dir, [file]);
+    expect(res.status, res.stdout + res.stderr).toBe(1);
+    expect(res.stdout).toContain("no-irregular-whitespace");
   });
 
   it("[REPO-005] Oxlint doesn't run the TypeScript-only comment, alias and reference rules on JavaScript", () => {

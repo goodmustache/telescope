@@ -455,7 +455,7 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
       return { status: result.status, stderr: result.stderr, left: readdirSync(tmp) };
     };
     const missing = run("/usr/bin:/bin", "git commit --no-verify -m x");
-    expect(missing.stderr).toContain("bun");
+    expect(missing.stderr).toMatch(/^env: [^\n]*bun[^\n]*\n(?:env: [^\n]*\n)*$/);
     expect(missing.status).toBe(2);
     expect(missing.left).toEqual([]);
     const allowed = run(`${dirname(process.execPath)}:/usr/bin:/bin`, "echo hi");
@@ -863,7 +863,7 @@ describe.each(shells)("CI checks every commit the event brings [REPO-001] under 
     );
     const r = runStep(dir, { event_name: "push", before: ZERO, sha: c0 });
     expect(r.status).not.toBe(0);
-    expect(r.stdout + r.stderr).toContain("Module not found");
+    expect(r.stderr).toMatch(/^[^\n]*\.\/scripts\/repo-guard\.mjs[^\n]*\n$/);
     expect(r.stdout + r.stderr).not.toContain("FAKE-PASS");
   });
 

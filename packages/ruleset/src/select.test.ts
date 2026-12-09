@@ -606,14 +606,21 @@ describe("chooseReleases", () => {
     expect(
       problems(() => chooseReleases(catalog, { sourceIds: ["y", "core", "Z"], asOf: "2031" })),
     ).toEqual([
-      expect.stringContaining("2031"),
-      expect.stringContaining("`Z`"),
-      expect.stringContaining("`y`"),
+      "asOf `2031` is not YYYY-MM-DD",
+      "source `Z` is not in the catalog",
+      "source `y` is not in the catalog",
     ]);
-    for (const asOf of ["", "2031-1-1", "2031-01-01T00:00", " 2031-01-01"]) {
-      expect(problems(() => chooseReleases(catalog, { sourceIds: [], asOf }))).toHaveLength(1);
-    }
   });
+
+  it.each(["", "2031-1-1", "2031-01-01T00:00", " 2031-01-01"])(
+    "[RULESET-006] rejects the malformed asOf %j",
+    (asOf) => {
+      const catalog = createCatalog(core);
+      expect(problems(() => chooseReleases(catalog, { sourceIds: [], asOf }))).toEqual([
+        `asOf \`${asOf}\` is not YYYY-MM-DD`,
+      ]);
+    },
+  );
 
   it("[RULESET-003] adds an added source's other releases up to asOf", () => {
     const bundles = [

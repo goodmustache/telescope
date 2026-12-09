@@ -191,7 +191,9 @@ describe("resolveUpstream, semver", () => {
     const state = { repos: { [SCHEMA]: {} }, fail: [{ match: "git/ref", status: 500, message: "Server Error" }] };
     const r = resolve(state, { channel: "semver", repo: SCHEMA, tag: "v0.2.0" });
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("Server Error (HTTP 500)");
+    expect(r.stderr).toBe(
+      'gh api "repos/goodmustache/sf2e-schema/git/ref/tags/v0.2.0" failed (exit 1): "gh: Server Error (HTTP 500)"',
+    );
   });
 
   it.each([
@@ -336,13 +338,17 @@ describe("packageJsonWithOverride", () => {
   const OVERRIDE = { "@goodmustache/sf2e-schema": SPEC };
   const REFUSED = "package.json already has overrides, so the schema override can't be added";
 
-  it("[RELEASE-006] packageJsonWithOverride adds the override and refuses an existing one", () => {
+  it("[RELEASE-006] packageJsonWithOverride adds the override", () => {
     const text = packageJsonWithOverride('{"name":"x"}', SPEC);
     expect(text).toBe(`${JSON.stringify({ name: "x", overrides: OVERRIDE }, null, 2)}\n`);
-    for (const existing of ['{"overrides":{"foo":"1.0.0"}}', '{"name":"x","overrides":{}}', '{"overrides":null}']) {
-      expect(() => packageJsonWithOverride(existing, SPEC)).toThrow(new Error(REFUSED));
-    }
   });
+
+  it.each(['{"overrides":{"foo":"1.0.0"}}', '{"name":"x","overrides":{}}', '{"overrides":null}'])(
+    "[RELEASE-006] packageJsonWithOverride refuses the existing %j",
+    (existing) => {
+      expect(() => packageJsonWithOverride(existing, SPEC)).toThrow(new Error(REFUSED));
+    },
+  );
 
   it("[RELEASE-006] packageJsonWithOverride keeps the other keys", () => {
     const pkg = { name: "x", workspaces: ["apps/*", "packages/*"], scripts: { a: "b" }, devDependencies: { y: "1" }, trustedDependencies: ["z"] };
@@ -491,6 +497,8 @@ describe("assertLocked", () => {
 });
 
 describe("upstream.mjs install", () => {
+  const NPMRC_REFUSED =
+    'upstream: the tree has a ".npmrc", which an unfrozen install would read, so the schema override is refused\n';
   interface Setup {
     gh: GhState;
     /** What the stub bun installs, and the lockfile it leaves (the committed one when absent). */
@@ -877,31 +885,34 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
     expect(r.bun).toEqual([]);
   });
 
-  it("[RELEASE-006] an override install refuses a tree with a .npmrc, before any gh call, rewrite or bun run", () => {
-    const refused = 'upstream: the tree has a ".npmrc", which an unfrozen install would read, so the schema override is refused\n';
-    for (const [channel, env] of [["delta", ACTIONS], ["semver", { ...ACTIONS, SF2E_SCHEMA_VERSION: "v0.1.0" }]] as const) {
+  it.each([
+    ["delta", "delta", ACTIONS],
+    ["semver", "semver", { ...ACTIONS, SF2E_SCHEMA_VERSION: "v0.1.0" }],
+  ] as const)(
+    "[RELEASE-006] an override install on the %s channel refuses a tree with a .npmrc, before any gh call, rewrite or bun run",
+    (_name, channel, env) => {
       const r = install({ gh: { repos: { [SCHEMA]: deltaRepo() } }, installed: "0.3.0", channel, env, npmrc: "registry=http://127.0.0.1:1/\n" });
       expect(r.status).toBe(1);
-      expect(r.stderr).toBe(refused);
+      expect(r.stderr).toBe(NPMRC_REFUSED);
       expect(r.gh).toEqual([]);
       expect(r.bun).toEqual([]);
       expect(r.packageJson).toBe(repoPackageJson);
       expect(r.out).toBeUndefined();
       expect(r.githubEnv).toBe("EARLIER=1\n");
-    }
-  });
+    },
+  );
 
-  it("[RELEASE-006] an override install refuses a .npmrc that is a dangling symbolic link or a directory", () => {
-    const refused = 'upstream: the tree has a ".npmrc", which an unfrozen install would read, so the schema override is refused\n';
-    for (const npmrcKind of ["dangling link", "directory"] as const) {
+  it.each(["dangling link", "directory"] as const)(
+    "[RELEASE-006] an override install refuses a .npmrc that is a %s",
+    (npmrcKind) => {
       const r = install({ gh: { repos: { [SCHEMA]: deltaRepo() } }, installed: "0.3.0", channel: "delta", env: ACTIONS, npmrcKind });
-      expect(r.status, npmrcKind).toBe(1);
-      expect(r.stderr, npmrcKind).toBe(refused);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toBe(NPMRC_REFUSED);
       expect(r.gh).toEqual([]);
       expect(r.bun).toEqual([]);
       expect(r.packageJson).toBe(repoPackageJson);
-    }
-  });
+    },
+  );
 
   it("[RELEASE-006] an install refuses a root package.json that patches the schema, before any gh call or bun run", () => {
     const refused = "upstream: package.json patches @goodmustache/sf2e-schema, which would change the installed files\n";

@@ -95,7 +95,7 @@ describe("chooseSites [RELEASE-005]", () => {
     ["an array", ["v1.0.0"]],
   ])("[RELEASE-009] throws on a published release whose tag_name is %s, as the workflow's jq does", (_n, tag) => {
     const bad = { ...semver("1.0.0"), tag_name: tag as unknown as string };
-    expect(() => chooseSites({ releases: [bad, delta(A)], deltaCommit: A })).toThrow(`a release's tag_name must be a string, got ${escapeForLog(String(tag))}`);
+    expect(() => chooseSites({ releases: [bad, delta(A)], deltaCommit: A })).toThrow(new Error(`a release's tag_name must be a string, got ${escapeForLog(String(tag))}`));
   });
 
   it("[RELEASE-009] skips the tag_name of a draft or prerelease", () => {
@@ -109,12 +109,12 @@ describe("chooseSites [RELEASE-005]", () => {
     ["null", null],
   ])("[RELEASE-009] throws on an uploaded asset whose name is %s, as the workflow's jq does", (_n, name) => {
     const bad = { ...semver("1.0.0"), assets: [{ name: name as unknown as string, state: "uploaded" }] };
-    expect(() => chooseSites({ releases: [bad], deltaCommit: undefined })).toThrow(`an asset name must be a string, got ${escapeForLog(String(name))}`);
+    expect(() => chooseSites({ releases: [bad], deltaCommit: undefined })).toThrow(new Error(`an asset name must be a string, got ${escapeForLog(String(name))}`));
   });
 
   it("[RELEASE-009] throws on an asset that is not an object", () => {
     const bad = { ...semver("1.0.0"), assets: [null as unknown as { name: string; state: string }] };
-    expect(() => chooseSites({ releases: [bad], deltaCommit: undefined })).toThrow('an asset must be an object, got "null"');
+    expect(() => chooseSites({ releases: [bad], deltaCommit: undefined })).toThrow(new Error('an asset must be an object, got "null"'));
   });
 
   it.each(["v1.0.0\n::error::x", "x\nv1.0.0", "vnext", "v1.0"])("ignores a release tagged %j", (tag) => {
@@ -181,13 +181,18 @@ describe("chooseSites [RELEASE-005]", () => {
     expect(chooseSites({ releases: [d], deltaCommit: A }).delta?.asset).toBe(`site-${A}-9-1.tar.gz`);
   });
 
-  it("a delta build whose site is missing or whose version is missing has no delta site", () => {
+  it.each([
+    ["site", 1],
+    ["version", 0],
+  ] as const)("a delta build whose %s is missing has no delta site", (_what, keep) => {
+    const names = [buildNames(A)[keep] as string];
+    const d = rel("delta", names, { prerelease: true });
+    expect(chooseSites({ releases: [d, semver("1.0.0")], deltaCommit: A }).delta).toBeUndefined();
+    expect(() => chooseSites({ releases: [d], deltaCommit: A })).toThrow(new Error(NO_SITE));
+  });
+
+  it("a complete delta build has a delta site", () => {
     const [site, version] = buildNames(A) as [string, string];
-    for (const names of [[version], [site]]) {
-      const d = rel("delta", names, { prerelease: true });
-      expect(chooseSites({ releases: [d, semver("1.0.0")], deltaCommit: A }).delta).toBeUndefined();
-      expect(() => chooseSites({ releases: [d], deltaCommit: A })).toThrow(new Error(NO_SITE));
-    }
     const complete = rel("delta", [site, version], { prerelease: true });
     expect(chooseSites({ releases: [complete, semver("1.0.0")], deltaCommit: A }).delta).toEqual({ tag: "delta", asset: DSITE });
   });
@@ -225,11 +230,16 @@ describe("chooseSites [RELEASE-005]", () => {
     expect(chooseSites({ releases: [semver("2.0.0", { draft: notTrue }), semver("1.0.0")] }).root.tag).toBe("v2.0.0");
     expect(chooseSites({ releases: [semver("2.0.0", { prerelease: notTrue }), semver("1.0.0")] }).root.tag).toBe("v2.0.0");
     expect(chooseSites({ releases: [delta(A, { draft: notTrue })], deltaCommit: A }).delta).toEqual({ tag: "delta", asset: DSITE });
-    for (const over of [{ draft: notTrue }, { prerelease: notTrue }]) {
-      const bad = { ...semver("1.0.0", over), tag_name: 7 as unknown as string };
-      expect(() => chooseSites({ releases: [bad, delta(A)], deltaCommit: A })).toThrow(new Error('a release\'s tag_name must be a string, got "7"'));
-    }
   });
+
+  it.each([["draft"], ["prerelease"]] as const)(
+    "[RELEASE-005] a %s of \"false\" is not skipped before the tag_name check",
+    (field) => {
+      const notTrue = "false" as unknown as boolean;
+      const bad = { ...semver("1.0.0", { [field]: notTrue }), tag_name: 7 as unknown as string };
+      expect(() => chooseSites({ releases: [bad, delta(A)], deltaCommit: A })).toThrow(new Error('a release\'s tag_name must be a string, got "7"'));
+    },
+  );
 
   it("finds the highest among 150 releases", () => {
     const releases = Array.from({ length: 150 }, (_, i) => semver(`0.${i}.0`)).reverse();
@@ -238,12 +248,12 @@ describe("chooseSites [RELEASE-005]", () => {
 
   it("ignores a delta release whose assets are for another commit", () => {
     expect(chooseSites({ releases: [delta(B), semver("1.0.0")], deltaCommit: A }).delta).toBeUndefined();
-    expect(() => chooseSites({ releases: [delta(B)], deltaCommit: A })).toThrow();
+    expect(() => chooseSites({ releases: [delta(B)], deltaCommit: A })).toThrow(new Error(NO_SITE));
   });
 
   it("ignores a draft delta release and a delta without a tag commit", () => {
-    expect(() => chooseSites({ releases: [delta(A, { draft: true })], deltaCommit: A })).toThrow();
-    expect(() => chooseSites({ releases: [delta(A)] })).toThrow();
+    expect(() => chooseSites({ releases: [delta(A, { draft: true })], deltaCommit: A })).toThrow(new Error(NO_SITE));
+    expect(() => chooseSites({ releases: [delta(A)] })).toThrow(new Error(NO_SITE));
   });
 
   it("throws when neither site exists", () => {
@@ -512,7 +522,7 @@ else fail("unexpected " + s);
     const out = join(tmp("out-"), "site");
     const r = run({ pages: [[]], ref: `fail("gh: Not Found (HTTP 404)");` }, ["--out", out]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/no site/);
+    expect(r.stderr).toBe(`pages: ${NO_SITE}\n`);
     expect(existsSync(out)).toBe(false);
   });
 
@@ -520,7 +530,9 @@ else fail("unexpected " + s);
     const out = join(tmp("out-"), "site");
     const r = run({ pages: [[semver("1.0.0")]], ref: `fail("gh: Server Error (HTTP 500)");` }, ["--out", out]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("HTTP 500");
+    expect(r.stderr).toBe(
+      'pages: gh api "repos/o/r/git/ref/tags/delta" failed (exit 1): "gh: Server Error (HTTP 500)"\n',
+    );
     expect(existsSync(out)).toBe(false);
   });
 
@@ -534,7 +546,9 @@ else fail("unexpected " + s);
       ["--out", out],
     );
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("no asset");
+    expect(r.stderr).toBe(
+      `pages: gh "release download" failed (exit 1): "no asset site-${A}-1-1.tar.gz"\n`,
+    );
     expect(existsSync(out)).toBe(false);
   });
 
@@ -542,14 +556,18 @@ else fail("unexpected " + s);
     const noise = "\n::error::x";
     const r = run({ pages: [[semver("1.0.0")]], noise }, ["--out", join(tmp("out-"), "site")]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain(escapeForLog(`no asset site.tar.gz${noise}`));
+    expect(r.stderr).toBe(
+      `pages: gh "release download" failed (exit 1): ${escapeForLog(`no asset site.tar.gz${noise}`)}\n`,
+    );
     for (const line of r.stderr.split("\n")) expect(line.startsWith("::"), line).toBe(false);
   });
 
   it("[RELEASE-009] prints a failed gh api call's stderr escaped", () => {
     const r = run({ pages: [[semver("1.0.0")]], ref: `fail("gh: Server Error (HTTP 500)\\n::error::x");` }, ["--out", join(tmp("out-"), "site")]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain(escapeForLog("gh: Server Error (HTTP 500)\n::error::x"));
+    expect(r.stderr).toBe(
+      `pages: gh api "repos/o/r/git/ref/tags/delta" failed (exit 1): ${escapeForLog("gh: Server Error (HTTP 500)\n::error::x")}\n`,
+    );
     for (const line of r.stderr.split("\n")) expect(line.startsWith("::"), line).toBe(false);
   });
 
@@ -559,7 +577,9 @@ else fail("unexpected " + s);
     expect(spawnSync("tar", ["-tzf", root], { encoding: "utf8", env: testEnv() }).stdout).toContain(".//delta/x.html");
     const r = run({ pages: [[semver("1.0.0"), delta(A)]], assets: { "site.tar.gz": root, [DSITE]: archive("d.tar.gz", { "index.html": "delta" }) } }, ["--out", out]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain(`${escapeForLog("site.tar.gz")} has a top-level "delta" entry`);
+    expect(r.stderr).toBe(
+      `pages: ${escapeForLog("site.tar.gz")} has a top-level "delta" entry, which would collide with the delta site\n`,
+    );
     expect(existsSync(out)).toBe(false);
   });
 
@@ -616,8 +636,9 @@ else fail("unexpected " + s);
       ["--out", out],
     );
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/delta/);
-    expect(r.stderr).toContain(escapeForLog("site.tar.gz"));
+    expect(r.stderr).toBe(
+      `pages: ${escapeForLog("site.tar.gz")} has a top-level "delta" entry, which would collide with the delta site\n`,
+    );
     expect(existsSync(out)).toBe(false);
   });
 
@@ -782,7 +803,9 @@ else { process.stderr.write("unexpected " + s + "\\n"); process.exit(1); }
     rmSync(base, { recursive: true, force: true });
     rmSync(stub, { recursive: true, force: true });
     expect(r.status, r.stderr).toBe(1);
-    expect(r.stderr).toContain("tar ");
+    expect(r.stderr).toMatch(
+      /^pages: tar "-xzf [^\n]*\/site\.tar\.gz" failed \(exit [1-9]\d*\): "[^\n]*"\n$/,
+    );
     expect(r.stderr).not.toContain("##[");
     for (const line of r.stderr.split("\n")) expect(line.startsWith("::"), line).toBe(false);
     expect(r.stderr.trimEnd().split("\n")).toHaveLength(1);

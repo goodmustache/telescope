@@ -821,6 +821,6 @@ describe("the environment of release.mjs's git [RELEASE-010]", () => {
     const wrapper = gitWrapper();
     const env = { PATH: `${wrapper.bin}${delimiter}${process.env["PATH"] ?? ""}`, HOME: madeDir("telescope-home-"), SECRET: "s" };
     expect(call(r.dir, env)).toEqual(["v0.2.0"]);
-    expect(wrapper.calls()).toEqual([{ argv: ["tag", "--list", "v*"], env: ["HOME", "PATH"] }]);
+    expect(wrapper.calls()).toEqual([{ argv: ["tag", "--list", "v*"], env: ["HOME", "PATH"], values: {} }]);
   });
 });

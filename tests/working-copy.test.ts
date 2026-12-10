@@ -222,6 +222,34 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
       "a reader function with a parenthesised return type",
       'import { root } from "./helpers/repo.ts";\nfunction read(p: string): (string | null) {\n  return readFileSync(join(root, p), "utf8");\n}\nJSON.parse(read("package.json"));',
     ],
+    [
+      "a rest parameter that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nconst f = (...dir) => readFileSync(join(root, dir, "package.json"));',
+    ],
+    [
+      "a later rest parameter of a function that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nfunction f(a, ...dir) {\n  return readFileSync(join(root, dir, "package.json"));\n}',
+    ],
+    [
+      "an object rest in a destructured parameter that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nconst f = ({ a, ...dir }) => readFileSync(join(root, dir, "package.json"));',
+    ],
+    [
+      "an object-rest constant that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nfunction f(o) {\n  const { ...dir } = o;\n  return readFileSync(join(root, dir, "package.json"));\n}',
+    ],
+    [
+      "an array-rest constant that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nfunction f(o) {\n  const [a, ...dir] = o;\n  return readFileSync(join(root, dir, "package.json"));\n}',
+    ],
+    [
+      "a name in an array rest's pattern that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nfunction f(o) {\n  const [a, ...[dir]] = o;\n  return readFileSync(join(root, dir, "package.json"));\n}',
+    ],
+    [
+      "an arrow parameter in an object literal under a class key that shadows a constant",
+      'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nconst o = { class: 1, b: { f: (dir) => readFileSync(join(root, dir, "package.json")) } };',
+    ],
   ])("[RELEASE-006] flags %s", (_name, source) => {
     expect(violations(source)).toHaveLength(1);
   });
@@ -299,6 +327,38 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
     [
       "a directory bound to literal segments, whose name a parameter's type argument shares",
       'import { root } from "./helpers/repo.ts";\nconst dir = join("packages", "ruleset");\nconst f = (m: Map<string, dir>) => readFileSync(join(root, dir, "package.json"));',
+    ],
+    [
+      "a directory bound to literal segments, spread into a call, an array and an object",
+      'import { root } from "./helpers/repo.ts";\nconst dir = join("packages", "ruleset");\nf(...dir);\nconst a = [...dir], o = { ...dir };\nreadFileSync(join(root, dir, "package.json"));',
+    ],
+    [
+      "a directory bound to literal segments, spread in an arrow function's default value and body",
+      'import { root } from "./helpers/repo.ts";\nconst dir = join("packages", "ruleset");\nconst f = (x = [...dir]) => g(...dir) ?? readFileSync(join(root, dir, "package.json"));\nconst h = () => ({ ...dir, p: readFileSync(join(root, dir, "package.json")) });',
+    ],
+    [
+      "a directory bound to literal segments, whose name a parameter in a class property's function type shares",
+      'import { root } from "./helpers/repo.ts";\nconst dir = join("packages", "ruleset");\nclass A {\n  read: (dir: string) => string = () => readFileSync(join(root, dir, "package.json"));\n}',
+    ],
+    [
+      "a directory bound to literal segments, whose name a parameter in an optional class property's function type shares",
+      'import { root } from "./helpers/repo.ts";\nconst dir = join("packages", "ruleset");\nclass A {\n  read?: (dir: string) => string = () => readFileSync(join(root, dir, "package.json"));\n}',
+    ],
+    [
+      "a directory bound to literal segments, whose name a parameter in a definite class property's function type shares",
+      'import { root } from "./helpers/repo.ts";\nconst dir = join("packages", "ruleset");\nclass A {\n  read!: (dir: string) => string = () => readFileSync(join(root, dir, "package.json"));\n}',
+    ],
+    [
+      "a directory bound to literal segments, whose name a parameter in a readonly class property's function type shares",
+      'import { root } from "./helpers/repo.ts";\nconst dir = join("packages", "ruleset");\nclass A {\n  readonly read: (dir: string) => string = () => readFileSync(join(root, dir, "package.json"));\n}',
+    ],
+    [
+      "a directory bound to literal segments, whose name a parameter in a private static class property's function type shares",
+      'import { root } from "./helpers/repo.ts";\nconst dir = join("packages", "ruleset");\nclass A extends B<{ a: 1 }> {\n  private static read: (dir: string) => string = () => readFileSync(join(root, dir, "package.json"));\n}',
+    ],
+    [
+      "a directory bound to literal segments, whose name a parameter in an interface's or a type literal's function type shares",
+      'import { root } from "./helpers/repo.ts";\nconst dir = join("packages", "ruleset");\ninterface I extends J<{ a: 1 }> {\n  read: (dir: string) => string;\n}\ntype T<U = { a: 1 }> = { read: (dir: string) => string };\nreadFileSync(join(root, dir, "package.json"));',
     ],
   ])("[RELEASE-006] accepts %s", (_name, source) => {
     expect(violations(source)).toEqual([]);

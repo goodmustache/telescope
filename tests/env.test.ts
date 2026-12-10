@@ -217,8 +217,6 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
     const files = scannedFiles();
     for (const file of [
       "scripts/cli.mjs",
-      "scripts/spec-check.mjs",
-      ".claude/hooks/stop-spec-check.mjs",
       "tests/env.test.ts",
       "tests/helpers/env-scan.ts",
       "apps/web/playwright.config.ts",
@@ -229,7 +227,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
     ]) {
       expect(files, file).toContain(file);
     }
-    for (const file of files) expect(file, file).toMatch(/^(?:scripts\/|tests\/|\.claude\/hooks\/|apps\/web\/e2e\/|apps\/web\/[^/]+\.ts$|packages\/[^/]+\/src\/.+\.test\.ts$)/);
+    for (const file of files) expect(file, file).toMatch(/^(?:scripts\/|tests\/|apps\/web\/e2e\/|apps\/web\/[^/]+\.ts$|packages\/[^/]+\/src\/.+\.test\.ts$)/);
     expect(files.filter((f) => f.startsWith("apps/web/src/"))).toEqual([]);
     expect(files.filter((f) => f.endsWith(".d.mts")), "declarations define nothing").toEqual([]);
   });
@@ -389,7 +387,6 @@ describe("environment reads outside tests [RELEASE-010]", () => {
       ["^apps\\/web\\/vite\\.config\\.ts$", ["BASE_PATH", "CI", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
       ["^apps\\/web\\/[^/]+\\.ts$", ["BASE_PATH", "CI", "HOME", "PATH"]],
       ["^apps\\/web\\/e2e\\/(privacy|legal)\\.test\\.ts$", ["GITHUB_REPOSITORY", "SF2E_DATA_URL"]],
-      ["^\\.claude\\/hooks\\/", ["CLAUDE_PROJECT_DIR", "DO_NOT_TRACK", "HOME", "PATH"]],
       ["^scripts\\/repo-guard\\.mjs$", ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "HOME", "PATH"]],
       ["^scripts\\/delta\\.mjs$", ["GH_REPO", "GH_TOKEN", "HOME", "PATH", "SF2E_SCHEMA_REPO"]],
       ["^scripts\\/upstream\\.mjs$", ["BUN_INSTALL", "DO_NOT_TRACK", "GH_TOKEN", "GITHUB_ACTIONS", "HOME", "PATH", "SF2E_SCHEMA_REPO", "SF2E_SCHEMA_VERSION"]],
@@ -469,7 +466,6 @@ describe("environment reads outside tests [RELEASE-010]", () => {
     ["apps/web/playwright.config.ts", 'const ci = process.env.CI === "true";'],
     ["apps/web/playwright.config.ts", 'const local = process.env["CI"] !== "true";'],
     ["apps/web/vite.config.ts", 'const base = process.env.BASE_PATH ?? "";'],
-    [".claude/hooks/a.mjs", "const dir = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();"],
     ["scripts/a.mjs", "const env = { PATH: process.env.PATH, HOME: process.env.HOME };"],
     ["apps/web/vite.config.ts", 'const ci = process.env.CI === "true";'],
     ["apps/web/vite.config.ts", "const origin = process.env.SF2E_DATA_URL;"],

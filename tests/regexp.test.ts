@@ -125,7 +125,7 @@ describe("regular expressions in scripts, hooks, configs and tests [RELEASE-009]
     expect(violations("new RegExp(`^${other.source}$`);")).not.toEqual([]);
   });
 
-  it.each(["scripts/cli.mjs", "scripts/spec-check.mjs", ".claude/hooks/stop-spec-check.mjs", "tests/regexp.test.ts", "apps/web/vite.config.ts", "apps/web/e2e/helpers.ts"])("[RELEASE-009] the scan reads the scripts, hooks, app configs and tests %j", (file) => {
+  it.each(["scripts/cli.mjs", "scripts/repo-guard.mjs", "tests/regexp.test.ts", "apps/web/vite.config.ts", "apps/web/e2e/helpers.ts"])("[RELEASE-009] the scan reads the scripts, hooks, app configs and tests %j", (file) => {
     expect(scannedFiles(), file).toContain(file);
   });
 

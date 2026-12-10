@@ -5,6 +5,7 @@ import { escapeForLog } from "../scripts/cli.mjs";
 import { BAD_VERSIONS } from "./helpers/workflow.ts";
 import { gitWrapper } from "./helpers/git-wrapper.ts";
 import { removeTempDirs } from "./helpers/temp.ts";
+import { wording } from "./helpers/wording.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -176,7 +177,8 @@ describe("releaseTags", () => {
   it("[RELEASE-002] throws when git fails", () => {
     const dir = tempDir("release-nogit-");
     const env = testEnv({ GIT_CEILING_DIRECTORIES: dirname(dir) });
-    expect(() => releaseTags(dir, env)).toThrow(/^git tag failed \(exit 128\): "fatal: [^\n]*"$/);
+    expect(() => releaseTags(dir, env)).toThrow(wording('git tag failed (exit 128): "', '"', { line: false }));
+    expect(() => releaseTags(dir, env)).toThrow(/: "fatal: /);
   });
 });
 
@@ -453,8 +455,7 @@ describe("plan command", () => {
     expect(out.status).toBe(1);
     expect(out.stdout).toBe("");
     const prefix = `release: git merge-base failed for before "${blob}": "`;
-    expect(out.stderr.startsWith(prefix), out.stderr).toBe(true);
-    expect(out.stderr.slice(prefix.length)).toMatch(/^[^\n]*"\n$/);
+    expect(out.stderr).toMatch(wording(prefix, '"'));
   });
 
   describe("from a fresh clone", () => {

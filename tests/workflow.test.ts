@@ -30,6 +30,7 @@ import { committedPackageJson } from "./helpers/lock.ts";
 import { copyGuardGit, isSubtree, root, trackedFiles, trackedUnder } from "./helpers/repo.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 import { interpolate, loadWorkflow, shells, type Job } from "./helpers/workflow.ts";
+import { wording } from "./helpers/wording.ts";
 import {
   BAD_IDS,
   BAD_SHAS,
@@ -631,7 +632,8 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
         encoding: "utf8",
       },
     );
-    expect(result.stderr).toMatch(/^stop-spec-check: "[^\n]*ENOBUFS[^\n]*"\n$/);
+    expect(result.stderr).toMatch(wording('stop-spec-check: "', '"'));
+    expect(result.stderr).toContain("ENOBUFS");
     expect(result.stdout).toBe("");
     expect(result.status).toBe(1);
     expect(readdirSync(tmp).filter((n) => n.startsWith("stop-spec-check-"))).toEqual([]);

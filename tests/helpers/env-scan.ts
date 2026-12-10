@@ -260,6 +260,20 @@ export function envReads(source: string): EnvRead[] {
   return out;
 }
 
+/** Every shell variable (`$NAME` or `${NAME}`) written in the text of a string or template literal of `source`, in order; regex literals and `${…}` interpolations are not text. */
+export function shellEnvReads(source: string): string[] {
+  const { stripped, masked } = code(source);
+  const out: string[] = [];
+  for (const m of stripped.matchAll(/\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/g)) {
+    if (masked[m.index] !== " ") continue;
+    let open = m.index;
+    while (open > 0 && /\s/.test(masked[open - 1]!)) open--;
+    if (masked[open - 1] === "/") continue;
+    out.push(m[1] ?? m[2]!);
+  }
+  return out;
+}
+
 /** The e2e tests that read the data origin and the repository: tests, but their environment reads are checked like code outside tests. */
 export const E2E_ENV_FILES = /^apps\/web\/e2e\/(privacy|legal)\.test\.ts$/;
 
@@ -274,22 +288,31 @@ export const ALLOWED_ENV: ReadonlyArray<readonly [RegExp, readonly string[]]> = 
   [/^\.claude\/hooks\//, ["CLAUDE_PROJECT_DIR", "DO_NOT_TRACK", "HOME", "PATH"]],
   [/^scripts\/repo-guard\.mjs$/, ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "HOME", "PATH"]],
   [/^scripts\/delta\.mjs$/, ["GH_REPO", "GH_TOKEN", "HOME", "PATH", "SF2E_SCHEMA_REPO"]],
-  [/^scripts\/upstream\.mjs$/, ["BUN_INSTALL", "DO_NOT_TRACK", "GH_TOKEN", "GITHUB_ACTIONS", "GITHUB_ENV", "HOME", "PATH", "SF2E_SCHEMA_REPO", "SF2E_SCHEMA_VERSION"]],
+  [/^scripts\/upstream\.mjs$/, ["BUN_INSTALL", "DO_NOT_TRACK", "GH_TOKEN", "GITHUB_ACTIONS", "HOME", "PATH", "SF2E_SCHEMA_REPO", "SF2E_SCHEMA_VERSION"]],
   [/^scripts\/pages\.mjs$/, ["GH_REPO", "GH_TOKEN", "HOME", "PATH"]],
   [/^scripts\/build-site\.mjs$/, ["BUN_INSTALL", "DO_NOT_TRACK", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
   [/^scripts\//, ["HOME", "PATH"]],
 ];
 
+/** The variables a shell string may name where they differ from the area's allowlist: the names `ISOLATED` passes to Playwright's web server (RELEASE-010). */
+export const SHELL_ENV: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
+  [/^apps\/web\/playwright\.config\.ts$/, ["BASE_PATH", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
+];
+
 /** Variables that are flags: each read must be compared to an exact string (`=== "true"` or `!== "true"`). */
 export const ENV_FLAGS: readonly string[] = ["CI", "GITHUB_ACTIONS"];
 
-/** Why the environment reads of `source` (code outside tests, in `file`) break RELEASE-010: a name outside the area's allowlist, or a flag not compared to an exact string. */
+/** Why the environment reads of `source` (code outside tests, in `file`) break RELEASE-010: a name outside the area's allowlist, or a flag not compared to an exact string, or a shell variable named in a string outside the file's shell allowlist (its `SHELL_ENV` row, else the area's). */
 export function envReadViolations(source: string, file: string): string[] {
   const allowed = ALLOWED_ENV.find(([area]) => area.test(file))?.[1] ?? [];
   const out: string[] = [];
   for (const { name, after } of envReads(source)) {
     if (name === null || !allowed.includes(name)) out.push(`reads ${name === null ? "a computed variable" : `\`${name}\``}, which is not allowed in ${file}`);
     else if (ENV_FLAGS.includes(name) && !/^[!=]==\s*"[^"]*"/.test(after)) out.push(`reads the flag \`${name}\` other than as \`=== "…"\` or \`!== "…"\``);
+  }
+  const shell = SHELL_ENV.find(([area]) => area.test(file))?.[1] ?? allowed;
+  for (const name of shellEnvReads(source)) {
+    if (!shell.includes(name)) out.push(`names \`$${name}\` in a shell string, which is not allowed in ${file}`);
   }
   return out;
 }

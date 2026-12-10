@@ -67,7 +67,8 @@ export interface StubRelease {
   /** GitHub sends booleans; a string tests that the scripts count only `true`. */
   draft: boolean | string;
   prerelease: boolean | string;
-  assets: { id: number; name: string; state?: string | null; text?: string }[];
+  /** `updated_at` is when the asset was created or its upload finished, as GitHub writes it: ISO 8601 in UTC with no fraction. */
+  assets: { id: number; name: string; state?: string | null; text?: string; updated_at?: string | null }[];
 }
 
 export interface GitObject {
@@ -236,11 +237,14 @@ function attach(release, files, clobber) {
     if (!clobber) die("asset under the same name already exists");
     release.assets = release.assets.filter((a) => !names.includes(a.name));
   }
+  // GitHub stamps updated_at when it creates the asset and again when the upload finishes.
+  const now = () => new Date().toISOString().replace(/\\.\\d{3}Z$/, "Z");
   files.forEach((f, i) => {
-    const asset = { id: nextId(), name: path.basename(f), state: "starter", text: fs.readFileSync(f, "utf8") };
+    const asset = { id: nextId(), name: path.basename(f), state: "starter", text: fs.readFileSync(f, "utf8"), updated_at: now() };
     release.assets.push(asset);
     if (failure && i === failure.after) fail();
     asset.state = "uploaded";
+    asset.updated_at = now();
   });
 }
 function parseArgs(args, valued, bools) {
@@ -493,18 +497,23 @@ export const HASH_FILES = "0".repeat(64);
 /**
  * Evaluates an Actions expression without its `${{ }}`: paths, strings, `== != && || !`, parentheses,
  * format(), hashFiles() (HASH_FILES) and cancelled() (never). `runner.os` is "Linux" unless the context sets
- * `runner`. Anything else, a missing job or step included, throws.
+ * `runner`. An unset `vars` or `inputs` value, and a field the event's payload (`github.event`) lacks, is "", as
+ * in Actions. Anything else, a context the context doesn't hold, another `github` or `runner` property it doesn't
+ * set, and a missing job or step included, throws.
  */
 export function evaluate(expr: string, context: Record<string, unknown>): string | boolean {
   const get = (path: string) => {
     const [head, name] = path.split(".");
+    if (path === "runner.os" && context["runner"] === undefined) return "Linux";
+    if (!Object.hasOwn(context, head!)) throw new Error(`the harness has no "${head}" context`);
     let v: unknown = context;
     for (const key of path.split(".")) v = (v as Record<string, unknown> | undefined)?.[key];
     if ((head === "needs" || head === "steps") && (context[head] as Record<string, unknown>)?.[name!] === undefined) {
       throw new Error(`"${path}" refers to a missing ${head === "needs" ? "job" : "step"}`);
     }
     if ((head === "needs" || head === "steps") && v === undefined) throw new Error(`"${path}" doesn't exist`);
-    if (v === undefined && path === "runner.os") return "Linux";
+    const payload = head === "github" && name === "event";
+    if (v === undefined && !payload && (head === "github" || head === "runner")) throw new Error(`"${path}" isn't set in the harness`);
     return v ?? "";
   };
   const hashFiles = () => HASH_FILES;

@@ -79,16 +79,14 @@ describe("Bun toolchain", () => {
     }
   });
 
-  it("[RELEASE-007] no package script names pnpm or node", () => {
-    for (const dir of workspaceDirs()) {
-      for (const [name, command] of Object.entries(manifest(dir).scripts ?? {})) {
-        expect(command, `${dir} ${name}`).not.toContain("pnpm");
-        expect(command, `${dir} ${name}`).not.toMatch(/\bnode\b/);
-      }
+  it.each(workspaceDirs())("[RELEASE-007] no package script names pnpm or node %j", (dir) => {
+    for (const [name, command] of Object.entries(manifest(dir).scripts ?? {})) {
+      expect(command, `${dir} ${name}`).not.toContain("pnpm");
+      expect(command, `${dir} ${name}`).not.toMatch(/\bnode\b/);
     }
   });
 
-  it("[RELEASE-007] every script's shebang is bun, except the one that can't be edited", () => {
+  it("[RELEASE-007] every script's shebang is bun, except the guarded repo-guard.mjs, whose edits need maintainer approval", () => {
     const files = trackedFiles().filter(
       (f) => /^(?:scripts|\.claude\/hooks)\/[^/]+\.mjs$/.test(f) && f !== "scripts/repo-guard.mjs",
     );

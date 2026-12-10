@@ -42,7 +42,7 @@ function git(cwd: string, args: string[], extra: Record<string, string | undefin
   return spawnSync("git", args, { cwd, env: testEnv(extra), encoding: "utf8" });
 }
 
-/** A repository holding FILES as the working tree has them, committed without hooks, then set up by scripts/setup-claude.sh (its `claude` and language server are stubs). */
+/** A repository holding FILES as the working tree has them, committed without hooks, then set up by scripts/setup-claude.sh (its `claude`, `bun` and language server are stubs). */
 function hostRepo(): string {
   const dir = tempDir("guard-git-smoke-");
   for (const f of FILES) {
@@ -65,6 +65,8 @@ function hostRepo(): string {
     writeFileSync(join(stubs, name), "#!/bin/sh\nexit 0\n");
     chmodSync(join(stubs, name), 0o755);
   }
+  writeFileSync(join(stubs, "bun"), '#!/bin/sh\ndirname "$0"\n');
+  chmodSync(join(stubs, "bun"), 0o755);
   const setup = spawnSync("bash", [join(dir, "scripts/setup-claude.sh")], {
     cwd: dir,
     env: testEnv({ PATH: `${stubs}${delimiter}${process.env["PATH"]}` }),
@@ -126,30 +128,49 @@ describe("the host runs guard-git from the subtree", () => {
     expect(git(dir, ["add", "-f", "x.pdf"]).status).toBe(0);
     const commit = git(dir, ["commit", "-m", "pdf"]);
     expect(commit.status).not.toBe(0);
-    expect(commit.stderr).toContain("forbidden file is staged");
+    expect(commit.stderr).toBe('ERROR forbidden file is staged: "x.pdf"\n');
     expect(git(dir, ["rev-list", "--count", "HEAD"]).stdout).toBe("1\n");
-
-    for (const command of ["git add x.pdf", "git commit -n -m x"]) {
-      const result = claudeHook(dir, command);
-      expect(result.status, command).toBe(2);
-      expect(result.stderr, command).toContain("guard-git/guard-git.mjs");
-    }
     expect(claudeHook(dir, "git status").status).toBe(0);
   });
 
-  it("[REPO-003] a branch move to a commit that adds a PDF is refused through the host's repo-guard, and a clean one is not", () => {
+  it.each([
+    [
+      "git add x.pdf",
+      'Blocked by guard-git/guard-git.mjs: source PDFs / raw extraction output must never be committed: "x.pdf"\n',
+    ],
+    [
+      "git commit -n -m x",
+      "Blocked by guard-git/guard-git.mjs: `git commit --no-verify` and `-n` are not allowed: they skip the pre-commit hook that refuses PDFs and raw/ output.\n",
+    ],
+  ])("[REPO-003] the Claude hook refuses %j", (command, message) => {
+    const result = claudeHook(hostRepo(), command);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toBe(message);
+  });
+
+  it.each([
+    ["reset", (bad: string) => ["reset", "-q", "--hard", bad]],
+    ["update-ref", (bad: string) => ["update-ref", "HEAD", bad]],
+  ])(
+    "[REPO-003] a %s to a commit that adds a PDF is refused through the host's repo-guard",
+    (_name, argsFor) => {
+      const dir = hostRepo();
+      const head = git(dir, ["rev-parse", "HEAD"]).stdout.trim();
+      const bad = commitAdding(dir, "x.pdf");
+      const moved = git(dir, argsFor(bad));
+      expect(moved.status).not.toBe(0);
+      const lines = moved.stderr.split("\n");
+      expect(lines[0]).toBe(`ERROR forbidden file in commit ${bad}: "x.pdf"`);
+      expect(
+        lines.slice(1).every((l) => l === "" || l.startsWith("fatal: ")),
+        moved.stderr,
+      ).toBe(true);
+      expect(git(dir, ["rev-parse", "HEAD"]).stdout.trim()).toBe(head);
+    },
+  );
+
+  it("[REPO-003] a branch move to a clean commit is not refused", () => {
     const dir = hostRepo();
-    const head = git(dir, ["rev-parse", "HEAD"]).stdout.trim();
-    const bad = commitAdding(dir, "x.pdf");
-    for (const args of [
-      ["reset", "-q", "--hard", bad],
-      ["update-ref", "HEAD", bad],
-    ]) {
-      const moved = git(dir, args);
-      expect(moved.status, args.join(" ")).not.toBe(0);
-      expect(moved.stderr, args.join(" ")).toContain(`forbidden file in commit ${bad}: "x.pdf"`);
-      expect(git(dir, ["rev-parse", "HEAD"]).stdout.trim(), args.join(" ")).toBe(head);
-    }
     const clean = commitAdding(dir, "x.txt");
     expect(git(dir, ["update-ref", "HEAD", clean]).status).toBe(0);
     expect(git(dir, ["rev-parse", "HEAD"]).stdout.trim()).toBe(clean);

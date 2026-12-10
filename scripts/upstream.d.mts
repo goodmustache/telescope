@@ -49,8 +49,7 @@ export function bunInstallArgs(override: boolean, configFile: string): string[];
  * only `PATH`, `HOME` and `BUN_INSTALL` (when set) from `env`. A semver request equal to the pin installs the frozen
  * lockfile; any other request adds an `overrides` entry to the root `package.json`, refused unless
  * `env.GITHUB_ACTIONS` is `true` and when `package.json` already has `overrides`. Then checks `bun.lock` and the
- * version installed under `packages/ruleset/node_modules`, writes `{ "sf2e-schema": Upstream }` to `out` and appends
- * `EXPECTED_SCHEMA_VERSION` to `env.GITHUB_ENV` when set. `gh` gets only `PATH`, `HOME` and `GH_TOKEN` from `env`,
+ * version installed under `packages/ruleset/node_modules`, writes `{ "sf2e-schema": Upstream }` to `out`. `gh` gets only `PATH`, `HOME` and `GH_TOKEN` from `env`,
  * passed through `resolveUpstream`.
  */
 export function install(i: {

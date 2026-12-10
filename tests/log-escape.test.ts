@@ -896,16 +896,18 @@ describe("quoted fixed values and Bun errors [RELEASE-009]", () => {
       runScript("delta.mjs", ["plan", ...args], planCwd(), { PATH: GIT_ENV.PATH });
 
     it("[RELEASE-009] quotes a flag given twice", () => {
-      expect(delta("--event", "push", "--event", "push").stderr).toContain('"--event" given twice');
+      expect(delta("--event", "push", "--event", "push").stderr).toBe(
+        'delta: "--event" given twice\n',
+      );
     });
 
     it("[RELEASE-009] quotes the flag that lacks a value", () => {
-      expect(delta("--event", "push", "--head").stderr).toContain('missing value for "--head"');
+      expect(delta("--event", "push", "--head").stderr).toBe('delta: missing value for "--head"\n');
     });
 
     it("[RELEASE-009] quotes the flag and the value that looks like a flag", () => {
-      expect(delta("--event", "--head", "--head", SHA).stderr).toContain(
-        'missing value for "--event", got "--head"',
+      expect(delta("--event", "--head", "--head", SHA).stderr).toBe(
+        'delta: missing value for "--event", got "--head"\n',
       );
     });
   });
@@ -1196,7 +1198,7 @@ describe("values read from tool output are validated before use [RELEASE-009]", 
       ]);
       const r = plan(g.path);
       expectQuotedMessage(r, "delta: ");
-      expect(r.stderr).toContain("more than 5 levels");
+      expect(r.stderr).toBe("delta: the delta tag is an annotated tag nested more than 5 levels\n");
       expect(
         g
           .calls()

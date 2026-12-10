@@ -52,12 +52,10 @@ describe("escapeRegExp [RELEASE-009]", () => {
     expect(escapeRegExp("plain-text 1")).toBe("plain-text 1");
   });
 
-  it("[RELEASE-009] a regex built from escaped text matches exactly that text", () => {
-    for (const text of ["\\.*+?^${}()|[]/-", "a\\.b", "\\", "(a|b)+"]) {
-      const exact = new RegExp(`^${escapeRegExp(text)}$`);
-      expect(exact.test(text), text).toBe(true);
-      expect(exact.test(`${text}x`), text).toBe(false);
-    }
+  it.each(["\\.*+?^${}()|[]/-", "a\\.b", "\\", "(a|b)+"])("[RELEASE-009] a regex built from escaped text matches exactly that text %j", (text) => {
+    const exact = new RegExp(`^${escapeRegExp(text)}$`);
+    expect(exact.test(text), text).toBe(true);
+    expect(exact.test(`${text}x`), text).toBe(false);
   });
 });
 
@@ -175,7 +173,7 @@ describe("parseJson [RELEASE-009]", () => {
       message = (e as Error).message;
     }
     expect(message).not.toBe("");
-    expect(() => parseJson(text, "t")).toThrow(`t is not valid JSON: ${escapeForLog(message)}`);
+    expect(() => parseJson(text, "t")).toThrow(new Error(`t is not valid JSON: ${escapeForLog(message)}`));
     try {
       parseJson(text, "t");
     } catch (e) {
@@ -193,6 +191,6 @@ describe("checkRepository [RELEASE-009]", () => {
   });
 
   it.each(["../..", "./x", "x/..", "./.", "../x", "x/."])("[RELEASE-009] rejects %s, quoted", (repo) => {
-    expect(() => checkRepository(repo)).toThrow(`repository must be owner/name, got ${escapeForLog(repo)}`);
+    expect(() => checkRepository(repo)).toThrow(new Error(`repository must be owner/name, got ${escapeForLog(repo)}`));
   });
 });

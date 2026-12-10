@@ -3,11 +3,10 @@
 import { testEnv } from "./helpers/env.ts";
 import { escapeForLog } from "../scripts/cli.mjs";
 import { BAD_VERSIONS } from "./helpers/workflow.ts";
+import { gitWrapper } from "./helpers/git-wrapper.ts";
+import { removeTempDirs } from "./helpers/temp.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-  accessSync,
-  chmodSync,
-  constants,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -75,17 +74,20 @@ function parseOutput(stdout: string): Record<string, string> {
 
 afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  removeTempDirs();
 });
 
 const changelog = "# Changelog\n\n## 0.3.0\n\nAdded things.\n\n## 0.2.0\n\nOlder.\n";
 const NO_TAG = "v0.3.0 has no tag, and this push doesn't change the version. If no run is publishing it, a manual semver run of publish.yml releases it";
 
 describe("versions", () => {
+  it.each(["01.0.0", "0.3", "v0.3.0", "0.3.0-rc.1", "0.3.0 ", "1.2.3.4", ""])("[RELEASE-001] parseVersion accepts exact X.Y.Z without leading zeros %j", (bad) => {
+    expect(parseVersion(bad), bad).toBeUndefined();
+  });
+
+
   it("[RELEASE-001] parseVersion accepts exact X.Y.Z without leading zeros", () => {
     expect(parseVersion("0.10.3")).toEqual([0, 10, 3]);
-    for (const bad of ["01.0.0", "0.3", "v0.3.0", "0.3.0-rc.1", "0.3.0 ", "1.2.3.4", ""]) {
-      expect(parseVersion(bad), bad).toBeUndefined();
-    }
   });
 
   it("[RELEASE-001] parseVersion and tagVersion accept only strings", () => {
@@ -94,16 +96,20 @@ describe("versions", () => {
     expect(tagVersion({ toString: () => "v1.0.0" } as unknown as string)).toBeUndefined();
   });
 
+  it.each(["v1.0.0\n::error::x", "x\nv1.0.0", "vnext", "1.0.0", "v1.0", "v01.0.0"])("[RELEASE-001] tagVersion reads only a whole vX.Y.Z %j", (bad) => {
+    expect(tagVersion(bad), bad).toBeUndefined();
+  });
+
+
   it("[RELEASE-001] tagVersion reads only a whole vX.Y.Z", () => {
     expect(tagVersion("v1.0.0")).toBe("1.0.0");
-    for (const bad of ["v1.0.0\n::error::x", "x\nv1.0.0", "vnext", "1.0.0", "v1.0", "v01.0.0"]) expect(tagVersion(bad), bad).toBeUndefined();
   });
 
   it("[RELEASE-001] compareVersions compares numerically and throws on a malformed version", () => {
     expect(compareVersions("0.10.0", "0.9.1")).toBeGreaterThan(0);
     expect(compareVersions("0.2.0", "0.2.0")).toBe(0);
     expect(compareVersions("1.0.0", "2.0.0")).toBeLessThan(0);
-    expect(() => compareVersions("0.3", "0.3.0")).toThrow(/0\.3/);
+    expect(() => compareVersions("0.3", "0.3.0")).toThrow(new Error('malformed version "0.3"'));
   });
 });
 
@@ -171,7 +177,7 @@ describe("releaseTags", () => {
   it("[RELEASE-002] throws when git fails", () => {
     const dir = tempDir("release-nogit-");
     const env = testEnv({ GIT_CEILING_DIRECTORIES: dirname(dir) });
-    expect(() => releaseTags(dir, env)).toThrow();
+    expect(() => releaseTags(dir, env)).toThrow(/^git tag failed \(exit 128\): "fatal: [^\n]*"$/);
   });
 });
 
@@ -209,7 +215,7 @@ describe("planPush", () => {
   it("[RELEASE-002] checks the tag before the highest merged tag and the changelog", () => {
     const off = { head: "b".repeat(40), tagged: "a".repeat(40) };
     expect(planPush({ ...base, ...off, version: "0.1.0", tags: ["v0.1.0", "v0.2.0"], changelog: "" }).release).toBe(false);
-    expect(() => planPush({ ...base, version: "0.1.0", tags: ["v0.2.0"], head: "b".repeat(40) })).toThrow(/0\.1\.0/);
+    expect(() => planPush({ ...base, version: "0.1.0", tags: ["v0.2.0"], head: "b".repeat(40) })).toThrow(new Error('version "0.1.0" is below the latest tag "v0.2.0"'));
   });
 
   it("[RELEASE-002] releases again when the version's tag is at the pushed commit", () => {
@@ -229,7 +235,7 @@ describe("planPush", () => {
   });
 
   it("[RELEASE-002] throws when the version is below a merged tag", () => {
-    expect(() => planPush({ ...base, version: "0.1.0", before: "0.2.0", merged: ["v0.2.0"] })).toThrow(/0\.1\.0/);
+    expect(() => planPush({ ...base, version: "0.1.0", before: "0.2.0", merged: ["v0.2.0"] })).toThrow(new Error('version "0.1.0" is below the latest tag "v0.2.0"'));
   });
 
   it("[RELEASE-002] ignores tags that are not reachable from the pushed commit", () => {
@@ -276,7 +282,7 @@ describe("planManual", () => {
   });
 
   it("[RELEASE-002] throws for an untagged version below the highest tag", () => {
-    expect(() => planManual({ version: "0.1.0", tags: ["v0.2.0"], changelog: "## 0.1.0\n\nOlder.\n", hasScript })).toThrow(/0\.1\.0/);
+    expect(() => planManual({ version: "0.1.0", tags: ["v0.2.0"], changelog: "## 0.1.0\n\nOlder.\n", hasScript })).toThrow(new Error('version "0.1.0" is below the latest tag "v0.2.0"'));
   });
 
   it("[RELEASE-002] rebuilds the highest tag when the version is tagged", () => {
@@ -305,7 +311,7 @@ describe("planManual", () => {
 
   it.each(BAD_VERSIONS)("[RELEASE-001] rejects a version with %s before reading the tags", (_n, bad) => {
     const tags = { get length(): number { throw new Error("read the tags"); } } as unknown as string[];
-    expect(() => planManual({ version: bad as string, tags, changelog, hasScript })).toThrow(`version ${escapeForLog(String(bad))} is not X.Y.Z`);
+    expect(() => planManual({ version: bad as string, tags, changelog, hasScript })).toThrow(new Error(`version ${escapeForLog(String(bad))} is not X.Y.Z without leading zeros`));
   });
 });
 
@@ -417,18 +423,16 @@ describe("plan command", () => {
     commitVersion(r, "0.1.0", "down");
     const out = cli(r.dir, "plan", "--event", "push", "--before", r.before);
     expect(out.status).toBe(1);
-    expect(out.stderr).toContain("0.1.0");
+    expect(out.stderr).toBe('release: version "0.1.0" is below the latest tag "v0.2.0"\n');
   });
 
-  it("[RELEASE-002] does not warn at 0.0.0, with a tag, or when releasing", () => {
-    for (const [before, version, tag] of [["0.0.0", "0.0.0", "v0.1.0"], ["0.2.0", "0.2.0", "v0.2.0"], ["0.2.0", "0.3.0", "v0.2.0"]] as const) {
-      const r = pushRepo(before);
-      r.git("tag", tag);
-      commitVersion(r, version, "next");
-      const out = cli(r.dir, "plan", "--event", "push", "--before", r.before);
-      expect(out.status, out.stderr).toBe(0);
-      expect(out.stderr).toBe("");
-    }
+  it.each([["0.0.0", "0.0.0", "v0.1.0"], ["0.2.0", "0.2.0", "v0.2.0"], ["0.2.0", "0.3.0", "v0.2.0"]] as const)("[RELEASE-002] does not warn at 0.0.0, with a tag, or when releasing %j %j %j", (before, version, tag) => {
+    const r = pushRepo(before);
+    r.git("tag", tag);
+    commitVersion(r, version, "next");
+    const out = cli(r.dir, "plan", "--event", "push", "--before", r.before);
+    expect(out.status, out.stderr).toBe(0);
+    expect(out.stderr).toBe("");
   });
 
   it("[RELEASE-002] an invalid version fails without a warning", () => {
@@ -437,7 +441,9 @@ describe("plan command", () => {
     const out = cli(r.dir, "plan", "--event", "push", "--before", r.before);
     expect(out.status).toBe(1);
     expect(out.stdout).toBe("");
-    expect(out.stderr).not.toContain("::warning::");
+    expect(out.stderr).toBe(
+      'release: version "0.2.0\\n::error::x" is not X.Y.Z without leading zeros\n',
+    );
   });
 
   it("[RELEASE-002] fails with git's error when before can't be compared", () => {
@@ -447,9 +453,9 @@ describe("plan command", () => {
     const out = cli(r.dir, "plan", "--event", "push", "--before", blob);
     expect(out.status).toBe(1);
     expect(out.stdout).toBe("");
-    expect(out.stderr).toContain(blob);
-    expect(out.stderr).toContain("git merge-base failed");
-    expect(out.stderr).not.toContain("force-pushed");
+    const prefix = `release: git merge-base failed for before "${blob}": "`;
+    expect(out.stderr.startsWith(prefix), out.stderr).toBe(true);
+    expect(out.stderr.slice(prefix.length)).toMatch(/^[^\n]*"\n$/);
   });
 
   describe("from a fresh clone", () => {
@@ -566,7 +572,7 @@ describe("plan command", () => {
     const out = cli(r.dir, "plan", "--event", "push", "--before", before);
     expect(out.status).toBe(1);
     expect(out.stdout).toBe("");
-    expect(out.stderr).toContain("40");
+    expect(out.stderr).toBe(`release: --before must be 40 lowercase hex characters, got ${JSON.stringify(before)}\n`);
   });
 
   it.each([
@@ -595,7 +601,7 @@ describe("plan command", () => {
     commitVersion(r, "0.1.0");
     const out = cli(r.dir, "plan", "--event", "push", "--before", r.before);
     expect(out.status).toBe(1);
-    expect(out.stderr).toContain("0.1.0");
+    expect(out.stderr).toBe('release: version "0.1.0" is below the latest tag "v0.2.0"\n');
   });
 
   it("[RELEASE-002] re-runs a release when a higher tag exists off the history", () => {
@@ -737,51 +743,6 @@ describe("the environment of release.mjs's git [RELEASE-010]", () => {
     madeDirs.push(dir);
     return dir;
   };
-
-  // Resolved before the wrapper's directory goes on PATH, where a bare `git` would find the wrapper again.
-  const realGit = (process.env["PATH"] ?? "")
-    .split(delimiter)
-    .map((d) => join(d, "git"))
-    .find((p) => {
-      try {
-        accessSync(p, constants.X_OK);
-        return true;
-      } catch {
-        return false;
-      }
-    });
-
-  interface GitCall {
-    argv: string[];
-    env: string[];
-  }
-
-  /** A directory holding a `git` wrapper that records each call's argv and env names, then runs the real git. */
-  function gitWrapper(): { bin: string; calls: () => GitCall[] } {
-    if (realGit === undefined) throw new Error("no git on PATH");
-    const bin = madeDir("telescope-git-wrapper-");
-    const log = join(bin, "git.log");
-    writeFileSync(log, "");
-    writeFileSync(
-      join(bin, "git"),
-      `#!${process.execPath} --no-env-file
-const fs = require("node:fs");
-const { spawnSync } = require("node:child_process");
-const argv = process.argv.slice(2);
-const env = Object.keys(process.env).filter((k) => k !== "__CF_USER_TEXT_ENCODING").sort();
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv, env }) + "\\n");
-const r = spawnSync(${JSON.stringify(realGit)}, argv, { stdio: "inherit" });
-process.exit(r.status === null ? 1 : r.status);
-`,
-    );
-    chmodSync(join(bin, "git"), 0o755);
-    const calls = () =>
-      readFileSync(log, "utf8")
-        .split("\n")
-        .filter((l) => l !== "")
-        .map((l) => JSON.parse(l) as GitCall);
-    return { bin, calls };
-  }
 
   const GIT_ARGS = ["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@example.com"];
 

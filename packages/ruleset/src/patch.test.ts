@@ -119,14 +119,15 @@ describe("applyPatch", () => {
       expect(patched(base, "traits", { traits: [] })).toEqual({ id: ID, name: "Old" });
     });
 
-    it("[RULESET-008] creates no parents, even when the partial has them", () => {
-      for (const partial of [{}, { feat: {} }, { feat: { actionCost: {} } }]) {
+    it.each([{}, { feat: {} }, { feat: { actionCost: {} } }])(
+      "[RULESET-008] creates no parents, even when the partial has them %j",
+      (partial) => {
         expect(patched(base, "feat.actionCost.actions", partial)).toEqual(base);
         expect(
           patched({ ...base, feat: { level: 1 } }, "feat.actionCost.actions", partial),
         ).toEqual({ ...base, feat: { level: 1 } });
-      }
-    });
+      },
+    );
   });
 
   describe("oneofs", () => {
@@ -219,16 +220,14 @@ describe("applyPatch", () => {
   });
 
   describe("mask order", () => {
-    it("[RULESET-008] overlapping paths give the same result in either order", () => {
+    it.each([
+      "feat,feat.level,feat.actionCost.actions",
+      "feat.actionCost.actions,feat.level,feat",
+      "feat,feat",
+    ])("[RULESET-008] overlapping paths give the same result in either order %j", (mask) => {
       const partial = { feat: { level: 2, actionCost: { kind: "ACTION_KIND_ACTIONS" } } };
       const target = { ...base, feat: { level: 1, frequency: "daily" } };
-      for (const mask of [
-        "feat,feat.level,feat.actionCost.actions",
-        "feat.actionCost.actions,feat.level,feat",
-        "feat,feat",
-      ]) {
-        expect(patched(target, mask, partial)).toEqual({ ...base, ...partial });
-      }
+      expect(patched(target, mask, partial)).toEqual({ ...base, ...partial });
     });
 
     it("[RULESET-008] clearing a path and then its parent clears the parent", () => {
@@ -246,12 +245,13 @@ describe("applyPatch", () => {
     });
   });
 
-  it("[RULESET-008] rejects a path that is not a snake_case Entity path", () => {
-    const e = fromJson(EntitySchema, base);
-    for (const path of ["", "nope", "feat.actionCost", "traits.name", "name.x", "feat."]) {
+  it.each(["", "nope", "feat.actionCost", "traits.name", "name.x", "feat."])(
+    "[RULESET-008] rejects a path that is not a snake_case Entity path %j",
+    (path) => {
+      const e = fromJson(EntitySchema, base);
       expect(() => applyPatch(e, e, [path]), path).toThrow(RangeError);
-    }
-  });
+    },
+  );
 
   describe("isolation", () => {
     const target = fromJson(
@@ -314,11 +314,12 @@ describe("toJsonPath", () => {
     expect(toJsonPath(path)).toBe(json);
   });
 
-  it("[RULESET-010] throws a RangeError for a path that is not on Entity", () => {
-    for (const path of ["", "nope", "feat.nope", "name.x", "traits.name", "classFeature"]) {
+  it.each(["", "nope", "feat.nope", "name.x", "traits.name", "classFeature"])(
+    "[RULESET-010] throws a RangeError for a path that is not on Entity %j",
+    (path) => {
       expect(() => toJsonPath(path), path).toThrow(RangeError);
-    }
-  });
+    },
+  );
 });
 
 describe("pathsOverlap", () => {

@@ -219,7 +219,7 @@ describe("needsDelta [RELEASE-004]", () => {
   });
 
   it("rejects an unknown event", () => {
-    expect(() => needsDelta({ ...base, event: "pull_request" })).toThrow();
+    expect(() => needsDelta({ ...base, event: "pull_request" })).toThrow(new Error('unknown event "pull_request"'));
   });
 });
 
@@ -300,13 +300,11 @@ ${answer}
     expect(r.stderr.trimEnd().split("\n")).toHaveLength(1);
   });
 
-  it("push and workflow_dispatch build without calling gh", () => {
-    for (const event of ["push", "workflow_dispatch"]) {
-      const r = run(`fail("must not be called");`, ["--event", event, "--head", A]);
-      expect(r.status).toBe(0);
-      expect(r.stdout).toBe("build=true\n");
-      expect(r.calls).toBe("");
-    }
+  it.each(["push", "workflow_dispatch"])("push and workflow_dispatch build without calling gh %j", (event) => {
+    const r = run(`fail("must not be called");`, ["--event", event, "--head", A]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("build=true\n");
+    expect(r.calls).toBe("");
   });
 
   it("a 404 for the ref builds", () => {
@@ -481,7 +479,9 @@ else fail("unexpected " + s);`;
     const r = run(current(currentInfo), schedule, { upstreamAnswer: `fail("gh: Server Error (HTTP 500)");` });
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
-    expect(r.stderr).toContain("HTTP 500");
+    expect(r.stderr).toBe(
+      'delta: gh api "repos/goodmustache/sf2e-schema/git/ref/tags/delta" failed (exit 1): "gh: Server Error (HTTP 500)"\n',
+    );
   });
 
   it("unreadable version info builds", () => {
@@ -500,7 +500,9 @@ else fail("unexpected " + s);`;
     const r = run(`fail("gh: Server Error (HTTP 500)");`, ["--event", "schedule", "--head", A]);
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
-    expect(r.stderr).toContain("HTTP 500");
+    expect(r.stderr).toBe(
+      'delta: gh api "repos/o/r/git/ref/tags/delta" failed (exit 1): "gh: Server Error (HTTP 500)"\n',
+    );
   });
 
   it("an authentication failure exits 1", () => {

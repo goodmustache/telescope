@@ -21,12 +21,8 @@ describe("schemaRequest", () => {
     ["unset", {}],
     ["empty", { SF2E_SCHEMA_REPO: "", SF2E_SCHEMA_VERSION: "" }],
   ])("[RELEASE-006] %s variables give the pin", (_name, env) => {
-    for (const channel of ["delta", "semver"] as const) {
-      const request = schemaRequest({ channel, env, pin });
-      expect(request.repo).toBe(pin.repo);
-      expect(request.overridden).toBe(false);
-      expect(request.tag).toBe(channel === "semver" ? pin.tag : undefined);
-    }
+    expect(schemaRequest({ channel: "delta", env, pin })).toEqual({ repo: pin.repo, tag: undefined, overridden: false });
+    expect(schemaRequest({ channel: "semver", env, pin })).toEqual({ repo: pin.repo, tag: pin.tag, overridden: false });
   });
 
   it("[RELEASE-006] a fork's repository and a version override the pin", () => {
@@ -105,7 +101,9 @@ describe("schemaRequest", () => {
   });
 
   it("[RELEASE-006] delta rejects a bad repository but not a bad version", () => {
-    expect(() => schemaRequest({ channel: "delta", env: { SF2E_SCHEMA_REPO: "../x" }, pin })).toThrow();
+    expect(() => schemaRequest({ channel: "delta", env: { SF2E_SCHEMA_REPO: "../x" }, pin })).toThrow(
+      new Error('SF2E_SCHEMA_REPO must be owner/name, got "../x"'),
+    );
     expect(() => schemaRequest({ channel: "delta", env: { SF2E_SCHEMA_VERSION: "bogus" }, pin })).not.toThrow();
   });
 });
@@ -125,12 +123,19 @@ describe("parsePin", () => {
     expect(parsePin("github:goodmustache/sf2e-schema#v0.2.0")).toEqual(pin);
   });
 
-  it.each(["github:a/b", "github:a/b#main", "^0.2.0", "github:a/b#v0.2", "github:../b#v0.2.0"])(
-    "[RELEASE-006] rejects %s",
-    (spec) => {
-      expect(() => parsePin(spec)).toThrow();
-    },
-  );
+  it.each([
+    ["github:a/b", "github:a/b"],
+    ["github:a/b#main", "github:a/b\\u0023main"],
+    ["^0.2.0", "^0.2.0"],
+    ["github:a/b#v0.2", "github:a/b\\u0023v0.2"],
+    ["github:../b#v0.2.0", "github:../b\\u0023v0.2.0"],
+  ])("[RELEASE-006] rejects %s", (spec, shown) => {
+    expect(() => parsePin(spec)).toThrow(
+      new Error(
+        `the @goodmustache/sf2e-schema pin must be github:<owner>/<name>#vX.Y.Z, got "${shown}"`,
+      ),
+    );
+  });
 });
 
 describe("readPin", () => {
@@ -207,7 +212,7 @@ describe("parseJsonText", () => {
 
   it("[RELEASE-006] allows trailing commas only when asked, outside strings", () => {
     expect(parseJsonText('{"a":[1,2,],"b":"x,}",}', "x", { trailingCommas: true })).toEqual({ a: [1, 2], b: "x,}" });
-    expect(() => parseJsonText('{"a":1,}', "x")).toThrow(/^x is not valid JSON: /);
+    expect(() => parseJsonText('{"a":1,}', "x")).toThrow(/^x is not valid JSON: ".*"$/);
   });
 
   it.each([

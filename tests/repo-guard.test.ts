@@ -2,10 +2,11 @@
 // Tests for docs/specs/repo-hygiene.md: what `repo-guard.mjs --commits` and its arguments accept (REPO-001, REPO-003).
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { escapeForLog } from "../scripts/cli.mjs";
 import { testEnv } from "./helpers/env.ts";
+import { gitWrapper } from "./helpers/git-wrapper.ts";
 import { root } from "./helpers/repo.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 
@@ -94,13 +95,14 @@ describe("repo-guard --commits [REPO-001] [REPO-003]", () => {
     expect(r).toMatchObject({ status: 0, stdout: "repo-guard: ok\n" });
   });
 
-  it("[REPO-001] refuses --commits without a commit with exactly the message CI probes for", () => {
-    for (const args of [["--commits"], ["--commits", "--not", "--branches"]]) {
+  it.each([[["--commits"]], [["--commits", "--not", "--branches"]]])(
+    "[REPO-001] refuses --commits without a commit with exactly the message CI probes for %j",
+    (args) => {
       const r = guard(repo(), ...args);
       expect(r.status).toBe(1);
       expect(r.stderr).toBe("repo-guard: --commits needs a commit\n");
-    }
-  });
+    },
+  );
 
   it.each(["main", "HEAD", "-n1", "--all"])("[REPO-001] refuses the revision %s", (arg) => {
     const r = guard(repo(), "--commits", arg);
@@ -171,6 +173,56 @@ describe("repo-guard --staged in a hook's environment [REPO-003]", () => {
     );
     expect(r.status, r.stderr).toBe(1);
     expect(r.stdout).toBe('ERROR forbidden file is staged: "x.pdf"\n');
+  });
+
+  it("[REPO-003] [RELEASE-010] gives each git call exactly PATH, HOME, the GIT_DIR, GIT_INDEX_FILE and GIT_WORK_TREE it was given, and GIT_NO_REPLACE_OBJECTS", () => {
+    // Kills passing git the whole environment: SECRET and the test's git configuration variables must not reach it.
+    const dir = repo();
+    expect(sh(dir, "echo x > notes.txt && git add notes.txt")).toMatchObject({ status: 0 });
+    const w = gitWrapper();
+    const env = (extra: Record<string, string> = {}) => ({
+      PATH: `${w.bin}${delimiter}${process.env["PATH"] ?? ""}`,
+      HOME: tempDir("repo-guard-home-"),
+      SECRET: "s",
+      ...extra,
+    });
+    const hook = {
+      GIT_DIR: join(dir, ".git"),
+      GIT_INDEX_FILE: join(dir, ".git", "index"),
+      GIT_WORK_TREE: dir,
+    };
+    expect(guardWith(tempDir("repo-guard-elsewhere-"), env(hook), "--staged")).toMatchObject({
+      status: 0,
+      stdout: "repo-guard: ok\n",
+      stderr: "",
+    });
+    const withHook = w.calls();
+    expect(withHook.length).toBeGreaterThan(0);
+    expect(withHook.map((c) => c.env)).toEqual(
+      withHook.map(() => [
+        "GIT_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_WORK_TREE",
+        "HOME",
+        "PATH",
+      ]),
+    );
+    expect(guardWith(dir, env(), "--staged")).toMatchObject({
+      status: 0,
+      stdout: "repo-guard: ok\n",
+      stderr: "",
+    });
+    expect(guardWith(dir, env(), "--commits", head(dir))).toMatchObject({
+      status: 0,
+      stdout: "repo-guard: ok\n",
+      stderr: "",
+    });
+    const plain = w.calls().slice(withHook.length);
+    expect(plain.map((c) => c.argv[0])).toEqual(expect.arrayContaining(["diff", "rev-list"]));
+    expect(plain.map((c) => c.env)).toEqual(
+      plain.map(() => ["GIT_NO_REPLACE_OBJECTS", "HOME", "PATH"]),
+    );
   });
 });
 

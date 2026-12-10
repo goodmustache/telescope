@@ -1,6 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { escapeRegExp } from "../../../scripts/cli.mjs";
-import { BASE_PATH } from "../playwright.config.ts";
 import { issuesUrl } from "../repository.ts";
 import { inlineText, parseMarkdown } from "../src/lib/markdown.ts";
 import { cupNotice, LEGAL_MD, normalize, PAGES } from "./helpers.ts";
@@ -16,7 +14,10 @@ for (const { name, path } of PAGES) {
     expect(normalize(await notice.innerText())).toBe(normalize(cupNotice()));
   });
 
-  test(`[LEGAL-002] ${name} page footer links to Legal and the issue tracker`, async ({ page }) => {
+  test(`[LEGAL-002] ${name} page footer links to Legal and the issue tracker`, async ({
+    page,
+    baseURL,
+  }) => {
     await page.goto(path);
     const footer = page.locator("footer");
     await expect(footer).toContainText("Game mechanics used under the ORC License — see Legal.");
@@ -24,7 +25,8 @@ for (const { name, path } of PAGES) {
     await expect(footer.locator(`a[href="${ISSUES_URL}"]`)).toHaveCount(1);
 
     await footer.getByRole("link", { name: "Legal" }).click();
-    await expect(page).toHaveURL(new RegExp(`${escapeRegExp(BASE_PATH)}/#/legal$`));
+    // The whole URL, so the app's root under an empty base is checked as exactly as /telescope/.
+    await expect(page).toHaveURL(new URL("#/legal", baseURL).href);
     await expect(page.getByRole("heading", { level: 1, name: "Legal Notices" })).toBeVisible();
   });
 }

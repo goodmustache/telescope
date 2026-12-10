@@ -15,8 +15,10 @@ defaults:
   run:
     shell: bash
 
+# A newer pull request run cancels an older one. Each push run has a group of its own, so none is
+# cancelled or replaced while pending (REPO-001). queue is not set: Actions documents it only as a literal.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -193,5 +195,61 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-delta
+          path: apps/web/playwright-report/
+          retention-days: 7
+
+  # e2e with an empty base, so the app is served at the root (ARCH-002).
+  e2e-root:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: No node
+        run: |
+          stub=${RUNNER_TEMP:?}/no-node
+          mkdir -p "$stub"
+          printf '#!/bin/sh\necho "node is not used here" >&2\nexit 1\n' > "$stub/node"
+          chmod +x "$stub/node"
+          echo "$stub" >> "$GITHUB_PATH"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+
+      - name: Install the schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SF2E_SCHEMA_REPO: ${{ vars.SF2E_SCHEMA_REPO }}
+          SF2E_SCHEMA_VERSION: ${{ vars.SF2E_SCHEMA_VERSION }}
+        run: bun scripts/upstream.mjs install --channel semver --out "$RUNNER_TEMP/upstreams.json"
+
+      - name: Build
+        run: bun run build
+        env:
+          BASE_PATH: ""
+
+      - name: Install Playwright Chromium
+        run: bunx --bun playwright install --with-deps chromium
+        working-directory: apps/web
+
+      - name: End-to-end tests
+        run: bun run test:e2e
+        env:
+          BASE_PATH: ""
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-root
           path: apps/web/playwright-report/
           retention-days: 7

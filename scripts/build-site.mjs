@@ -10,8 +10,16 @@
 // base plus `/delta` on delta. `apps/web/build` is then copied into the output directory, which
 // must be absent or empty, with version.json beside it. Nothing is deleted.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 // cli.mjs's helpers, loaded in the try at the end; until then, errors are quoted by a copy of its escapeForLog.
 let errorForLog = (e) =>
@@ -76,11 +84,31 @@ function checkUpstreams(channel, upstreams) {
   return { repo, ref, commit };
 }
 
-/** True when `path` is `dir` or inside it. */
+/** True when `path` is `dir` or inside it; a child whose name only starts with `..` is inside. */
 const within = (path, dir) => {
   const rel = relative(dir, path);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 };
+
+/** `path` with its deepest existing ancestor resolved through symbolic links. */
+function realish(path) {
+  const rest = [];
+  let current = path;
+  for (;;) {
+    try {
+      return join(realpathSync(current), ...rest);
+    } catch (e) {
+      const parent = dirname(current);
+      if (e.code !== "ENOENT" || parent === current) throw e;
+      rest.unshift(relative(parent, current));
+      current = parent;
+    }
+  }
+}
+
+/** True when either path is the other or inside it, lexically or once symbolic links are resolved. */
+const overlaps = (a, b) =>
+  within(a, b) || within(b, a) || within(realish(a), realish(b)) || within(realish(b), realish(a));
 
 /** Checks that `out` is absent or an empty directory, not a symbolic link, and apart from the build. */
 function checkOut(out, outDir, buildDir) {
@@ -95,7 +123,7 @@ function checkOut(out, outDir, buildDir) {
   if (stat && (!stat.isDirectory() || readdirSync(outDir).length > 0)) {
     throw new Error(`--out must be absent or an empty directory, got ${escapeForLog(out)}`);
   }
-  if (within(outDir, buildDir) || within(buildDir, outDir)) {
+  if (overlaps(outDir, buildDir)) {
     throw new Error(
       `--out must not be inside apps/web/build or contain it, got ${escapeForLog(out)}`,
     );

@@ -145,12 +145,28 @@ describe("CI [REPO-001]", () => {
   });
 
   it("[REPO-001] cancels a superseded pull request run, never a push run", () => {
-    // Kills cancel-in-progress: true, which lets a second push to main cancel the first one's check.
+    // Kills cancel-in-progress: true, which lets a second push to main cancel the first one's check, and a
+    // queue key, which Actions documents only as a literal and rejects as max with cancel-in-progress: true.
     expect(ci.concurrency).toEqual({
-      group: "ci-${{ github.ref }}",
+      group: "ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
       "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
     });
   });
+
+  it.each([
+    ["push", "refs/heads/main", false, false],
+    ["pull_request", "refs/pull/7/merge", true, true],
+  ])(
+    "[REPO-001] two %s runs for %s share a group: %s, and cancel in progress: %s",
+    (event, ref, shared, cancel) => {
+      // Kills a group keyed on the ref alone, where the default queue (single) replaces a push's pending
+      // run when a third push arrives, so its commits go unchecked.
+      const context = (runId: string) => ({ github: { event_name: event, ref, run_id: runId } });
+      const group = (runId: string) => interpolate(ci.concurrency!.group, context(runId));
+      expect(group("1") === group("2")).toBe(shared);
+      expect(interpolate(ci.concurrency!["cancel-in-progress"], context("1"))).toBe(String(cancel));
+    },
+  );
 });
 
 describe("gitignore [REPO-001]", () => {
@@ -172,26 +188,33 @@ describe("gitignore [REPO-001]", () => {
     });
   });
 
-  it.each([
-    "_site/index.html",
-    "a/_site/x",
-    "_out/version.json",
-    "a/_out/x",
-    "notes.md",
-    "a/notes.md",
-  ])("[REPO-001] ignores %s, a release build's output or local notes", (path) => {
+  it.each(["_site/index.html", "_out/version.json", "notes.md"])(
+    "[REPO-001] ignores the release output %s at the root",
+    (path) => {
+      expectIgnored(path, true);
+    },
+  );
+
+  it.each(["a/_site/x", "a/_out/x", "a/notes.md"])(
+    "[REPO-001] does not ignore the nested %s",
+    (path) => {
+      expectIgnored(path, false);
+    },
+  );
+
+  function expectIgnored(path: string, ignored: boolean): void {
     // Kills dropping _site/, _out/ or notes.md, which lets `git add -A` stage a build or a scratch file.
     const dir = tempDir("ignore-");
     cpSync(join(root, ".gitignore"), join(dir, ".gitignore"));
     const git = (...args: string[]) =>
       spawnSync("git", args, { cwd: dir, encoding: "utf8", env: testEnv() });
     expect(git("init", "-q").status).toBe(0);
-    expect(git("check-ignore", "--no-index", path)).toMatchObject({
-      status: 0,
-      stdout: `${path}\n`,
-      stderr: "",
-    });
-  });
+    expect(git("check-ignore", "--no-index", path)).toMatchObject(
+      ignored
+        ? { status: 0, stdout: `${path}\n`, stderr: "" }
+        : { status: 1, stdout: "", stderr: "" },
+    );
+  }
 });
 
 describe("root package", () => {
@@ -432,7 +455,7 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
       return { status: result.status, stderr: result.stderr, left: readdirSync(tmp) };
     };
     const missing = run("/usr/bin:/bin", "git commit --no-verify -m x");
-    expect(missing.stderr).toContain("bun");
+    expect(missing.stderr).toMatch(/^env: [^\n]*bun[^\n]*\n(?:env: [^\n]*\n)*$/);
     expect(missing.status).toBe(2);
     expect(missing.left).toEqual([]);
     const allowed = run(`${dirname(process.execPath)}:/usr/bin:/bin`, "echo hi");
@@ -582,6 +605,38 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
     expect(preload.ran()).toEqual([realpathSync(hook)]);
   });
 
+  it("[REPO-003] stop-spec-check removes its temporary directory and reports a spawn error as one escaped line", () => {
+    // Output past spawnSync's default 1 MB buffer makes the spawn fail with ENOBUFS and no stdout or stderr.
+    const dir = tempDir("workflow-stop-err-");
+    const tmp = tempDir("workflow-stop-tmp-");
+    mkdirSync(join(dir, ".claude/hooks"), { recursive: true });
+    mkdirSync(join(dir, "scripts"));
+    copyFileSync(
+      join(root, ".claude/hooks/stop-spec-check.mjs"),
+      join(dir, ".claude/hooks/stop-spec-check.mjs"),
+    );
+    copyFileSync(join(root, "scripts/cli.mjs"), join(dir, "scripts/cli.mjs"));
+    copyGuardGit(dir);
+    writeFileSync(
+      join(dir, "scripts/spec-check.mjs"),
+      'process.stdout.write("x".repeat(3_000_000), () => process.exit(1));\n',
+    );
+    const result = spawnSync(
+      process.execPath,
+      ["--no-env-file", join(dir, ".claude/hooks/stop-spec-check.mjs")],
+      {
+        cwd: dir,
+        env: testEnv({ HOME: process.env["HOME"], CLAUDE_PROJECT_DIR: dir, TMPDIR: tmp }),
+        input: "{}",
+        encoding: "utf8",
+      },
+    );
+    expect(result.stderr).toMatch(/^stop-spec-check: "[^\n]*ENOBUFS[^\n]*"\n$/);
+    expect(result.stdout).toBe("");
+    expect(result.status).toBe(1);
+    expect(readdirSync(tmp).filter((n) => n.startsWith("stop-spec-check-"))).toEqual([]);
+  });
+
   it.each([
     ["set", "1", ["DO_NOT_TRACK", "HOME", "PATH"]],
     ["unset", undefined, ["HOME", "PATH"]],
@@ -719,7 +774,7 @@ describe.each(shells)("CI checks every commit the event brings [REPO-001] under 
     const context = {
       github: {
         event_name: e.event_name,
-        sha: e.sha,
+        sha: e.sha ?? "",
         event: { before: e.before, pull_request: { base: { sha: e.base }, head: { sha: e.head } } },
       },
     };
@@ -808,7 +863,7 @@ describe.each(shells)("CI checks every commit the event brings [REPO-001] under 
     );
     const r = runStep(dir, { event_name: "push", before: ZERO, sha: c0 });
     expect(r.status).not.toBe(0);
-    expect(r.stdout + r.stderr).toContain("Module not found");
+    expect(r.stderr).toMatch(/^[^\n]*\.\/scripts\/repo-guard\.mjs[^\n]*\n$/);
     expect(r.stdout + r.stderr).not.toContain("FAKE-PASS");
   });
 
@@ -967,9 +1022,10 @@ describe.each(shells)("CI checks every commit the event brings [REPO-001] under 
       expect(r.stdout).toBe("::error::the event's commits are not full SHAs\n");
     });
 
-    it("is refused by repo-guard --commits too", () => {
-      // RELEASE-009: the workflow's check and repo-guard's argument check refuse the same values.
-      for (const arg of [bad, `${"a".repeat(40)}..${bad}`]) {
+    // RELEASE-009: the workflow's check and repo-guard's argument check refuse the same values.
+    it.each([bad, `${"a".repeat(40)}..${bad}`])(
+      "is refused by repo-guard --commits too %j",
+      (arg) => {
         const r = spawnSync(
           process.execPath,
           ["--no-env-file", "scripts/repo-guard.mjs", "--commits", arg],
@@ -983,8 +1039,8 @@ describe.each(shells)("CI checks every commit the event brings [REPO-001] under 
         expect(r.stderr).toBe(
           `repo-guard: --commits takes full SHAs, A..B of full SHAs, --not, --branches and --tags, not ${escapeForLog(arg)}\n`,
         );
-      }
-    });
+      },
+    );
   });
 });
 
@@ -1343,12 +1399,12 @@ echo "$stub" >> "$GITHUB_PATH"
 `,
   };
 
-  it("[ARCH-002] has exactly the check and e2e-delta jobs", () => {
-    // Kills renaming check, which the main ruleset requires, and dropping e2e-delta.
-    expect(Object.keys(ci.jobs)).toEqual(["check", "e2e-delta"]);
+  it("[ARCH-002] has exactly the check, e2e-delta and e2e-root jobs", () => {
+    // Kills renaming check, which the main ruleset requires, and dropping e2e-delta or e2e-root.
+    expect(Object.keys(ci.jobs)).toEqual(["check", "e2e-delta", "e2e-root"]);
   });
 
-  it.each(["check", "e2e-delta"])("gives %s a 20-minute timeout", (name) => {
+  it.each(["check", "e2e-delta", "e2e-root"])("gives %s a 20-minute timeout", (name) => {
     expect(ci.jobs[name]!["timeout-minutes"]).toBe(20);
   });
 
@@ -1379,11 +1435,14 @@ echo "$stub" >> "$GITHUB_PATH"
     expect(ci.jobs["check"]!.steps.filter((s) => s.run === "bun run lint")).toEqual(lint);
   });
 
-  it("[ARCH-002] builds and runs e2e under the delta base in e2e-delta", () => {
-    // Kills skipping or dropping a step, the delta base on either step, and the install after the build.
-    const job = ci.jobs["e2e-delta"]!;
+  it.each([
+    ["e2e-delta", "the delta base", "/telescope/delta", "playwright-report-delta"],
+    ["e2e-root", "an empty base", "", "playwright-report-root"],
+  ])("[ARCH-002] %s builds and runs e2e under %s", (name, _base, basePath, report) => {
+    // Kills skipping or dropping a step, the base on either step, and the install after the build.
+    const job = ci.jobs[name]!;
     expect(job.if).toBeUndefined();
-    const BASE = { BASE_PATH: "/telescope/delta" };
+    const BASE = { BASE_PATH: basePath };
     expect(job.steps).toEqual([
       {
         uses: "actions/checkout@v7",
@@ -1411,7 +1470,7 @@ echo "$stub" >> "$GITHUB_PATH"
         if: "failure()",
         uses: "actions/upload-artifact@v7",
         with: {
-          name: "playwright-report-delta",
+          name: report,
           path: "apps/web/playwright-report/",
           "retention-days": 7,
         },

@@ -2,7 +2,7 @@
 // Tests for docs/specs/release.md: the structure and wiring of the workflows.
 import { testEnv } from "./helpers/env.ts";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { escapeForLog, escapeRegExp, replaceUntilStable } from "../scripts/cli.mjs";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import { HASH_FILES, evaluate, interpolate, loadWorkflow, removeTempDirs, root, 
 import { committedLock, committedPackageJson, installedSchemaVersion, lockedSchemaObject } from "./helpers/lock.ts";
 import { copyGuardGit } from "./helpers/repo.ts";
 import { lex } from "./helpers/source.ts";
+import { parse } from "yaml";
 
 const workflow = loadWorkflow("publish.yml");
 const ci = loadWorkflow("ci.yml");
@@ -144,6 +145,7 @@ describe("publish order [RELEASE-004]", () => {
     ["publish.yml", "build-semver"],
     ["ci.yml", "check"],
     ["ci.yml", "e2e-delta"],
+    ["ci.yml", "e2e-root"],
   ])("[RELEASE-007] no check or build step of %s %s can be skipped", (file, name) => {
     const job = loadWorkflow(file).jobs[name]!;
     const conditional = job.steps.filter((s) => s.run !== undefined && "if" in s).map((s) => s.name ?? s.run);
@@ -224,10 +226,8 @@ describe("channel independence and permissions [RELEASE-007]", () => {
     expect(jobs[name]!.concurrency).toEqual({ group: name.replace("publish-", ""), queue: "max" });
   });
 
-  it("[RELEASE-007] checkouts don't keep credentials", () => {
-    for (const [name, job] of Object.entries(jobs)) {
-      for (const s of uses(job, "actions/checkout")) expect(s.with, name).toMatchObject({ "persist-credentials": false });
-    }
+  it.each(Object.entries(jobs))("[RELEASE-007] checkouts don't keep credentials %j %j", (name, job) => {
+    for (const s of uses(job, "actions/checkout")) expect(s.with, name).toMatchObject({ "persist-credentials": false });
   });
 
   it.each(["publish.yml", "ci.yml"])("[RELEASE-007] %s run blocks use bash and take values only from the environment", (file) => {
@@ -396,6 +396,30 @@ describe("builds", () => {
     expect(job.steps[site]!.env).toEqual({ BASE_PATH_INPUT: "${{ steps.pages.outputs.base_path }}", SF2E_DATA_URL: "${{ vars.SF2E_DATA_URL }}" });
   });
 
+  it.each(["delta", "semver"])("[RELEASE-007] the site build of build-%s runs under DO_NOT_TRACK from the workflow's env", (channel) => {
+    const job = jobs[`build-${channel}`]!;
+    const site = job.steps.find((s) => s.run?.includes("scripts/build-site.mjs"))!;
+    expect(workflow.env?.["DO_NOT_TRACK"]).toBe("1");
+    expect(job.env?.["DO_NOT_TRACK"]).toBeUndefined();
+    expect(site.env?.["DO_NOT_TRACK"]).toBeUndefined();
+  });
+
+  it("[RELEASE-006] the README says what the code does: the schema variables are read by the install steps and the delta plan reads only SF2E_SCHEMA_REPO", () => {
+    const readme = read("README.md");
+    expect(readme).toContain("Only the schema install steps and the delta plan read the schema variables (the plan reads only `SF2E_SCHEMA_REPO`), and only the publish build steps read `SF2E_DATA_URL`.");
+    const steps = [workflow, ci].flatMap((w) => Object.values(w.jobs)).flatMap((j) => j.steps);
+    const reading = (name: string) => {
+      const found = steps.filter((s) => JSON.stringify(s.env ?? {}).includes(`vars.${name}`));
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    };
+    expect(reading("SF2E_SCHEMA_VERSION").every((s) => s.run?.includes("scripts/upstream.mjs install"))).toBe(true);
+    const plans = reading("SF2E_SCHEMA_REPO").filter((s) => s.run?.includes("scripts/delta.mjs plan"));
+    expect(plans).toHaveLength(1);
+    expect(Object.keys(plans[0]!.env!).filter((n) => n.startsWith("SF2E_"))).toEqual(["SF2E_SCHEMA_REPO"]);
+    expect(reading("SF2E_DATA_URL").every((s) => s.run?.includes("scripts/build-site.mjs"))).toBe(true);
+  });
+
   /**
    * A repository with the real scripts, the web app's build-setting modules, the schema pin and the root package.json at
    * version 1.2.3, whose HEAD isn't the run's commit. Its lockfile and root package.json are `source`'s at HEAD, because an
@@ -511,9 +535,9 @@ describe("builds", () => {
         expect(c.configSize).toBe(0);
       }
       expect(r.bun.every((c) => !c.ghToken)).toBe(true);
-      // The installed schema's version reaches the checks through GITHUB_ENV.
+      // The installed schema's version is checked by install, not passed to the checks.
       const test = r.bun.filter((c) => c.argv.join(" ") === "run test");
-      expect(test.map((c) => c.expected)).toEqual([INSTALLED]);
+      expect(test.map((c) => c.expected)).toEqual([null]);
 
       const uploaded = uses(jobs[`build-${channel}`]!, "actions/upload-artifact")[0]!.with!;
       expect(uploaded).toMatchObject({ name: channel, path: "_out", "if-no-files-found": "error" });
@@ -853,9 +877,50 @@ describe("pinned actions and replaced workflows", () => {
     expect(interpolate(CACHE_WITH.key, { runner: { os: "macOS" } })).toBe(`bun-macOS-${HASH_FILES}`);
   });
 
+  // A workflow can publish only through a token that may write. A scope left out of a `permissions` map is
+  // `none`; a job without `permissions`, under a workflow without them, gets the repository's default token, which may
+  // write, so that is a grant too.
+  const grants = (wf: { permissions?: unknown; jobs?: Record<string, { permissions?: unknown }> }) => {
+    const writes = (where: string, p: unknown) =>
+      p === undefined ? [] : typeof p === "object" && p !== null ? Object.entries(p).filter(([, v]) => v !== "read" && v !== "none").map(([k, v]) => `${where} ${k}: ${String(v)}`) : p === "read-all" ? [] : [`${where} ${JSON.stringify(p)}`];
+    return [
+      ...writes("workflow", wf.permissions),
+      ...Object.entries(wf.jobs ?? {}).flatMap(([name, job]) => (job.permissions === undefined && wf.permissions === undefined ? [`${name} default`] : writes(name, job.permissions))),
+    ];
+  };
+
+  it.each<[string, string]>([
+    ["a job that writes Pages", "permissions: {}\njobs:\n  deploy:\n    permissions:\n      pages: write\n"],
+    ["a workflow that writes contents", "permissions:\n  contents: write\njobs:\n  tag: {}\n"],
+    ["write-all", "permissions: write-all\njobs:\n  tag: {}\n"],
+    ["the default token", "jobs:\n  tag: {}\n"],
+  ])("[RELEASE-007] the publishing check finds %s", (_name, text) => {
+    expect(grants(parse(text))).not.toEqual([]);
+  });
+
+  // These pin the harness, not a requirement.
+  it.each([
+    ["secrets.TOKEN", {}, 'the harness has no "secrets" context'],
+    ["env.X", { github: {} }, 'the harness has no "env" context'],
+    ["github.run_id", { github: { sha: "s" } }, '"github.run_id" isn\'t set in the harness'],
+    ["runner.arch", { runner: { os: "Linux" } }, '"runner.arch" isn\'t set in the harness'],
+  ])("the harness rejects %s, which it doesn't model", (expr, context, message) => {
+    // Kills evaluating an unknown context or property to "", which hides a typo or a value the job needs.
+    expect(() => evaluate(expr, context)).toThrow(new Error(message));
+  });
+
+  it("the harness reads an unset variable, input or event field as empty, as Actions does", () => {
+    expect(evaluate("vars.SF2E_DATA_URL", { vars: {} })).toBe("");
+    expect(evaluate("github.event.pull_request.base.sha", { github: { event: { before: "b" } } })).toBe("");
+    expect(evaluate("inputs.channel != 'semver'", { inputs: {} })).toBe(true);
+  });
+
   it("[RELEASE-007] publish.yml is the only publishing workflow", () => {
-    expect(existsSync(join(root, ".github/workflows/pages.yml"))).toBe(false);
-    expect(existsSync(join(root, ".github/workflows/release.yml"))).toBe(false);
+    const dir = join(root, ".github/workflows");
+    const others = readdirSync(dir).filter((f) => f !== "publish.yml");
+    expect(others.filter((f) => !/\.ya?ml$/.test(f))).toEqual([]);
+    expect(others).toContain("ci.yml");
+    for (const f of others) expect(grants(loadWorkflow(f) as Parameters<typeof grants>[0]), f).toEqual([]);
   });
 });
 
@@ -920,6 +985,7 @@ describe("upstream steps [RELEASE-006]", () => {
     ["publish.yml", "build-delta", "delta"],
     ["publish.yml", "build-semver", "semver"],
     ["ci.yml", "e2e-delta", "semver"],
+    ["ci.yml", "e2e-root", "semver"],
   ];
   const workflowOf = (file: string) => (file === "ci.yml" ? ci : workflow);
   const GUARD_STEP = "Every commit adds no forbidden file";
@@ -936,10 +1002,10 @@ describe("upstream steps [RELEASE-006]", () => {
     const steps = job.steps.filter((s) => s.run?.includes("scripts/upstream.mjs"));
     expect(steps).toHaveLength(1);
     const step = steps[0]!;
-    // CI's check job first checks every commit, before any of their code runs (REPO-001); every job but e2e-delta
-    // then runs the tree guard.
+    // CI's check job first checks every commit, before any of their code runs (REPO-001); every job but the e2e
+    // ones then runs the tree guard.
     const perCommit = file === "ci.yml" && name === "check";
-    const treeGuard = name !== "e2e-delta";
+    const treeGuard = !name.startsWith("e2e-");
     const before = job.steps.slice(0, job.steps.indexOf(step)).map((s) => s.uses ?? s.name);
     expect(before).toEqual([
       "actions/checkout@v7",
@@ -959,15 +1025,17 @@ describe("upstream steps [RELEASE-006]", () => {
     if (file === "ci.yml") expect(job.if).toBeUndefined();
   });
 
+  it.each(["build-delta", "build-semver"])("[RELEASE-006] the upstream file is $RUNNER_TEMP/upstreams.json wherever it is named %j", (name) => {
+    expect(jobs[name]!.steps.filter((s) => s.run?.includes(`--upstreams ${UPSTREAMS}`))).toHaveLength(1);
+  });
+
+
   it("[RELEASE-006] the upstream file is $RUNNER_TEMP/upstreams.json wherever it is named", () => {
     for (const [file] of WORKFLOWS) {
       const text = read(join(".github/workflows", file));
       const named = [...text.matchAll(/\S*upstreams\.json\S*/g)].map((m) => m[0]);
       expect(named.length, file).toBeGreaterThan(0);
       for (const n of named) expect(n, file).toBe(UPSTREAMS);
-    }
-    for (const name of ["build-delta", "build-semver"]) {
-      expect(jobs[name]!.steps.filter((s) => s.run?.includes(`--upstreams ${UPSTREAMS}`))).toHaveLength(1);
     }
   });
 });
@@ -1026,9 +1094,10 @@ describe("fork independence [RELEASE-006]", () => {
       { at: "publish.yml build-semver: Build the site", env: DATA_URL, outside: false },
       { at: "ci.yml check: Install the schema", env: SCHEMA_VARS, outside: false },
       { at: "ci.yml e2e-delta: Install the schema", env: SCHEMA_VARS, outside: false },
+      { at: "ci.yml e2e-root: Install the schema", env: SCHEMA_VARS, outside: false },
     ]);
     expect(read(".github/workflows/publish.yml").match(/\bvars\b/g)).toHaveLength(7);
-    expect(read(".github/workflows/ci.yml").match(/\bvars\b/g)).toHaveLength(4);
+    expect(read(".github/workflows/ci.yml").match(/\bvars\b/g)).toHaveLength(6);
   });
 
   it("[RELEASE-006] GH_TOKEN reaches only the steps that call gh", () => {
@@ -1041,6 +1110,7 @@ describe("fork independence [RELEASE-006]", () => {
       { at: "publish.yml deploy: Assemble the site", env: TOKEN, outside: false },
       { at: "ci.yml check: Install the schema", env: TOKEN, outside: false },
       { at: "ci.yml e2e-delta: Install the schema", env: TOKEN, outside: false },
+      { at: "ci.yml e2e-root: Install the schema", env: TOKEN, outside: false },
     ]);
     expect(places(/github\.token|GITHUB_TOKEN|secrets/).map((p) => p.at)).toEqual(places(/GH_TOKEN/).map((p) => p.at));
   });
@@ -1090,8 +1160,8 @@ describe("fork independence [RELEASE-006]", () => {
     } else expect(all).toEqual([]);
   });
 
-  it.each(scripts)("[RELEASE-006] scripts/%s reads GITHUB_ACTIONS and GITHUB_ENV only if it installs the schema", (file) => {
-    expect(/GITHUB_ACTIONS|GITHUB_ENV/.test(code(file))).toBe(file === "upstream.mjs");
+  it.each(scripts)("[RELEASE-006] scripts/%s reads GITHUB_ACTIONS only if it installs the schema", (file) => {
+    expect(/GITHUB_ACTIONS/.test(code(file))).toBe(file === "upstream.mjs");
   });
 
   it.each(WORKFLOWS)("[RELEASE-006] %s takes its repository from the running repository", (file) => {

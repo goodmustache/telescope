@@ -155,7 +155,9 @@ function main(args) {
   if (!repo) throw new Error("GH_REPO is not set");
   checkRepository(repo);
   const { root, delta } = assemble({ repo, out, env });
-  process.stdout.write(`root=${root.tag}/${root.asset}\n${delta ? `delta=${delta.tag}/${delta.asset}\n` : ""}`);
+  // Without a semver site the root is the redirect, not the delta archive.
+  const rootLine = root.tag === "delta" ? "redirect to delta/" : `${root.tag}/${root.asset}`;
+  process.stdout.write(`root=${rootLine}\n${delta ? `delta=${delta.tag}/${delta.asset}\n` : ""}`);
 }
 
 try {

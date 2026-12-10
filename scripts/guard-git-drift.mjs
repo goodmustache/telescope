@@ -31,7 +31,7 @@ const SPLIT = /^git-subtree-split: ([0-9a-f]{40})$/m;
 
 /**
  * Runs git with only `PATH` and the network variables of `gitEnv` from `env`, `GIT_NO_REPLACE_OBJECTS=1` and
- * `GIT_TERMINAL_PROMPT=0`: no user git configuration and no credential prompt (RELEASE-010).
+ * `GIT_TERMINAL_PROMPT=0`: no user git configuration and no credential prompt (RELEASE-017).
  */
 function git(args, cwd, env) {
   const r = spawnSync("git", args, {

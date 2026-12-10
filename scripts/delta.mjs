@@ -124,7 +124,7 @@ export function needsDelta({ event, head, deltaCommit, info, upstreams }) {
 
 /**
  * Runs `gh api` with only `PATH`, `HOME`, `GH_REPO`, `GH_TOKEN` and the network variables of `ghEnv` from `env`
- * (RELEASE-010). Returns stdout, or
+ * (RELEASE-017). Returns stdout, or
  * undefined on HTTP 404. Throws on any other failure.
  */
 export function api(args, env) {

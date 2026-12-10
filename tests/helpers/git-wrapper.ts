@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// A `git` to put first on PATH that records each call's argv and env names, then runs the real git (RELEASE-010).
+// A `git` to put first on PATH that records each call's argv and env names, then runs the real git (RELEASE-017).
 import { accessSync, chmodSync, constants, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { tempDir } from "./temp.ts";

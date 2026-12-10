@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// scripts/setup-claude.sh: core.hooksPath, the TypeScript language server on Bun and the Claude Code plugins (REPO-003).
+// scripts/setup-claude.sh: core.hooksPath, the TypeScript language server on Bun and the Claude Code plugins (REPO-007).
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -113,7 +113,7 @@ function setup(installed: unknown, installRc = 0, listRc = 0, withServer = true,
 }
 
 describe("setup-claude.sh", () => {
-  it("[REPO-003] leaves an existing wrapper alone when Bun's global bin is not on PATH", () => {
+  it("[REPO-007] leaves an existing wrapper alone when Bun's global bin is not on PATH", () => {
     const globalBin = tempDir("setup-claude-globalbin-");
     const wrapper = join(globalBin, "typescript-language-server");
     const text = `#!/bin/sh\nexec bun "/somewhere/cli.mjs" "$@"\n`;
@@ -126,7 +126,7 @@ describe("setup-claude.sh", () => {
 
   const OURS = `#!/bin/sh\nexec env -u BUN_OPTIONS -u BUN_INSPECT bun '@GLOBAL@/node_modules/typescript-language-server/lib/cli.mjs' "$@"\n`;
 
-  it("[REPO-003] rewrites an outdated wrapper of its own even when typescript-language-server is on PATH", () => {
+  it("[REPO-007] rewrites an outdated wrapper of its own even when typescript-language-server is on PATH", () => {
     const { res, bin, globalDir } = setup([], 0, 0, true, undefined, undefined, "bash", OURS);
     expect(res.status, res.stderr).toBe(0);
     const cli = realpathSync(join(globalDir, "node_modules/typescript-language-server/lib/cli.mjs"));
@@ -138,7 +138,7 @@ describe("setup-claude.sh", () => {
     expect(existsSync(join(bin, "bun.log"))).toBe(false);
   });
 
-  it("[REPO-003] keeps a wrapper of its own whose global entry is not found, and warns on stderr naming it", () => {
+  it("[REPO-007] keeps a wrapper of its own whose global entry is not found, and warns on stderr naming it", () => {
     const { res, bin, globalDir } = setup([], 0, 0, true, undefined, undefined, "bash", OURS, false);
     const wrapper = join(bin, "typescript-language-server");
     expect(res.status, res.stderr).toBe(0);
@@ -146,7 +146,7 @@ describe("setup-claude.sh", () => {
     expect(res.stderr).toBe(`setup-claude: kept ${wrapper}: its global entry was not found\n`);
   });
 
-  it("[REPO-003] leaves a wrapper that is already current untouched", () => {
+  it("[REPO-007] leaves a wrapper that is already current untouched", () => {
     const current = `#!/bin/sh\nexec env -u BUN_OPTIONS -u BUN_INSPECT -u BUN_INSPECT_PRELOAD -u BUN_INSPECT_CONNECT_TO bun --no-env-file --config=/dev/null --tsconfig-override=/dev/null '@ENTRY@' "$@"\n`;
     const { res, bin, run } = setup([], 0, 0, true, undefined, undefined, "bash", current);
     expect(res.status, res.stderr).toBe(0);
@@ -160,7 +160,7 @@ describe("setup-claude.sh", () => {
     expect(readFileSync(wrapper, "utf8")).toBe(text);
   });
 
-  it("[REPO-003] replaces the link to the server on PATH with a wrapper that runs it on Bun", () => {
+  it("[REPO-007] replaces the link to the server on PATH with a wrapper that runs it on Bun", () => {
     const { res, bin, globalDir } = setup([], 0, 0, true, undefined, undefined, "bash", "@LINK@");
     expect(res.status, res.stderr).toBe(0);
     const wrapper = join(bin, "typescript-language-server");
@@ -172,20 +172,20 @@ describe("setup-claude.sh", () => {
     expect(existsSync(join(bin, "bun.log"))).toBe(false);
   });
 
-  it("[REPO-003] leaves a file that is neither a link nor its wrapper alone when typescript-language-server is on PATH", () => {
+  it("[REPO-007] leaves a file that is neither a link nor its wrapper alone when typescript-language-server is on PATH", () => {
     const { res, bin } = setup([], 0, 0, true);
     expect(res.status, res.stderr).toBe(0);
     expect(readFileSync(join(bin, "typescript-language-server"), "utf8")).toBe("#!/bin/sh\n");
     expect(existsSync(join(bin, "bun.log"))).toBe(false);
   });
 
-  it("[REPO-003] writes the sed expression of the spec to quote the entry", () => {
+  it("[REPO-007] writes the sed expression of the spec to quote the entry", () => {
     const script = readFileSync(join(REPO, "scripts/setup-claude.sh"), "utf8");
     expect(script).toContain(String.raw`sed "s/'/'\\\\''/g"`);
     expect(script).not.toContain("${entry//");
   });
 
-  it("[REPO-003] installs typescript-language-server with Bun and runs it on Bun", () => {
+  it("[REPO-007] installs typescript-language-server with Bun and runs it on Bun", () => {
     const { res, bin, globalDir } = setup([], 0, 0, false);
     expect(res.status, res.stderr).toBe(0);
     expect(readFileSync(join(bin, "bun.log"), "utf8")).toBe("add -g typescript-language-server typescript@6\n");
@@ -201,7 +201,7 @@ describe("setup-claude.sh", () => {
     );
   });
 
-  it("[REPO-003] the wrapper writes the entry as one single-quoted word, with each ' as '\\''", () => {
+  it("[REPO-007] the wrapper writes the entry as one single-quoted word, with each ' as '\\''", () => {
     const { res, bin, globalDir } = setup([], 0, 0, false, undefined, "setup-claude-it's-");
     expect(res.status, res.stderr).toBe(0);
     const entry = realpathSync(join(globalDir, "node_modules/typescript-language-server/lib/cli.mjs"));
@@ -210,7 +210,7 @@ describe("setup-claude.sh", () => {
     expect(text).toContain(` '${entry.replaceAll("'", "'\\''")}' "$@"\n`);
   });
 
-  eachShell("[REPO-003] refuses an entry path with a newline under %s, exits non-zero, prints it with each non-printable byte as ? and leaves the link", (shell) => {
+  eachShell("[REPO-007] refuses an entry path with a newline under %s, exits non-zero, prints it with each non-printable byte as ? and leaves the link", (shell) => {
     const { res, bin, globalDir } = setup([], 0, 0, false, undefined, "setup-claude-a\nb\tc-", shell);
     const entry = realpathSync(join(globalDir, "node_modules/typescript-language-server/lib/cli.mjs"));
     expect(entry).toContain("\n");
@@ -219,15 +219,15 @@ describe("setup-claude.sh", () => {
     expect(lstatSync(join(bin, "typescript-language-server")).isSymbolicLink()).toBe(true);
   });
 
-  it("[REPO-003] the wrapper runs when the entry path has a space, a $, a backtick, a \" and a '", () => {
+  it("[REPO-007] the wrapper runs when the entry path has a space, a $, a backtick, a \" and a '", () => {
     runWrapper(() => {}, () => ({}), "setup-claude-a b$HOME`x\"y'z-");
   });
 
-  eachShell("[REPO-003] under %s, the wrapper runs when the entry path has a space, a $, a backtick, a \" and a '", (shell) => {
+  eachShell("[REPO-007] under %s, the wrapper runs when the entry path has a space, a $, a backtick, a \" and a '", (shell) => {
     runWrapper(() => {}, () => ({}), "setup-claude-a b$HOME`x\"y'z-", shell);
   });
 
-  it("[REPO-003] the wrapper strips BUN_OPTIONS, BUN_INSPECT, BUN_INSPECT_PRELOAD and BUN_INSPECT_CONNECT_TO before it runs bun", () => {
+  it("[REPO-007] the wrapper strips BUN_OPTIONS, BUN_INSPECT, BUN_INSPECT_PRELOAD and BUN_INSPECT_CONNECT_TO before it runs bun", () => {
     const { res, bin } = setup([], 0, 0, false);
     expect(res.status, res.stderr).toBe(0);
     const recorder = tempDir("setup-claude-recorder-");
@@ -274,19 +274,19 @@ describe("setup-claude.sh", () => {
     expect(inspect.ran()).toEqual([]);
   }
 
-  it.each(TSCONFIGS)("[REPO-003] the typescript-language-server wrapper ignores a bunfig.toml, a .env and a %s in the project it runs in", (tsconfig) => {
+  it.each(TSCONFIGS)("[REPO-007] the typescript-language-server wrapper ignores a bunfig.toml, a .env and a %s in the project it runs in", (tsconfig) => {
     runWrapper((project) => plantBunConfig(project, tsconfig), () => ({}));
   });
 
-  it("[REPO-003] the typescript-language-server wrapper ignores BUN_OPTIONS in the environment", () => {
+  it("[REPO-007] the typescript-language-server wrapper ignores BUN_OPTIONS in the environment", () => {
     runWrapper((project) => plantBunConfig(project, "tsconfig.json"), () => ({ BUN_OPTIONS: PLANTED_OPTIONS }));
   });
 
-  it("[REPO-003] the typescript-language-server wrapper ignores BUN_INSPECT_PRELOAD in the environment", () => {
+  it("[REPO-007] the typescript-language-server wrapper ignores BUN_INSPECT_PRELOAD in the environment", () => {
     runWrapper(() => {}, (inspect) => inspect.env);
   });
 
-  it("[REPO-003] warns, naming the directory, when Bun's global bin is not on PATH, and still succeeds", () => {
+  it("[REPO-007] warns, naming the directory, when Bun's global bin is not on PATH, and still succeeds", () => {
     const globalBin = tempDir("setup-claude-globalbin-");
     const { res } = setup([], 0, 0, false, globalBin);
     expect(res.status, res.stderr).toBe(0);
@@ -295,13 +295,13 @@ describe("setup-claude.sh", () => {
     );
   });
 
-  it("[REPO-003] does not warn when Bun's global bin is on PATH", () => {
+  it("[REPO-007] does not warn when Bun's global bin is on PATH", () => {
     const { res } = setup([], 0, 0, false);
     expect(res.status, res.stderr).toBe(0);
     expect(res.stderr).not.toContain("Warning");
   });
 
-  it("[REPO-003] skips a plugin installed for the user from another marketplace and installs the rest", () => {
+  it("[REPO-007] skips a plugin installed for the user from another marketplace and installs the rest", () => {
     const { res, installs, hooksPath } = setup([{ id: "superpowers@anthropic-plugin-directory", scope: "user" }]);
     expect(res.status, res.stderr).toBe(0);
     expect(res.stdout).toContain("superpowers is already installed for your user (superpowers@anthropic-plugin-directory); skipping.");
@@ -309,7 +309,7 @@ describe("setup-claude.sh", () => {
     expect(hooksPath).toBe("guard-git/githooks\n");
   });
 
-  it("[REPO-003] installs both plugins when neither is installed for the user", () => {
+  it("[REPO-007] installs both plugins when neither is installed for the user", () => {
     const { res, installs, hooksPath } = setup([
       { id: "superpowers@claude-plugins-official", scope: "project" },
       { id: "superpowers-extra@claude-plugins-official", scope: "user" },
@@ -326,7 +326,7 @@ describe("setup-claude.sh", () => {
     ["fails", "", 1],
     ["prints text that isn't JSON", "Installed plugins:", 0],
     ["prints JSON that isn't a list", "{}", 0],
-  ])("[REPO-003] installs both plugins when the plugin list %s", (_case, output, listRc) => {
+  ])("[REPO-007] installs both plugins when the plugin list %s", (_case, output, listRc) => {
     const { res, installs } = setup(output, 0, listRc);
     expect(res.status, res.stderr).toBe(0);
     expect(installs).toEqual([

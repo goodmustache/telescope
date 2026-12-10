@@ -1,6 +1,6 @@
 # Living Specs
 
-This folder describes how the system behaves **today**. Its files are the source of truth for behavior, and every feature and bug fix keeps them current.
+This folder describes how the system behaves **today**. Its files are the source of truth for behavior, and every feature and bug fix keeps them current. `docs/superpowers/**` are dated cycle records, not current behaviour; `docs/specs` wins on conflict.
 
 | Kind | Where | Describes |
 |---|---|---|
@@ -25,21 +25,24 @@ owner: <github handle or team>
 - **[EXAMPLE-002]** When two releases define the same entity id, the later release wins.
 ```
 
-- Each **requirement ID** is `<AREA>-<NNN>`, where AREA is uppercase (sub-areas are allowed, e.g. `CHAR-BUILD-012`). IDs are never reused or renumbered. If you remove a requirement, keep a strikethrough line with `(removed YYYY-MM-DD: reason)` and leave the bold-bracket ID markup off it.
+- A **requirement ID** is `<AREA>-<NNN>`, where AREA is uppercase; sub-areas are allowed (`CHAR-BUILD-012`). IDs are never reused or renumbered. A removed requirement keeps a strikethrough line with `(removed YYYY-MM-DD: reason)` and no bold-bracket ID markup.
 - `status: implemented` means every requirement in the file has at least one test. `guard-git/spec-check.mjs` enforces this in CI.
 - **Tests** cite requirements by putting the ID in brackets in the test name, e.g. `it("[EXAMPLE-002] later release wins", …)`.
+- A requirement stays under 800 words (definition line to the next definition or heading); `spec-check` warns above that. To split one, keep the parent as a one-line summary and move the rules into new sub-IDs, each cited by a test.
+- Text another repo owns is referenced by its ID, not restated. Cross-repo references are links.
 
 ## Workflow
 
-1. Brainstorm with Superpowers. The resulting design doc lists the requirement IDs it adds, changes or removes.
+1. Brainstorm with Superpowers. The design doc lists the requirement IDs it adds, changes or removes.
 2. Update the living spec **first**, before writing code.
 3. Write tests that cite the IDs, then implement (TDD).
-4. Finish by running `bun run spec:check` and the `spec-gap-audit` skill.
+4. Finish with `bun run spec:check` and the `spec-gap-audit` skill.
 
 ### Bug fixes
+
 Classify the bug before you fix it:
 - **Spec missing.** Add the requirement it reveals.
-- **Spec wrong.** Correct the requirement. Note what changed in the PR.
+- **Spec wrong.** Correct the requirement and note the change in the PR.
 - **Code violates spec.** No spec change is needed.
 
 In every case, add a regression test that cites the requirement ID.

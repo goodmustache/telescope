@@ -1,4 +1,4 @@
-// A tokenizer for the static scans of tests and scripts (RELEASE-009, RELEASE-010): one left-to-right pass that
+// A tokenizer for the static scans of tests and scripts (RELEASE-009, RELEASE-015, RELEASE-016): one left-to-right pass that
 // knows comments, strings, template literals and regex literals, so none of them is read as code.
 
 /** The source twice, each the length of the source with its line structure kept. */

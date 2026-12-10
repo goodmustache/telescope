@@ -14,7 +14,7 @@ export function isBasePath(base: string): base is "" | `/${string}` {
 
 /**
  * The app's base path from `BASE_PATH` (empty when unset), checked by isBasePath. A rejected value
- * is printed through escapeForLog (RELEASE-006).
+ * is printed through escapeForLog (RELEASE-009).
  */
 export function basePath(value: string | undefined): "" | `/${string}` {
   const base = value ?? "";

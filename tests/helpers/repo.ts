@@ -43,7 +43,7 @@ export function workspaceDirs(): string[] {
 
 /**
  * The text of the `package.json` of `dir`, one of `workspaceDirs()`: the root's as committed at HEAD, since an install
- * that overrides the schema rewrites it before CI's test step (RELEASE-006), and a workspace's from the working tree.
+ * that overrides the schema rewrites it before CI's test step (RELEASE-013), and a workspace's from the working tree.
  */
 export function workspaceManifest(dir: string): string {
   return dir === "."
@@ -51,12 +51,12 @@ export function workspaceManifest(dir: string): string {
     : readFileSync(join(root, dir, "package.json"), "utf8");
 }
 
-/** Where the RELEASE-009 and RELEASE-010 scans look: their directories, the app's config files and the packages' tests. */
+/** Where the RELEASE-009 and RELEASE-015 and RELEASE-016 scans look: their directories, the app's config files and the packages' tests. */
 const SCANNED =
   /^(?:(?:scripts|tests|apps\/web\/e2e)\/.+|apps\/web\/[^/]+|packages\/[^/]+\/src\/.+\.test)\.(?:mjs|ts)$/;
 
 /**
- * The files the RELEASE-009 and RELEASE-010 scans read: tracked, or untracked and not ignored, so a new file is
+ * The files the RELEASE-009 and RELEASE-015 and RELEASE-016 scans read: tracked, or untracked and not ignored, so a new file is
  * scanned before it is added. CI's checkout has only tracked files.
  */
 export function scannedFiles(base: string = root): string[] {

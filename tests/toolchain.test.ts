@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tests for docs/specs/release.md: the Bun toolchain (RELEASE-007) and the config that keeps it from reading .env files (RELEASE-010).
+// Tests for docs/specs/release.md: the Bun toolchain (RELEASE-007) and the config that keeps it from reading .env files (RELEASE-015).
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -46,11 +46,11 @@ const WORKSPACE_SCRIPTS: Record<string, Record<string, string>> = {
 };
 
 describe("Bun toolchain", () => {
-  it("[RELEASE-010] bunfig.toml turns off .env loading, links in isolation and runs tools on Bun", () => {
+  it("[RELEASE-015] bunfig.toml turns off .env loading, links in isolation and runs tools on Bun", () => {
     expect(readFileSync(join(root, "bunfig.toml"), "utf8")).toBe(ROOT_BUNFIG);
   });
 
-  it("[RELEASE-010] every workspace commits a bunfig.toml without .env files that runs its tools on Bun", () => {
+  it("[RELEASE-007] every workspace commits a bunfig.toml without .env files that runs its tools on Bun", () => {
     const dirs = workspaceDirs().filter((d) => d !== ".");
     expect(dirs).toEqual(Object.keys(WORKSPACE_SCRIPTS).sort());
     const tracked = trackedFiles();

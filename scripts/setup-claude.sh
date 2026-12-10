@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # One-time setup for contributing with Claude Code.
 # It points git at guard-git/githooks, whose pre-commit hook refuses source PDFs and raw/
-# output (REPO-003). The plugins are enabled in the committed .claude/settings.json,
+# output (REPO-007). The plugins are enabled in the committed .claude/settings.json,
 # but Claude Code does not download plugins automatically, so each clone has to
 # install them once.
 set -euo pipefail

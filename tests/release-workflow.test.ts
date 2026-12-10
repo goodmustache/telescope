@@ -379,7 +379,7 @@ describe("builds", () => {
     expect([cache - 1, cache + 1]).toEqual([guard, install]);
   });
 
-  it.each(["delta", "semver"])("[RELEASE-006] build-%s runs only checkout, setup-bun, No node, the tree guard and the cache before the upstream install", (channel) => {
+  it.each(["delta", "semver"])("[RELEASE-014] build-%s runs only checkout, setup-bun, No node, the tree guard and the cache before the upstream install", (channel) => {
     const job = jobs[`build-${channel}`]!;
     const install = job.steps.findIndex((s) => s.run?.includes("scripts/upstream.mjs"));
     expect(job.steps.slice(0, install).map((s) => s.uses ?? s.run)).toEqual(["actions/checkout@v7", SETUP_BUN, NO_NODE, REPO_GUARD, "actions/cache@v6"]);
@@ -404,7 +404,7 @@ describe("builds", () => {
     expect(site.env?.["DO_NOT_TRACK"]).toBeUndefined();
   });
 
-  it("[RELEASE-006] the README says what the code does: the schema variables are read by the install steps and the delta plan reads only SF2E_SCHEMA_REPO", () => {
+  it("[RELEASE-014] the README says what the code does: the schema variables are read by the install steps and the delta plan reads only SF2E_SCHEMA_REPO", () => {
     const readme = read("README.md");
     expect(readme).toContain("Only the schema install steps and the delta plan read the schema variables (the plan reads only `SF2E_SCHEMA_REPO`), and only the publish build steps read `SF2E_DATA_URL`.");
     const steps = [workflow, ci].flatMap((w) => Object.values(w.jobs)).flatMap((j) => j.steps);
@@ -520,7 +520,7 @@ describe("builds", () => {
       ["semver", "the default schema and a lightweight pin tag", {}, SCHEMA, "lightweight"],
       ["delta", "an overridden schema", { SF2E_SCHEMA_REPO: "fork/schema", SF2E_SCHEMA_VERSION: "v9.9.9" }, "fork/schema", "annotated"],
       ["semver", "an overridden schema", { SF2E_SCHEMA_REPO: "fork/schema", SF2E_SCHEMA_VERSION: `v${INSTALLED}` }, "fork/schema", "annotated"],
-    ])("[RELEASE-005] [RELEASE-006] build-%s with %s produces the assets", async (channel, _name, vars, repo, pinTag) => {
+    ])("[RELEASE-005] [RELEASE-014] build-%s with %s produces the assets", async (channel, _name, vars, repo, pinTag) => {
       const { work, sha, runSha } = workRepo(source());
       const needs = buildNeeds(channel);
       const r = await runJob({ job: `build-${channel}`, shell: shells[0]!, work, sha: runSha, runId: "41", attempt: "2", needs, vars, pagesBase: "/telescope", state: { repos: { [repo]: schemaRepo(pinTag) } } });
@@ -562,7 +562,7 @@ describe("builds", () => {
     expect(r.bun.filter((c) => c.argv.join(" ") === BUILD).map((c) => c.basePath)).toEqual([base]);
   });
 
-  it.each(["delta", "semver"])("[RELEASE-006] build-%s stops before bun install when the schema can't be resolved", async (channel) => {
+  it.each(["delta", "semver"])("[RELEASE-014] build-%s stops before bun install when the schema can't be resolved", async (channel) => {
     const { work, runSha } = workRepo();
     const needs = buildNeeds(channel);
     const r = await runJob({ job: `build-${channel}`, shell: shells[0]!, work, sha: runSha, needs, pagesBase: "", state: { repos: { "fork/schema": schemaRepo() } } });
@@ -943,7 +943,7 @@ describe("CI [RELEASE-001]", () => {
     expect(checkout[0]!.with).toEqual({ "fetch-depth": 0, "persist-credentials": false });
   });
 
-  it("[RELEASE-006] checks every commit and the tree, installs the default semver schema, then runs every check", () => {
+  it("[RELEASE-006] [RELEASE-014] checks every commit and the tree, installs the default semver schema, then runs every check", () => {
     expect(job.steps.map((s) => [s.name ?? null, s.uses ?? s.run!.trim()])).toEqual([
       [null, "actions/checkout@v7"],
       [null, SETUP_BUN],
@@ -979,7 +979,7 @@ describe("CI [RELEASE-001]", () => {
   });
 });
 
-describe("upstream steps [RELEASE-006]", () => {
+describe("upstream steps [RELEASE-014]", () => {
   const UPSTREAM_JOBS: [string, string, string][] = [
     ["ci.yml", "check", "semver"],
     ["publish.yml", "build-delta", "delta"],
@@ -990,14 +990,14 @@ describe("upstream steps [RELEASE-006]", () => {
   const workflowOf = (file: string) => (file === "ci.yml" ? ci : workflow);
   const GUARD_STEP = "Every commit adds no forbidden file";
 
-  it("[RELEASE-006] lists every job that installs the schema", () => {
+  it("[RELEASE-014] lists every job that installs the schema", () => {
     const installing = WORKFLOWS.flatMap(([file, wf]) =>
       Object.entries(wf.jobs).flatMap(([name, job]) => (job.steps.some((s) => s.run?.includes("scripts/upstream.mjs")) ? [`${file} ${name}`] : [])),
     );
     expect(installing.sort()).toEqual(UPSTREAM_JOBS.map(([file, name]) => `${file} ${name}`).sort());
   });
 
-  it.each(UPSTREAM_JOBS)("[RELEASE-006] %s %s installs the %s schema after the guards and the cache, and nothing can skip or ignore it", (file, name, channel) => {
+  it.each(UPSTREAM_JOBS)("[RELEASE-014] %s %s installs the %s schema after the guards and the cache, and nothing can skip or ignore it", (file, name, channel) => {
     const job = workflowOf(file).jobs[name]!;
     const steps = job.steps.filter((s) => s.run?.includes("scripts/upstream.mjs"));
     expect(steps).toHaveLength(1);
@@ -1025,12 +1025,12 @@ describe("upstream steps [RELEASE-006]", () => {
     if (file === "ci.yml") expect(job.if).toBeUndefined();
   });
 
-  it.each(["build-delta", "build-semver"])("[RELEASE-006] each build job passes --upstreams $RUNNER_TEMP/upstreams.json once %j", (name) => {
+  it.each(["build-delta", "build-semver"])("[RELEASE-014] each build job passes --upstreams $RUNNER_TEMP/upstreams.json once %j", (name) => {
     expect(jobs[name]!.steps.filter((s) => s.run?.includes(`--upstreams ${UPSTREAMS}`))).toHaveLength(1);
   });
 
 
-  it("[RELEASE-006] every upstreams.json the workflows name is $RUNNER_TEMP/upstreams.json", () => {
+  it("[RELEASE-014] every upstreams.json the workflows name is $RUNNER_TEMP/upstreams.json", () => {
     for (const [file] of WORKFLOWS) {
       const text = read(join(".github/workflows", file));
       const named = [...text.matchAll(/\S*upstreams\.json\S*/g)].map((m) => m[0]);
@@ -1045,11 +1045,11 @@ describe("fork independence [RELEASE-006]", () => {
   const VARS = /\bvars\b/;
   const VARIABLE_NAMES = /SF2E_SCHEMA_REPO|SF2E_SCHEMA_VERSION/g;
 
-  it("[RELEASE-006] every workflow is checked", () => {
+  it("[RELEASE-014] every workflow is checked", () => {
     expect(workflowFiles.sort()).toEqual(WORKFLOWS.map(([f]) => f).sort());
   });
 
-  it("[RELEASE-006] the vars check matches every spelling", () => {
+  it("[RELEASE-014] the vars check matches every spelling", () => {
     expect("${{ vars.X }}").toMatch(VARS);
     expect("${{ vars['X'] }}").toMatch(VARS);
     expect("${{ toJSON(vars) }}").toMatch(VARS);
@@ -1085,7 +1085,7 @@ describe("fork independence [RELEASE-006]", () => {
   const SCHEMA_VARS = { SF2E_SCHEMA_REPO: UPSTREAM_ENV.SF2E_SCHEMA_REPO, SF2E_SCHEMA_VERSION: UPSTREAM_ENV.SF2E_SCHEMA_VERSION };
   const DATA_URL = { SF2E_DATA_URL: "${{ vars.SF2E_DATA_URL }}" };
 
-  it("[RELEASE-006] only plan-delta's plan step, the upstream steps and the site steps see the repository variables", () => {
+  it("[RELEASE-014] only plan-delta's plan step, the upstream steps and the site steps see the repository variables", () => {
     expect(places(VARS)).toEqual([
       { at: "publish.yml plan-delta: Decide whether to build delta", env: { SF2E_SCHEMA_REPO: "${{ vars.SF2E_SCHEMA_REPO }}" }, outside: false },
       { at: "publish.yml build-delta: Install the schema", env: SCHEMA_VARS, outside: false },
@@ -1100,7 +1100,7 @@ describe("fork independence [RELEASE-006]", () => {
     expect(read(".github/workflows/ci.yml").match(/\bvars\b/g)).toHaveLength(6);
   });
 
-  it("[RELEASE-006] GH_TOKEN reaches only the steps that call gh", () => {
+  it("[RELEASE-014] GH_TOKEN reaches only the steps that call gh", () => {
     expect(places(/GH_TOKEN/)).toEqual([
       { at: "publish.yml plan-delta: Decide whether to build delta", env: TOKEN, outside: false },
       { at: "publish.yml build-delta: Install the schema", env: TOKEN, outside: false },
@@ -1139,18 +1139,18 @@ describe("fork independence [RELEASE-006]", () => {
   };
   const named = (text: string) => text.match(VARIABLE_NAMES) ?? [];
 
-  it("[RELEASE-006] every script is checked", () => {
+  it("[RELEASE-012] every script is checked", () => {
     expect([...scripts].sort()).toEqual(["build-site.mjs", "bun-child.mjs", "cli.mjs", "delta.mjs", "guard-git-drift.mjs", "network-env.mjs", "pages.mjs", "release.mjs", "repo-guard.mjs", "upstream-request.mjs", "upstream.mjs"]);
   });
 
-  it("[RELEASE-006] the names check finds every occurrence", () => {
+  it("[RELEASE-012] the names check finds every occurrence", () => {
     expect(named("SF2E_SCHEMA_REPO; x.SF2E_SCHEMA_VERSION SF2E_SCHEMA_REPO")).toEqual(["SF2E_SCHEMA_REPO", "SF2E_SCHEMA_VERSION", "SF2E_SCHEMA_REPO"]);
   });
 
   /** Where each script may name the repository variables: in `main` only, these names, or anywhere (`upstream-request.mjs`, which parses them). */
   const VARIABLES_IN_MAIN: Record<string, string[]> = { "delta.mjs": ["SF2E_SCHEMA_REPO"], "upstream.mjs": ["SF2E_SCHEMA_REPO", "SF2E_SCHEMA_VERSION"] };
 
-  it.each(scripts)("[RELEASE-006] scripts/%s names the repository variables only where it may", (file) => {
+  it.each(scripts)("[RELEASE-012] scripts/%s names the repository variables only where it may", (file) => {
     const all = named(code(file));
     if (file === "upstream-request.mjs") expect(all.length).toBeGreaterThan(0);
     else if (file in VARIABLES_IN_MAIN) {
@@ -1160,11 +1160,11 @@ describe("fork independence [RELEASE-006]", () => {
     } else expect(all).toEqual([]);
   });
 
-  it.each(scripts)("[RELEASE-006] scripts/%s reads GITHUB_ACTIONS only if it installs the schema", (file) => {
+  it.each(scripts)("[RELEASE-013] scripts/%s reads GITHUB_ACTIONS only if it installs the schema", (file) => {
     expect(/GITHUB_ACTIONS/.test(code(file))).toBe(file === "upstream.mjs");
   });
 
-  it.each(WORKFLOWS)("[RELEASE-006] %s takes its repository from the running repository", (file) => {
+  it.each(WORKFLOWS)("[RELEASE-006] [RELEASE-011] %s takes its repository from the running repository", (file) => {
     const text = read(join(".github/workflows", file));
     expect(text).not.toMatch(/goodmustache/);
     const repos = [...text.matchAll(/^\s*GH_REPO:\s*(.+)$/gm)].map((m) => m[1]);

@@ -20,7 +20,7 @@ const RELEASE_TAG = /^v(.+)$/;
 const ZERO = "0.0.0";
 const SHA = /^[0-9a-f]{40}$/;
 
-/** Runs git with only `PATH` and `HOME` from `env` (RELEASE-010). */
+/** Runs git with only `PATH` and `HOME` from `env` (RELEASE-017). */
 function git(args, cwd, env) {
   const r = spawnSync("git", args, { cwd, env: { PATH: env.PATH, HOME: env.HOME }, encoding: "utf8" });
   if (r.error) throw new Error(`git ${args[0]} failed: ${escapeForLog(r.error.message)}`);

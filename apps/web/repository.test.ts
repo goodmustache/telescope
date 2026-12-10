@@ -16,7 +16,7 @@ describe("GITHUB_REPOSITORY", () => {
   });
 
   it.each(["a/b/c", "../x", "a/b\n::error::x##[error]y"])(
-    "[RELEASE-006] rejects %j, printed escaped",
+    "[RELEASE-011] rejects %j, printed escaped",
     (value) => {
       expect(() => issuesUrl(value)).toThrow(
         new Error(`GITHUB_REPOSITORY must be owner/name, got ${escapeForLog(value)}`),

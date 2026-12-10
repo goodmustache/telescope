@@ -19,13 +19,13 @@ describe("BASE_PATH", () => {
   });
 
   it.each(["/a b", '/a"b', "/a?b", "/a#b", "/.", "/a/..", "/a/", "//a", "telescope", "/"])(
-    "[RELEASE-006] rejects %j",
+    "[RELEASE-011] rejects %j",
     (value) => {
       expect(() => basePath(value)).toThrow(rejection(value));
     },
   );
 
-  it("[RELEASE-006] prints a rejected value escaped", () => {
+  it("[RELEASE-011] prints a rejected value escaped", () => {
     const value = "/a\n::error::x##[error]y";
     expect(escapeForLog(value)).not.toBe(value);
     expect(() => basePath(value)).toThrow(rejection(value));

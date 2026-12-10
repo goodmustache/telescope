@@ -1,4 +1,4 @@
-// A static scan for tests whose child processes inherit the environment of the test run (RELEASE-010).
+// A static scan for tests whose child processes inherit the environment of the test run (RELEASE-015).
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { escapeRegExp } from "../../scripts/cli.mjs";
@@ -284,7 +284,7 @@ export const E2E_ENV_FILES = /^apps\/web\/e2e\/(privacy|legal)\.test\.ts$/;
 /** True if the environment reads of `file` are checked against the allowlist: code outside tests, and the e2e tests of `E2E_ENV_FILES`. */
 export const readChecked = (file: string): boolean => !isTest(file) || E2E_ENV_FILES.test(file);
 
-/** The variables code outside tests may read, by area; the first area that matches a file applies (RELEASE-010). */
+/** The variables code outside tests may read, by area; the first area that matches a file applies (RELEASE-016). */
 export const ALLOWED_ENV: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
   [/^apps\/web\/vite\.config\.ts$/, ["BASE_PATH", "CI", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
   [/^apps\/web\/[^/]+\.ts$/, ["BASE_PATH", "CI", "HOME", "PATH"]],
@@ -298,7 +298,7 @@ export const ALLOWED_ENV: ReadonlyArray<readonly [RegExp, readonly string[]]> = 
   [/^scripts\//, ["HOME", "PATH"]],
 ];
 
-/** The variables a shell string may name where they differ from the area's allowlist: the names `ISOLATED` passes to Playwright's web server (RELEASE-010). */
+/** The variables a shell string may name where they differ from the area's allowlist: the names `ISOLATED` passes to Playwright's web server (RELEASE-016). */
 export const SHELL_ENV: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
   [/^apps\/web\/playwright\.config\.ts$/, ["BASE_PATH", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
 ];
@@ -306,7 +306,7 @@ export const SHELL_ENV: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
 /** Variables that are flags: each read must be compared to an exact string (`=== "true"` or `!== "true"`). */
 export const ENV_FLAGS: readonly string[] = ["CI", "GITHUB_ACTIONS"];
 
-/** Why the environment reads of `source` (code outside tests, in `file`) break RELEASE-010: a name outside the area's allowlist, or a flag not compared to an exact string, or a shell variable named in a string outside the file's shell allowlist (its `SHELL_ENV` row, else the area's). */
+/** Why the environment reads of `source` (code outside tests, in `file`) break RELEASE-016: a name outside the area's allowlist, or a flag not compared to an exact string, or a shell variable named in a string outside the file's shell allowlist (its `SHELL_ENV` row, else the area's). */
 export function envReadViolations(source: string, file: string): string[] {
   const allowed = ALLOWED_ENV.find(([area]) => area.test(file))?.[1] ?? [];
   const out: string[] = [];

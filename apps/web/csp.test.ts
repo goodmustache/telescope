@@ -52,7 +52,7 @@ describe("SF2E_DATA_URL", () => {
     "https://example.org.",
     "https://127.0.0.1",
     "https://b\u00fccher.example",
-  ])("[RELEASE-006] rejects %j, printed escaped", (value) => {
+  ])("[RELEASE-011] rejects %j, printed escaped", (value) => {
     expect(() => parseDataUrl(value)).toThrow(
       new Error(
         `SF2E_DATA_URL must be an https URL with a DNS host name and no credentials, query, fragment, "*" or port, in canonical form, got ${escapeForLog(value)}`,

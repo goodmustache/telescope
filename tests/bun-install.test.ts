@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// What the flags of the schema install do on the real Bun (RELEASE-006). No network: the project has no dependencies.
+// What the flags of the schema install do on the real Bun (RELEASE-013). No network: the project has no dependencies.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,7 +14,7 @@ afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
-it("[RELEASE-006] Bun's install with upstream.mjs's flags reads neither a planted bunfig.toml nor a planted .env, at the root or in apps/web", () => {
+it("[RELEASE-013] Bun's install with upstream.mjs's flags reads neither a planted bunfig.toml nor a planted .env, at the root or in apps/web", () => {
   const temp = mkdtempSync(join(tmpdir(), "bun-install-"));
   dirs.push(temp);
   const project = join(temp, "project");

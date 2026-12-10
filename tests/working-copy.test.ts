@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Tests for docs/specs/release.md: tests read package.json and bun.lock as committed, because an install that overrides
-// the schema rewrites the working tree's copies before CI's test step (RELEASE-006).
+// the schema rewrites the working tree's copies before CI's test step (RELEASE-013).
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,8 +8,8 @@ import { describe, expect, it } from "vitest";
 import { testFiles } from "./helpers/repo.ts";
 import { scan, scanFiles, violations } from "./helpers/working-copy-scan.ts";
 
-describe("working-tree package.json and bun.lock in every workspace's tests [RELEASE-006]", () => {
-  it("[RELEASE-006] no test reads the working tree's package.json or bun.lock", () => {
+describe("working-tree package.json and bun.lock in every workspace's tests [RELEASE-013]", () => {
+  it("[RELEASE-006] [RELEASE-013] no test reads the working tree's package.json or bun.lock", () => {
     expect(scanFiles(testFiles())).toEqual([]);
   });
 
@@ -250,7 +250,7 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
       "an arrow parameter in an object literal under a class key that shadows a constant",
       'import { root } from "./helpers/repo.ts";\nconst dir = "pkg";\nconst o = { class: 1, b: { f: (dir) => readFileSync(join(root, dir, "package.json")) } };',
     ],
-  ])("[RELEASE-006] flags %s", (_name, source) => {
+  ])("[RELEASE-013] flags %s", (_name, source) => {
     expect(violations(source)).toHaveLength(1);
   });
 
@@ -360,11 +360,11 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
       "a directory bound to literal segments, whose name a parameter in an interface's or a type literal's function type shares",
       'import { root } from "./helpers/repo.ts";\nconst dir = join("packages", "ruleset");\ninterface I extends J<{ a: 1 }> {\n  read: (dir: string) => string;\n}\ntype T<U = { a: 1 }> = { read: (dir: string) => string };\nreadFileSync(join(root, dir, "package.json"));',
     ],
-  ])("[RELEASE-006] accepts %s", (_name, source) => {
+  ])("[RELEASE-013] accepts %s", (_name, source) => {
     expect(violations(source)).toEqual([]);
   });
 
-  it("[RELEASE-006] climbs as many levels as the file is deep", () => {
+  it("[RELEASE-013] climbs as many levels as the file is deep", () => {
     const source =
       'readFileSync(join(import.meta.dirname, "..", "..", "package.json"));\nreadPin(join(import.meta.dirname, ".."));';
     expect(violations(source, "apps/web/a.test.ts")).toHaveLength(1);
@@ -372,7 +372,7 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
     expect(violations(source, "tests/helpers/a.ts")).toHaveLength(1);
   });
 
-  it("[RELEASE-006] reads the working directory as the root only in root-level tests", () => {
+  it("[RELEASE-013] reads the working directory as the root only in root-level tests", () => {
     const source =
       'readFileSync("package.json");\nreadFileSync(join(process.cwd(), "bun.lock"));\nreadPin();';
     expect(violations(source, "tests/a.test.ts")).toHaveLength(3);
@@ -381,7 +381,7 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
     expect(violations(source, "apps/web/src/lib/a.test.ts")).toEqual([]);
   });
 
-  it("[RELEASE-006] accepts workspaceManifest's own body and nothing else in it", () => {
+  it("[RELEASE-013] accepts workspaceManifest's own body and nothing else in it", () => {
     const body =
       'export function workspaceManifest(dir: string): string {\n  return dir === "." ? committedPackageJson(root) : readFileSync(join(root, dir, "package.json"), "utf8");\n}\n';
     const source = `import { root } from "./repo.ts";\n${body}`;
@@ -392,7 +392,7 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
     ).toHaveLength(1);
   });
 
-  it("[RELEASE-006] pins the body of workspaceManifest, the one reader that joins the root and a directory", () => {
+  it("[RELEASE-013] pins the body of workspaceManifest, the one reader that joins the root and a directory", () => {
     const text = readFileSync(join(import.meta.dirname, "helpers", "repo.ts"), "utf8");
     const head = text.indexOf("export function workspaceManifest(");
     const body = text.slice(head, text.indexOf("\n}\n", head) + 3).replace(/\s+/g, " ");
@@ -401,7 +401,7 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
     );
   });
 
-  it("[RELEASE-006] scans every file under the directories", () => {
+  it("[RELEASE-013] scans every file under the directories", () => {
     const dir = mkdtempSync(join(tmpdir(), "working-copy-"));
     try {
       mkdirSync(join(dir, "tests", "sub"), { recursive: true });

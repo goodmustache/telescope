@@ -508,7 +508,7 @@ describe("buildSite [RELEASE-008]", () => {
     ["a link to apps/web/build", "build", ["x"]],
     ["a link to apps/web/build, deeper", "build", ["x", "y"]],
     ["a link to apps/web, reaching inside build", "web", ["build", "x"]],
-    ["a link to apps, containing build", "apps", []],
+    ["a link to apps, which is refused as a link itself", "apps", []],
   ])("[RELEASE-008] refuses an out through %s", (_name, target, rest) => {
     const bin = stub();
     const o = options(bin);

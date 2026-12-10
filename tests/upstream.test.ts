@@ -411,7 +411,7 @@ describe("assertLocked", () => {
   });
 
 
-  it("[RELEASE-006] fails for a lock with a patch for the schema (patchedDependencies)", () => {
+  it("[RELEASE-006] passes a lock with patches only for other packages", () => {
     const other = VALID.replace('"packages":', '"patchedDependencies":{"left-pad@1.0.0":"patches/x.patch","@goodmustache/sf2e-schema-x@1.0.0":"patches/y.patch"},"packages":');
     expect(() => assertLocked(other, O)).not.toThrow();
   });

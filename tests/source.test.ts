@@ -39,18 +39,18 @@ describe("source tokenizer [RELEASE-010]", () => {
     expect(lex(source).masked, source).toContain("y();");
   });
 
-  it.each(['const q = (a) / 2; const s = "a"; y();', 'const q = f(x) / 2 / 3; y();'])("[RELEASE-010] a slash after the parenthesis of if, while, for or with, or after default, opens a regex %j", (source) => {
+  it.each(['const q = (a) / 2; const s = "a"; y();', 'const q = f(x) / 2 / 3; y();'])("[RELEASE-010] a slash after the parenthesis of a call or a group is a division %j", (source) => {
     expect(lex(source).masked, source).toContain("y();");
     expect(lex(source).masked, source).toContain(" / 2");
   });
 
 
-  it.each(["const n = a.length! / 2; y(); const k = 1 / 2;", "const n = (a)! / 2; y(); const k = 1 / 2;", "const n = a[0]! / 2; y(); const k = 1 / 2;"])("[RELEASE-010] a slash after a postfix non-null assertion is a division, after a prefix `!` a regex %j", (source) => {
+  it.each(["const n = a.length! / 2; y(); const k = 1 / 2;", "const n = (a)! / 2; y(); const k = 1 / 2;", "const n = a[0]! / 2; y(); const k = 1 / 2;"])("[RELEASE-010] a slash after a postfix non-null assertion is a division %j", (source) => {
     expect(lex(source).masked, source).toContain("y();");
   });
 
 
-  it("[RELEASE-010] a slash after a postfix non-null assertion is a division, after a prefix `!` a regex", () => {
+  it("[RELEASE-010] a slash after a prefix `!` starts a regex", () => {
     expect(lex('if (!/"/.test(s)) y();').masked).toContain("y();");
     expect(lex('const b = !/"/.test(s); y();').masked).toContain("y();");
     expect(lex('function f() { return !/"/.test(s); } y();').masked).toContain("y();");

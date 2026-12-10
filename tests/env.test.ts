@@ -202,7 +202,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
   });
 
 
-  it("[RELEASE-010] the scan flags the whole of process.env passed as a call argument", () => {
+  it("[RELEASE-010] the scan allows a member of process.env passed as a call argument", () => {
     expect(violations("f(process.env.PATH);")).toEqual([]);
   });
 
@@ -241,7 +241,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
   });
 
 
-  it("[RELEASE-010] the scan flags a shorthand env that is destructured", () => {
+  it("[RELEASE-010] the scan allows a shorthand env when only unrelated names are destructured", () => {
     expect(violations('const env = testEnv();\nconst { cwd } = o;\nfunction run({ cwd }) { return 1; }\nspawnSync("a", [], { cwd, env });'), "unrelated destructuring").toEqual([]);
   });
 
@@ -249,11 +249,11 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       "let r: ReturnType<typeof spawnSync>;",
       "const o = { exec: 1 };",
       "const o = { a: 1, exec: 2, fork: 3 };",
-])("[RELEASE-010] the scan allows a type query, an object key and a ternary that name a call %j", (source) => {
+])("[RELEASE-010] the scan allows a type query and an object key that name a call %j", (source) => {
     expect(violations(source), source).toEqual([]);
   });
 
-  it.each(["const f = ok ? exec : x;", "const f = ok ? 1 : exec;", "const o = { f: spawnSync };", "const f = typeof x === 'y' ? spawnSync : 1;"])("[RELEASE-010] the scan allows a type query, an object key and a ternary that name a call %j", (source) => {
+  it.each(["const f = ok ? exec : x;", "const f = ok ? 1 : exec;", "const o = { f: spawnSync };", "const f = typeof x === 'y' ? spawnSync : 1;"])("[RELEASE-010] the scan flags a ternary or an object value that names a call %j", (source) => {
     expect(violations(source), source).not.toEqual([]);
   });
 
@@ -276,7 +276,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'if (f(x)) /"/.test(s); spawnSync("git", []);',
       'export default /`/;\nspawnSync("git", []);\nconst t = `x`;',
       "if (ok) /`/.test(s);\nspawnSync(...);\nconst t = `x`;",
-])("[RELEASE-010] a regex after a control-flow parenthesis or default is a regex, a division after a call is not %j", (source) => {
+])("[RELEASE-010] a regex after a control-flow parenthesis or default is scanned as a regex %j", (source) => {
     expect(violations(source), source).not.toEqual([]);
   });
 
@@ -284,7 +284,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'const x = (a) / 2; const y = "a"; spawnSync("a", [], { env: testEnv() });',
       'const x = f(x) / 2 / 3; spawnSync("a", [], { env: testEnv() });',
       'const x = (a) / 2; /* " */ spawnSync("a", [], { env: testEnv() });',
-])("[RELEASE-010] a regex after a control-flow parenthesis or default is a regex, a division after a call is not %j", (source) => {
+])("[RELEASE-010] a division after a call is not a regex %j", (source) => {
     expect(violations(source), source).toEqual([]);
   });
 
@@ -312,7 +312,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
   });
 
 
-  it("[RELEASE-010] the scan flags a computed member of process, a method call on any receiver, and an env of the first object only", () => {
+  it("[RELEASE-010] the scan allows exec and fork called as methods", () => {
     expect(violations('const found = RE.exec(text);\nconst id = cluster.fork();')).toEqual([]);
   });
 
@@ -332,12 +332,12 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'interface O { env?: Record<string, string> }\nfunction f(o: O) { spawnSync("a", [], { env: o.env }); }',
       'function f(o: { env: Record<string, string> }) {}\nfunction g(o: { cwd: string }) { spawnSync("a", [], { env: o.env }); }',
       'function f(o: Missing) { spawnSync("a", [], { env: o.env }); }',
-])("[RELEASE-010] <parameter>.env counts only when every declared type requires env %j", (source) => {
+])("[RELEASE-010] the scan flags <parameter>.env unless every declared type requires env %j", (source) => {
     expect(violations(source), source).not.toEqual([]);
   });
 
 
-  it("[RELEASE-010] <parameter>.env counts only when every declared type requires env", () => {
+  it("[RELEASE-010] the scan allows <parameter>.env when every declared type requires env", () => {
     expect(violations('function f(o: { env: Record<string, string> }) { spawnSync("a", [], { env: o.env }); }')).toEqual([]);
   });
 

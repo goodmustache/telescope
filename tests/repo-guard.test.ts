@@ -175,7 +175,7 @@ describe("repo-guard --staged in a hook's environment [REPO-003]", () => {
     expect(r.stdout).toBe('ERROR forbidden file is staged: "x.pdf"\n');
   });
 
-  it("[REPO-003] [RELEASE-010] gives each git call exactly PATH, HOME, the GIT_DIR, GIT_INDEX_FILE and GIT_WORK_TREE it was given, and GIT_NO_REPLACE_OBJECTS", () => {
+  it("[REPO-003] [RELEASE-017] gives each git call exactly PATH, HOME, the GIT_DIR, GIT_INDEX_FILE and GIT_WORK_TREE it was given, and GIT_NO_REPLACE_OBJECTS", () => {
     // Kills passing git the whole environment: SECRET and the test's git configuration variables must not reach it.
     const dir = repo();
     expect(sh(dir, "echo x > notes.txt && git add notes.txt")).toMatchObject({ status: 0 });

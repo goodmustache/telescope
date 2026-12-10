@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Environments for the child processes of tests, built from scratch by variable name (RELEASE-010).
+// Environments for the child processes of tests, built from scratch by variable name (RELEASE-015).
 
 /** `PATH`, and no user git configuration: no signing, hooks or templates. Add what a test needs through `extra`. */
 export function testEnv(extra: Record<string, string | undefined> = {}): Record<string, string | undefined> {
@@ -14,7 +14,7 @@ export function testEnv(extra: Record<string, string | undefined> = {}): Record<
 }
 
 /**
- * Every name a network child may get under RELEASE-010, each with its own value, and an unrelated `SECRET`, to give a
+ * Every name a network child may get under RELEASE-017, each with its own value, and an unrelated `SECRET`, to give a
  * script whose network children must get only the ones their tool reads. The values reach no network: the children are
  * stubs or local.
  */
@@ -40,7 +40,7 @@ export const NETWORK_TEST_ENV: Record<string, string> = {
 const PROXY = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"];
 
 /**
- * The names of `NETWORK_TEST_ENV` that `tool`'s child gets, as RELEASE-010 lists them, written out apart from
+ * The names of `NETWORK_TEST_ENV` that `tool`'s child gets, as RELEASE-017 lists them, written out apart from
  * `scripts/network-env.mjs`.
  */
 export function networkNames(tool: "gh" | "git" | "bun"): string[] {

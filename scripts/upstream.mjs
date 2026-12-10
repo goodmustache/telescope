@@ -109,7 +109,7 @@ const isObject = (value) => value !== null && typeof value === "object";
 /**
  * Checks that `bun.lock` lists the schema once, in packages/ruleset, and resolves it from `repo` (case-insensitively)
  * at a short name that is a prefix of `object`, with the cache label and sha512 integrity Bun records for it and no patch
- * for it. Throws at the first of RELEASE-006's eight checks (and the patch check after them) that fails.
+ * for it. Throws at the first of RELEASE-014's eight checks (and the patch check after them) that fails.
  */
 export function assertLocked(lockText, { repo, object }) {
   const lock = parseBunLock(lockText);

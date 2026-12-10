@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tests for the fake binaries of tests/helpers/bun-stub.ts (RELEASE-010).
+// Tests for the fake binaries of tests/helpers/bun-stub.ts (RELEASE-017).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +18,7 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
-it.each(TSCONFIGS)("[RELEASE-010] a stub written by writeBunStub ignores a planted bunfig.toml, .env, %s and BUN_OPTIONS, and reports BUN_OPTIONS", (tsconfig) => {
+it.each(TSCONFIGS)("[RELEASE-015] a stub written by writeBunStub ignores a planted bunfig.toml, .env, %s and BUN_OPTIONS, and reports BUN_OPTIONS", (tsconfig) => {
   const stub = tempDir("stub-");
   const planted = tempDir("planted-");
   const temp = tempDir("temp-");
@@ -43,7 +43,7 @@ it.each(TSCONFIGS)("[RELEASE-010] a stub written by writeBunStub ignores a plant
   expect(existsSync(inspectMarker)).toBe(false);
 });
 
-it("[RELEASE-010] a stub sees SHLVL, OLDPWD and _ as its caller passed them, and PWD is the shell's own", () => {
+it("[RELEASE-015] a stub sees SHLVL, OLDPWD and _ as its caller passed them, and PWD is the shell's own", () => {
   const stub = tempDir("stub-");
   writeBunStub(stub, "probe", `process.stdout.write(JSON.stringify(Object.keys(process.env).filter((k) => /^(PWD|OLDPWD|SHLVL|_)$/.test(k)).map((k) => k + "=" + process.env[k])));\n`);
   const set = spawnSync(join(stub, "probe"), [], { encoding: "utf8", env: testEnv({ SHLVL: "3", OLDPWD: "/old", _: "/caller" }) });

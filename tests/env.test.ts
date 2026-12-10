@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tests for docs/specs/release.md: child processes in tests get an environment built from scratch (RELEASE-010).
+// Tests for docs/specs/release.md: child processes in tests get an environment built from scratch (RELEASE-015).
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,8 +21,8 @@ const SCRIPT_FUNCTIONS = new Map([
   ["buildVersionText", 3],
 ]);
 
-describe("child process environments in scripts, hooks, configs and tests [RELEASE-010]", () => {
-  it("[RELEASE-010] every child process gets an env built from scratch", () => {
+describe("child process environments in scripts, hooks, configs and tests [RELEASE-015]", () => {
+  it("[RELEASE-010] [RELEASE-015] every child process gets an env built from scratch", () => {
     expect(scanFiles(scannedFiles())).toEqual([]);
   }, 30_000);
 
@@ -47,7 +47,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       "const p = process;",
       "f(process);",
       "const p = globalThis.process;",
-])("[RELEASE-010] the scan flags the whole environment, however it is spelled %j", (source) => {
+])("[RELEASE-015] the scan flags the whole environment, however it is spelled %j", (source) => {
     expect(violations(source), source).not.toEqual([]);
   });
 
@@ -59,7 +59,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       "const args = process.argv.slice(2);",
       "// const env = { ...process.env };",
       '/* spawnSync("a") */',
-])("[RELEASE-010] the scan allows reading a variable by name %j", (source) => {
+])("[RELEASE-015] the scan allows reading a variable by name %j", (source) => {
     expect(violations(source), source).toEqual([]);
   });
 
@@ -90,7 +90,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'import * as cp from "node:child_process";\ncp.spawnSync("a");',
       'import * as proc from "node:child_process";\nproc.execFileSync("a");',
       'import cp from "node:child_process";\ncp.fork("a");',
-])("[RELEASE-010] the scan flags a child process without an env option %j", (source) => {
+])("[RELEASE-015] the scan flags a child process without an env option %j", (source) => {
     expect(violations(source), source).not.toEqual([]);
   });
 
@@ -107,18 +107,18 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'const cp = require("child_process");',
       'const x = await import("node:child_process");\nx.spawnSync("a", [], { env: testEnv() });',
       'const x = require("node:child_process");\nx.spawnSync("a", [], { env: testEnv() });',
-])("[RELEASE-010] the scan flags a child process export used other than as a direct call %j", (source) => {
+])("[RELEASE-015] the scan flags a child process export used other than as a direct call %j", (source) => {
     expect(violations(source), source).not.toEqual([]);
   });
 
   it.each([
       "spawnSync(process.execPath, [script], { env: testEnv() });",
       'execFileSync(process.execPath, ["-e", code], { env: testEnv() });',
-])("[RELEASE-010] the scan flags a Bun child without --no-env-file %j", (source) => {
+])("[RELEASE-015] the scan flags a Bun child without --no-env-file %j", (source) => {
     expect(violations(source)).toContain("process.execPath started without --no-env-file");
   });
 
-  it("[RELEASE-010] the scan allows a Bun child with --no-env-file first", () => {
+  it("[RELEASE-015] the scan allows a Bun child with --no-env-file first", () => {
     expect(
       violations('spawnSync(process.execPath, ["--no-env-file", script], { env: testEnv() });'),
     ).toEqual([]);
@@ -127,11 +127,11 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
   it.each([
       "writeFileSync(f, `#!${process.execPath}\\nprocess.exit(1);\\n`);",
       "const STUB = `#!${process.execPath}\\nprocess.exit(1);\\n`;",
-])("[RELEASE-010] the scan flags a Bun shebang without --no-env-file %j", (source) => {
+])("[RELEASE-015] the scan flags a Bun shebang without --no-env-file %j", (source) => {
     expect(violations(source)).toContain("process.execPath shebang without --no-env-file");
   });
 
-  it("[RELEASE-010] the scan allows a Bun shebang with --no-env-file and ignores one inside a string", () => {
+  it("[RELEASE-015] the scan allows a Bun shebang with --no-env-file and ignores one inside a string", () => {
     expect(
       violations("writeFileSync(f, `#!${process.execPath} --no-env-file\\nprocess.exit(1);\\n`);"),
     ).toEqual([]);
@@ -144,7 +144,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       "releaseTags(dir);",
       "releaseTags(dir, undefined, { merged: true });",
       "const t = releaseTags(r.dir) ?? [];",
-])("[RELEASE-010] the scan flags a call of a script function that takes an env without one %j", (source) => {
+])("[RELEASE-015] the scan flags a call of a script function that takes an env without one %j", (source) => {
     expect(violations(source, SCRIPT_FUNCTIONS), source).not.toEqual([]);
   });
 
@@ -165,7 +165,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'import { spawnSync } from "node:child_process";\nspawnSync("a", [], { env: testEnv() });',
       "latestTag(dir, testEnv());",
       "releaseTags(dir, env, { merged: true });",
-])("[RELEASE-010] the scan allows a child process with an env option %j", (source) => {
+])("[RELEASE-015] the scan allows a child process with an env option %j", (source) => {
     expect(violations(source, SCRIPT_FUNCTIONS), source).toEqual([]);
   });
 
@@ -181,7 +181,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'function run(o: Opts) { spawnSync("a", [], { env: o.env }) }',
       'interface Opts { env?: Env }\nfunction run(o: Opts) { spawnSync("a", [], { env: o.env }) }',
       'spawnSync("a", [], { env: o.env });',
-])("[RELEASE-010] the scan flags an env value that is not built from scratch %j", (source) => {
+])("[RELEASE-015] the scan flags an env value that is not built from scratch %j", (source) => {
     expect(violations(source), source).not.toEqual([]);
   });
 
@@ -195,25 +195,25 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'function run(o: { cwd: string; env: Env }) { spawnSync("a", [], { env: o.env }) }',
       'interface Opts { cwd: string; env: Env }\nfunction run(o: Opts) { spawnSync("a", [], { env: o.env }) }',
       'type Opts = { cwd: string; env: Env };\nconst run = (o: Opts) => spawnSync("a", [], { env: o.env });',
-])("[RELEASE-010] the scan allows an env value that is built from scratch, or a required env of a parameter %j", (source) => {
+])("[RELEASE-015] the scan allows an env value that is built from scratch, or a required env of a parameter %j", (source) => {
     expect(violations(source), source).toEqual([]);
   });
 
-  it.each(["fn(repo, process.env);", "api([], process?.env);", "f(process.env);"])("[RELEASE-010] the scan flags the whole of process.env passed as a call argument %j", (source) => {
+  it.each(["fn(repo, process.env);", "api([], process?.env);", "f(process.env);"])("[RELEASE-015] the scan flags the whole of process.env passed as a call argument %j", (source) => {
     expect(violations(source), source).toEqual(["the whole environment of the test run: `process.env`"]);
   });
 
 
-  it("[RELEASE-010] the scan allows a member of process.env passed as a call argument", () => {
+  it("[RELEASE-015] the scan allows a member of process.env passed as a call argument", () => {
     expect(violations("f(process.env.PATH);")).toEqual([]);
   });
 
-  it("[RELEASE-010] the scan allows `typeof process`", () => {
+  it("[RELEASE-015] the scan allows `typeof process`", () => {
     expect(violations('if (typeof process !== "undefined") run();')).toEqual([]);
     expect(violations("const p = process;")).not.toEqual([]);
   });
 
-  it("[RELEASE-010] the scan reads the scripts, hooks, app configs, e2e tests and package tests, and nothing else", () => {
+  it("[RELEASE-015] the scan reads the scripts, hooks, app configs, e2e tests and package tests, and nothing else", () => {
     const files = scannedFiles();
     for (const file of [
       "scripts/cli.mjs",
@@ -236,12 +236,12 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'const env = testEnv();\nfunction run({ cwd, env }) { spawnSync("a", [], { cwd, env }) }',
       'const env = testEnv();\nconst { env } = o;\nspawnSync("a", [], { env });',
       'const env = testEnv();\nconst { cwd, env: e2, env } = o;\nspawnSync("a", [], { env });',
-])("[RELEASE-010] the scan flags a shorthand env that is destructured %j", (source) => {
+])("[RELEASE-015] the scan flags a shorthand env that is destructured %j", (source) => {
     expect(violations(source), source).not.toEqual([]);
   });
 
 
-  it("[RELEASE-010] the scan allows a shorthand env when only unrelated names are destructured", () => {
+  it("[RELEASE-015] the scan allows a shorthand env when only unrelated names are destructured", () => {
     expect(violations('const env = testEnv();\nconst { cwd } = o;\nfunction run({ cwd }) { return 1; }\nspawnSync("a", [], { cwd, env });'), "unrelated destructuring").toEqual([]);
   });
 
@@ -249,11 +249,11 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       "let r: ReturnType<typeof spawnSync>;",
       "const o = { exec: 1 };",
       "const o = { a: 1, exec: 2, fork: 3 };",
-])("[RELEASE-010] the scan allows a type query and an object key that name a call %j", (source) => {
+])("[RELEASE-015] the scan allows a type query and an object key that name a call %j", (source) => {
     expect(violations(source), source).toEqual([]);
   });
 
-  it.each(["const f = ok ? exec : x;", "const f = ok ? 1 : exec;", "const o = { f: spawnSync };", "const f = typeof x === 'y' ? spawnSync : 1;"])("[RELEASE-010] the scan flags a ternary or an object value that names a call %j", (source) => {
+  it.each(["const f = ok ? exec : x;", "const f = ok ? 1 : exec;", "const o = { f: spawnSync };", "const f = typeof x === 'y' ? spawnSync : 1;"])("[RELEASE-015] the scan flags a ternary or an object value that names a call %j", (source) => {
     expect(violations(source), source).not.toEqual([]);
   });
 
@@ -264,7 +264,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'const run = (cwd, env: Env = {}) => spawnSync("a", [], { env });',
       'const run = async (env) => spawnSync("a", [], { cwd, env });',
       'const env = testEnv();\nconst env2 = process.cwd();\nspawnSync("a", [], { env });\nconst env = f();\nspawnSync("b", [], { env });',
-])("[RELEASE-010] the scan flags a shorthand env that is a parameter or not built from scratch %j", (source) => {
+])("[RELEASE-015] the scan flags a shorthand env that is a parameter or not built from scratch %j", (source) => {
     expect(violations(source), source).not.toEqual([]);
   });
 
@@ -276,7 +276,7 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'if (f(x)) /"/.test(s); spawnSync("git", []);',
       'export default /`/;\nspawnSync("git", []);\nconst t = `x`;',
       "if (ok) /`/.test(s);\nspawnSync(...);\nconst t = `x`;",
-])("[RELEASE-010] a regex after a control-flow parenthesis or default is scanned as a regex %j", (source) => {
+])("[RELEASE-015] a regex after a control-flow parenthesis or default is scanned as a regex %j", (source) => {
     expect(violations(source), source).not.toEqual([]);
   });
 
@@ -284,12 +284,12 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'const x = (a) / 2; const y = "a"; spawnSync("a", [], { env: testEnv() });',
       'const x = f(x) / 2 / 3; spawnSync("a", [], { env: testEnv() });',
       'const x = (a) / 2; /* " */ spawnSync("a", [], { env: testEnv() });',
-])("[RELEASE-010] a division after a call is not a regex %j", (source) => {
+])("[RELEASE-015] a division after a call is not a regex %j", (source) => {
     expect(violations(source), source).toEqual([]);
   });
 
 
-  it("[RELEASE-010] a comment or a literal never hides code or counts as code", () => {
+  it("[RELEASE-015] a comment or a literal never hides code or counts as code", () => {
     // A line comment that names a block comment opener must not open a block.
     expect(violations('// a/*.ts\nspawnSync("a");'), "line comment, then a call").not.toEqual([]);
     expect(violations('// workflows/*.yml\nspawnSync("a");\n/* c */'), "opener in a comment").not.toEqual([]);
@@ -307,21 +307,21 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'foo.spawnSync("a", []);',
       'this.spawn("a", [], { cwd });',
       'spawnSync("a", { env: testEnv() }, { cwd });',
-])("[RELEASE-010] the scan flags a computed member of process, a method call on any receiver, and an env of the first object only %j", (source) => {
+])("[RELEASE-015] the scan flags a computed member of process, a method call on any receiver, and an env of the first object only %j", (source) => {
     expect(violations(source), source).not.toEqual([]);
   });
 
 
-  it("[RELEASE-010] the scan allows exec and fork called as methods", () => {
+  it("[RELEASE-015] the scan allows exec and fork called as methods", () => {
     expect(violations('const found = RE.exec(text);\nconst id = cluster.fork();')).toEqual([]);
   });
 
-  it.each(["undefined", "void 0"])("[RELEASE-010] the scan rejects env undefined and void 0 as inheriting the environment %j", (value) => {
+  it.each(["undefined", "void 0"])("[RELEASE-015] the scan rejects env undefined and void 0 as inheriting the environment %j", (value) => {
     const found = violations(`spawnSync("a", [], { env: ${value} });`);
     expect(found, value).toEqual(["spawnSync(…) with `env: undefined`, which inherits the environment"]);
   });
 
-  it("[RELEASE-010] an identifier counts by its nearest preceding binding, and an arrow parameter is a parameter", () => {
+  it("[RELEASE-015] an identifier counts by its nearest preceding binding, and an arrow parameter is a parameter", () => {
     expect(violations('function a() {\n  const e = testEnv();\n  spawnSync("a", [], { env: e });\n}\nfunction b() {\n  let e = other();\n}')).toEqual([]);
     expect(violations('const env = testEnv();\nconst run = env => spawnSync("a", [], { env });')).not.toEqual([]);
     expect(violations('const e = testEnv();\nconst run = e => spawnSync("a", [], { env: e });')).not.toEqual([]);
@@ -332,22 +332,22 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'interface O { env?: Record<string, string> }\nfunction f(o: O) { spawnSync("a", [], { env: o.env }); }',
       'function f(o: { env: Record<string, string> }) {}\nfunction g(o: { cwd: string }) { spawnSync("a", [], { env: o.env }); }',
       'function f(o: Missing) { spawnSync("a", [], { env: o.env }); }',
-])("[RELEASE-010] the scan flags <parameter>.env unless every declared type requires env %j", (source) => {
+])("[RELEASE-015] the scan flags <parameter>.env unless every declared type requires env %j", (source) => {
     expect(violations(source), source).not.toEqual([]);
   });
 
 
-  it("[RELEASE-010] the scan allows <parameter>.env when every declared type requires env", () => {
+  it("[RELEASE-015] the scan allows <parameter>.env when every declared type requires env", () => {
     expect(violations('function f(o: { env: Record<string, string> }) { spawnSync("a", [], { env: o.env }); }')).toEqual([]);
   });
 
-  it("[RELEASE-010] a spread argument may carry the env of a script function", () => {
+  it("[RELEASE-015] a spread argument may carry the env of a script function", () => {
     const name = "releaseTags";
     expect(violations(`${name}(...args);`, SCRIPT_FUNCTIONS)).toEqual([]);
     expect(violations(`${name}();`, SCRIPT_FUNCTIONS)).not.toEqual([]);
   });
 
-  it("[RELEASE-010] the scan reports the violations of every file under the directories it is given", () => {
+  it("[RELEASE-015] the scan reports the violations of every file under the directories it is given", () => {
     const dir = mkdtempSync(join(tmpdir(), "env-scan-"));
     mkdirSync(join(dir, "t"));
     writeFileSync(join(dir, "t", "a.ts"), 'spawnSync("a", []);\n');
@@ -360,8 +360,8 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
   });
 });
 
-describe("environment reads outside tests [RELEASE-010]", () => {
-  it("[RELEASE-010] scripts, hooks and app configs read only their allow-listed variables, and a flag only as an exact string", () => {
+describe("environment reads outside tests [RELEASE-016]", () => {
+  it("[RELEASE-010] [RELEASE-016] scripts, hooks and app configs read only their allow-listed variables, and a flag only as an exact string", () => {
     const found = scannedFiles()
       .filter(readChecked)
       .flatMap((f) => envReadViolations(readFileSync(join(root, f), "utf8"), f).map((v) => `${f}: ${v}`));
@@ -371,7 +371,7 @@ describe("environment reads outside tests [RELEASE-010]", () => {
   it.each([
     ["set", "1"],
     ["unset", undefined],
-  ])("[RELEASE-010] testEnv passes DO_NOT_TRACK only when it is set (%s)", (_name, value) => {
+  ])("[RELEASE-015] testEnv passes DO_NOT_TRACK only when it is set (%s)", (_name, value) => {
     vi.stubEnv("DO_NOT_TRACK", value);
     try {
       const env = testEnv();
@@ -382,7 +382,7 @@ describe("environment reads outside tests [RELEASE-010]", () => {
     }
   });
 
-  it("[RELEASE-010] the allowlists are exact", () => {
+  it("[RELEASE-016] the allowlists are exact", () => {
     expect(ALLOWED_ENV.map(([area, names]) => [area.source, [...names]])).toEqual([
       ["^apps\\/web\\/vite\\.config\\.ts$", ["BASE_PATH", "CI", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
       ["^apps\\/web\\/[^/]+\\.ts$", ["BASE_PATH", "CI", "HOME", "PATH"]],
@@ -398,17 +398,17 @@ describe("environment reads outside tests [RELEASE-010]", () => {
     expect(ALLOWED_ENV.find(([area]) => area === E2E_ENV_FILES)?.[1]).toEqual(["GITHUB_REPOSITORY", "SF2E_DATA_URL"]);
   });
 
-  it("[RELEASE-010] the shell-string allowlists are exact", () => {
+  it("[RELEASE-016] the shell-string allowlists are exact", () => {
     expect(SHELL_ENV.map(([area, names]) => [area.source, [...names]])).toEqual([
       ["^apps\\/web\\/playwright\\.config\\.ts$", ["BASE_PATH", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
     ]);
   });
 
-  it("[RELEASE-010] the flags are exact", () => {
+  it("[RELEASE-016] the flags are exact", () => {
     expect([...ENV_FLAGS]).toEqual(["CI", "GITHUB_ACTIONS"]);
   });
 
-  it("[RELEASE-010] the read check covers code outside tests and the e2e tests that read the data origin and repository", () => {
+  it("[RELEASE-016] the read check covers code outside tests and the e2e tests that read the data origin and repository", () => {
     expect(isTest("apps/web/e2e/legal.test.ts")).toBe(true);
     const dir = mkdtempSync(join(tmpdir(), "env-read-"));
     try {
@@ -425,11 +425,11 @@ describe("environment reads outside tests [RELEASE-010]", () => {
     }
   });
 
-  it("[RELEASE-010] a flag of the upstream script read for its truthiness is reported exactly", () => {
+  it("[RELEASE-016] a flag of the upstream script read for its truthiness is reported exactly", () => {
     expect(envReadViolations("const ci = !!process.env.GITHUB_ACTIONS;", "scripts/upstream.mjs")).toEqual(['reads the flag `GITHUB_ACTIONS` other than as `=== "…"` or `!== "…"`']);
   });
 
-  it("[RELEASE-010] reads a variable by member or by string key, with the code after it", () => {
+  it("[RELEASE-016] reads a variable by member or by string key, with the code after it", () => {
     expect(envReads('const a = process.env.CI === "true";\nconst b = process.env["BASE_PATH"] ?? "";\nconst c = process?.env?.PATH;')).toEqual([
       { name: "CI", after: '=== "true";' },
       { name: "BASE_PATH", after: '?? "";' },
@@ -458,7 +458,7 @@ describe("environment reads outside tests [RELEASE-010]", () => {
     ["a $NAME in template text", "apps/web/playwright.config.ts", "const c = `${ISOLATED} sh -c 'echo $GH_TOKEN'`;"],
     ["an escaped ${NAME} in template text", "apps/web/playwright.config.ts", "const c = `sh -c 'echo \\${GH_TOKEN}'`;"],
     ["a $NAME outside the area's allowlist in a script's shell string", "scripts/a.mjs", `const c = "sh -c 'echo $GITHUB_TOKEN'";`],
-  ])("[RELEASE-010] flags %s", (_case, file, source) => {
+  ])("[RELEASE-016] flags %s", (_case, file, source) => {
     expect(envReadViolations(source, file)).toHaveLength(1);
   });
 
@@ -476,13 +476,13 @@ describe("environment reads outside tests [RELEASE-010]", () => {
     ["apps/web/playwright.config.ts", `const c = 'env -i SF2E_DATA_URL="$SF2E_DATA_URL" GITHUB_REPOSITORY="\${GITHUB_REPOSITORY}"';`],
     ["apps/web/playwright.config.ts", "const c = `${ISOLATED} sh -c 'bun run preview --port ${PORT}'`;"],
     ["scripts/a.mjs", "const anchored = /^\\$HOME$/; const s = \"$1 $@\";"],
-  ])("[RELEASE-010] allows, in %s, %s", (file, source) => {
+  ])("[RELEASE-016] allows, in %s, %s", (file, source) => {
     expect(envReadViolations(source, file)).toEqual([]);
   });
 });
 
-describe("the stub gh's record of env names [RELEASE-010]", () => {
-  it("[RELEASE-010] records each call's env names, sorted, without __CF_USER_TEXT_ENCODING and its shim's own, and BUN_OPTIONS by its name", () => {
+describe("the stub gh's record of env names [RELEASE-015]", () => {
+  it("[RELEASE-015] records each call's env names, sorted, without __CF_USER_TEXT_ENCODING and its shim's own, and BUN_OPTIONS by its name", () => {
     const dir = mkdtempSync(join(tmpdir(), "telescope-gh-envs-"));
     try {
       writeGhStub(dir, { repos: {} });
@@ -518,8 +518,8 @@ describe("the stub gh's record of env names [RELEASE-010]", () => {
   });
 });
 
-describe("the script functions that take an env [RELEASE-010]", () => {
-  it("[RELEASE-010] SCRIPT_FUNCTIONS lists exactly release's and delta's functions that take an env, each with its env position", () => {
+describe("the script functions that take an env [RELEASE-015]", () => {
+  it("[RELEASE-015] SCRIPT_FUNCTIONS lists exactly release's and delta's functions that take an env, each with its env position", () => {
     expect([...SCRIPT_FUNCTIONS]).toEqual([
       ["latestTag", 1],
       ["releaseTags", 1],

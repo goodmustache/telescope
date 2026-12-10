@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tests for docs/specs/release.md (RELEASE-004, RELEASE-005, RELEASE-006, RELEASE-009 and RELEASE-010).
+// Tests for docs/specs/release.md (RELEASE-004, RELEASE-005, RELEASE-009, RELEASE-012 and RELEASE-017).
 import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -292,7 +292,7 @@ ${answer}
 
   const REF = (type: string, sha: string) => `out(JSON.stringify({ object: { type: "${type}", sha: "${sha}" } }));`;
 
-  it("[RELEASE-006] --head is escaped in the error", () => {
+  it("[RELEASE-009] --head is escaped in the error", () => {
     const r = run(`fail("must not be called");`, ["--event", "push", "--head", "a\nb\x1b[31m"]);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain(String.raw`got "a\nb\u001b[31m"`);
@@ -535,7 +535,7 @@ else fail("unexpected " + s);`;
     expect(r.stdout).toBe("");
   });
 
-  it("[RELEASE-006] reads this repository's delta tag before its release", () => {
+  it("[RELEASE-004] reads this repository's delta tag before its release", () => {
     const r = run(current(currentInfo), schedule);
     expect(r.stdout).toBe("build=false\n");
     expect(r.callsFor("o/r")).toEqual([
@@ -553,7 +553,7 @@ else fail("unexpected " + s);`;
     expect(r.stderr).toBe(`delta: the delta tag's object must be a commit or a tag, got ${escapeForLog("undefined")}\n`);
   });
 
-  it("[RELEASE-010] gives each gh call exactly PATH, HOME, GH_REPO and GH_TOKEN", () => {
+  it("[RELEASE-017] gives each gh call exactly PATH, HOME, GH_REPO and GH_TOKEN", () => {
     const home = mkdtempSync(join(tmpdir(), "delta-home-"));
     dirs.push(home);
     const env = { HOME: home, SF2E_SCHEMA_REPO: "u/s", SF2E_SCHEMA_VERSION: "v9.9.9", GITHUB_ENV: join(home, "env"), SECRET: "s" };
@@ -563,7 +563,7 @@ else fail("unexpected " + s);`;
     expect(ghEnvs(r.dir)).toEqual(Array(5).fill(["GH_REPO", "GH_TOKEN", "HOME", "PATH"]));
   });
 
-  it("[RELEASE-010] also gives each gh call its proxy, CA and host variables when set, and nothing else", () => {
+  it("[RELEASE-017] also gives each gh call its proxy, CA and host variables when set, and nothing else", () => {
     const home = mkdtempSync(join(tmpdir(), "delta-home-"));
     dirs.push(home);
     const env = { HOME: home, SF2E_SCHEMA_REPO: "u/s", SF2E_SCHEMA_VERSION: "v9.9.9", GITHUB_ENV: join(home, "env"), ...NETWORK_TEST_ENV };
@@ -670,26 +670,26 @@ describe("gh calls made directly", () => {
     expect(() => tagCommit("o/r", "delta", env)).toThrow(new Error("the delta tag is an annotated tag nested more than 5 levels"));
   });
 
-  it("[RELEASE-010] api gives gh exactly PATH, HOME, GH_REPO and GH_TOKEN of the env it is passed", () => {
+  it("[RELEASE-017] api gives gh exactly PATH, HOME, GH_REPO and GH_TOKEN of the env it is passed", () => {
     const { dir, env } = stub(0);
     expect(JSON.parse(api(["repos/o/r/git/ref/tags/delta"], env) ?? "null")).toEqual({ ref: "refs/tags/delta", object: { type: "commit", sha: A } });
     expect(ghEnvs(dir)).toEqual([["GH_REPO", "GH_TOKEN", "HOME", "PATH"]]);
   });
 
-  it("[RELEASE-010] api also gives gh its proxy, CA and host variables of the env it is passed, and no SECRET", () => {
+  it("[RELEASE-017] api also gives gh its proxy, CA and host variables of the env it is passed, and no SECRET", () => {
     const { dir, env } = stub(0);
     expect(JSON.parse(api(["repos/o/r/git/ref/tags/delta"], { ...env, ...NETWORK_TEST_ENV }) ?? "null")).toEqual({ ref: "refs/tags/delta", object: { type: "commit", sha: A } });
     expect(ghEnvs(dir)).toEqual([["GH_REPO", "GH_TOKEN", "HOME", "PATH", ...networkNames("gh")].sort()]);
   });
 
-  it("[RELEASE-010] tagCommit gives gh exactly PATH, HOME, GH_REPO and GH_TOKEN of the env it is passed", () => {
+  it("[RELEASE-017] tagCommit gives gh exactly PATH, HOME, GH_REPO and GH_TOKEN of the env it is passed", () => {
     const { dir, env } = stub(1);
     expect(tagCommit("o/r", "delta", env)).toBe(A);
     expect(ghEnvs(dir)).toEqual(Array(2).fill(["GH_REPO", "GH_TOKEN", "HOME", "PATH"]));
   });
 });
 
-describe("tagObject [RELEASE-006]", () => {
+describe("tagObject [RELEASE-012]", () => {
   const T = "f".repeat(40);
   const annotated: GhState = { repos: { "o/r": { refs: { "tags/v1.0.0": { type: "tag", sha: T } }, tags: { [T]: { type: "commit", sha: C } } } } };
   const lightweight: GhState = { repos: { "o/r": { refs: { "tags/v1.0.0": { type: "commit", sha: C } } } } };
@@ -710,15 +710,15 @@ process.stdout.write(JSON.stringify(delta[${JSON.stringify(name)}]("o/r", "v1.0.
     return JSON.parse(r.stdout) as unknown;
   }
 
-  it("[RELEASE-006] tagObject returns an annotated tag's object and its commit", () => {
+  it("[RELEASE-012] tagObject returns an annotated tag's object and its commit", () => {
     expect(call("tagObject", annotated)).toEqual({ object: T, commit: C });
   });
 
-  it("[RELEASE-006] tagObject returns a lightweight tag's commit twice", () => {
+  it("[RELEASE-012] tagObject returns a lightweight tag's commit twice", () => {
     expect(call("tagObject", lightweight)).toEqual({ object: C, commit: C });
   });
 
-  it("[RELEASE-006] tagCommit returns the commit an annotated or lightweight tag names", () => {
+  it("[RELEASE-012] tagCommit returns the commit an annotated or lightweight tag names", () => {
     expect(call("tagCommit", annotated)).toBe(C);
     expect(call("tagCommit", lightweight)).toBe(C);
   });

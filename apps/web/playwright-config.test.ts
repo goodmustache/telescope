@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 describe("Playwright config", () => {
-  it("[RELEASE-010] the web server gets only PATH, HOME, BASE_PATH, SF2E_DATA_URL and GITHUB_REPOSITORY", async () => {
+  it("[RELEASE-017] the web server gets only PATH, HOME, BASE_PATH, SF2E_DATA_URL and GITHUB_REPOSITORY", async () => {
     const { ISOLATED, default: config } = await load(undefined);
     const server = config.webServer as Server;
     expect(server.command).toBe(
@@ -51,7 +51,7 @@ describe("Playwright config", () => {
     [undefined, "/telescope"],
     ["/telescope/delta", "/telescope/delta"],
     ["", ""],
-  ])("[RELEASE-010] BASE_PATH=%j runs the suite under %j", async (base, expected) => {
+  ])("[RELEASE-016] BASE_PATH=%j runs the suite under %j", async (base, expected) => {
     const { BASE_PATH, default: config } = await load(undefined, base);
     const server = config.webServer as Server;
     expect(BASE_PATH).toBe(expected);
@@ -60,7 +60,7 @@ describe("Playwright config", () => {
     expect(new URL(server.url).pathname).toBe(`${expected}/`);
   });
 
-  it("[RELEASE-010] BASE_PATH=/a b is rejected with basePath's message", async () => {
+  it("[RELEASE-016] BASE_PATH=/a b is rejected with basePath's message", async () => {
     await expect(load(undefined, "/a b")).rejects.toThrow(
       new Error(
         `BASE_PATH must be empty or /name segments of letters, digits, ".", "_", "~" and "-", none "." or "..", got ${escapeForLog("/a b")}`,
@@ -69,7 +69,7 @@ describe("Playwright config", () => {
   });
 
   it.each([undefined, "", "false", "0", "TRUE", "1"])(
-    "[RELEASE-010] CI=%j is not CI",
+    "[RELEASE-016] CI=%j is not CI",
     async (ci) => {
       const { default: config } = await load(ci);
       expect(config.forbidOnly).toBe(false);
@@ -78,7 +78,7 @@ describe("Playwright config", () => {
     },
   );
 
-  it('[RELEASE-010] CI="true" is CI', async () => {
+  it('[RELEASE-016] CI="true" is CI', async () => {
     const { default: config } = await load("true");
     expect(config.forbidOnly).toBe(true);
     expect(config.retries).toBe(1);
@@ -86,7 +86,7 @@ describe("Playwright config", () => {
   });
 
   it.each([undefined, "true"])(
-    "[RELEASE-010] CI=%j never reuses an existing server",
+    "[RELEASE-016] CI=%j never reuses an existing server",
     async (ci) => {
       const { default: config } = await load(ci);
       expect((config.webServer as Server).reuseExistingServer).toBe(false);

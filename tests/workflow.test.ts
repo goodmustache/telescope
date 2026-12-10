@@ -220,14 +220,14 @@ describe("root package", () => {
   });
 });
 
-describe("settings [REPO-003]", () => {
+describe("settings [REPO-008]", () => {
   const { permissions } = JSON.parse(
     readFileSync(join(root, ".claude", "settings.json"), "utf8"),
   ) as {
     permissions: { allow: string[]; ask: string[]; deny: string[] };
   };
 
-  it("[REPO-003] asks before a push and never allows one without asking", () => {
+  it("[REPO-008] asks before a push and never allows one without asking", () => {
     // Kills a pattern like `git * push *` in allow, which `git -C . push` matches.
     expect(permissions.ask).toContain("Bash(git push *)");
     expect(permissions.ask).toContain("Bash(git * push *)");
@@ -239,7 +239,7 @@ describe("settings [REPO-003]", () => {
     "Edit(scripts/repo-guard.mjs)",
     "Edit(scripts/cli.mjs)",
     "Edit(.claude/settings.json)",
-  ])("[REPO-003] asks before Claude edits the guard: %s", (rule) => {
+  ])("[REPO-008] asks before Claude edits the guard: %s", (rule) => {
     expect(permissions.ask).toContain(rule);
   });
 
@@ -249,18 +249,18 @@ describe("settings [REPO-003]", () => {
     "Bash(git diff *--ext-diff*)",
     "Bash(git log *--ext-diff*)",
   ])(
-    "[REPO-003] denies an allowed command the option that writes a file or runs a program: %s",
+    "[REPO-008] denies an allowed command the option that writes a file or runs a program: %s",
     (rule) => {
       expect(permissions.deny).toContain(rule);
     },
   );
 
-  it("[REPO-003] allows no buf command", () => {
+  it("[REPO-008] allows no buf command", () => {
     expect(permissions.allow.filter((p) => /\bbuf\b/.test(p))).toEqual([]);
   });
 });
 
-describe("settings allow no command that runs another [REPO-003]", () => {
+describe("settings allow no command that runs another [REPO-008]", () => {
   const { allow } = (
     JSON.parse(readFileSync(join(root, ".claude", "settings.json"), "utf8")) as {
       permissions: { allow: string[] };
@@ -317,7 +317,7 @@ describe("settings allow no command that runs another [REPO-003]", () => {
     "bun -e x",
     "pnpm install",
     "node scripts/repo-guard.mjs",
-  ])("[REPO-003] does not allow without asking: %s", (command) => {
+  ])("[REPO-008] does not allow without asking: %s", (command) => {
     expect(allowedBy(command)).toEqual([]);
   });
 
@@ -345,18 +345,18 @@ describe("settings allow no command that runs another [REPO-003]", () => {
     "gh run list",
     "gh run view 1",
   ];
-  it.each(STILL_ALLOWS)("[REPO-003] still allows: %s", (command) => {
+  it.each(STILL_ALLOWS)("[REPO-008] still allows: %s", (command) => {
     expect(allowedBy(command)).not.toEqual([]);
   });
 
-  it("[REPO-003] has a still-allows row for every allow rule", () => {
+  it("[REPO-008] has a still-allows row for every allow rule", () => {
     // Kills dropping a row above, which leaves its rule's command untested.
     expect(allow.filter((rule) => !STILL_ALLOWS.some((command) => allows(rule, command)))).toEqual(
       [],
     );
   });
 
-  it("[REPO-003] allows each package script and Bun command by name, and nothing on pnpm, node or bunx", () => {
+  it("[REPO-008] allows each package script and Bun command by name, and nothing on pnpm, node or bunx", () => {
     expect(allow.filter((rule) => rule.startsWith("Bash(bun"))).toEqual([
       "Bash(bun install)",
       "Bash(bun install --frozen-lockfile)",
@@ -375,7 +375,7 @@ describe("settings allow no command that runs another [REPO-003]", () => {
     for (const rule of allow) expect(rule).not.toMatch(/\b(pnpm|node|bunx)\b/);
   });
 
-  it("[REPO-003] allows exactly these rules", () => {
+  it("[REPO-008] allows exactly these rules", () => {
     expect(allow).toEqual([
       "Bash(bun install)",
       "Bash(bun install --frozen-lockfile)",
@@ -402,7 +402,7 @@ describe("settings allow no command that runs another [REPO-003]", () => {
     ]);
   });
 
-  it("[REPO-003] has a wildcard only on commands whose arguments run nothing", () => {
+  it("[REPO-008] has a wildcard only on commands whose arguments run nothing", () => {
     expect(allow.filter((rule) => rule.includes("*"))).toEqual([
       "Bash(git diff *)",
       "Bash(git log *)",
@@ -415,7 +415,7 @@ describe("settings allow no command that runs another [REPO-003]", () => {
   });
 });
 
-describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () => {
+describe("the Claude Code hooks run on Bun without tree config [REPO-009]", () => {
   const settings = JSON.parse(readFileSync(join(root, ".claude", "settings.json"), "utf8")) as {
     hooks: {
       PreToolUse: { hooks: { command: string }[] }[];
@@ -427,7 +427,7 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
   const ENV_U =
     "env -u BUN_OPTIONS -u BUN_INSPECT -u BUN_INSPECT_PRELOAD -u BUN_INSPECT_CONNECT_TO";
 
-  it("[REPO-003] runs each hook with Bun from an empty external config, PreToolUse failing closed and Stop failing open", () => {
+  it("[REPO-009] runs each hook with Bun from an empty external config, PreToolUse failing closed and Stop failing open", () => {
     expect(preToolUse).toBe(
       `f=$(mktemp) || exit 2; ${ENV_U} bun --no-env-file --config="$f" --tsconfig-override="$f" "\${CLAUDE_PROJECT_DIR}/guard-git/guard-git.mjs"; s=$?; rm -f "$f"; [ "$s" -eq 0 ] || exit 2`,
     );
@@ -436,7 +436,7 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
     );
   });
 
-  it("[REPO-003] the Stop command passes the options of spec:check to the Stop hook", () => {
+  it("[REPO-009] the Stop command passes the options of spec:check to the Stop hook", () => {
     const scripts = (
       JSON.parse(committedPackageJson(root)) as {
         scripts: Record<string, string>;
@@ -449,7 +449,7 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
     );
   });
 
-  it("[REPO-003] the skill and the agent are committed symbolic links into guard-git/", () => {
+  it("[REPO-009] the skill and the agent are committed symbolic links into guard-git/", () => {
     const links = [
       [".claude/skills/spec-gap-audit", "../../guard-git/skills/spec-gap-audit", "SKILL.md"],
       [".claude/agents/spec-auditor.md", "../../guard-git/agents/spec-auditor.md", ""],
@@ -467,7 +467,7 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
     }
   });
 
-  it("[REPO-003] the PreToolUse command blocks when Bun can't start, and removes its config file either way", () => {
+  it("[REPO-009] the PreToolUse command blocks when Bun can't start, and removes its config file either way", () => {
     const run = (path: string, command: string) => {
       const tmp = tempDir("workflow-hook-tmp-");
       const result = spawnSync("sh", ["-c", preToolUse], {
@@ -488,7 +488,7 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-003]", () =
   });
 
   it.each(TSCONFIGS)(
-    "[REPO-003] the PreToolUse command blocks with a planted bunfig.toml, .env, BUN_OPTIONS, BUN_INSPECT_PRELOAD and %s paths mapping",
+    "[REPO-009] the PreToolUse command blocks with a planted bunfig.toml, .env, BUN_OPTIONS, BUN_INSPECT_PRELOAD and %s paths mapping",
     (tsconfig) => {
       const preload = inspectPreload(tempDir("workflow-preload-"));
       const dir = tempDir("workflow-guard-");
@@ -1231,7 +1231,7 @@ echo "$stub" >> "$GITHUB_PATH"
     expect(runs(ci.jobs["check"]!)[1]!.name).toBe("Every commit adds no forbidden file");
   });
 
-  it("[RELEASE-006] installs the semver schema right after the repository guard", () => {
+  it("[RELEASE-006] [RELEASE-014] installs the semver schema right after the repository guard", () => {
     expect(runs(ci.jobs["check"]!)[2]).toEqual({
       name: "Repository guard (no PDFs, legal notices present)",
       run: "bun run guard",

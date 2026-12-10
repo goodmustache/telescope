@@ -238,7 +238,7 @@ describe("buildSite [RELEASE-008]", () => {
   it.each([
     ["set", { DO_NOT_TRACK: "1" }, "1"],
     ["unset", {}, undefined],
-  ])("[RELEASE-010] with DO_NOT_TRACK %s, bun gets it only when set", (_name, extra, expected) => {
+  ])("[RELEASE-017] with DO_NOT_TRACK %s, bun gets it only when set", (_name, extra, expected) => {
     const bin = stub();
     const o = options(bin);
     buildSite({ ...o, env: { ...o.env, ...extra } });

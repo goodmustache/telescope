@@ -65,7 +65,7 @@ describe("vite.config.ts", () => {
       "a/b/c",
       `GITHUB_REPOSITORY must be owner/name, got ${escapeForLog("a/b/c")}`,
     ],
-  ])("[RELEASE-006] rejects %s=%j with its message", async (name, value, message) => {
+  ])("[RELEASE-011] rejects %s=%j with its message", async (name, value, message) => {
     await expect(loadConfig({ [name]: value })).rejects.toThrow(new Error(message));
   });
 

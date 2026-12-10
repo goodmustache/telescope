@@ -72,7 +72,7 @@ export function chooseSites({ releases, deltaCommit: commit }) {
   return delta ? { root, delta } : { root };
 }
 
-/** Runs `gh` with only `PATH`, `HOME`, `GH_REPO`, `GH_TOKEN` and the network variables of `ghEnv` from `env` (RELEASE-010). */
+/** Runs `gh` with only `PATH`, `HOME`, `GH_REPO`, `GH_TOKEN` and the network variables of `ghEnv` from `env` (RELEASE-017). */
 function gh(args, env) {
   const r = spawnSync("gh", args, { env: { PATH: env.PATH, HOME: env.HOME, GH_REPO: env.GH_REPO, GH_TOKEN: env.GH_TOKEN, ...ghEnv(env) }, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (r.error) throw new Error(`gh failed: ${escapeForLog(r.error.message)}`);
@@ -80,7 +80,7 @@ function gh(args, env) {
   return r.stdout;
 }
 
-/** Runs `tar` with only `PATH` and `HOME` from `env` (RELEASE-010). */
+/** Runs `tar` with only `PATH` and `HOME` from `env` (RELEASE-017). */
 function tar(args, env) {
   const r = spawnSync("tar", args, { env: { PATH: env.PATH, HOME: env.HOME }, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (r.error) throw new Error(`tar failed: ${escapeForLog(r.error.message)}`);

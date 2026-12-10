@@ -20,11 +20,11 @@ describe("build settings", () => {
       { GITHUB_REPOSITORY: "a/b/c" },
       `GITHUB_REPOSITORY must be owner/name, got ${escapeForLog("a/b/c")}`,
     ],
-  ])("[RELEASE-006] validates every input before returning: rejects %j", (env, message) => {
+  ])("[RELEASE-011] validates every input before returning: rejects %j", (env, message) => {
     expect(() => buildSettings(env)).toThrow(new Error(message));
   });
 
-  it("[RELEASE-006] defaults an empty env to the published site's settings", () => {
+  it("[RELEASE-011] defaults an empty env to the published site's settings", () => {
     expect(buildSettings({})).toEqual({
       base: "",
       directives: cspDirectives("https://goodmustache.github.io"),

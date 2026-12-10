@@ -196,7 +196,7 @@ describe("guard-git drift check [REPO-006]", () => {
   });
 });
 
-describe("the environment of guard-git-drift.mjs's git [RELEASE-010]", () => {
+describe("the environment of guard-git-drift.mjs's git [RELEASE-017]", () => {
   function driftWithWrapper(extra: Record<string, string>) {
     const up = upstream();
     const dir = host(up.url, "v0.1.0");
@@ -217,7 +217,7 @@ describe("the environment of guard-git-drift.mjs's git [RELEASE-010]", () => {
     return calls;
   }
 
-  it("[RELEASE-010] gives each git call exactly PATH, GIT_NO_REPLACE_OBJECTS=1 and GIT_TERMINAL_PROMPT=0, not HOME", () => {
+  it("[RELEASE-017] gives each git call exactly PATH, GIT_NO_REPLACE_OBJECTS=1 and GIT_TERMINAL_PROMPT=0, not HOME", () => {
     const calls = driftWithWrapper({ SECRET: "s" });
     expect(calls.map((c) => c.env)).toEqual(
       calls.map(() => ["GIT_NO_REPLACE_OBJECTS", "GIT_TERMINAL_PROMPT", "PATH"]),
@@ -227,7 +227,7 @@ describe("the environment of guard-git-drift.mjs's git [RELEASE-010]", () => {
     );
   });
 
-  it("[RELEASE-010] also gives each git call the proxy variables, GIT_SSL_CAINFO and GIT_SSL_CAPATH when set, and no other network name or SECRET", () => {
+  it("[RELEASE-017] also gives each git call the proxy variables, GIT_SSL_CAINFO and GIT_SSL_CAPATH when set, and no other network name or SECRET", () => {
     const envs = driftWithWrapper(NETWORK_TEST_ENV).map((c) => c.env);
     expect(envs).toEqual(
       envs.map(() =>

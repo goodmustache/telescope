@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tests for docs/specs/release.md (RELEASE-010): the variables a shell script under scripts/ reads.
+// Tests for docs/specs/release.md (RELEASE-016): the variables a shell script under scripts/ reads.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { root } from "./helpers/repo.ts";
 import { shellScriptEnvReads } from "./helpers/shell-env.ts";
 
-describe("environment reads of shell scripts [RELEASE-010]", () => {
+describe("environment reads of shell scripts [RELEASE-016]", () => {
   const shellScripts = readdirSync(join(root, "scripts")).filter((f) => f.endsWith(".sh"));
 
-  it("[RELEASE-010] every shell script is checked", () => {
+  it("[RELEASE-010] [RELEASE-016] every shell script is checked", () => {
     expect(shellScripts).toContain("setup-claude.sh");
   });
 
@@ -132,11 +132,11 @@ describe("environment reads of shell scripts [RELEASE-010]", () => {
     ["echo a 2>&1 read X; echo $X", ["X"]],
     ["FOO=1 read Z; echo $Z please read Q; echo $Q", ["Q"]],
     ["if read A; then ! read B; fi; x && export C=1; echo $A $B $C; echo for D; echo $D", ["D"]],
-  ])("[RELEASE-010] the shell scan reads %j", (source, expected) => {
+  ])("[RELEASE-016] the shell scan reads %j", (source, expected) => {
     expect(shellScriptEnvReads(source)).toEqual(expected);
   });
 
-  it.each(shellScripts)("[RELEASE-010] scripts/%s reads only the variables it may", (file) => {
+  it.each(shellScripts)("[RELEASE-016] scripts/%s reads only the variables it may", (file) => {
     const allowed =
       file === "setup-claude.sh" ? ["BUN_INSTALL", "BUN_INSTALL_GLOBAL_DIR", "HOME", "PATH"] : [];
     expect(shellScriptEnvReads(readFileSync(join(root, "scripts", file), "utf8"))).toEqual(allowed);

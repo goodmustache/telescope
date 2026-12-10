@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tests for docs/specs/release.md (RELEASE-005, RELEASE-009, RELEASE-010).
+// Tests for docs/specs/release.md (RELEASE-005, RELEASE-009, RELEASE-017).
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -466,7 +466,7 @@ else fail("unexpected " + s);
   it.each([
     ["both channels", [semver("1.0.0"), delta(A)], 3],
     ["delta only", [delta(A)], 1],
-  ])("[RELEASE-010] with %s, gh gets exactly PATH, HOME, GH_REPO and GH_TOKEN, and tar exactly PATH and HOME", (_n, releases, tars) => {
+  ])("[RELEASE-017] with %s, gh gets exactly PATH, HOME, GH_REPO and GH_TOKEN, and tar exactly PATH and HOME", (_n, releases, tars) => {
     const out = join(tmp("out-"), "site");
     const r = run(
       {
@@ -486,7 +486,7 @@ else fail("unexpected " + s);
     expect(tarEnvs(r.dir)).toEqual(Array.from({ length: tars }, () => ["HOME", "PATH"]));
   });
 
-  it("[RELEASE-010] also gives gh its proxy, CA and host variables when set, and tar none of them or SECRET", () => {
+  it("[RELEASE-017] also gives gh its proxy, CA and host variables when set, and tar none of them or SECRET", () => {
     const out = join(tmp("out-"), "site");
     const r = run(
       {

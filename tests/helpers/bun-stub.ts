@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Fake binaries written in JavaScript that a planted bunfig.toml, .env, tsconfig.json, BUN_OPTIONS or BUN_INSPECT
-// variable can't reach (RELEASE-010), and the plants that tests set up around them.
+// variable can't reach (RELEASE-015), and the plants that tests set up around them.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 

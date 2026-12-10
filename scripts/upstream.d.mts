@@ -34,7 +34,7 @@ export const LOCK_WORKSPACE: "packages/ruleset";
 /**
  * Checks that `bun.lock` lists the schema once, in `packages/ruleset`, and has one `packages` entry for it that
  * resolves it from `repo` (case-insensitively) at a short name that is a prefix of `object`. Throws at the first of
- * RELEASE-006's six checks that fails.
+ * RELEASE-014's eight checks that fails.
  */
 export function assertLocked(lockText: string, expected: { repo: string; object: string }): void;
 

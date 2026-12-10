@@ -16,7 +16,7 @@
       "Bash(bun run release:check)",
       "Bash(bun run build)",
       "Bash(bun run test:e2e)",
-      "Bash(bun scripts/spec-check.mjs)",
+      "Bash(bun guard-git/spec-check.mjs --refs CLAUDE.md docs/versioning.md README.md)",
       "Bash(bun scripts/repo-guard.mjs)",
       "Bash(bun scripts/release.mjs check)",
       "Bash(git diff *)",
@@ -35,7 +35,6 @@
       "Edit(LEGAL.md)",
       "Edit(LICENSE)",
       "Edit(NOTICE)",
-      "Edit(.claude/hooks/**)",
       "Edit(guard-git/**)",
       "Edit(scripts/repo-guard.mjs)",
       "Edit(scripts/cli.mjs)",
@@ -75,7 +74,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=$(mktemp) || exit 0; env -u BUN_OPTIONS -u BUN_INSPECT -u BUN_INSPECT_PRELOAD -u BUN_INSPECT_CONNECT_TO bun --no-env-file --config=\"$f\" --tsconfig-override=\"$f\" \"${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-spec-check.mjs\"; s=$?; rm -f \"$f\"; exit $s"
+            "command": "f=$(mktemp) || exit 0; env -u BUN_OPTIONS -u BUN_INSPECT -u BUN_INSPECT_PRELOAD -u BUN_INSPECT_CONNECT_TO bun --no-env-file --config=\"$f\" --tsconfig-override=\"$f\" \"${CLAUDE_PROJECT_DIR}/guard-git/stop-spec-check.mjs\" --refs CLAUDE.md docs/versioning.md README.md; s=$?; rm -f \"$f\"; exit $s"
           }
         ]
       }

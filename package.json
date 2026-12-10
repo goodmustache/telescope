@@ -15,7 +15,7 @@
     "format": "prettier --write . && oxlint --fix && eslint . --fix",
     "test": "bun run --filter '*' --if-present test && bun --bun vitest run",
     "test:e2e": "bun --filter @telescope/web test:e2e",
-    "spec:check": "bun scripts/spec-check.mjs",
+    "spec:check": "bun guard-git/spec-check.mjs --refs CLAUDE.md docs/versioning.md README.md",
     "release:check": "bun scripts/release.mjs check",
     "guard": "bun scripts/repo-guard.mjs"
   },

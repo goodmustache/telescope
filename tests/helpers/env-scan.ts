@@ -289,7 +289,6 @@ export const ALLOWED_ENV: ReadonlyArray<readonly [RegExp, readonly string[]]> = 
   [/^apps\/web\/vite\.config\.ts$/, ["BASE_PATH", "CI", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
   [/^apps\/web\/[^/]+\.ts$/, ["BASE_PATH", "CI", "HOME", "PATH"]],
   [E2E_ENV_FILES, ["GITHUB_REPOSITORY", "SF2E_DATA_URL"]],
-  [/^\.claude\/hooks\//, ["CLAUDE_PROJECT_DIR", "DO_NOT_TRACK", "HOME", "PATH"]],
   [/^scripts\/repo-guard\.mjs$/, ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "HOME", "PATH"]],
   [/^scripts\/delta\.mjs$/, ["GH_REPO", "GH_TOKEN", "HOME", "PATH", "SF2E_SCHEMA_REPO"]],
   [/^scripts\/upstream\.mjs$/, ["BUN_INSTALL", "DO_NOT_TRACK", "GH_TOKEN", "GITHUB_ACTIONS", "HOME", "PATH", "SF2E_SCHEMA_REPO", "SF2E_SCHEMA_VERSION"]],

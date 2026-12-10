@@ -25,7 +25,7 @@ const ROOT_SCRIPTS: Record<string, string> = {
     "bun run --filter '*' --if-present typecheck && bun node_modules/typescript7/bin/tsc -p tsconfig.json",
   test: "bun run --filter '*' --if-present test && bun --bun vitest run",
   "test:e2e": "bun --filter @telescope/web test:e2e",
-  "spec:check": "bun scripts/spec-check.mjs",
+  "spec:check": "bun guard-git/spec-check.mjs --refs CLAUDE.md docs/versioning.md README.md",
   guard: "bun scripts/repo-guard.mjs",
   "release:check": "bun scripts/release.mjs check",
 };
@@ -88,7 +88,7 @@ describe("Bun toolchain", () => {
 
   it("[RELEASE-007] every script's shebang is bun, except the guarded repo-guard.mjs, whose edits need maintainer approval", () => {
     const files = trackedFiles().filter(
-      (f) => /^(?:scripts|\.claude\/hooks)\/[^/]+\.mjs$/.test(f) && f !== "scripts/repo-guard.mjs",
+      (f) => /^scripts\/[^/]+\.mjs$/.test(f) && f !== "scripts/repo-guard.mjs",
     );
     const shebangs = files.flatMap((f) => {
       const first = readFileSync(join(root, f), "utf8").split("\n", 1)[0] ?? "";

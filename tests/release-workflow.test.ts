@@ -1140,7 +1140,7 @@ describe("fork independence [RELEASE-006]", () => {
   const named = (text: string) => text.match(VARIABLE_NAMES) ?? [];
 
   it("[RELEASE-006] every script is checked", () => {
-    expect([...scripts].sort()).toEqual(["build-site.mjs", "bun-child.mjs", "cli.mjs", "delta.mjs", "guard-git-drift.mjs", "network-env.mjs", "pages.mjs", "release.mjs", "repo-guard.mjs", "spec-check.mjs", "upstream-request.mjs", "upstream.mjs"]);
+    expect([...scripts].sort()).toEqual(["build-site.mjs", "bun-child.mjs", "cli.mjs", "delta.mjs", "guard-git-drift.mjs", "network-env.mjs", "pages.mjs", "release.mjs", "repo-guard.mjs", "upstream-request.mjs", "upstream.mjs"]);
   });
 
   it("[RELEASE-006] the names check finds every occurrence", () => {

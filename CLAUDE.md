@@ -9,8 +9,8 @@ Telescope is a free, no-tracking, static single-page app for **Starfinder Second
 | `apps/web` | SvelteKit (Svelte 5 runes) UI **only**: routes, components, styling. Static SPA via `adapter-static`, hash routing, CSP in `apps/web/csp.ts`, SvelteKit config in `apps/web/vite.config.ts` (Kit 3 has no `svelte.config.js`). App-internal imports use `#lib/*`. The app works under the configured base path (empty by default; `/telescope` in e2e and on the published site, which takes it from `actions/configure-pages`). |
 | `packages/ruleset`, `packages/character`, `packages/society` | Pure TypeScript engines (`@telescope/*`). They must **never** import Svelte, SvelteKit, DOM APIs or app code. Enforced by `lib: ["ES2024"]`, Oxlint `no-restricted-imports` and `tests/architecture.test.ts` (ARCH-001). The only runtime dependencies allowed are `@bufbuild/protobuf` and `@goodmustache/sf2e-schema`. |
 | `tests/` | Repo-level vitest tests (architecture, privacy, legal, and the scripts and workflows). |
-| `guard-git/` | The shared [guard-git](https://github.com/goodmustache/guard-git) subtree: the git hooks, the Claude Code hook and the log helpers. Never edit it here; update it with `git subtree` as its README says. `bun scripts/guard-git-drift.mjs` checks that it is a tagged release. |
-| `scripts/` | The guard, spec-check, setup-claude and the release scripts; `.github/workflows/publish.yml` runs the release scripts. |
+| `guard-git/` | The shared [guard-git](https://github.com/goodmustache/guard-git) subtree: the git hooks, the Claude Code hook and the log helpers, plus the spec check (`spec-check.mjs`), its Stop hook (`stop-spec-check.mjs`), and the `spec-gap-audit` skill and `spec-auditor` agent, which `.claude/` loads through two committed symbolic links. Never edit it here; update it with `git subtree` as its README says. `bun scripts/guard-git-drift.mjs` checks that it is a tagged release. |
+| `scripts/` | The guard, setup-claude and the release scripts; `.github/workflows/publish.yml` runs the release scripts. |
 | `apps/web/e2e` | Playwright tests against the production build served by `vite preview` under `BASE_PATH` (`/telescope` when unset). |
 | `docs/specs` | Living specs (source of truth for behavior); `docs/versioning.md` is the semver policy. The cross-repo roadmap is the GitHub Project [goodmustache #1](https://github.com/orgs/goodmustache/projects/1). |
 | `LEGAL.md` | CUP and ORC notices. Rendered by the app's footer and `/legal` page. Never edit without explicit approval. |
@@ -73,7 +73,7 @@ Every feature and every bug fix follows this loop, using the **Superpowers** plu
 2. **Update the living spec first.** Edit `docs/specs/<capability>.md` (conventions are in `docs/specs/README.md`) before writing any code.
 3. **Plan** with `superpowers:writing-plans`. The plan goes in `docs/superpowers/plans/`. The last task of every plan is "update living specs and run spec-gap-audit".
 4. **Implement with TDD** (`superpowers:test-driven-development`, `superpowers:subagent-driven-development`). Tests cite requirement IDs as `[AREA-NNN]`.
-5. **Verify.** Run `bun scripts/spec-check.mjs`, the `spec-gap-audit` skill (or the `spec-auditor` agent), and `bun scripts/repo-guard.mjs`. CodeQL code scanning runs on every PR; it must report no open alert in the PR's diff. Run `legal-check` when game data, UI text, branding, network calls or dependencies change.
+5. **Verify.** Run `bun run spec:check`, the `spec-gap-audit` skill (or the `spec-auditor` agent), and `bun scripts/repo-guard.mjs`. CodeQL code scanning runs on every PR; it must report no open alert in the PR's diff. Run `legal-check` when game data, UI text, branding, network calls or dependencies change.
 
 **Bugs.** Classify each bug before fixing it: *spec missing*, *spec wrong* or *code violates spec*. Fix the spec where needed, then add a regression test that cites the ID.
 

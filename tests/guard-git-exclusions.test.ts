@@ -58,7 +58,7 @@ describe("guard-git/ is skipped by the host [REPO-006]", () => {
     });
     const r = spawnSync(
       process.execPath,
-      ["--no-env-file", join(root, "scripts", "spec-check.mjs")],
+      ["--no-env-file", join(root, "guard-git", "spec-check.mjs")],
       {
         cwd: dir,
         env: testEnv(),

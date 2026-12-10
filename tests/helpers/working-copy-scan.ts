@@ -7,7 +7,7 @@ import { escapeRegExp } from "../../scripts/cli.mjs";
 import { code, sourceFiles } from "./regexp-scan.ts";
 import { callArgs, splitTop, type Arg, type Lexed } from "./source.ts";
 import { root } from "./repo.ts";
-import { closing, expressionEnd, resolve } from "./scope.ts";
+import { closing, expressionEnd, functionHead, initializerStart, resolve } from "./scope.ts";
 
 const TARGET = /^(?:\.\/)?(?:package\.json|bun\.lock)$/;
 const ANY_CALL = /(?<![\w$])([A-Za-z_$][\w$]*)\s*\(/g;
@@ -70,11 +70,10 @@ function isRoot(text: string, roots: Set<string>, depth: number, cwdIsRoot = tru
 /** Each `const`/`let`/`var` binding of a plain name, with its initializer. */
 function bindings({ masked, stripped }: Lexed): Array<[string, string]> {
   const out: Array<[string, string]> = [];
-  for (const m of masked.matchAll(
-    /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=(?!=|>)\s*/g,
-  )) {
-    const start = m.index + m[0].length;
-    out.push([m[1]!, stripped.slice(start, expressionEnd(masked, start)).trim()]);
+  for (const m of masked.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)/g)) {
+    const start = initializerStart(masked, m.index + m[0].length);
+    if (start !== undefined)
+      out.push([m[1]!, stripped.slice(start, expressionEnd(masked, start)).trim()]);
   }
   return out;
 }
@@ -199,21 +198,30 @@ function functions(
   lexed: Lexed,
 ): Array<{ name: string; params: string[]; start: number; end: number }> {
   const { masked } = lexed;
-  const heads = [
-    ...masked.matchAll(
-      /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=\s*(?:async\s*)?\(([^()]*)\)\s*(?::[^=;\n]+)?=>\s*/g,
-    ),
-    ...masked.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(([^()]*)\)\s*(?::[^{;\n]+)?/g),
-  ];
-  return heads.map((m) => {
-    const params = m[2]!
-      .split(",")
-      .map((p) => /^\s*([A-Za-z_$][\w$]*)/.exec(p)?.[1])
+  const out: Array<{ name: string; params: string[]; start: number; end: number }> = [];
+  for (const m of masked.matchAll(
+    /\b(?:(?:const|let|var)\s+([A-Za-z_$][\w$]*)|function\s+([A-Za-z_$][\w$]*)\s*(?=\())/g,
+  )) {
+    let open = m.index + m[0].length;
+    if (m[1] !== undefined) {
+      const init = initializerStart(masked, open);
+      const paren =
+        init === undefined ? null : /^(?:async\s*)?\(/.exec(masked.slice(init, init + 16));
+      if (paren === null) continue;
+      open = init! + paren[0].length - 1;
+    }
+    const close = closing(masked, open);
+    const head = functionHead(masked, close);
+    if (head === undefined || (m[1] !== undefined && masked[head.body - 1] !== ">")) continue;
+    const inner = masked.slice(open + 1, close - 1);
+    const params = splitTop(inner)
+      .map(([a, b]) => /^\s*([A-Za-z_$][\w$]*)/.exec(inner.slice(a, b))?.[1])
       .filter((p) => p !== undefined);
-    const start = m.index + m[0].length;
+    const start = head.body + /^\s*/.exec(masked.slice(head.body, head.body + 256))![0].length;
     const end = masked[start] === "{" ? closing(masked, start) : expressionEnd(masked, start);
-    return { name: m[1]!, params, start, end };
-  });
+    out.push({ name: (m[1] ?? m[2])!, params, start, end });
+  }
+  return out;
 }
 
 /** Functions whose body joins the repository root with one of their parameters: `const read = (p) => readFileSync(join(root, p))`. */

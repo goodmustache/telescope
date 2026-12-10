@@ -222,7 +222,7 @@ describe("createCatalog bundle checks", () => {
   });
 
   it.each(["2030-1-1", "2030-01-01T00:00", " 2030-01-01", "2030-01-01\n", "20300101", "soon"])(
-    "[RULESET-001] rejects releaseDate %j",
+    "[RULESET-001] rejects a malformed releaseDate %j",
     (releaseDate) => {
       const problems = problemsOf([coreWith("release", { releaseDate })]);
       expect(problems).toEqual([expect.stringContaining("releaseDate")]);
@@ -230,7 +230,7 @@ describe("createCatalog bundle checks", () => {
     },
   );
 
-  it.each([null, ""])("[RULESET-001] rejects releaseDate %j", (releaseDate) => {
+  it.each([null, ""])("[RULESET-001] rejects a null or empty releaseDate %j", (releaseDate) => {
     expect(problemsOf([coreWith("release", { releaseDate })])).toEqual([
       expect.stringMatching(/^bundle #1: .*releaseDate/),
     ]);

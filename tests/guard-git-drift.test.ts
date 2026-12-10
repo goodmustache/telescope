@@ -2,9 +2,10 @@
 // Tests for docs/specs/repo-hygiene.md: the guard-git drift check (REPO-006).
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { testEnv } from "./helpers/env.ts";
+import { NETWORK_TEST_ENV, networkNames, testEnv } from "./helpers/env.ts";
+import { gitWrapper } from "./helpers/git-wrapper.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 import { root } from "./helpers/repo.ts";
 import { DEFAULT_REMOTE } from "../scripts/guard-git-drift.mjs";
@@ -191,5 +192,46 @@ describe("guard-git drift check [REPO-006]", () => {
 
   it("[REPO-006] defaults to the goodmustache/guard-git remote", () => {
     expect(DEFAULT_REMOTE).toBe("https://github.com/goodmustache/guard-git");
+  });
+});
+
+describe("the environment of guard-git-drift.mjs's git [RELEASE-010]", () => {
+  function driftWithWrapper(extra: Record<string, string>) {
+    const up = upstream();
+    const dir = host(up.url, "v0.1.0");
+    const w = gitWrapper();
+    const r = spawnSync(process.execPath, ["--no-env-file", script, "--remote", up.url], {
+      cwd: dir,
+      encoding: "utf8",
+      env: testEnv({
+        PATH: `${w.bin}${delimiter}${process.env["PATH"]}`,
+        HOME: tempDir("guard-git-home-"),
+        ...extra,
+      }),
+      timeout: 20_000,
+    });
+    expect(r).toMatchObject({ status: 0, stdout: "", stderr: "" });
+    const calls = w.calls();
+    expect(calls.length).toBeGreaterThan(0);
+    return calls;
+  }
+
+  it("[RELEASE-010] gives each git call exactly PATH, GIT_NO_REPLACE_OBJECTS=1 and GIT_TERMINAL_PROMPT=0, not HOME", () => {
+    const calls = driftWithWrapper({ SECRET: "s" });
+    expect(calls.map((c) => c.env)).toEqual(
+      calls.map(() => ["GIT_NO_REPLACE_OBJECTS", "GIT_TERMINAL_PROMPT", "PATH"]),
+    );
+    expect(calls.map((c) => c.values)).toEqual(
+      calls.map(() => ({ GIT_NO_REPLACE_OBJECTS: "1", GIT_TERMINAL_PROMPT: "0" })),
+    );
+  });
+
+  it("[RELEASE-010] also gives each git call the proxy variables, GIT_SSL_CAINFO and GIT_SSL_CAPATH when set, and no other network name or SECRET", () => {
+    const envs = driftWithWrapper(NETWORK_TEST_ENV).map((c) => c.env);
+    expect(envs).toEqual(
+      envs.map(() =>
+        ["GIT_NO_REPLACE_OBJECTS", "GIT_TERMINAL_PROMPT", "PATH", ...networkNames("git")].sort(),
+      ),
+    );
   });
 });

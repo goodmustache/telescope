@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 
 // cli.mjs's helpers and the sibling scripts' functions, loaded in the try at the end; until then, errors are quoted by a copy of its escapeForLog.
 let errorForLog = (e) => JSON.stringify(String(e?.message ?? e)).split("#").join("\\u0023").split("\u2028").join("\\u2028").split("\u2029").join("\\u2029").split("\u007f").join("\\u007f");
-let checkRepository, escapeForLog, escapeRegExp, parseJson, parseOptions, parseVersion, readPin, schemaRequest;
+let checkRepository, escapeForLog, escapeRegExp, ghEnv, parseJson, parseOptions, parseVersion, processNetworkEnv, readPin, schemaRequest;
 
 const SHA = /^[0-9a-f]{40}$/;
 const ALWAYS = new Set(["push", "workflow_dispatch"]);
@@ -123,12 +123,13 @@ export function needsDelta({ event, head, deltaCommit, info, upstreams }) {
 }
 
 /**
- * Runs `gh api` with only `PATH`, `HOME`, `GH_REPO` and `GH_TOKEN` from `env` (RELEASE-010). Returns stdout, or
+ * Runs `gh api` with only `PATH`, `HOME`, `GH_REPO`, `GH_TOKEN` and the network variables of `ghEnv` from `env`
+ * (RELEASE-010). Returns stdout, or
  * undefined on HTTP 404. Throws on any other failure.
  */
 export function api(args, env) {
   const r = spawnSync("gh", ["api", ...args], {
-    env: { PATH: env.PATH, HOME: env.HOME, GH_REPO: env.GH_REPO, GH_TOKEN: env.GH_TOKEN },
+    env: { PATH: env.PATH, HOME: env.HOME, GH_REPO: env.GH_REPO, GH_TOKEN: env.GH_TOKEN, ...ghEnv(env) },
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -252,7 +253,7 @@ function main(args) {
     event === "schedule"
       ? planSchedule(
           head,
-          { PATH: process.env.PATH, HOME: process.env.HOME, GH_REPO: process.env.GH_REPO, GH_TOKEN: process.env.GH_TOKEN },
+          { PATH: process.env.PATH, HOME: process.env.HOME, GH_REPO: process.env.GH_REPO, GH_TOKEN: process.env.GH_TOKEN, ...processNetworkEnv() },
           { SF2E_SCHEMA_REPO: process.env.SF2E_SCHEMA_REPO },
         )
       : needsDelta({ event, head, upstreams: {} });
@@ -261,6 +262,7 @@ function main(args) {
 
 try {
   ({ checkRepository, errorForLog, escapeForLog, escapeRegExp, parseJson, parseOptions } = await import("./cli.mjs"));
+  ({ ghEnv, processNetworkEnv } = await import("./network-env.mjs"));
   ({ parseVersion } = await import("./release.mjs"));
   ({ readPin, schemaRequest } = await import("./upstream-request.mjs"));
   if (import.meta.main) main(process.argv.slice(2));

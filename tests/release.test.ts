@@ -81,12 +81,12 @@ const changelog = "# Changelog\n\n## 0.3.0\n\nAdded things.\n\n## 0.2.0\n\nOlder
 const NO_TAG = "v0.3.0 has no tag, and this push doesn't change the version. If no run is publishing it, a manual semver run of publish.yml releases it";
 
 describe("versions", () => {
-  it.each(["01.0.0", "0.3", "v0.3.0", "0.3.0-rc.1", "0.3.0 ", "1.2.3.4", ""])("[RELEASE-001] parseVersion accepts exact X.Y.Z without leading zeros %j", (bad) => {
+  it.each(["01.0.0", "0.3", "v0.3.0", "0.3.0-rc.1", "0.3.0 ", "1.2.3.4", ""])("[RELEASE-001] parseVersion rejects anything but an exact X.Y.Z without leading zeros %j", (bad) => {
     expect(parseVersion(bad), bad).toBeUndefined();
   });
 
 
-  it("[RELEASE-001] parseVersion accepts exact X.Y.Z without leading zeros", () => {
+  it("[RELEASE-001] parseVersion reads an exact X.Y.Z numerically", () => {
     expect(parseVersion("0.10.3")).toEqual([0, 10, 3]);
   });
 
@@ -96,12 +96,12 @@ describe("versions", () => {
     expect(tagVersion({ toString: () => "v1.0.0" } as unknown as string)).toBeUndefined();
   });
 
-  it.each(["v1.0.0\n::error::x", "x\nv1.0.0", "vnext", "1.0.0", "v1.0", "v01.0.0"])("[RELEASE-001] tagVersion reads only a whole vX.Y.Z %j", (bad) => {
+  it.each(["v1.0.0\n::error::x", "x\nv1.0.0", "vnext", "1.0.0", "v1.0", "v01.0.0"])("[RELEASE-001] tagVersion rejects anything but a whole vX.Y.Z %j", (bad) => {
     expect(tagVersion(bad), bad).toBeUndefined();
   });
 
 
-  it("[RELEASE-001] tagVersion reads only a whole vX.Y.Z", () => {
+  it("[RELEASE-001] tagVersion reads the version of a whole vX.Y.Z", () => {
     expect(tagVersion("v1.0.0")).toBe("1.0.0");
   });
 
@@ -114,25 +114,24 @@ describe("versions", () => {
 });
 
 describe("checkVersion", () => {
-  const cases: [string, string, string | undefined, string, boolean][] = [
-    ["equal to the latest tag", "0.2.0", "v0.2.0", "", true],
-    ["0.0.0 with no tag", "0.0.0", undefined, "", true],
-    ["above the latest tag with a section", "0.3.0", "v0.2.0", "## 0.3.0\n\nNotes.\n", true],
-    ["above the latest tag without a section", "0.3.0", "v0.2.0", "## 0.2.0\n\nNotes.\n", false],
-    ["above the latest tag with an empty section", "0.3.0", "v0.2.0", "## 0.3.0\n\n## 0.2.0\n\nNotes.\n", false],
-    ["below the latest tag", "0.1.0", "v0.2.0", "## 0.1.0\n\nNotes.\n", false],
-    ["numerically below the latest tag", "0.9.1", "v0.10.0", "## 0.9.1\n\nNotes.\n", false],
-    ["no tag and no section", "0.1.0", undefined, "", false],
-    ["no tag with a section", "0.1.0", undefined, "## 0.1.0\n\nNotes.\n", true],
-    ["leading zeros", "01.0.0", undefined, "## 01.0.0\n\nNotes.\n", false],
-    ["two components", "0.3", "v0.2.0", "## 0.3\n\nNotes.\n", false],
-    ["a v prefix", "v0.3.0", "v0.2.0", "## 0.3.0\n\nNotes.\n", false],
-    ["a pre-release", "0.3.0-rc.1", "v0.2.0", "## 0.3.0-rc.1\n\nNotes.\n", false],
+  const cases: [string, string, string | undefined, string, string | undefined][] = [
+    ["equal to the latest tag", "0.2.0", "v0.2.0", "", undefined],
+    ["0.0.0 with no tag", "0.0.0", undefined, "", undefined],
+    ["above the latest tag with a section", "0.3.0", "v0.2.0", "## 0.3.0\n\nNotes.\n", undefined],
+    ["above the latest tag without a section", "0.3.0", "v0.2.0", "## 0.2.0\n\nNotes.\n", "CHANGELOG.md has no section for version \"0.3.0\""],
+    ["above the latest tag with an empty section", "0.3.0", "v0.2.0", "## 0.3.0\n\n## 0.2.0\n\nNotes.\n", "CHANGELOG.md has no section for version \"0.3.0\""],
+    ["below the latest tag", "0.1.0", "v0.2.0", "## 0.1.0\n\nNotes.\n", "version \"0.1.0\" is below the latest tag \"v0.2.0\""],
+    ["numerically below the latest tag", "0.9.1", "v0.10.0", "## 0.9.1\n\nNotes.\n", "version \"0.9.1\" is below the latest tag \"v0.10.0\""],
+    ["no tag and no section", "0.1.0", undefined, "", "CHANGELOG.md has no section for version \"0.1.0\""],
+    ["no tag with a section", "0.1.0", undefined, "## 0.1.0\n\nNotes.\n", undefined],
+    ["leading zeros", "01.0.0", undefined, "## 01.0.0\n\nNotes.\n", "version \"01.0.0\" is not X.Y.Z without leading zeros"],
+    ["two components", "0.3", "v0.2.0", "## 0.3\n\nNotes.\n", "version \"0.3\" is not X.Y.Z without leading zeros"],
+    ["a v prefix", "v0.3.0", "v0.2.0", "## 0.3.0\n\nNotes.\n", "version \"v0.3.0\" is not X.Y.Z without leading zeros"],
+    ["a pre-release", "0.3.0-rc.1", "v0.2.0", "## 0.3.0-rc.1\n\nNotes.\n", "version \"0.3.0-rc.1\" is not X.Y.Z without leading zeros"],
   ];
-  it.each(cases)("[RELEASE-001] %s", (_name, version, latest, log, ok) => {
+  it.each(cases)("[RELEASE-001] %s", (_name, version, latest, log, expected) => {
     const problem = checkVersion({ version, ...(latest === undefined ? {} : { latest }), changelog: log });
-    if (ok) expect(problem).toBeUndefined();
-    else expect(problem).toEqual(expect.stringContaining(version));
+    expect(problem).toBe(expected);
   });
 });
 
@@ -822,6 +821,6 @@ describe("the environment of release.mjs's git [RELEASE-010]", () => {
     const wrapper = gitWrapper();
     const env = { PATH: `${wrapper.bin}${delimiter}${process.env["PATH"] ?? ""}`, HOME: madeDir("telescope-home-"), SECRET: "s" };
     expect(call(r.dir, env)).toEqual(["v0.2.0"]);
-    expect(wrapper.calls()).toEqual([{ argv: ["tag", "--list", "v*"], env: ["HOME", "PATH"] }]);
+    expect(wrapper.calls()).toEqual([{ argv: ["tag", "--list", "v*"], env: ["HOME", "PATH"], values: {} }]);
   });
 });

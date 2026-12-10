@@ -8,7 +8,7 @@ import { gzipSync } from "node:zlib";
 import { afterAll, describe, expect, it } from "vitest";
 import { escapeForLog } from "../scripts/cli.mjs";
 import { chooseSites, type Release } from "../scripts/pages.mjs";
-import { testEnv } from "./helpers/env.ts";
+import { NETWORK_TEST_ENV, networkNames, testEnv } from "./helpers/env.ts";
 import { ghEnvs } from "./helpers/gh.ts";
 
 const script = join(import.meta.dirname, "..", "scripts", "pages.mjs");
@@ -483,6 +483,28 @@ else fail("unexpected " + s);
     expect(gh).toEqual(r.calls.trim().split("\n").map(() => ["GH_REPO", "GH_TOKEN", "HOME", "PATH"]));
     expect(gh.length).toBeGreaterThan(0);
     expect(tarEnvs(r.dir)).toEqual(Array.from({ length: tars }, () => ["HOME", "PATH"]));
+  });
+
+  it("[RELEASE-010] also gives gh its proxy, CA and host variables when set, and tar none of them or SECRET", () => {
+    const out = join(tmp("out-"), "site");
+    const r = run(
+      {
+        pages: [[semver("1.0.0"), delta(A)]],
+        assets: {
+          "site.tar.gz": archive("site.tar.gz", { "index.html": "root" }),
+          [DSITE]: archive("d.tar.gz", { "index.html": "delta" }),
+        },
+      },
+      ["--out", out],
+      NETWORK_TEST_ENV,
+    );
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    const gh = ghEnvs(r.dir);
+    const names = ["GH_REPO", "GH_TOKEN", "HOME", "PATH", ...networkNames("gh")].sort();
+    expect(gh).toEqual(r.calls.trim().split("\n").map(() => names));
+    expect(gh.length).toBeGreaterThan(0);
+    expect(tarEnvs(r.dir)).toEqual(Array.from({ length: 3 }, () => ["HOME", "PATH"]));
   });
 
   it("with semver only, has no delta directory and a missing delta ref is not an error", () => {

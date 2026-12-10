@@ -71,7 +71,7 @@ describe("no analytics or telemetry dependencies", () => {
     },
   );
 
-  it("[PRIV-003] the denylist matches known tracking packages", () => {
+  it("[PRIV-003] the denylist does not match an ordinary package", () => {
     expect(isDenied("svelte")).toBe(false);
   });
 });

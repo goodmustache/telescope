@@ -226,7 +226,7 @@ describe("channel independence and permissions [RELEASE-007]", () => {
     expect(jobs[name]!.concurrency).toEqual({ group: name.replace("publish-", ""), queue: "max" });
   });
 
-  it.each(Object.entries(jobs))("[RELEASE-007] checkouts don't keep credentials %j %j", (name, job) => {
+  it.each(Object.entries(jobs))("[RELEASE-007] checkouts of job %s keep no credentials", (name, job) => {
     for (const s of uses(job, "actions/checkout")) expect(s.with, name).toMatchObject({ "persist-credentials": false });
   });
 
@@ -1025,12 +1025,12 @@ describe("upstream steps [RELEASE-006]", () => {
     if (file === "ci.yml") expect(job.if).toBeUndefined();
   });
 
-  it.each(["build-delta", "build-semver"])("[RELEASE-006] the upstream file is $RUNNER_TEMP/upstreams.json wherever it is named %j", (name) => {
+  it.each(["build-delta", "build-semver"])("[RELEASE-006] each build job passes --upstreams $RUNNER_TEMP/upstreams.json once %j", (name) => {
     expect(jobs[name]!.steps.filter((s) => s.run?.includes(`--upstreams ${UPSTREAMS}`))).toHaveLength(1);
   });
 
 
-  it("[RELEASE-006] the upstream file is $RUNNER_TEMP/upstreams.json wherever it is named", () => {
+  it("[RELEASE-006] every upstreams.json the workflows name is $RUNNER_TEMP/upstreams.json", () => {
     for (const [file] of WORKFLOWS) {
       const text = read(join(".github/workflows", file));
       const named = [...text.matchAll(/\S*upstreams\.json\S*/g)].map((m) => m[0]);
@@ -1140,7 +1140,7 @@ describe("fork independence [RELEASE-006]", () => {
   const named = (text: string) => text.match(VARIABLE_NAMES) ?? [];
 
   it("[RELEASE-006] every script is checked", () => {
-    expect([...scripts].sort()).toEqual(["build-site.mjs", "bun-child.mjs", "cli.mjs", "delta.mjs", "guard-git-drift.mjs", "pages.mjs", "release.mjs", "repo-guard.mjs", "spec-check.mjs", "upstream-request.mjs", "upstream.mjs"]);
+    expect([...scripts].sort()).toEqual(["build-site.mjs", "bun-child.mjs", "cli.mjs", "delta.mjs", "guard-git-drift.mjs", "network-env.mjs", "pages.mjs", "release.mjs", "repo-guard.mjs", "spec-check.mjs", "upstream-request.mjs", "upstream.mjs"]);
   });
 
   it("[RELEASE-006] the names check finds every occurrence", () => {

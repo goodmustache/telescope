@@ -19,6 +19,7 @@ let errorForLog = (e) => JSON.stringify(String(e?.message ?? e)).split("#").join
 let checkRepository, escapeForLog, parseJson, parseOptions;
 let api, compareAssetNames, deltaCommit, latestBuild, parseAssetName, uploadedNames;
 let compareVersions, tagVersion;
+let ghEnv, processNetworkEnv;
 
 const SEMVER_SITE = "site.tar.gz";
 
@@ -71,9 +72,9 @@ export function chooseSites({ releases, deltaCommit: commit }) {
   return delta ? { root, delta } : { root };
 }
 
-/** Runs `gh` with only `PATH`, `HOME`, `GH_REPO` and `GH_TOKEN` from `env` (RELEASE-010). */
+/** Runs `gh` with only `PATH`, `HOME`, `GH_REPO`, `GH_TOKEN` and the network variables of `ghEnv` from `env` (RELEASE-010). */
 function gh(args, env) {
-  const r = spawnSync("gh", args, { env: { PATH: env.PATH, HOME: env.HOME, GH_REPO: env.GH_REPO, GH_TOKEN: env.GH_TOKEN }, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync("gh", args, { env: { PATH: env.PATH, HOME: env.HOME, GH_REPO: env.GH_REPO, GH_TOKEN: env.GH_TOKEN, ...ghEnv(env) }, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (r.error) throw new Error(`gh failed: ${escapeForLog(r.error.message)}`);
   if (r.status !== 0) throw new Error(`gh ${escapeForLog(args.slice(0, 2).join(" "))} failed (exit ${r.status}): ${escapeForLog(r.stderr.trim())}`);
   return r.stdout;
@@ -150,7 +151,7 @@ function assemble({ repo, out, env }) {
 
 function main(args) {
   const out = parseOptions(args, { required: ["--out"] })["--out"];
-  const env = { PATH: process.env.PATH, HOME: process.env.HOME, GH_REPO: process.env.GH_REPO, GH_TOKEN: process.env.GH_TOKEN };
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, GH_REPO: process.env.GH_REPO, GH_TOKEN: process.env.GH_TOKEN, ...processNetworkEnv() };
   const repo = env.GH_REPO;
   if (!repo) throw new Error("GH_REPO is not set");
   checkRepository(repo);
@@ -164,6 +165,7 @@ try {
   ({ checkRepository, errorForLog, escapeForLog, parseJson, parseOptions } = await import("./cli.mjs"));
   ({ api, compareAssetNames, deltaCommit, latestBuild, parseAssetName, uploadedNames } = await import("./delta.mjs"));
   ({ compareVersions, tagVersion } = await import("./release.mjs"));
+  ({ ghEnv, processNetworkEnv } = await import("./network-env.mjs"));
   if (import.meta.main) main(process.argv.slice(2));
 } catch (e) {
   if (!import.meta.main) throw e;

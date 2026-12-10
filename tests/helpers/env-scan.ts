@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { escapeRegExp } from "../../scripts/cli.mjs";
 import { code, sourceFiles } from "./regexp-scan.ts";
 import { callArgs, splitTop, type Arg, type Lexed } from "./source.ts";
+import { initializerStart } from "./scope.ts";
 import { isTest, root } from "./repo.ts";
 
 const CALL_NAMES = "spawnSync|execFileSync|execFile|spawn|execSync|exec|fork";
@@ -145,9 +146,12 @@ function bindingProblem(lexed: Lexed, name: string, at: number): string | undefi
   // The binding is found by name for the whole file, so a parameter of that name anywhere in it makes the name ambiguous.
   if (hasParameter(lexed.masked, name)) return `a \`${name}\` in a file where \`${name}\` is also a parameter name`;
   if (new RegExp(`\\b(?:const|let|var)\\s*\\{[^}]*\\b${escapeRegExp(name)}\\b`).test(lexed.masked)) return `a \`${name}\` in a file where \`${name}\` is also destructured from an object`;
-  const bindings = [...lexed.masked.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${escapeRegExp(name)}\\b\\s*(?::[^=;]+)?=\\s*([\\s\\S]{0,12})`, "g"))];
+  const bindings = [...lexed.masked.matchAll(new RegExp(`\\b(const|let|var)\\s+${escapeRegExp(name)}\\b`, "g"))].flatMap((m) => {
+    const start = initializerStart(lexed.masked, m.index + m[0].length);
+    return start === undefined ? [] : [{ index: m.index, keyword: m[1]!, initializer: lexed.masked.slice(start, start + 12) }];
+  });
   const last = bindings.filter((b) => b.index < at).pop();
-  if (last === undefined || !SCRATCH.test(last[1]!) || !/^const\b/.test(last[0])) return `a \`${name}\` whose nearest preceding binding is not a const bound to testEnv(...) or an object literal`;
+  if (last === undefined || !SCRATCH.test(last.initializer) || last.keyword !== "const") return `a \`${name}\` whose nearest preceding binding is not a const bound to testEnv(...) or an object literal`;
   return undefined;
 }
 
@@ -291,6 +295,7 @@ export const ALLOWED_ENV: ReadonlyArray<readonly [RegExp, readonly string[]]> = 
   [/^scripts\/upstream\.mjs$/, ["BUN_INSTALL", "DO_NOT_TRACK", "GH_TOKEN", "GITHUB_ACTIONS", "HOME", "PATH", "SF2E_SCHEMA_REPO", "SF2E_SCHEMA_VERSION"]],
   [/^scripts\/pages\.mjs$/, ["GH_REPO", "GH_TOKEN", "HOME", "PATH"]],
   [/^scripts\/build-site\.mjs$/, ["BUN_INSTALL", "DO_NOT_TRACK", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
+  [/^scripts\/network-env\.mjs$/, ["ALL_PROXY", "GH_ENTERPRISE_TOKEN", "GH_HOST", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "HTTPS_PROXY", "HTTP_PROXY", "NODE_EXTRA_CA_CERTS", "NO_PROXY", "SSL_CERT_DIR", "SSL_CERT_FILE", "all_proxy", "http_proxy", "https_proxy", "no_proxy"]],
   [/^scripts\//, ["HOME", "PATH"]],
 ];
 

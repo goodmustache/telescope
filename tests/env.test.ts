@@ -190,6 +190,8 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       'spawnSync("a", [], { env: { PATH: "/bin" } });',
       'const e = testEnv();\nspawnSync("a", [], { env: e });',
       'const E: Env = testEnv() as Env;\nspawnSync("a", [], { env: E });',
+      'const e: { PATH: string; HOME: string } = testEnv();\nspawnSync("a", [], { env: e });',
+      'const e: Record<string, (v: string) => string> | Env = { PATH: "/bin" };\nspawnSync("a", [], { env: e });',
       'function run(o: { cwd: string; env: Env }) { spawnSync("a", [], { env: o.env }) }',
       'interface Opts { cwd: string; env: Env }\nfunction run(o: Opts) { spawnSync("a", [], { env: o.env }) }',
       'type Opts = { cwd: string; env: Env };\nconst run = (o: Opts) => spawnSync("a", [], { env: o.env });',

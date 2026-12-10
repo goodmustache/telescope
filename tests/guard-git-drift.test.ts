@@ -9,6 +9,7 @@ import { gitWrapper } from "./helpers/git-wrapper.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 import { root } from "./helpers/repo.ts";
 import { DEFAULT_REMOTE } from "../scripts/guard-git-drift.mjs";
+import { wording } from "./helpers/wording.ts";
 
 vi.setConfig({ testTimeout: 30_000 });
 afterAll(removeTempDirs);
@@ -187,7 +188,7 @@ describe("guard-git drift check [REPO-006]", () => {
     const r = drift(dir, `file://${join(dir, "no-such-repository")}`);
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
-    expect(r.stderr).toMatch(/^guard-git-drift: git fetch failed \(exit 128\): "[^\n]*"\n$/);
+    expect(r.stderr).toMatch(wording('guard-git-drift: git fetch failed (exit 128): "', '"'));
   });
 
   it("[REPO-006] defaults to the goodmustache/guard-git remote", () => {

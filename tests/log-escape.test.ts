@@ -15,6 +15,7 @@ import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { errorForLog, escapeForLog } from "../scripts/cli.mjs";
 import { testEnv } from "./helpers/env.ts";
+import { wording } from "./helpers/wording.ts";
 import { copyGuardGit, root, scannedFiles } from "./helpers/repo.ts";
 import { lex } from "./helpers/source.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
@@ -57,6 +58,31 @@ function specCheck(cwd: string) {
 const ref = (id: string): string => `[${id}]`;
 const IMPLEMENTED = "---\nstatus: implemented\n---\n";
 const DRAFT = "---\nstatus: draft\n---\n";
+
+// These pin the test helper, not a requirement.
+describe("wording", () => {
+  const pattern = wording('release: git tag failed: "', '"');
+  it.each([
+    'release: git tag failed: "Executable not found in $PATH: "git""\n',
+    'release: git tag failed: "a\nb"\n',
+    'release: git tag failed: "a\\"\n',
+  ])("between quotes, matches only an escaped string %j", (output) => {
+    expect(output).not.toMatch(pattern);
+  });
+
+  it("between quotes, matches a tool's own wording as escapeForLog writes it", () => {
+    expect(
+      `release: git tag failed: ${escapeForLog('Executable not found in $PATH: "git"')}\n`,
+    ).toMatch(pattern);
+  });
+
+  it("without a line end, matches a whole message and not a message plus more", () => {
+    const thrown = wording('x failed (exit 1): "', '"', { line: false });
+    expect(`x failed (exit 1): ${escapeForLog('say "hi"')}`).toMatch(thrown);
+    expect('x failed (exit 1): "say "hi""').not.toMatch(thrown);
+    expect('x failed (exit 1): "a"\n').not.toMatch(thrown);
+  });
+});
 
 describe("spec-check log escaping [RELEASE-009]", () => {
   it("[RELEASE-009] prints the test file of an undefined ID escaped", () => {
@@ -114,7 +140,8 @@ describe("spec-check log escaping [RELEASE-009]", () => {
     symlinkSync(join(dir, "missing"), join(dir, "docs", "specs", `${HOSTILE}.md`));
     const r = specCheck(dir);
     expect(r.status, r.stderr).toBe(1);
-    expect(r.stderr).toMatch(/^spec-check: "ENOENT[^\n]*"\n$/);
+    expect(r.stderr).toMatch(wording('spec-check: "', '"'));
+    expect(r.stderr).toContain('spec-check: "ENOENT');
     expect(r.stderr).toContain(escapeForLog(HOSTILE).slice(1, -1));
     expectNoCommand(r.stdout + r.stderr);
   });

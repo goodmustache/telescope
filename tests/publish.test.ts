@@ -8,6 +8,7 @@ import { chooseSites } from "../scripts/pages.mjs";
 import { compareVersions, parseVersion, tagVersion } from "../scripts/release.mjs";
 import { testEnv } from "./helpers/env.ts";
 import { BAD, BAD_IDS, BAD_SHAS, BAD_VERSIONS, BUILDS, GOOD_IDS, build, loadWorkflow, nestedTag, removeTempDirs, requireJq, runJob, shells, type GitObject, type Job, type State, type Step, type StubRelease, type Workflow } from "./helpers/workflow.ts";
+import { wording } from "./helpers/wording.ts";
 
 const OLD = "0".repeat(39) + "1";
 const PREV = "a".repeat(40);
@@ -59,7 +60,9 @@ const relayed = (output: string, message: string, status = 500) => {
 };
 /** A jq error over hostile input reached the log as one escaped line. */
 const jqRelayed = (output: string) => {
-  expect(output).toMatch(/^::error::jq failed: "jq: error[^\n]*"$/m);
+  const line = output.split("\n").find((l) => l.startsWith("::error::jq failed: "));
+  expect(`${line}\n`).toMatch(wording('::error::jq failed: "', '"'));
+  expect(line).toContain('::error::jq failed: "jq: error');
   expect(output).not.toContain("##[");
 };
 /** An asset name that isn't a string, which jq's error message would copy into the log. */
@@ -309,13 +312,17 @@ describe.concurrent.each(shells)("publish-delta under %s [RELEASE-004]", (shell)
   it.each<[string, unknown, string | RegExp]>([
     ["a path", { id: "1/../2" }, "::error::the delta release has no id\n"],
     ["a line break", { id: "::error::pwn\n7" }, "::error::the delta release has no id\n"],
-    ["text instead of a release", "::error::pwn\n7", /^::error::jq failed: "jq: error[^\n]*Cannot index string[^\n]*"\n$/],
+    ["text instead of a release", "::error::pwn\n7", wording('::error::jq failed: "', '"')],
   ])("[RELEASE-009] a delta release id from the prune's read that is %s is refused before it is used", async (_name, answer, error) => {
     const r = await run(published({ answers: { "GET releases/tags/delta": answer } }));
     expect(r.ok).toBe(true);
     expect(r.tolerated).toEqual(["Prune old assets"]);
     if (typeof error === "string") expect(r.output).toBe(error);
-    else expect(r.output).toMatch(error);
+    else {
+      expect(r.output).toMatch(error);
+      expect(r.output).toContain('::error::jq failed: "jq: error');
+      expect(r.output).toContain("Cannot index string");
+    }
     expect(joined(r.calls).filter((c) => c.includes("../") || c.includes("pwn"))).toEqual([]);
   });
 

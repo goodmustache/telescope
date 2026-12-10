@@ -24,18 +24,24 @@ let errorForLog = (e) =>
     .split("\u007f")
     .join("\\u007f");
 let escapeForLog, parseOptions;
+let gitEnv, processNetworkEnv;
 
 export const DEFAULT_REMOTE = "https://github.com/goodmustache/guard-git";
 const SPLIT = /^git-subtree-split: ([0-9a-f]{40})$/m;
 
 /**
- * Runs git with only `PATH` from `env`, `GIT_NO_REPLACE_OBJECTS=1` and `GIT_TERMINAL_PROMPT=0`: no user git
- * configuration and no credential prompt (RELEASE-010).
+ * Runs git with only `PATH` and the network variables of `gitEnv` from `env`, `GIT_NO_REPLACE_OBJECTS=1` and
+ * `GIT_TERMINAL_PROMPT=0`: no user git configuration and no credential prompt (RELEASE-010).
  */
 function git(args, cwd, env) {
   const r = spawnSync("git", args, {
     cwd,
-    env: { PATH: env.PATH, GIT_NO_REPLACE_OBJECTS: "1", GIT_TERMINAL_PROMPT: "0" },
+    env: {
+      PATH: env.PATH,
+      GIT_NO_REPLACE_OBJECTS: "1",
+      GIT_TERMINAL_PROMPT: "0",
+      ...gitEnv(env),
+    },
     encoding: "utf8",
   });
   if (r.error) throw new Error(`git ${args[0]} failed: ${escapeForLog(r.error.message)}`);
@@ -89,6 +95,7 @@ function main(args) {
   const opts = parseOptions(args, { optional: ["--remote"] });
   const problem = checkDrift(process.cwd(), opts["--remote"] ?? DEFAULT_REMOTE, {
     PATH: process.env.PATH,
+    ...processNetworkEnv(),
   });
   if (problem !== undefined) {
     console.error(`guard-git-drift: ${problem}`);
@@ -98,6 +105,7 @@ function main(args) {
 
 try {
   ({ errorForLog, escapeForLog, parseOptions } = await import("./cli.mjs"));
+  ({ gitEnv, processNetworkEnv } = await import("./network-env.mjs"));
   if (import.meta.main) main(process.argv.slice(2));
 } catch (e) {
   if (!import.meta.main) throw e;

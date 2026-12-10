@@ -47,8 +47,8 @@ export function needsDelta(i: {
   upstreams: Record<string, string>;
 }): boolean;
 /**
- * Runs `gh api` with only `PATH`, `HOME`, `GH_REPO` and `GH_TOKEN` from `env` (GH_TOKEN comes from `env`, with no
- * default). Returns stdout, or undefined on HTTP 404. Throws on any other failure.
+ * Runs `gh api` with only `PATH`, `HOME`, `GH_REPO`, `GH_TOKEN` and the network variables of `ghEnv` from
+ * `env`, when set (GH_TOKEN comes from `env`, with no default). Returns stdout, or undefined on HTTP 404. Throws on any other failure.
  */
 export function api(args: string[], env: NodeJS.ProcessEnv): string | undefined;
 /**

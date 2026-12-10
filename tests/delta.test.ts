@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { escapeForLog } from "../scripts/cli.mjs";
 import { api, latestBuild, needsDelta, parseAssetName, parseVersionInfo, tagCommit, uploadedNames } from "../scripts/delta.mjs";
-import { testEnv } from "./helpers/env.ts";
+import { NETWORK_TEST_ENV, networkNames, testEnv } from "./helpers/env.ts";
 import { ghEnvs, writeGhStub, type GhState } from "./helpers/gh.ts";
 import { BUILDS, PREV } from "./helpers/workflow.ts";
 
@@ -562,6 +562,16 @@ else fail("unexpected " + s);`;
     expect(r.callsFor("u/s")).toEqual(["repos/u/s/git/ref/tags/delta"]);
     expect(ghEnvs(r.dir)).toEqual(Array(5).fill(["GH_REPO", "GH_TOKEN", "HOME", "PATH"]));
   });
+
+  it("[RELEASE-010] also gives each gh call its proxy, CA and host variables when set, and nothing else", () => {
+    const home = mkdtempSync(join(tmpdir(), "delta-home-"));
+    dirs.push(home);
+    const env = { HOME: home, SF2E_SCHEMA_REPO: "u/s", SF2E_SCHEMA_VERSION: "v9.9.9", GITHUB_ENV: join(home, "env"), ...NETWORK_TEST_ENV };
+    const r = run(current(currentInfo), schedule, { env });
+    expect([r.status, r.stderr, r.stdout]).toEqual([0, "", "build=false\n"]);
+    const names = ["GH_REPO", "GH_TOKEN", "HOME", "PATH", ...networkNames("gh")].sort();
+    expect(ghEnvs(r.dir)).toEqual(Array(5).fill(names));
+  });
 });
 
 describe("asset sets [RELEASE-004]", () => {
@@ -664,6 +674,12 @@ describe("gh calls made directly", () => {
     const { dir, env } = stub(0);
     expect(JSON.parse(api(["repos/o/r/git/ref/tags/delta"], env) ?? "null")).toEqual({ ref: "refs/tags/delta", object: { type: "commit", sha: A } });
     expect(ghEnvs(dir)).toEqual([["GH_REPO", "GH_TOKEN", "HOME", "PATH"]]);
+  });
+
+  it("[RELEASE-010] api also gives gh its proxy, CA and host variables of the env it is passed, and no SECRET", () => {
+    const { dir, env } = stub(0);
+    expect(JSON.parse(api(["repos/o/r/git/ref/tags/delta"], { ...env, ...NETWORK_TEST_ENV }) ?? "null")).toEqual({ ref: "refs/tags/delta", object: { type: "commit", sha: A } });
+    expect(ghEnvs(dir)).toEqual([["GH_REPO", "GH_TOKEN", "HOME", "PATH", ...networkNames("gh")].sort()]);
   });
 
   it("[RELEASE-010] tagCommit gives gh exactly PATH, HOME, GH_REPO and GH_TOKEN of the env it is passed", () => {

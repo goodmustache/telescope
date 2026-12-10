@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { testEnv } from "./helpers/env.ts";
+import { NETWORK_TEST_ENV, networkNames, testEnv } from "./helpers/env.ts";
 import { gitWrapper } from "./helpers/git-wrapper.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 import { root } from "./helpers/repo.ts";
@@ -223,6 +223,15 @@ describe("the environment of guard-git-drift.mjs's git [RELEASE-010]", () => {
     );
     expect(calls.map((c) => c.values)).toEqual(
       calls.map(() => ({ GIT_NO_REPLACE_OBJECTS: "1", GIT_TERMINAL_PROMPT: "0" })),
+    );
+  });
+
+  it("[RELEASE-010] also gives each git call the proxy variables, GIT_SSL_CAINFO and GIT_SSL_CAPATH when set, and no other network name or SECRET", () => {
+    const envs = driftWithWrapper(NETWORK_TEST_ENV).map((c) => c.env);
+    expect(envs).toEqual(
+      envs.map(() =>
+        ["GIT_NO_REPLACE_OBJECTS", "GIT_TERMINAL_PROMPT", "PATH", ...networkNames("git")].sort(),
+      ),
     );
   });
 });

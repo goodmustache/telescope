@@ -12,3 +12,38 @@ export function testEnv(extra: Record<string, string | undefined> = {}): Record<
     ...extra,
   };
 }
+
+/**
+ * Every name a network child may get under RELEASE-010, each with its own value, and an unrelated `SECRET`, to give a
+ * script whose network children must get only the ones their tool reads. The values reach no network: the children are
+ * stubs or local.
+ */
+export const NETWORK_TEST_ENV: Record<string, string> = {
+  HTTP_PROXY: "http://127.0.0.1:7",
+  HTTPS_PROXY: "http://127.0.0.1:9",
+  NO_PROXY: "upper.invalid",
+  http_proxy: "http://127.0.0.1:11",
+  https_proxy: "http://127.0.0.1:13",
+  no_proxy: "lower.invalid",
+  ALL_PROXY: "http://127.0.0.1:15",
+  all_proxy: "http://127.0.0.1:17",
+  SSL_CERT_FILE: "/nonexistent/cert.pem",
+  SSL_CERT_DIR: "/nonexistent/certs",
+  GIT_SSL_CAINFO: "/nonexistent/git-ca.pem",
+  GIT_SSL_CAPATH: "/nonexistent/git-certs",
+  GH_HOST: "github.com",
+  GH_ENTERPRISE_TOKEN: "enterprise-token",
+  NODE_EXTRA_CA_CERTS: "/nonexistent/ca.pem",
+  SECRET: "s",
+};
+
+const PROXY = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"];
+
+/**
+ * The names of `NETWORK_TEST_ENV` that `tool`'s child gets, as RELEASE-010 lists them, written out apart from
+ * `scripts/network-env.mjs`.
+ */
+export function networkNames(tool: "gh" | "git" | "bun"): string[] {
+  const own = { gh: ["SSL_CERT_FILE", "SSL_CERT_DIR", "GH_HOST", "GH_ENTERPRISE_TOKEN"], git: ["ALL_PROXY", "all_proxy", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH"], bun: ["SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"] };
+  return [...PROXY, ...own[tool]];
+}

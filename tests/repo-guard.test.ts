@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tests for docs/specs/repo-hygiene.md: what `repo-guard.mjs --commits` and its arguments accept (REPO-001, REPO-003).
+// Tests for docs/specs/repo-hygiene.md: what repo-guard.mjs checks in each mode (REPO-001, REPO-010, REPO-011).
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
@@ -56,7 +56,7 @@ function repo(): string {
 
 const head = (dir: string) => sh(dir, "git rev-parse HEAD").stdout.trim();
 
-describe("repo-guard --commits [REPO-001] [REPO-003]", () => {
+describe("repo-guard --commits [REPO-001]", () => {
   it("[REPO-001] fails for a root commit that adds a PDF", () => {
     const dir = tempDir("repo-guard-");
     writeFileSync(join(dir, "x.pdf"), "");
@@ -147,8 +147,8 @@ describe("repo-guard forbidden paths [REPO-001]", () => {
   });
 });
 
-describe("repo-guard --staged in a hook's environment [REPO-003]", () => {
-  it("[REPO-003] checks the index named by GIT_INDEX_FILE, not the repository's own", () => {
+describe("repo-guard --staged in a hook's environment [REPO-010]", () => {
+  it("[REPO-010] checks the index named by GIT_INDEX_FILE, not the repository's own", () => {
     const dir = repo();
     const alt = join(dir, ".git", "alt-index");
     expect(
@@ -163,7 +163,7 @@ describe("repo-guard --staged in a hook's environment [REPO-003]", () => {
     expect(r.stdout).toBe('ERROR forbidden file is staged: "x.pdf"\n');
   });
 
-  it("[REPO-003] finds the repository through GIT_DIR and GIT_WORK_TREE from outside it", () => {
+  it("[REPO-010] finds the repository through GIT_DIR and GIT_WORK_TREE from outside it", () => {
     const dir = repo();
     expect(sh(dir, "echo x > x.pdf && git add -f x.pdf")).toMatchObject({ status: 0 });
     const r = guardWith(
@@ -175,7 +175,7 @@ describe("repo-guard --staged in a hook's environment [REPO-003]", () => {
     expect(r.stdout).toBe('ERROR forbidden file is staged: "x.pdf"\n');
   });
 
-  it("[REPO-003] [RELEASE-017] gives each git call exactly PATH, HOME, the GIT_DIR, GIT_INDEX_FILE and GIT_WORK_TREE it was given, and GIT_NO_REPLACE_OBJECTS", () => {
+  it("[REPO-010] [RELEASE-017] gives each git call exactly PATH, HOME, the GIT_DIR, GIT_INDEX_FILE and GIT_WORK_TREE it was given, and GIT_NO_REPLACE_OBJECTS", () => {
     // Kills passing git the whole environment: SECRET and the test's git configuration variables must not reach it.
     const dir = repo();
     expect(sh(dir, "echo x > notes.txt && git add notes.txt")).toMatchObject({ status: 0 });
@@ -226,8 +226,8 @@ describe("repo-guard --staged in a hook's environment [REPO-003]", () => {
   });
 });
 
-describe("repo-guard with no arguments, the tracked check [REPO-001] [REPO-003]", () => {
-  it("[REPO-003] reads paths relative to the directory it runs in within GIT_WORK_TREE", () => {
+describe("repo-guard with no arguments, the tracked check [REPO-001]", () => {
+  it("[REPO-001] reads paths relative to the directory it runs in within GIT_WORK_TREE", () => {
     const dir = repo();
     expect(
       sh(dir, "mkdir sub && echo x > sub/y.pdf && echo x > x.pdf && git add -f sub/y.pdf x.pdf"),
@@ -247,7 +247,7 @@ describe("repo-guard with no arguments, the tracked check [REPO-001] [REPO-003]"
   });
 });
 
-describe("repo-guard without a working guard-git/ [REPO-003]", () => {
+describe("repo-guard without a working guard-git/ [REPO-011]", () => {
   /** A repository with a copy of scripts/ and the guard-git/ files named in `files` (name -> text; `null` copies the real file). */
   function hostWithout(files: Record<string, string | null>): string {
     const dir = tempDir("repo-guard-no-guard-git-");
@@ -274,14 +274,14 @@ describe("repo-guard without a working guard-git/ [REPO-003]", () => {
       },
     );
 
-  it("[REPO-003] prints one line and fails when guard-git/ is missing", () => {
+  it("[REPO-011] prints one line and fails when guard-git/ is missing", () => {
     const r = guardCopy(hostWithout({}));
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
     expect(r.stderr).toMatch(/^repo-guard: guard-git\/ is missing or incomplete: [ -~]+\n$/);
   });
 
-  it("[REPO-003] prints one line and fails when guard-git/forbidden.mjs throws", () => {
+  it("[REPO-011] prints one line and fails when guard-git/forbidden.mjs throws", () => {
     const dir = hostWithout({
       "forbidden.mjs": 'throw new Error("boom\\nsecond\\u00e9 ##[warning]x");\n',
     });
@@ -293,7 +293,7 @@ describe("repo-guard without a working guard-git/ [REPO-003]", () => {
     );
   });
 
-  it("[REPO-003] prints one line and fails when guard-git/forbidden.mjs has no forbidden export", () => {
+  it("[REPO-011] prints one line and fails when guard-git/forbidden.mjs has no forbidden export", () => {
     const r = guardCopy(
       hostWithout({ "forbidden.mjs": "export const other = 1;\n", "log.mjs": null }),
     );
@@ -304,14 +304,14 @@ describe("repo-guard without a working guard-git/ [REPO-003]", () => {
     );
   });
 
-  it("[REPO-003] prints one line and fails when guard-git/log.mjs is missing", () => {
+  it("[REPO-011] prints one line and fails when guard-git/log.mjs is missing", () => {
     const r = guardCopy(hostWithout({ "forbidden.mjs": null }));
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
     expect(r.stderr).toMatch(/^repo-guard: guard-git\/ is missing or incomplete: [ -~]+\n$/);
   });
 
-  it("[REPO-003] runs as before when guard-git/ is complete", () => {
+  it("[REPO-011] runs normally when guard-git/ is complete", () => {
     const dir = hostWithout({ "forbidden.mjs": null, "log.mjs": null });
     const r = guardCopy(dir);
     expect(r).toMatchObject({ status: 0, stdout: "repo-guard: ok\n", stderr: "" });

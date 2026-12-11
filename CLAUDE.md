@@ -83,4 +83,4 @@ Classify each bug as *spec missing*, *spec wrong* or *code violates spec*, fix t
 
 - Bun 1.4.5 (package manager and runtime), `bash`, `dash` (`/bin/dash`, which the Bun and gh test stubs run under), `jq`, `git`, `gh`, `tar`, TypeScript 7 (native compiler, invoked as `tsc`), and Oxlint 1.96.0 with oxlint-tsgolint 7.0.2009 (type-aware lint; ESLint remains for Svelte files).
 - Set `DO_NOT_TRACK=1` in your shell: the guards, hooks, language-server wrapper, schema install and site build run Bun with an empty `--config` that skips `bunfig.toml`'s `telemetry = false` (RELEASE-007).
-- Run `scripts/setup-claude.sh` once per clone: it sets `core.hooksPath` to `guard-git/githooks` (the Claude Code hook blocks commits and branch moves until it is set) and installs the plugins enabled in `.claude/settings.json` (REPO-003, REPO-007).
+- Run `scripts/setup-claude.sh` once per clone: it sets `core.hooksPath` to `guard-git/githooks` (the Claude Code hook blocks commits and branch moves until it is set) and installs the plugins enabled in `.claude/settings.json` (REPO-007).

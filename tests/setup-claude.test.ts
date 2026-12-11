@@ -335,7 +335,7 @@ describe("setup-claude.sh", () => {
     ]);
   });
 
-  it("[REPO-003] stops when an install fails, after setting core.hooksPath", () => {
+  it("[REPO-007] stops when an install fails, after setting core.hooksPath", () => {
     const { res, installs, hooksPath } = setup([], 1);
     expect(res.status).not.toBe(0);
     expect(installs).toEqual(["superpowers@claude-plugins-official --scope project"]);

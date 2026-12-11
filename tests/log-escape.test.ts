@@ -328,7 +328,7 @@ describe("entry points [RELEASE-009]", () => {
   });
 });
 
-describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]", () => {
+describe("entry points that can't load scripts/cli.mjs [RELEASE-009]", () => {
   const ENTRY_POINTS = [
     "scripts/build-site.mjs",
     "scripts/delta.mjs",
@@ -399,7 +399,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
 
   describe.each(["missing", "broken"] as const)("with scripts/cli.mjs %s", (cli) => {
     it.each(LOADS.filter(([f]) => f !== "scripts/repo-guard.mjs"))(
-      "[RELEASE-009] [REPO-003] %s prints the error as one escaped line and fails",
+      "[RELEASE-009] %s prints the error as one escaped line and fails",
       (f, input, status, prefix) => {
         const dir = copy(cli);
         const r = run(dir, f, input);
@@ -421,7 +421,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
   });
 
   it.each(["missing", "broken"] as const)(
-    "[RELEASE-009] [REPO-003] repo-guard.mjs prints one printable-ASCII line when scripts/cli.mjs is %s",
+    "[RELEASE-009] [REPO-011] repo-guard.mjs prints one printable-ASCII line when scripts/cli.mjs is %s",
     (cli) => {
       const r = run(copy(cli), "scripts/repo-guard.mjs", "");
       expect(r.status).toBe(1);
@@ -461,7 +461,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009] [REPO-003]"
       .filter((i) => !tries.some(([open, end]) => open < i && i < end));
   }
 
-  it("[RELEASE-009] [REPO-003] each imports only node: modules statically, and loads the rest in a top-level try", () => {
+  it("[RELEASE-009] each imports only node: modules statically, and loads the rest in a top-level try", () => {
     const problems = ENTRY_POINTS.flatMap((f) => {
       const source = readFileSync(join(root, f), "utf8");
       return [

@@ -3,9 +3,9 @@
 // Repository hygiene checks (zero dependencies). By default, as CI runs it:
 //   - no source PDFs or raw extraction output are tracked (REPO-001)
 //   - required legal files exist and contain the required notices (REPO-002)
-// With --staged, as guard-git/githooks/pre-commit runs it: no source PDFs or raw extraction output are staged (REPO-003).
+// With --staged, as guard-git/githooks/pre-commit runs it: no source PDFs or raw extraction output are staged (REPO-010).
 // With --commits <revisions>, as guard-git/githooks/reference-transaction and CI run it: no commit that `git rev-list <revisions>`
-// lists adds one (REPO-001, REPO-003).
+// lists adds one (REPO-001).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 

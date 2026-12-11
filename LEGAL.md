@@ -24,7 +24,7 @@ This product is licensed under the ORC License located at the Library of Congres
 
 Additional sources are attributed as they are added; see the data's generated attribution list (`ATTRIBUTION.md` in [sf2e-data](https://github.com/goodmustache/sf2e-data)) and the app's Legal page.
 
-If you use our Licensed Material in your own published work, please credit us in your product as follows: "Telescope © 2024 Anand Gaitonde".
+If you use our Licensed Material in your own published work, please credit us in your product as follows: "Telescope © 2026 Anand Gaitonde".
 
 **Reserved Material:** Reserved Material elements in this product include all elements designated as Reserved Material under the ORC License. To avoid confusion, such items include: All trademarks, registered trademarks, proper nouns (characters, deities, locations, etc., as well as all adjectives, names, titles, and descriptive terms derived from proper nouns), artworks, characters, dialogue, locations, organizations, plots, storylines, and trade dress. Proper nouns and other Reserved Material owned by Paizo Inc. appear only as descriptive references under Paizo's Community Use Policy. The names "Telescope" and "goodmustache" and any associated logos are Reserved Material of this project.
 

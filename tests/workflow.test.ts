@@ -236,6 +236,8 @@ describe("settings [REPO-008]", () => {
 
   it.each([
     "Edit(guard-git/**)",
+    "Edit(.claude/skills/spec-gap-audit/**)",
+    "Edit(.claude/agents/spec-auditor.md)",
     "Edit(scripts/repo-guard.mjs)",
     "Edit(scripts/cli.mjs)",
     "Edit(.claude/settings.json)",
@@ -434,6 +436,52 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-009]", () =
     expect(stop).toBe(
       `f=$(mktemp) || exit 0; ${ENV_U} bun --no-env-file --config="$f" --tsconfig-override="$f" "\${CLAUDE_PROJECT_DIR}/guard-git/stop-spec-check.mjs" --refs CLAUDE.md docs/versioning.md README.md; s=$?; rm -f "$f"; exit $s`,
     );
+  });
+
+  describe("the Stop command run end to end", () => {
+    const ID = ["X", "001"].join("-");
+    function project(cite: boolean): string {
+      const dir = tempDir("stop-e2e-");
+      cpSync(join(root, "guard-git"), join(dir, "guard-git"), {
+        recursive: true,
+        filter: (src) => !src.split("/").includes("node_modules"),
+      });
+      mkdirSync(join(dir, "docs/specs"), { recursive: true });
+      mkdirSync(join(dir, "tests"));
+      for (const f of ["CLAUDE.md", "docs/versioning.md", "README.md"])
+        writeFileSync(join(dir, f), "");
+      writeFileSync(
+        join(dir, "docs/specs/x.md"),
+        `---\nstatus: implemented\nowner: t\n---\n# X\n\n## Requirements\n- **[${ID}]** It works.\n`,
+      );
+      writeFileSync(
+        join(dir, "tests/x.test.ts"),
+        `it("${cite ? `[${ID}] ` : ""}works", () => {});\n`,
+      );
+      return dir;
+    }
+    const runStop = (dir: string) =>
+      spawnSync("sh", ["-c", stop], {
+        cwd: dir,
+        env: testEnv({ HOME: process.env["HOME"], CLAUDE_PROJECT_DIR: dir }),
+        input: "{}",
+        encoding: "utf8",
+      });
+
+    it("[REPO-009] a failing spec check exits 0 with one JSON object carrying a systemMessage", () => {
+      const r = runStop(project(false));
+      expect(r.status, r.stderr).toBe(0);
+      const out = JSON.parse(r.stdout) as Record<string, unknown>;
+      expect(typeof out["systemMessage"]).toBe("string");
+      expect(out["systemMessage"]).toContain(ID);
+      expect(r.stdout.trim().split("\n")).toHaveLength(1);
+    });
+
+    it("[REPO-009] a passing spec check exits 0 and prints nothing", () => {
+      const r = runStop(project(true));
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toBe("");
+    });
   });
 
   it("[REPO-009] the Stop command passes the options of spec:check to the Stop hook", () => {

@@ -36,6 +36,8 @@
       "Edit(LICENSE)",
       "Edit(NOTICE)",
       "Edit(guard-git/**)",
+      "Edit(.claude/skills/spec-gap-audit/**)",
+      "Edit(.claude/agents/spec-auditor.md)",
       "Edit(scripts/repo-guard.mjs)",
       "Edit(scripts/cli.mjs)",
       "Edit(.claude/settings.json)"

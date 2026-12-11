@@ -25,7 +25,7 @@ owner: <github handle or team>
 - **[EXAMPLE-002]** When two releases define the same entity id, the later release wins.
 ```
 
-- A **requirement ID** is `<AREA>-<NNN>`, where AREA is uppercase; sub-areas are allowed (`CHAR-BUILD-012`). IDs are never reused or renumbered. A removed requirement keeps a strikethrough line with `(removed YYYY-MM-DD: reason)` and no bold-bracket ID markup.
+- A **requirement ID** is `<AREA>-<NNN>`; GUARD-011 (in `guard-git/docs/spec.md`) states its format and the definition, citation and uniqueness rules, and GUARD-012 states `spec-check`'s options and output, GUARD-013 its reference rules and GUARD-014 the requirement size budget. IDs are never reused or renumbered. A removed requirement keeps a strikethrough line with `(removed YYYY-MM-DD: reason)` and no bold-bracket ID markup.
 - `status: implemented` means every requirement in the file has at least one test. `guard-git/spec-check.mjs` enforces this in CI.
 - **Tests** cite requirements by putting the ID in brackets in the test name, e.g. `it("[EXAMPLE-002] later release wins", …)`.
 - A requirement stays under 800 words (definition line to the next definition or heading); `spec-check` warns above that. To split one, keep the parent as a one-line summary and move the rules into new sub-IDs, each cited by a test.

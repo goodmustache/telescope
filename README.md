@@ -41,7 +41,7 @@ The repository is a Bun workspace:
 - `apps/web`: the SvelteKit single-page app (UI only).
 - `packages/ruleset`, `packages/character`, `packages/society`: pure TypeScript engines with no UI or browser dependencies.
 
-`bun install` installs the schema pinned in `packages/ruleset/package.json`. CI installs it through `bun scripts/upstream.mjs install --channel semver` and runs the checks above. `main`'s ruleset requires the CI jobs `check`, `e2e-delta` (the end-to-end tests under the delta base, `/telescope/delta`) and `e2e-root` (the same tests with an empty base path) as well as CodeQL, and a fork that protects its `main` should require all three jobs too. Pushes to `main` publish the channels with `.github/workflows/publish.yml`.
+`bun install` installs the schema pinned in `packages/ruleset/package.json`. `packages/character/package.json` carries the same pin; bump both together, since the lockfile check (RELEASE-014) rejects a lockfile that resolves two schemas. CI installs it through `bun scripts/upstream.mjs install --channel semver` and runs the checks above. `main`'s ruleset requires the CI jobs `check`, `e2e-delta` (the end-to-end tests under the delta base, `/telescope/delta`) and `e2e-root` (the same tests with an empty base path) as well as CodeQL, and a fork that protects its `main` should require all three jobs too. Pushes to `main` publish the channels with `.github/workflows/publish.yml`.
 
 ## Channels
 

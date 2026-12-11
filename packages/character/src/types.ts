@@ -1,0 +1,220 @@
+import type { Attribute as SchemaAttribute } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+
+/** The character file format this build writes, and the newest it reads (CHAR-009). */
+export const CURRENT_FORMAT = 1;
+
+/** An attribute, as the `Attribute` enum names it, lowercased and without its prefix. */
+export type Attribute = Lowercase<Exclude<keyof typeof SchemaAttribute, "UNSPECIFIED">>;
+
+/** One pick of a choice (CHAR-004). A string pick is an entity id. */
+export type Pick =
+  | string
+  | { readonly lore: string }
+  | { readonly attribute: Attribute }
+  | { readonly option: string }
+  | { readonly spell: string; readonly rank: number };
+
+/** One decision the player made, holding its current picks (CHAR-003). */
+export interface Choice {
+  /** `<grantor>/<choiceId>`. */
+  readonly slot: string;
+  /** The character level the choice was made at. */
+  readonly level: number;
+  /** The key of the choice whose pick granted this slot's grantor. */
+  readonly via?: string;
+  /** In the order chosen. */
+  readonly picks: readonly Pick[];
+}
+
+/** An exact release of a source; structurally `@telescope/ruleset`'s `ReleasePin`. */
+export interface ReleasePin {
+  readonly sourceId: string;
+  /** `YYYY-MM-DD`. */
+  readonly releaseDate: string;
+}
+
+/** Why completion added a release; `@telescope/ruleset`'s `AddReason`. */
+export type AddReason =
+  "supersedes" | "override-target" | "reference" | "earlier-release" | "as-of";
+
+/** A release that completion added; structurally `@telescope/ruleset`'s `AddedRelease`. */
+export interface AddedRelease {
+  readonly pin: ReleasePin;
+  /** The release that needed it. */
+  readonly from: ReleasePin;
+  readonly reason: AddReason;
+  /** The required entity, for `override-target` and `reference`. */
+  readonly entityId?: string;
+  /** The entity that refers to `entityId`, for `reference`. */
+  readonly referrerId?: string;
+}
+
+/** What the player asked for: sources up to a date, or explicit pins (CHAR-002). */
+export type RulesetRequest =
+  | { readonly sources: readonly string[]; readonly asOf?: string }
+  | { readonly pins: readonly ReleasePin[] };
+
+export interface CharacterRuleset {
+  readonly request: RulesetRequest;
+  /** The completed selection. */
+  readonly pins: readonly ReleasePin[];
+  readonly added: readonly AddedRelease[];
+  /** Variant rule entity ids. */
+  readonly variants: readonly string[];
+}
+
+/** The single-line `details` keys, at most 200 code points each (CHAR-006). */
+export const SINGLE_LINE_DETAILS = [
+  "player",
+  "pronouns",
+  "gender",
+  "age",
+  "height",
+  "weight",
+  "homeWorld",
+  "portOfCall",
+  "deity",
+  "faction",
+] as const;
+
+/** The multi-line `details` keys, at most 5,000 code points each (CHAR-006). */
+export const MULTI_LINE_DETAILS = [
+  "appearance",
+  "personality",
+  "attitude",
+  "likes",
+  "dislikes",
+  "catchphrases",
+  "edicts",
+  "anathema",
+  "allies",
+  "enemies",
+  "backgroundNotes",
+  "classNotes",
+  "campaignNotes",
+  "notes",
+] as const;
+
+export type DetailKey = (typeof SINGLE_LINE_DETAILS)[number] | (typeof MULTI_LINE_DETAILS)[number];
+
+export type Details = Readonly<Partial<Record<DetailKey, string>>>;
+
+/** A ruleset as a history record holds it: `added` is derived, so it is left out. */
+export type RulesetSnapshot = Omit<CharacterRuleset, "added">;
+
+/** One recorded change (CHAR-007). */
+export type HistoryRecord =
+  | {
+      readonly at: string;
+      readonly key: string;
+      readonly before: readonly Pick[] | null;
+      readonly after: readonly Pick[] | null;
+    }
+  | {
+      readonly at: string;
+      readonly field: "level";
+      readonly before: number;
+      readonly after: number;
+    }
+  | { readonly at: string; readonly field: "name"; readonly before: string; readonly after: string }
+  | {
+      readonly at: string;
+      readonly field: "ruleset";
+      readonly before: RulesetSnapshot;
+      readonly after: RulesetSnapshot;
+    };
+
+/** A character file in memory. `details` and `history` are empty when the document has none. */
+export interface CharacterFile {
+  readonly id: string;
+  readonly name: string;
+  readonly level: number;
+  readonly details: Details;
+  readonly ruleset: CharacterRuleset;
+  /** Sorted by (level, key). */
+  readonly choices: readonly Choice[];
+  /** Oldest first. */
+  readonly history: readonly HistoryRecord[];
+}
+
+/** One problem with a document: where it is, and what is wrong. */
+export interface Problem {
+  /** `a.b[2].c`; empty for the document itself. */
+  readonly path: string;
+  readonly message: string;
+}
+
+export type JsonValue =
+  null | boolean | number | string | readonly JsonValue[] | { readonly [k: string]: JsonValue };
+
+export type JsonObject = { readonly [k: string]: JsonValue };
+
+/** The most problems that an error message lists. */
+const MAX_LISTED = 1000;
+/** The most characters of a problem that an error message shows. */
+const MAX_SHOWN = 1000;
+
+/** Whether the UTF-16 code unit at `i` of `text` is a control character (C0, DEL or C1), U+2028, U+2029 or a lone surrogate. */
+function unsafeAt(text: string, i: number): boolean {
+  const c = text.charCodeAt(i);
+  if (c < 0x20 || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029) return true;
+  if (c >= 0xd800 && c <= 0xdbff) {
+    const next = text.charCodeAt(i + 1);
+    return !(next >= 0xdc00 && next <= 0xdfff);
+  }
+  if (c >= 0xdc00 && c <= 0xdfff) {
+    const previous = i > 0 ? text.charCodeAt(i - 1) : 0;
+    return !(previous >= 0xd800 && previous <= 0xdbff);
+  }
+  return false;
+}
+
+/** `text` with each unsafe code unit written as `\uXXXX`, so a message line stays one printable line. */
+function escapeLine(text: string): string {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    out += unsafeAt(text, i)
+      ? `\\u${text.charCodeAt(i).toString(16).padStart(4, "0")}`
+      : text.charAt(i);
+  }
+  return out;
+}
+
+/** One message line per problem, bounded so that building it never throws a RangeError. */
+function messageOf(problems: readonly Problem[]): string {
+  const listed = problems.slice(0, MAX_LISTED).map((p) => {
+    const line = escapeLine(p.path === "" ? p.message : `${p.path}: ${p.message}`);
+    if (line.length <= MAX_SHOWN) return line;
+    const high = line.charCodeAt(MAX_SHOWN - 1);
+    const cut = high >= 0xd800 && high <= 0xdbff ? MAX_SHOWN - 1 : MAX_SHOWN;
+    return `${line.slice(0, cut)}…`;
+  });
+  const leftOut = problems.length - listed.length;
+  return [
+    "invalid character file:",
+    ...listed,
+    ...(leftOut > 0 ? [`and ${leftOut} more`] : []),
+  ].join("\n");
+}
+
+/** A document is not a valid character file (CHAR-008). */
+export class CharacterFileError extends Error {
+  override readonly name = "CharacterFileError";
+  /** Every problem found. */
+  readonly problems: readonly Problem[];
+
+  constructor(problems: readonly Problem[]) {
+    super(messageOf(problems));
+    this.problems = problems.map((p) => ({ path: p.path, message: p.message }));
+  }
+}
+
+/** A choice's key: `<via>>` when it has `via`, then `<slot>@<level>` (CHAR-003). */
+export function choiceKey(c: Choice): string {
+  return `${c.via === undefined ? "" : `${c.via}>`}${c.slot}@${c.level}`;
+}
+
+/** Compares by UTF-16 code unit, never by locale. */
+export function compareStrings(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}

@@ -26,7 +26,7 @@ A failed release isn't retried, and a later push that keeps the version prints a
 
 Each channel's site is built for its own base path: the Pages base for semver, the Pages base plus `/delta` for delta. The Pages base comes from `actions/configure-pages` (`/telescope` for goodmustache's site).
 
-- Delta is built with the schema's `delta`; a change to it makes the next scheduled run rebuild delta. Semver is built with the schema pinned in `packages/ruleset/package.json`.
+- Delta is built with the schema's `delta`; a change to it makes the next scheduled run rebuild delta. Semver is built with the schema pinned in `packages/ruleset/package.json`. `packages/character/package.json` carries the same pin, and RELEASE-014 rejects a lockfile where the two differ.
 - Every scheduled run also redeploys Pages, so a failed deploy is retried.
 - Until a first semver release with a site exists, the root redirects to `delta/`.
 - Because `delta` moves, `git fetch --tags` refuses to update an existing local `delta` unless you pass `--force`.

@@ -28,11 +28,11 @@ export function packageJsonWithOverride(text: string, spec: string): string;
 /** Parses `bun.lock`: JSON that allows trailing commas. Throws `bun.lock is not valid JSON: …` on a syntax error or a key repeated in one object. */
 export function parseBunLock(text: string): unknown;
 
-/** The `bun.lock` workspace key of the package that depends on the schema. */
-export const LOCK_WORKSPACE: "packages/ruleset";
+/** The `bun.lock` workspace keys of the packages that depend on the schema. */
+export const LOCK_WORKSPACES: readonly ["packages/character", "packages/ruleset"];
 
 /**
- * Checks that `bun.lock` lists the schema once, in `packages/ruleset`, and has one `packages` entry for it that
+ * Checks that `bun.lock` lists the schema once in each of `packages/character` and `packages/ruleset` and nowhere else, and has one `packages` entry for it that
  * resolves it from `repo` (case-insensitively) at a short name that is a prefix of `object`. Throws at the first of
  * RELEASE-014's eight checks that fails.
  */

@@ -19,14 +19,14 @@ The card says "Character file format: YAML read and write, validation, migration
 | Selection | Save the request (sources plus as-of date, or explicit pins) as well as the completed pins and `added` |
 | YAML | `apps/web` converts YAML to and from plain objects; `packages/character` validates, migrates and builds plain objects. ARCH-001 is unchanged |
 | Scope | The format, plus per-channel storage, plus matching the data channel (build constant and semver data check) |
-| Format home | TypeScript types and a hand-written validator in `packages/character`; no sf2e-schema change |
+| Format home | TypeScript types and a hand-written validator in `packages/character`; builds on sf2e-schema's field rules and enum; no sf2e-schema change |
 | Licence notice | The build generates a third-party licences file, and `/legal` links to it |
 | Changes to a character | `choices` hold the current state: retraining, spell swaps and reconfiguration edit the entry in place and keep its level (Player Core pp. 433–434). A dated `history` records every change, so a later step can show a "character changes" timeline |
 | Details | A `details` section of fixed, optional, length-capped fields from the character sheet |
 
 ## Approaches considered
 
-- **Format home.** Hand-written TS (chosen: no dependency, errors with paths like `createCatalog`'s); a `Character` Protobuf message in sf2e-schema (gives JSON Schema, but needs a cross-repo release first); JSON Schema plus ajv (needs an ARCH-001 change, and its errors are generic).
+- **Format home.** Hand-written TS (chosen: errors with paths like `createCatalog`'s); a `Character` Protobuf message in sf2e-schema (gives JSON Schema, but needs a cross-repo release first); JSON Schema plus ajv (needs an ARCH-001 change, and its errors are generic).
 - **Content.** Envelope plus choice log (chosen); envelope only (S5 would need format v2 straight away); a typed level-1 model (designed before S5's engine exists, so likely rework).
 - **YAML location.** App (chosen: ARCH-001 stays strict); engine with `yaml` allowed.
 

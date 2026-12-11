@@ -34,6 +34,7 @@ export const NETWORK_TEST_ENV: Record<string, string> = {
   GH_HOST: "github.com",
   GH_ENTERPRISE_TOKEN: "enterprise-token",
   NODE_EXTRA_CA_CERTS: "/nonexistent/ca.pem",
+  CURL_CA_BUNDLE: "/nonexistent/curl-ca.pem",
   SECRET: "s",
 };
 
@@ -43,7 +44,12 @@ const PROXY = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_pro
  * The names of `NETWORK_TEST_ENV` that `tool`'s child gets, as RELEASE-017 lists them, written out apart from
  * `scripts/network-env.mjs`.
  */
-export function networkNames(tool: "gh" | "git" | "bun"): string[] {
-  const own = { gh: ["SSL_CERT_FILE", "SSL_CERT_DIR", "GH_HOST", "GH_ENTERPRISE_TOKEN"], git: ["ALL_PROXY", "all_proxy", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH"], bun: ["SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"] };
+export function networkNames(tool: "gh" | "git" | "bun" | "curl"): string[] {
+  const own = {
+    gh: ["SSL_CERT_FILE", "SSL_CERT_DIR", "GH_HOST", "GH_ENTERPRISE_TOKEN"],
+    git: ["ALL_PROXY", "all_proxy", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH"],
+    bun: ["SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"],
+    curl: ["ALL_PROXY", "all_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE"],
+  };
   return [...PROXY, ...own[tool]];
 }

@@ -392,7 +392,7 @@ describe("environment reads outside tests [RELEASE-016]", () => {
       ["^scripts\\/upstream\\.mjs$", ["BUN_INSTALL", "DO_NOT_TRACK", "GH_TOKEN", "GITHUB_ACTIONS", "HOME", "PATH", "SF2E_SCHEMA_REPO", "SF2E_SCHEMA_VERSION"]],
       ["^scripts\\/pages\\.mjs$", ["GH_REPO", "GH_TOKEN", "HOME", "PATH"]],
       ["^scripts\\/build-site\\.mjs$", ["BUN_INSTALL", "DO_NOT_TRACK", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
-      ["^scripts\\/network-env\\.mjs$", ["ALL_PROXY", "GH_ENTERPRISE_TOKEN", "GH_HOST", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "HTTPS_PROXY", "HTTP_PROXY", "NODE_EXTRA_CA_CERTS", "NO_PROXY", "SSL_CERT_DIR", "SSL_CERT_FILE", "all_proxy", "http_proxy", "https_proxy", "no_proxy"]],
+      ["^scripts\\/network-env\\.mjs$", ["ALL_PROXY", "CURL_CA_BUNDLE", "GH_ENTERPRISE_TOKEN", "GH_HOST", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "HTTPS_PROXY", "HTTP_PROXY", "NODE_EXTRA_CA_CERTS", "NO_PROXY", "SSL_CERT_DIR", "SSL_CERT_FILE", "all_proxy", "http_proxy", "https_proxy", "no_proxy"]],
       ["^scripts\\/", ["HOME", "PATH"]],
     ]);
     expect(ALLOWED_ENV.find(([area]) => area === E2E_ENV_FILES)?.[1]).toEqual(["GITHUB_REPOSITORY", "SF2E_DATA_URL"]);

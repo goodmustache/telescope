@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { NETWORK_TEST_ENV, networkNames, testEnv } from "./helpers/env.ts";
 import { root } from "./helpers/repo.ts";
-import { bunEnv, ghEnv, gitEnv, NETWORK_NAMES } from "../scripts/network-env.mjs";
+import { bunEnv, curlEnv, ghEnv, gitEnv, NETWORK_NAMES } from "../scripts/network-env.mjs";
 
 const script = join(root, "scripts", "network-env.mjs");
 const only = (names: readonly string[]) =>
@@ -13,9 +13,9 @@ const only = (names: readonly string[]) =>
 
 describe("network variables [RELEASE-017]", () => {
   it("[RELEASE-017] names, per tool, exactly the variables the spec lists, and the forwarding tests set them all", () => {
-    for (const tool of ["gh", "git", "bun"] as const)
+    for (const tool of ["gh", "git", "bun", "curl"] as const)
       expect(new Set(NETWORK_NAMES[tool])).toEqual(new Set(networkNames(tool)));
-    expect(Object.keys(NETWORK_NAMES).sort()).toEqual(["bun", "gh", "git"]);
+    expect(Object.keys(NETWORK_NAMES).sort()).toEqual(["bun", "curl", "gh", "git"]);
     expect(new Set(Object.keys(NETWORK_TEST_ENV))).toEqual(
       new Set([...Object.values(NETWORK_NAMES).flat(), "SECRET"]),
     );
@@ -25,6 +25,7 @@ describe("network variables [RELEASE-017]", () => {
     ["gh", ghEnv],
     ["git", gitEnv],
     ["bun", bunEnv],
+    ["curl", curlEnv],
   ] as const)("[RELEASE-017] gives %s exactly its own names that are set", (tool, pick) => {
     expect(pick(NETWORK_TEST_ENV)).toEqual(only(networkNames(tool)));
     expect(pick({ PATH: "/bin", SECRET: "s" })).toEqual({});

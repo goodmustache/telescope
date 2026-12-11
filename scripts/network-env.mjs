@@ -2,8 +2,9 @@
 // The variables a child process that reaches the network gets when set, so it works behind a proxy and with a CA its
 // runner trusts (RELEASE-017). Children are given an environment built by name; this file names these ones once, per
 // tool, because each tool reads its own: gh and Bun read SSL_CERT_FILE and SSL_CERT_DIR, git also reads curl's
-// ALL_PROXY and all_proxy and takes its CA from GIT_SSL_CAINFO and GIT_SSL_CAPATH, and gh on a GitHub Enterprise Server
-// host (GH_HOST) takes its token from GH_ENTERPRISE_TOKEN.
+// ALL_PROXY and all_proxy and takes its CA from GIT_SSL_CAINFO and GIT_SSL_CAPATH, curl reads ALL_PROXY, all_proxy,
+// SSL_CERT_FILE, SSL_CERT_DIR and CURL_CA_BUNDLE, and gh on a GitHub Enterprise Server host (GH_HOST) takes its token
+// from GH_ENTERPRISE_TOKEN.
 
 const PROXY = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"];
 
@@ -12,6 +13,7 @@ export const NETWORK_NAMES = {
   gh: [...PROXY, "SSL_CERT_FILE", "SSL_CERT_DIR", "GH_HOST", "GH_ENTERPRISE_TOKEN"],
   git: [...PROXY, "ALL_PROXY", "all_proxy", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH"],
   bun: [...PROXY, "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"],
+  curl: [...PROXY, "ALL_PROXY", "all_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE"],
 };
 
 /** The values `names` have in `env`, leaving out the ones that are unset. */
@@ -36,6 +38,11 @@ export function bunEnv(env) {
   return pick(env, NETWORK_NAMES.bun);
 }
 
+/** The variables of `env` that `curl` gets. */
+export function curlEnv(env) {
+  return pick(env, NETWORK_NAMES.curl);
+}
+
 /**
  * This process's values of every name in `NETWORK_NAMES`, for a script's `main` to pass on. The reads are spelled out
  * so the environment scan sees each name; a test checks this list against `NETWORK_NAMES`.
@@ -53,6 +60,7 @@ export function processNetworkEnv() {
       all_proxy: process.env.all_proxy,
       SSL_CERT_FILE: process.env.SSL_CERT_FILE,
       SSL_CERT_DIR: process.env.SSL_CERT_DIR,
+      CURL_CA_BUNDLE: process.env.CURL_CA_BUNDLE,
       GIT_SSL_CAINFO: process.env.GIT_SSL_CAINFO,
       GIT_SSL_CAPATH: process.env.GIT_SSL_CAPATH,
       GH_HOST: process.env.GH_HOST,

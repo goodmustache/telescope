@@ -1011,13 +1011,15 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
   });
 
   it.each([
-    ["a missing --out", ["install", "--channel", "semver"]],
-    ["an unknown channel", ["install", "--channel", "beta", "--out", "x"]],
-    ["an unknown command", ["resolve", "--channel", "semver", "--out", "x"]],
-  ])("[RELEASE-013] exits 1 on %s", (_name, args) => {
+    ["a missing --out", ["install", "--channel", "semver"], "missing --out"],
+    ["a missing --channel", ["install", "--out", "x"], "missing --channel"],
+    ["an unknown channel", ["install", "--channel", "beta", "--out", "x"], '--channel must be delta or semver, got "beta"'],
+    ["an unknown command", ["resolve", "--channel", "semver", "--out", "x"], "usage: upstream.mjs install --channel <delta|semver> --out <file>"],
+  ])("[RELEASE-013] exits 1 on %s", (_name, args, message) => {
     const r = spawnSync(process.execPath, ["--no-env-file", script, ...args], { cwd: tempDir("cwd-"), encoding: "utf8", env: testEnv() });
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
+    expect(r.stderr).toBe(`upstream: ${message}\n`);
   });
 
   it("[RELEASE-014] reads the installed version under packages/ruleset/node_modules, not the root's", () => {

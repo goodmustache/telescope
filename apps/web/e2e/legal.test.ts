@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { BASE_PATH } from "../playwright.config.ts";
 import { issuesUrl } from "../repository.ts";
 import { inlineText, parseMarkdown } from "../src/lib/markdown.ts";
 import { cupNotice, LEGAL_MD, normalize, PAGES } from "./helpers.ts";
@@ -53,4 +54,33 @@ test("[LEGAL-003] /legal renders the full LEGAL.md content", async ({ page }) =>
       block.type === "list" ? block.items.map(inlineText) : [inlineText(block.children)];
     for (const part of parts) expect(text).toContain(normalize(part));
   }
+});
+
+test("[LEGAL-005] /legal links to the bundled packages' licences, which the site serves", async ({
+  page,
+  request,
+}) => {
+  await page.goto("./#/legal");
+  const link = page.getByRole("link", { name: "third-party licences", exact: true });
+  await expect(link).toHaveCount(1);
+  // A plain file beside index.html, so no "#": rel="external" keeps the hash router from taking the click.
+  const href = `${BASE_PATH}/third-party-licenses.md`;
+  expect(await link.getAttribute("href")).toBe(href);
+  expect(await link.getAttribute("rel")).toBe("external");
+
+  const response = await request.get(href);
+  expect(response.status()).toBe(200);
+  const body = await response.text();
+  // Vite's heading and preamble; the package list is Vite's to derive, so only one certainly bundled package
+  // (the Svelte runtime) and one devDependency that never is (vitest) are checked.
+  expect(
+    body.startsWith(
+      "# Licenses\n\nThe app bundles dependencies which contain the following licenses:\n",
+    ),
+  ).toBe(true);
+  const headings = body.split("\n").filter((line) => line.startsWith("## "));
+  expect(headings.filter((line) => /^## svelte - \d+\.\d+\.\d+ \(MIT\)$/.test(line))).toHaveLength(
+    1,
+  );
+  expect(headings.filter((line) => line.startsWith("## vitest "))).toEqual([]);
 });

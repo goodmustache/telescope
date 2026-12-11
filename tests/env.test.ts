@@ -384,7 +384,7 @@ describe("environment reads outside tests [RELEASE-016]", () => {
 
   it("[RELEASE-016] the allowlists are exact", () => {
     expect(ALLOWED_ENV.map(([area, names]) => [area.source, [...names]])).toEqual([
-      ["^apps\\/web\\/vite\\.config\\.ts$", ["BASE_PATH", "CI", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
+      ["^apps\\/web\\/vite\\.config\\.ts$", ["BASE_PATH", "CI", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL", "TELESCOPE_CHANNEL"]],
       ["^apps\\/web\\/[^/]+\\.ts$", ["BASE_PATH", "CI", "HOME", "PATH"]],
       ["^apps\\/web\\/e2e\\/(privacy|legal)\\.test\\.ts$", ["GITHUB_REPOSITORY", "SF2E_DATA_URL"]],
       ["^scripts\\/repo-guard\\.mjs$", ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "HOME", "PATH"]],
@@ -400,7 +400,7 @@ describe("environment reads outside tests [RELEASE-016]", () => {
 
   it("[RELEASE-016] the shell-string allowlists are exact", () => {
     expect(SHELL_ENV.map(([area, names]) => [area.source, [...names]])).toEqual([
-      ["^apps\\/web\\/playwright\\.config\\.ts$", ["BASE_PATH", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
+      ["^apps\\/web\\/playwright\\.config\\.ts$", ["BASE_PATH", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL", "TELESCOPE_CHANNEL"]],
     ]);
   });
 
@@ -451,6 +451,9 @@ describe("environment reads outside tests [RELEASE-016]", () => {
     ["a flag with a fallback", "apps/web/playwright.config.ts", 'const ci = process.env.CI ?? "";'],
     ["the data origin in an app module other than the config", "apps/web/csp.ts", "const u = process.env.SF2E_DATA_URL;"],
     ["the data origin in the base path module", "apps/web/base-path.ts", "const u = process.env.SF2E_DATA_URL;"],
+    ["the channel in an app module other than the config", "apps/web/build-settings.ts", "const c = process.env.TELESCOPE_CHANNEL;"],
+    ["the channel in the Playwright config", "apps/web/playwright.config.ts", "const c = process.env.TELESCOPE_CHANNEL;"],
+    ["the channel in an e2e test", "apps/web/e2e/legal.test.ts", "const c = process.env.TELESCOPE_CHANNEL;"],
     ["a token in the release script", "scripts/release.mjs", "const t = process.env.GH_TOKEN;"],
     ["the schema repository in the pages script", "scripts/pages.mjs", "const r = process.env.SF2E_SCHEMA_REPO;"],
     ["a $NAME outside the web server's names in a shell string", "apps/web/playwright.config.ts", `const c = 'env -i PATH="$PATH" GH_TOKEN="$GH_TOKEN"';`],
@@ -469,6 +472,8 @@ describe("environment reads outside tests [RELEASE-016]", () => {
     ["scripts/a.mjs", "const env = { PATH: process.env.PATH, HOME: process.env.HOME };"],
     ["apps/web/vite.config.ts", 'const ci = process.env.CI === "true";'],
     ["apps/web/vite.config.ts", "const origin = process.env.SF2E_DATA_URL;"],
+    ["apps/web/vite.config.ts", "const channel = process.env.TELESCOPE_CHANNEL;"],
+    ["apps/web/playwright.config.ts", `const c = 'env -i TELESCOPE_CHANNEL="$TELESCOPE_CHANNEL"';`],
     ["apps/web/e2e/legal.test.ts", "const repository = process.env.GITHUB_REPOSITORY;"],
     ["scripts/delta.mjs", "const token = process.env.GH_TOKEN;"],
     ["scripts/upstream.mjs", "const store = process.env.BUN_INSTALL;"],

@@ -49,7 +49,15 @@ export default defineConfig(
   },
   {
     files: ["apps/web/src/**"],
-    languageOptions: { globals: { ...globals.browser, __TELESCOPE_ISSUES_URL__: "readonly" } },
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+        __TELESCOPE_ISSUES_URL__: "readonly",
+        __TELESCOPE_CHANNEL__: "readonly",
+        __SF2E_DATA_BASE__: "readonly",
+        __TELESCOPE_LICENSES_URL__: "readonly",
+      },
+    },
   },
   svelte.configs.recommended,
   {

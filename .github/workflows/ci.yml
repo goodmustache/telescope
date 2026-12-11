@@ -142,7 +142,8 @@ jobs:
           path: apps/web/playwright-report/
           retention-days: 7
 
-  # e2e under the delta channel's base, which the publish workflow builds the delta site with (ARCH-002).
+  # e2e under the delta channel's base and channel, which the publish workflow builds the delta site with
+  # (ARCH-002, RELEASE-011). Playwright's web server rebuilds, so the e2e step gets the channel too.
   e2e-delta:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -180,6 +181,7 @@ jobs:
         run: bun run build
         env:
           BASE_PATH: /telescope/delta
+          TELESCOPE_CHANNEL: delta
 
       - name: Install Playwright Chromium
         run: bunx --bun playwright install --with-deps chromium
@@ -189,6 +191,7 @@ jobs:
         run: bun run test:e2e
         env:
           BASE_PATH: /telescope/delta
+          TELESCOPE_CHANNEL: delta
 
       - name: Upload Playwright report
         if: failure()

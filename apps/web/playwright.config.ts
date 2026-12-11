@@ -18,7 +18,7 @@ export const BASE_PATH = ENV_BASE_PATH === undefined ? "/telescope" : basePath(E
  * command clears it and passes on only the names the build reads (RELEASE-017).
  */
 export const ISOLATED =
-  'env -i PATH="$PATH" HOME="$HOME" BASE_PATH="$BASE_PATH" SF2E_DATA_URL="$SF2E_DATA_URL" GITHUB_REPOSITORY="$GITHUB_REPOSITORY"';
+  'env -i PATH="$PATH" HOME="$HOME" BASE_PATH="$BASE_PATH" SF2E_DATA_URL="$SF2E_DATA_URL" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" TELESCOPE_CHANNEL="$TELESCOPE_CHANNEL"';
 
 export default defineConfig({
   testDir: "e2e",

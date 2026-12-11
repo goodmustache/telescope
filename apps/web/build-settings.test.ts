@@ -20,6 +20,14 @@ describe("build settings", () => {
       { GITHUB_REPOSITORY: "a/b/c" },
       `GITHUB_REPOSITORY must be owner/name, got ${escapeForLog("a/b/c")}`,
     ],
+    [
+      { TELESCOPE_CHANNEL: "prod" },
+      `TELESCOPE_CHANNEL must be empty, delta or semver, got ${escapeForLog("prod")}`,
+    ],
+    [
+      { BASE_PATH: "/a", SF2E_DATA_URL: "https://x.example/d", TELESCOPE_CHANNEL: "Delta" },
+      `TELESCOPE_CHANNEL must be empty, delta or semver, got ${escapeForLog("Delta")}`,
+    ],
   ])("[RELEASE-011] validates every input before returning: rejects %j", (env, message) => {
     expect(() => buildSettings(env)).toThrow(new Error(message));
   });
@@ -29,6 +37,29 @@ describe("build settings", () => {
       base: "",
       directives: cspDirectives("https://goodmustache.github.io"),
       issuesUrl: "https://github.com/goodmustache/telescope/issues",
+      channel: "local",
+      dataBase: "https://goodmustache.github.io/sf2e-data/delta",
+    });
+  });
+
+  it.each([
+    ["semver", "https://x.example/d"],
+    ["delta", "https://x.example/d/delta"],
+    ["", "https://x.example/d/delta"],
+  ])("[RELEASE-011] TELESCOPE_CHANNEL=%j gives the data base URL %j", (value, dataBase) => {
+    expect(
+      buildSettings({
+        BASE_PATH: "/t",
+        SF2E_DATA_URL: "https://x.example/d/",
+        GITHUB_REPOSITORY: "a/b",
+        TELESCOPE_CHANNEL: value,
+      }),
+    ).toEqual({
+      base: "/t",
+      directives: cspDirectives("https://x.example"),
+      issuesUrl: "https://github.com/a/b/issues",
+      channel: value === "" ? "local" : value,
+      dataBase,
     });
   });
 });

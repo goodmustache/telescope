@@ -53,6 +53,33 @@ export function parseDataUrl(value: string | undefined): `https://${string}.${st
   return url.origin as `https://${string}.${string}`;
 }
 
+/** The channel a build serves: `delta` and `semver` are published sites, `local` any other build. */
+export type Channel = "delta" | "semver" | "local";
+
+/**
+ * The channel from `TELESCOPE_CHANNEL`: `delta` or `semver`, and `local` when unset or empty. Any other value, `local`
+ * included, is rejected and printed through escapeForLog, so a typo can't build a site for the wrong channel.
+ */
+export function parseChannel(value: string | undefined): Channel {
+  if (value === undefined || value === "") return "local";
+  if (value === "delta" || value === "semver") return value;
+  throw new Error(`TELESCOPE_CHANNEL must be empty, delta or semver, got ${escapeForLog(value)}`);
+}
+
+/**
+ * The URL the app loads game data from: the validated `SF2E_DATA_URL` (the default when unset or empty) with its path
+ * kept and every trailing `/` removed, plus `/delta` on `delta` and `local`, where sf2e-data publishes its delta
+ * channel. Its origin is the one `parseDataUrl` gives the CSP. A rejected value fails with `parseDataUrl`'s message.
+ */
+export function dataBaseUrl(value: string | undefined, channel: Channel): string {
+  parseDataUrl(value);
+  const href = new URL(value === undefined || value === "" ? DEFAULT_DATA_URL : value).href;
+  let end = href.length;
+  while (end > 0 && href[end - 1] === "/") end -= 1;
+  const base = href.slice(0, end);
+  return channel === "semver" ? base : `${base}/delta`;
+}
+
 /** The app's CSP directives, with `connect-src` allowing only the app's own origin and the game data origin. */
 export function cspDirectives(origin: `https://${string}.${string}`): CspDirectives {
   return {

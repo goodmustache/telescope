@@ -151,7 +151,10 @@
     {
       "files": ["apps/web/src/**"],
       "globals": {
-        "__TELESCOPE_ISSUES_URL__": "readonly"
+        "__TELESCOPE_ISSUES_URL__": "readonly",
+        "__TELESCOPE_CHANNEL__": "readonly",
+        "__SF2E_DATA_BASE__": "readonly",
+        "__TELESCOPE_LICENSES_URL__": "readonly"
       },
       "env": {
         "browser": true

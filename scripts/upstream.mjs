@@ -31,8 +31,8 @@ const NPMRC_REFUSED = `the tree has a ".npmrc", which an unfrozen install would 
 const PATCHED_REFUSED = `package.json patches ${SCHEMA}, which would change the installed files`;
 const OVERRIDES_REFUSED = "package.json already has overrides, so the schema override can't be added";
 
-/** The `bun.lock` workspace key of the package that depends on the schema. */
-export const LOCK_WORKSPACE = "packages/ruleset";
+/** The `bun.lock` workspace keys of the packages that depend on the schema, in code-unit order. */
+export const LOCK_WORKSPACES = ["packages/character", "packages/ruleset"];
 
 /**
  * Resolves the schema request through `gh`. Semver: the tag's object and commit; its version is the tag's.
@@ -107,7 +107,7 @@ export function parseBunLock(text) {
 const isObject = (value) => value !== null && typeof value === "object";
 
 /**
- * Checks that `bun.lock` lists the schema once, in packages/ruleset, and resolves it from `repo` (case-insensitively)
+ * Checks that `bun.lock` lists the schema once in each of packages/character and packages/ruleset and nowhere else, and resolves it from `repo` (case-insensitively)
  * at a short name that is a prefix of `object`, with the cache label and sha512 integrity Bun records for it and no patch
  * for it. Throws at the first of RELEASE-014's eight checks (and the patch check after them) that fails.
  */
@@ -120,8 +120,10 @@ export function assertLocked(lockText, { repo, object }) {
       if (isObject(deps) && Object.hasOwn(deps, SCHEMA)) listed.push(workspace);
     }
   }
-  if (listed.length !== 1) throw new Error(`bun.lock lists ${SCHEMA} ${listed.length} times in its workspaces`);
-  if (listed[0] !== LOCK_WORKSPACE) throw new Error(`bun.lock lists ${SCHEMA} in ${escapeForLog(listed[0])}, not ${LOCK_WORKSPACE}`);
+  if (listed.length !== LOCK_WORKSPACES.length) throw new Error(`bun.lock lists ${SCHEMA} ${listed.length} times in its workspaces`);
+  if ([...listed].sort().join("\n") !== LOCK_WORKSPACES.join("\n")) {
+    throw new Error(`bun.lock lists ${SCHEMA} in ${listed.map((w) => escapeForLog(w)).join(", ")}, not ${LOCK_WORKSPACES.join(" and ")}`);
+  }
   const packages = isObject(lock.packages) ? lock.packages : {};
   const keys = Object.keys(packages).filter((k) => {
     const value = packages[k];

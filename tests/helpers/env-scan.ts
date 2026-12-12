@@ -286,7 +286,7 @@ export const readChecked = (file: string): boolean => !isTest(file) || E2E_ENV_F
 
 /** The variables code outside tests may read, by area; the first area that matches a file applies (RELEASE-016). */
 export const ALLOWED_ENV: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
-  [/^apps\/web\/vite\.config\.ts$/, ["BASE_PATH", "CI", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
+  [/^apps\/web\/vite\.config\.ts$/, ["BASE_PATH", "CI", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL", "TELESCOPE_CHANNEL"]],
   [/^apps\/web\/[^/]+\.ts$/, ["BASE_PATH", "CI", "HOME", "PATH"]],
   [E2E_ENV_FILES, ["GITHUB_REPOSITORY", "SF2E_DATA_URL"]],
   [/^scripts\/repo-guard\.mjs$/, ["GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "HOME", "PATH"]],
@@ -294,13 +294,13 @@ export const ALLOWED_ENV: ReadonlyArray<readonly [RegExp, readonly string[]]> = 
   [/^scripts\/upstream\.mjs$/, ["BUN_INSTALL", "DO_NOT_TRACK", "GH_TOKEN", "GITHUB_ACTIONS", "HOME", "PATH", "SF2E_SCHEMA_REPO", "SF2E_SCHEMA_VERSION"]],
   [/^scripts\/pages\.mjs$/, ["GH_REPO", "GH_TOKEN", "HOME", "PATH"]],
   [/^scripts\/build-site\.mjs$/, ["BUN_INSTALL", "DO_NOT_TRACK", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
-  [/^scripts\/network-env\.mjs$/, ["ALL_PROXY", "GH_ENTERPRISE_TOKEN", "GH_HOST", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "HTTPS_PROXY", "HTTP_PROXY", "NODE_EXTRA_CA_CERTS", "NO_PROXY", "SSL_CERT_DIR", "SSL_CERT_FILE", "all_proxy", "http_proxy", "https_proxy", "no_proxy"]],
+  [/^scripts\/network-env\.mjs$/, ["ALL_PROXY", "CURL_CA_BUNDLE", "GH_ENTERPRISE_TOKEN", "GH_HOST", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "HTTPS_PROXY", "HTTP_PROXY", "NODE_EXTRA_CA_CERTS", "NO_PROXY", "SSL_CERT_DIR", "SSL_CERT_FILE", "all_proxy", "http_proxy", "https_proxy", "no_proxy"]],
   [/^scripts\//, ["HOME", "PATH"]],
 ];
 
 /** The variables a shell string may name where they differ from the area's allowlist: the names `ISOLATED` passes to Playwright's web server (RELEASE-016). */
 export const SHELL_ENV: ReadonlyArray<readonly [RegExp, readonly string[]]> = [
-  [/^apps\/web\/playwright\.config\.ts$/, ["BASE_PATH", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL"]],
+  [/^apps\/web\/playwright\.config\.ts$/, ["BASE_PATH", "GITHUB_REPOSITORY", "HOME", "PATH", "SF2E_DATA_URL", "TELESCOPE_CHANNEL"]],
 ];
 
 /** Variables that are flags: each read must be compared to an exact string (`=== "true"` or `!== "true"`). */

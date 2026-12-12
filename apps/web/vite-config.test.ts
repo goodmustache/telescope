@@ -5,11 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { escapeForLog } from "../../scripts/cli.mjs";
 import { cspDirectives } from "./csp.ts";
 
-type Inputs = Partial<Record<"BASE_PATH" | "SF2E_DATA_URL" | "GITHUB_REPOSITORY", string>>;
+const INPUTS = ["BASE_PATH", "SF2E_DATA_URL", "GITHUB_REPOSITORY", "TELESCOPE_CHANNEL"] as const;
+
+type Inputs = Partial<Record<(typeof INPUTS)[number], string>>;
 
 /** The Vite config, imported afresh with exactly these inputs set and the others unset. */
 async function loadConfig(inputs: Inputs): Promise<UserConfig> {
-  for (const name of ["BASE_PATH", "SF2E_DATA_URL", "GITHUB_REPOSITORY"] as const) {
+  for (const name of INPUTS) {
     vi.stubEnv(name, inputs[name]);
   }
   vi.resetModules();
@@ -50,6 +52,44 @@ describe("vite.config.ts", () => {
   });
 
   it.each([
+    [{}, "", "local", "https://goodmustache.github.io/sf2e-data/delta"],
+    [
+      {
+        BASE_PATH: "/telescope",
+        SF2E_DATA_URL: "https://x.example/d/",
+        TELESCOPE_CHANNEL: "semver",
+      },
+      "/telescope",
+      "semver",
+      "https://x.example/d",
+    ],
+    [
+      { BASE_PATH: "/telescope/delta", TELESCOPE_CHANNEL: "delta" },
+      "/telescope/delta",
+      "delta",
+      "https://goodmustache.github.io/sf2e-data/delta",
+    ],
+  ])(
+    "[RELEASE-011] [REPO-005] [LEGAL-005] defines the channel, data base URL and licences URL from %j",
+    async (inputs, base, channel, dataBase) => {
+      const config = await loadConfig(inputs);
+      expect(config.define).toEqual({
+        __TELESCOPE_ISSUES_URL__: JSON.stringify(
+          "https://github.com/goodmustache/telescope/issues",
+        ),
+        __TELESCOPE_CHANNEL__: JSON.stringify(channel),
+        __SF2E_DATA_BASE__: JSON.stringify(dataBase),
+        __TELESCOPE_LICENSES_URL__: JSON.stringify(`${base}/third-party-licenses.md`),
+      });
+    },
+  );
+
+  it("[LEGAL-005] emits the bundled packages' licences as third-party-licenses.md", async () => {
+    const config = await loadConfig({});
+    expect(config.build?.license).toEqual({ fileName: "third-party-licenses.md" });
+  });
+
+  it.each([
     [
       "BASE_PATH",
       "/a b",
@@ -64,6 +104,11 @@ describe("vite.config.ts", () => {
       "GITHUB_REPOSITORY",
       "a/b/c",
       `GITHUB_REPOSITORY must be owner/name, got ${escapeForLog("a/b/c")}`,
+    ],
+    [
+      "TELESCOPE_CHANNEL",
+      "prod",
+      `TELESCOPE_CHANNEL must be empty, delta or semver, got ${escapeForLog("prod")}`,
     ],
   ])("[RELEASE-011] rejects %s=%j with its message", async (name, value, message) => {
     await expect(loadConfig({ [name]: value })).rejects.toThrow(new Error(message));

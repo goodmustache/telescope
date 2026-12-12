@@ -57,6 +57,14 @@ const base = JSON.parse(
   readFileSync(join(root, "tests", "fixtures", "oxlint-base.json"), "utf8"),
 ) as Config;
 
+/** The build constants the Vite config defines, which the app's sources read as read-only globals. */
+const BUILD_GLOBALS = {
+  __TELESCOPE_ISSUES_URL__: "readonly",
+  __TELESCOPE_CHANNEL__: "readonly",
+  __SF2E_DATA_BASE__: "readonly",
+  __TELESCOPE_LICENSES_URL__: "readonly",
+};
+
 const TYPE_AWARE = [
   "no-floating-promises",
   "await-thenable",
@@ -168,10 +176,10 @@ describe("Oxlint", () => {
     ]);
   });
 
-  it("[REPO-005] the app sources get browser globals and the issues URL", () => {
+  it("[REPO-005] the app sources get browser globals and the four build constants", () => {
     const web = config.overrides.find((o) => o.files.includes("apps/web/src/**"));
-    expect(web?.env?.["browser"]).toBe(true);
-    expect(web?.globals?.["__TELESCOPE_ISSUES_URL__"]).toBe("readonly");
+    expect(web?.env).toEqual({ browser: true });
+    expect(web?.globals).toEqual(BUILD_GLOBALS);
   });
 
   it("[REPO-005] the base rules match the other repos' rule set", () => {
@@ -395,6 +403,19 @@ describe("Oxlint", () => {
 });
 
 describe("ESLint", () => {
+  it("[REPO-005] the app sources get browser globals and the four build constants", async () => {
+    const calculated = (await new ESLint({ cwd: root }).calculateConfigForFile(
+      join(root, "apps/web/src/routes/legal/+page.svelte"),
+    )) as { languageOptions?: { globals?: Record<string, unknown> } };
+    const globals = calculated.languageOptions?.globals ?? {};
+    for (const [name, value] of Object.entries(BUILD_GLOBALS))
+      expect(globals[name], name).toBe(value);
+    expect(Object.keys(globals).filter((name) => /^__[A-Z0-9_]+__$/.test(name))).toEqual(
+      Object.keys(BUILD_GLOBALS),
+    );
+    expect(Object.hasOwn(globals, "window")).toBe(true);
+  });
+
   const rulesOn = async (file: string): Promise<string[]> => {
     const calculated = (await new ESLint({ cwd: root }).calculateConfigForFile(
       join(root, file),

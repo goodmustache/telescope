@@ -1301,13 +1301,18 @@ echo "$stub" >> "$GITHUB_PATH"
   });
 
   it.each([
-    ["e2e-delta", "the delta base", "/telescope/delta", "playwright-report-delta"],
-    ["e2e-root", "an empty base", "", "playwright-report-root"],
-  ])("[ARCH-002] %s builds and runs e2e under %s", (name, _base, basePath, report) => {
-    // Kills skipping or dropping a step, the base on either step, and the install after the build.
+    [
+      "e2e-delta",
+      "the delta base and channel",
+      { BASE_PATH: "/telescope/delta", TELESCOPE_CHANNEL: "delta" },
+      "playwright-report-delta",
+    ],
+    ["e2e-root", "an empty base", { BASE_PATH: "" }, "playwright-report-root"],
+  ])("[ARCH-002] [RELEASE-011] %s builds and runs e2e under %s", (name, _base, env, report) => {
+    // Kills skipping or dropping a step, the base or channel on either step, and the install after the build.
+    // Playwright's web server rebuilds, so the End-to-end tests step needs the channel as the Build step does.
     const job = ci.jobs[name]!;
     expect(job.if).toBeUndefined();
-    const BASE = { BASE_PATH: basePath };
     expect(job.steps).toEqual([
       {
         uses: "actions/checkout@v7",
@@ -1323,13 +1328,13 @@ echo "$stub" >> "$GITHUB_PATH"
         },
       },
       UPSTREAM,
-      { name: "Build", run: "bun run build", env: BASE },
+      { name: "Build", run: "bun run build", env },
       {
         name: "Install Playwright Chromium",
         run: "bunx --bun playwright install --with-deps chromium",
         "working-directory": "apps/web",
       },
-      { name: "End-to-end tests", run: "bun run test:e2e", env: BASE },
+      { name: "End-to-end tests", run: "bun run test:e2e", env },
       {
         name: "Upload Playwright report",
         if: "failure()",

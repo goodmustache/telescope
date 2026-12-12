@@ -5,8 +5,9 @@ import {
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/bundle_pb.js";
 import { type Entity, EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { type Override, OverrideOp } from "@goodmustache/sf2e-schema/ts/sf2e/v1/override_pb.js";
-import { SourceKind } from "@goodmustache/sf2e-schema/ts/sf2e/v1/source_pb.js";
+import { SourceKind, SourceReleaseSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/source_pb.js";
 import { orderReleases, uncheckedPinKey } from "./order.ts";
+import { stringPattern } from "./refs.ts";
 import {
   type Catalog,
   CatalogError,
@@ -16,7 +17,14 @@ import {
 } from "./types.ts";
 
 const SUPPORTED_SCHEMA = /^0\.2\.\d+$/;
-const RELEASE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const RELEASE_DATE = releaseDatePattern();
+
+function releaseDatePattern(): RegExp {
+  const pattern = stringPattern(SourceReleaseSchema.field.releaseDate);
+  if (pattern === undefined || pattern === "")
+    throw new Error("SourceRelease.release_date has no pattern");
+  return new RegExp(pattern);
+}
 
 /** Whether `text` has the form of a release date, `YYYY-MM-DD`. */
 export const isReleaseDate = (text: string): boolean => RELEASE_DATE.test(text);

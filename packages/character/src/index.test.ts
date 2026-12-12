@@ -1,8 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { PACKAGE } from "./index.ts";
+import * as character from "./index.ts";
 
 describe("@telescope/character", () => {
-  it("exports its package name", () => {
-    expect(PACKAGE).toBe("character");
+  it("[CHAR-008] [CHAR-009] [CHAR-010] [CHAR-011] [CHAR-012] exports the public API", () => {
+    expect(Object.keys(character).toSorted()).toEqual([
+      "CURRENT_FORMAT",
+      "CharacterFileError",
+      "choiceKey",
+      "newCharacter",
+      "readCharacter",
+      "recordChanges",
+      "toDocument",
+      "trimHistory",
+      "validateV1",
+    ]);
   });
 });

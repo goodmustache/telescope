@@ -1,0 +1,702 @@
+import { ATTRIBUTES, ENTITY_ID, RELEASE_DATE, SLUG } from "./schema.ts";
+import { checkText, parsePin, quote } from "./text.ts";
+import {
+  type AddedRelease,
+  type AddReason,
+  type Attribute,
+  type CharacterFile,
+  type CharacterRuleset,
+  type Choice,
+  choiceKey,
+  compareStrings,
+  type DetailKey,
+  type HistoryRecord,
+  MULTI_LINE_DETAILS,
+  type Pick,
+  type Problem,
+  type ReleasePin,
+  type RulesetRequest,
+  type RulesetSnapshot,
+  SINGLE_LINE_DETAILS,
+} from "./types.ts";
+
+type Obj = { readonly [k: string]: unknown };
+
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const UTC_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/;
+const KEY_LEVEL = /^(?:0|[1-9]\d?)$/;
+const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+const REASONS: readonly AddReason[] = [
+  "supersedes",
+  "override-target",
+  "reference",
+  "earlier-release",
+  "as-of",
+];
+const PICK_KINDS = ["lore", "attribute", "option", "spell"] as const;
+
+const SHAPE = "must be an entity id, {lore}, {attribute}, {option} or {spell, rank}";
+const SLOT_FORM = 'must be "<grantor>/<choice id>" with "character" or an entity id and a slug';
+const PIN_FORM = 'must be a pin "<source id>@<YYYY-MM-DD>"';
+
+/** `path` followed by `key`: `.key` for an identifier, `["..."]` (JSON) otherwise (CHAR-008). */
+function child(path: string, key: string): string {
+  if (!IDENTIFIER.test(key)) return `${path}[${JSON.stringify(key)}]`;
+  return path === "" ? key : `${path}.${key}`;
+}
+
+const item = (path: string, i: number): string => `${path}[${i}]`;
+
+const isObject = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** An own property's value; never one inherited from a prototype. */
+const own = (o: Obj, key: string): unknown => (Object.hasOwn(o, key) ? o[key] : undefined);
+
+const isInt = (v: unknown, min: number, max: number): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
+
+/** -0 as 0, so that a level or rank of -0 reads as 0 (CHAR-001). */
+const zero = (n: number): number => n + 0;
+
+/** Collects problems while one document is checked. */
+class Checker {
+  readonly problems: Problem[] = [];
+
+  add(path: string, message: string): void {
+    this.problems.push({ path, message });
+  }
+
+  /** The number of problems so far, to tell whether a part added any. */
+  get count(): number {
+    return this.problems.length;
+  }
+
+  /**
+   * Checks that `value` is an object with only `allowed` own keys and every `required` one. Returns it, or undefined
+   * when it is not an object.
+   */
+  object(
+    value: unknown,
+    path: string,
+    allowed: readonly string[],
+    required: readonly string[],
+  ): Obj | undefined {
+    if (!isObject(value)) {
+      this.add(path, `must be an object (got ${quote(value)})`);
+      return undefined;
+    }
+    for (const key of Object.keys(value)) {
+      if (!allowed.includes(key)) this.add(child(path, key), "is not allowed");
+    }
+    for (const key of required) {
+      if (!Object.hasOwn(value, key)) this.add(child(path, key), "is required");
+    }
+    return value;
+  }
+
+  /** Checks that `value` is a list, and non-empty when `nonEmpty`. */
+  list(value: unknown, path: string, nonEmpty: boolean): readonly unknown[] | undefined {
+    if (!Array.isArray(value)) {
+      this.add(path, `must be a list (got ${quote(value)})`);
+      return undefined;
+    }
+    if (nonEmpty && value.length === 0) {
+      this.add(path, "must not be empty");
+      return undefined;
+    }
+    return value;
+  }
+
+  int(value: unknown, path: string, min: number, max: number): number | undefined {
+    if (isInt(value, min, max)) return zero(value);
+    this.add(path, `must be an integer from ${min} to ${max} (got ${quote(value)})`);
+    return undefined;
+  }
+
+  text(value: unknown, path: string, max: number, multiline = false): string | undefined {
+    const message = checkText(value, { max, multiline });
+    if (message === undefined) return value as string;
+    this.add(path, message);
+    return undefined;
+  }
+
+  entityId(value: unknown, path: string): string | undefined {
+    if (typeof value === "string" && ENTITY_ID.test(value)) return value;
+    this.add(path, `must be an entity id (got ${quote(value)})`);
+    return undefined;
+  }
+
+  pin(value: unknown, path: string): ReleasePin | undefined {
+    const pin = parsePin(value);
+    if (pin === undefined) this.add(path, `${PIN_FORM} (got ${quote(value)})`);
+    return pin;
+  }
+
+  /**
+   * Checks a non-empty list of unique pins. `pins` is the valid pins in order; `whole` is false when an entry is
+   * malformed, so checks against the list would mislead.
+   */
+  pinList(
+    value: unknown,
+    path: string,
+  ): { pins: ReleasePin[]; texts: Set<string>; whole: boolean } | undefined {
+    const list = this.list(value, path, true);
+    if (list === undefined) return undefined;
+    const pins: ReleasePin[] = [];
+    const texts = new Set<string>();
+    let whole = true;
+    list.forEach((entry, i) => {
+      const pin = this.pin(entry, item(path, i));
+      if (pin === undefined) {
+        whole = false;
+      } else if (texts.has(entry as string)) {
+        this.add(item(path, i), `repeats ${quote(entry)}`);
+      } else {
+        texts.add(entry as string);
+        pins.push(pin);
+      }
+    });
+    return { pins, texts, whole };
+  }
+
+  /** The request (CHAR-002); `pins` holds the ruleset's pin texts when they can be checked against. */
+  request(value: unknown, path: string, pins: ReadonlySet<string> | undefined, pinsPath: string) {
+    const start = this.count;
+    const o = this.object(value, path, ["pins", "sources", "asOf"], []);
+    if (o === undefined) return undefined;
+    const hasPins = Object.hasOwn(o, "pins");
+    const hasSources = Object.hasOwn(o, "sources");
+    if (hasPins && hasSources) {
+      this.add(path, "must have either pins or sources, not both");
+      return undefined;
+    }
+    if (hasPins && Object.hasOwn(o, "asOf")) {
+      this.add(child(path, "asOf"), "is allowed only with sources");
+      return undefined;
+    }
+    if (!hasPins && !hasSources) {
+      this.add(path, "must have pins or sources");
+      return undefined;
+    }
+    let request: RulesetRequest | undefined;
+    if (hasPins) {
+      const listed = this.pinList(own(o, "pins"), child(path, "pins"));
+      if (listed !== undefined && pins !== undefined) {
+        const list = own(o, "pins") as readonly unknown[];
+        list.forEach((entry, i) => {
+          if (parsePin(entry) !== undefined && !pins.has(entry as string)) {
+            this.add(item(child(path, "pins"), i), `is not in ${pinsPath} (got ${quote(entry)})`);
+          }
+        });
+      }
+      if (listed !== undefined) request = { pins: listed.pins };
+    } else {
+      const sourcesPath = child(path, "sources");
+      const list = this.list(own(o, "sources"), sourcesPath, true);
+      const sources: string[] = [];
+      const seen = new Set<string>();
+      list?.forEach((entry, i) => {
+        if (typeof entry !== "string" || entry === "") {
+          this.add(item(sourcesPath, i), `must be a non-empty string (got ${quote(entry)})`);
+        } else if (seen.has(entry)) {
+          this.add(item(sourcesPath, i), `repeats ${quote(entry)}`);
+        } else {
+          seen.add(entry);
+          sources.push(entry);
+        }
+      });
+      let asOf: string | undefined;
+      if (Object.hasOwn(o, "asOf")) {
+        const v = own(o, "asOf");
+        if (typeof v === "string" && RELEASE_DATE.test(v)) asOf = v;
+        else this.add(child(path, "asOf"), `must be a date "YYYY-MM-DD" (got ${quote(v)})`);
+      }
+      request = asOf === undefined ? { sources } : { sources, asOf };
+    }
+    return this.count === start ? request : undefined;
+  }
+
+  variants(value: unknown, path: string): string[] | undefined {
+    const list = this.list(value, path, false);
+    if (list === undefined) return undefined;
+    const variants: string[] = [];
+    const seen = new Set<string>();
+    list.forEach((entry, i) => {
+      if (typeof entry !== "string" || !ENTITY_ID.test(entry) || !entry.startsWith("variant.")) {
+        this.add(item(path, i), `must be an entity id starting "variant." (got ${quote(entry)})`);
+      } else if (seen.has(entry)) {
+        this.add(item(path, i), `repeats ${quote(entry)}`);
+      } else {
+        seen.add(entry);
+        variants.push(entry);
+      }
+    });
+    return variants;
+  }
+
+  /** An added release, checked on its own (CHAR-002). */
+  addedRelease(value: unknown, path: string): AddedRelease | undefined {
+    const start = this.count;
+    const o = this.object(
+      value,
+      path,
+      ["pin", "from", "reason", "entityId", "referrerId"],
+      ["pin", "from", "reason"],
+    );
+    if (o === undefined) return undefined;
+    const pin = Object.hasOwn(o, "pin") ? this.pin(own(o, "pin"), child(path, "pin")) : undefined;
+    const from = Object.hasOwn(o, "from")
+      ? this.pin(own(o, "from"), child(path, "from"))
+      : undefined;
+    let reason: AddReason | undefined;
+    if (Object.hasOwn(o, "reason")) {
+      const v = own(o, "reason");
+      if (REASONS.includes(v as AddReason)) reason = v as AddReason;
+      else
+        this.add(child(path, "reason"), `must be one of ${REASONS.join(", ")} (got ${quote(v)})`);
+    }
+    const entityId = Object.hasOwn(o, "entityId")
+      ? this.entityId(own(o, "entityId"), child(path, "entityId"))
+      : undefined;
+    const referrerId = Object.hasOwn(o, "referrerId")
+      ? this.entityId(own(o, "referrerId"), child(path, "referrerId"))
+      : undefined;
+    if (this.count !== start || pin === undefined || from === undefined || reason === undefined) {
+      return undefined;
+    }
+    return {
+      pin,
+      from,
+      reason,
+      ...(entityId === undefined ? {} : { entityId }),
+      ...(referrerId === undefined ? {} : { referrerId }),
+    };
+  }
+
+  /** The ruleset (CHAR-002), or a history snapshot of it, which has no `added` (CHAR-007). */
+  ruleset(value: unknown, path: string, withAdded: true): CharacterRuleset | undefined;
+  ruleset(value: unknown, path: string, withAdded: false): RulesetSnapshot | undefined;
+  ruleset(
+    value: unknown,
+    path: string,
+    withAdded: boolean,
+  ): CharacterRuleset | RulesetSnapshot | undefined {
+    const start = this.count;
+    const keys = withAdded
+      ? ["request", "pins", "added", "variants"]
+      : ["request", "pins", "variants"];
+    const o = this.object(value, path, keys, keys);
+    if (o === undefined) return undefined;
+    const pinsPath = child(path, "pins");
+    const listed = Object.hasOwn(o, "pins") ? this.pinList(own(o, "pins"), pinsPath) : undefined;
+    const known = listed?.whole === true ? listed.texts : undefined;
+    const request = Object.hasOwn(o, "request")
+      ? this.request(own(o, "request"), child(path, "request"), known, pinsPath)
+      : undefined;
+    const added: AddedRelease[] = [];
+    if (withAdded && Object.hasOwn(o, "added")) {
+      const addedPath = child(path, "added");
+      const list = this.list(own(o, "added"), addedPath, false);
+      const seen = new Set<string>();
+      list?.forEach((entry, i) => {
+        const release = this.addedRelease(entry, item(addedPath, i));
+        if (release === undefined) return;
+        const e = entry as Obj;
+        const pinText = own(e, "pin") as string;
+        const fromText = own(e, "from") as string;
+        for (const [key, text] of [
+          ["pin", pinText],
+          ["from", fromText],
+        ] as const) {
+          if (known !== undefined && !known.has(text)) {
+            this.add(child(item(addedPath, i), key), `is not in ${pinsPath} (got ${quote(text)})`);
+          }
+        }
+        if (seen.has(pinText)) {
+          this.add(child(item(addedPath, i), "pin"), `repeats ${quote(pinText)}`);
+        }
+        seen.add(pinText);
+        added.push(release);
+      });
+    }
+    const variants = Object.hasOwn(o, "variants")
+      ? this.variants(own(o, "variants"), child(path, "variants"))
+      : undefined;
+    if (this.count !== start || request === undefined || listed === undefined) return undefined;
+    if (variants === undefined) return undefined;
+    return withAdded
+      ? { request, pins: listed.pins, added, variants }
+      : { request, pins: listed.pins, variants };
+  }
+
+  /** One pick, checked on its own, and its identity for finding repeats (CHAR-004). */
+  pick(value: unknown, path: string): { pick: Pick; identity: string } | undefined {
+    if (typeof value === "string") {
+      if (ENTITY_ID.test(value)) return { pick: value, identity: `id ${value}` };
+      this.add(path, `${SHAPE} (got ${quote(value)})`);
+      return undefined;
+    }
+    const kinds = isObject(value) ? PICK_KINDS.filter((k) => Object.hasOwn(value, k)) : [];
+    const kind = kinds.length === 1 ? kinds[0] : undefined;
+    if (!isObject(value) || kind === undefined) {
+      this.add(path, `${SHAPE} (got ${quote(value)})`);
+      return undefined;
+    }
+    const start = this.count;
+    const keys = kind === "spell" ? ["spell", "rank"] : [kind];
+    this.object(value, path, keys, keys);
+    const v = own(value, kind);
+    const at = child(path, kind);
+    let result: { pick: Pick; identity: string } | undefined;
+    if (kind === "lore") {
+      const lore = this.text(v, at, 100);
+      if (lore !== undefined) {
+        result = { pick: { lore }, identity: `lore ${lore.normalize("NFC").toLowerCase()}` };
+      }
+    } else if (kind === "attribute") {
+      if (ATTRIBUTES.includes(v as Attribute)) {
+        result = { pick: { attribute: v as Attribute }, identity: `attribute ${String(v)}` };
+      } else {
+        this.add(at, `must be one of ${ATTRIBUTES.join(", ")} (got ${quote(v)})`);
+      }
+    } else if (kind === "option") {
+      if (typeof v === "string" && SLUG.test(v)) {
+        result = { pick: { option: v }, identity: `option ${v}` };
+      } else {
+        this.add(at, `must be a slug (got ${quote(v)})`);
+      }
+    } else {
+      const spell = this.entityId(v, at);
+      const rank = Object.hasOwn(value, "rank")
+        ? this.int(own(value, "rank"), child(path, "rank"), 1, 10)
+        : undefined;
+      if (spell !== undefined && rank !== undefined) {
+        result = { pick: { spell, rank }, identity: `spell ${spell} ${rank}` };
+      }
+    }
+    return this.count === start ? result : undefined;
+  }
+
+  /** A non-empty picks list with no repeat (CHAR-004). */
+  picks(value: unknown, path: string): Pick[] | undefined {
+    const start = this.count;
+    const list = this.list(value, path, true);
+    if (list === undefined) return undefined;
+    const picks: Pick[] = [];
+    const seen = new Set<string>();
+    list.forEach((entry, i) => {
+      const result = this.pick(entry, item(path, i));
+      if (result === undefined) return;
+      if (seen.has(result.identity)) {
+        this.add(item(path, i), "repeats an earlier pick");
+        return;
+      }
+      seen.add(result.identity);
+      picks.push(result.pick);
+    });
+    return this.count === start ? picks : undefined;
+  }
+
+  slot(value: unknown, path: string): string | undefined {
+    if (typeof value === "string" && isSlot(value)) return value;
+    this.add(path, `${SLOT_FORM} (got ${quote(value)})`);
+    return undefined;
+  }
+
+  /** One choice, checked on its own (CHAR-003). */
+  choice(value: unknown, path: string): Choice | undefined {
+    const start = this.count;
+    const o = this.object(
+      value,
+      path,
+      ["slot", "level", "via", "picks"],
+      ["slot", "level", "picks"],
+    );
+    if (o === undefined) return undefined;
+    const slot = Object.hasOwn(o, "slot")
+      ? this.slot(own(o, "slot"), child(path, "slot"))
+      : undefined;
+    const level = Object.hasOwn(o, "level")
+      ? this.int(own(o, "level"), child(path, "level"), 0, 20)
+      : undefined;
+    let via: string | undefined;
+    if (Object.hasOwn(o, "via")) {
+      const v = own(o, "via");
+      if (typeof v === "string") via = v;
+      else this.add(child(path, "via"), `must be a string (got ${quote(v)})`);
+    }
+    const picks = Object.hasOwn(o, "picks")
+      ? this.picks(own(o, "picks"), child(path, "picks"))
+      : undefined;
+    if (this.count !== start || slot === undefined || level === undefined || picks === undefined) {
+      return undefined;
+    }
+    return via === undefined ? { slot, level, picks } : { slot, level, via, picks };
+  }
+
+  /**
+   * The choices (CHAR-003). Checks across entries run over the entries that pass their own checks. A `via` is
+   * resolved against every entry's key, malformed ones included, and only when every key is known, so a malformed
+   * entry gives only its own problems. A key ends with its own `via`, so a key is longer than the key it names and
+   * following `via` can never return to an entry.
+   */
+  choices(value: unknown, path: string, level: number | undefined): Choice[] | undefined {
+    const start = this.count;
+    const list = this.list(value, path, false);
+    if (list === undefined) return undefined;
+    const checked = list.map((entry, i) => this.choice(entry, item(path, i)));
+    const keys = new Set<string>();
+    let allKeysKnown = true;
+    for (const entry of list) {
+      const key = rawKey(entry);
+      if (key === undefined) allKeysKnown = false;
+      else keys.add(key);
+    }
+    const seen = new Set<string>();
+    const choices: Choice[] = [];
+    checked.forEach((c, i) => {
+      if (c === undefined) return;
+      const at = item(path, i);
+      const key = choiceKey(c);
+      if (seen.has(key)) {
+        this.add(at, `repeats the key ${quote(key)}`);
+        return;
+      }
+      seen.add(key);
+      if (c.via !== undefined && allKeysKnown && !keys.has(c.via)) {
+        this.add(child(at, "via"), `must be the key of another entry (got ${quote(c.via)})`);
+      }
+      if (level !== undefined && c.level > level) {
+        this.add(
+          child(at, "level"),
+          `must be at most the character's level, ${level} (got ${c.level})`,
+        );
+      }
+      choices.push(c);
+    });
+    if (this.count !== start) return undefined;
+    return choices.sort((a, b) => a.level - b.level || compareStrings(choiceKey(a), choiceKey(b)));
+  }
+
+  details(value: unknown, path: string): Partial<Record<DetailKey, string>> | undefined {
+    const start = this.count;
+    const keys: readonly DetailKey[] = [...SINGLE_LINE_DETAILS, ...MULTI_LINE_DETAILS];
+    const o = this.object(value, path, keys, []);
+    if (o === undefined) return undefined;
+    const details: Partial<Record<DetailKey, string>> = {};
+    for (const key of keys) {
+      if (!Object.hasOwn(o, key)) continue;
+      const v = own(o, key);
+      const at = child(path, key);
+      if (typeof v !== "string") {
+        this.add(at, `must be a string; quote it (got ${quote(v)})`);
+        continue;
+      }
+      const multiline = (MULTI_LINE_DETAILS as readonly string[]).includes(key);
+      const text = this.text(v, at, multiline ? 5000 : 200, multiline);
+      if (text !== undefined) details[key] = text;
+    }
+    return this.count === start ? details : undefined;
+  }
+
+  /** A key record's `before` or `after`: null or picks. */
+  recordPicks(value: unknown, path: string): Pick[] | null | undefined {
+    if (value === null) return null;
+    if (!Array.isArray(value)) {
+      this.add(path, `must be null or a list (got ${quote(value)})`);
+      return undefined;
+    }
+    return this.picks(value, path);
+  }
+
+  /** One history record, checked on its own (CHAR-007). */
+  record(value: unknown, path: string): HistoryRecord | undefined {
+    const start = this.count;
+    const o = this.object(
+      value,
+      path,
+      ["at", "key", "field", "before", "after"],
+      ["at", "before", "after"],
+    );
+    if (o === undefined) return undefined;
+    const hasKey = Object.hasOwn(o, "key");
+    const hasField = Object.hasOwn(o, "field");
+    if (hasKey === hasField) {
+      this.add(path, hasKey ? "must have either key or field, not both" : "must have key or field");
+      return undefined;
+    }
+    let at: string | undefined;
+    if (Object.hasOwn(o, "at")) {
+      const v = own(o, "at");
+      if (typeof v === "string" && isUtcTime(v)) at = v;
+      else
+        this.add(child(path, "at"), `must be a UTC time "YYYY-MM-DDTHH:MM:SSZ" (got ${quote(v)})`);
+    }
+    const hasBefore = Object.hasOwn(o, "before");
+    const hasAfter = Object.hasOwn(o, "after");
+    const before = own(o, "before");
+    const after = own(o, "after");
+    const beforePath = child(path, "before");
+    const afterPath = child(path, "after");
+    if (hasKey) {
+      const key = own(o, "key");
+      if (typeof key !== "string" || !isKey(key)) {
+        this.add(child(path, "key"), `must be a choice key (got ${quote(key)})`);
+      }
+      const b = hasBefore ? this.recordPicks(before, beforePath) : undefined;
+      const a = hasAfter ? this.recordPicks(after, afterPath) : undefined;
+      if (b === null && a === null) this.add(path, "must not have both before and after null");
+      if (this.count !== start || at === undefined || b === undefined || a === undefined) {
+        return undefined;
+      }
+      return { at, key: key as string, before: b, after: a };
+    }
+    const field = own(o, "field");
+    if (field === "level") {
+      const b = hasBefore ? this.int(before, beforePath, 0, 20) : undefined;
+      const a = hasAfter ? this.int(after, afterPath, 0, 20) : undefined;
+      if (this.count !== start || at === undefined || b === undefined || a === undefined) {
+        return undefined;
+      }
+      return { at, field, before: b, after: a };
+    }
+    if (field === "name") {
+      const b = hasBefore ? this.text(before, beforePath, 200) : undefined;
+      const a = hasAfter ? this.text(after, afterPath, 200) : undefined;
+      if (this.count !== start || at === undefined || b === undefined || a === undefined) {
+        return undefined;
+      }
+      return { at, field, before: b, after: a };
+    }
+    if (field === "ruleset") {
+      const b = hasBefore ? this.ruleset(before, beforePath, false) : undefined;
+      const a = hasAfter ? this.ruleset(after, afterPath, false) : undefined;
+      if (this.count !== start || at === undefined || b === undefined || a === undefined) {
+        return undefined;
+      }
+      return { at, field, before: b, after: a };
+    }
+    this.add(child(path, "field"), `must be level, name or ruleset (got ${quote(field)})`);
+    return undefined;
+  }
+
+  /** The history, oldest first; times never decrease among the records that pass their own checks (CHAR-007). */
+  history(value: unknown, path: string): HistoryRecord[] | undefined {
+    const start = this.count;
+    const list = this.list(value, path, false);
+    if (list === undefined) return undefined;
+    const records: HistoryRecord[] = [];
+    list.forEach((entry, i) => {
+      const record = this.record(entry, item(path, i));
+      if (record === undefined) return;
+      const last = records.at(-1);
+      if (last !== undefined && compareStrings(record.at, last.at) < 0) {
+        this.add(
+          child(item(path, i), "at"),
+          `must not be earlier than the record before it (got ${quote(record.at)})`,
+        );
+        return;
+      }
+      records.push(record);
+    });
+    return this.count === start ? records : undefined;
+  }
+}
+
+/** Whether `slot` is `<grantor>/<choiceId>` (CHAR-003). */
+function isSlot(slot: string): boolean {
+  const slash = slot.indexOf("/");
+  if (slash < 0) return false;
+  const grantor = slot.slice(0, slash);
+  return (grantor === "character" || ENTITY_ID.test(grantor)) && SLUG.test(slot.slice(slash + 1));
+}
+
+/** Whether `key` has a choice key's form: `<slot>@<level>` segments joined by `>`. */
+function isKey(key: string): boolean {
+  return key.split(">").every((segment) => {
+    const at = segment.lastIndexOf("@");
+    if (at < 0) return false;
+    const level = segment.slice(at + 1);
+    return isSlot(segment.slice(0, at)) && KEY_LEVEL.test(level) && Number(level) <= 20;
+  });
+}
+
+/** The key an entry would have, malformed or not; undefined when its key-forming fields are not even typed right. */
+function rawKey(entry: unknown): string | undefined {
+  if (!isObject(entry)) return undefined;
+  const slot = own(entry, "slot");
+  const level = own(entry, "level");
+  const via = own(entry, "via");
+  if (typeof slot !== "string" || typeof level !== "number" || !Number.isFinite(level))
+    return undefined;
+  if (via !== undefined && typeof via !== "string") return undefined;
+  return choiceKey({ slot, level: zero(level), ...(via === undefined ? {} : { via }), picks: [] });
+}
+
+const DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/** Whether `text` is `YYYY-MM-DDTHH:MM:SSZ` naming a real time, seconds 00 to 59. */
+function isUtcTime(text: string): boolean {
+  const m = UTC_TIME.exec(text);
+  if (m === null) return false;
+  const [year, month, day, hour, minute, second] = m.slice(1).map(Number) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = month === 2 && leap ? 29 : (DAYS[month - 1] ?? 0);
+  return day >= 1 && day <= days && hour <= 23 && minute <= 59 && second <= 59;
+}
+
+/**
+ * Validates a format-1 document (CHAR-001 to CHAR-007). `problems` is empty exactly when `file` is set; the file's
+ * choices are sorted by (level, key) (CHAR-010). Reads only own keys, never throws on JSON-shaped input, never
+ * changes its input, and builds the file from allowlisted keys only.
+ */
+export function validateV1(doc: unknown): { file?: CharacterFile; problems: Problem[] } {
+  const c = new Checker();
+  const o = c.object(
+    doc,
+    "",
+    ["telescope", "format", "id", "name", "level", "details", "ruleset", "choices", "history"],
+    ["telescope", "format", "id", "name", "level", "ruleset", "choices"],
+  );
+  if (o === undefined) return { problems: c.problems };
+  const has = (key: string): boolean => Object.hasOwn(o, key);
+  if (has("telescope") && own(o, "telescope") !== "character") {
+    c.add("telescope", `must be "character" (got ${quote(own(o, "telescope"))})`);
+  }
+  if (has("format") && own(o, "format") !== 1) {
+    c.add("format", `must be 1 (got ${quote(own(o, "format"))})`);
+  }
+  let id: string | undefined;
+  if (has("id")) {
+    const v = own(o, "id");
+    if (typeof v === "string" && UUID_V4.test(v)) id = v;
+    else c.add("id", `must be a lowercase UUID v4 (got ${quote(v)})`);
+  }
+  const name = has("name") ? c.text(own(o, "name"), "name", 200) : undefined;
+  const level = has("level") ? c.int(own(o, "level"), "level", 0, 20) : undefined;
+  const details = has("details") ? c.details(own(o, "details"), "details") : {};
+  const ruleset = has("ruleset") ? c.ruleset(own(o, "ruleset"), "ruleset", true) : undefined;
+  const choices = has("choices") ? c.choices(own(o, "choices"), "choices", level) : undefined;
+  const history = has("history") ? c.history(own(o, "history"), "history") : [];
+  if (
+    c.count > 0 ||
+    id === undefined ||
+    name === undefined ||
+    level === undefined ||
+    details === undefined ||
+    ruleset === undefined ||
+    choices === undefined ||
+    history === undefined
+  ) {
+    return { problems: c.problems };
+  }
+  return { file: { id, name, level, details, ruleset, choices, history }, problems: [] };
+}

@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 describe("Playwright config", () => {
-  it("[RELEASE-017] the web server gets only PATH, HOME, BASE_PATH, SF2E_DATA_URL and GITHUB_REPOSITORY", async () => {
+  it("[RELEASE-017] the web server gets only PATH, HOME, BASE_PATH, SF2E_DATA_URL, GITHUB_REPOSITORY and TELESCOPE_CHANNEL", async () => {
     const { ISOLATED, default: config } = await load(undefined);
     const server = config.webServer as Server;
     expect(server.command).toBe(
@@ -34,6 +34,7 @@ describe("Playwright config", () => {
       BASE_PATH: "/b",
       SF2E_DATA_URL: "https://example.org",
       GITHUB_REPOSITORY: "a/b",
+      TELESCOPE_CHANNEL: "delta",
       SECRET: "x",
     });
     const r = spawnSync("sh", ["-c", `${ISOLATED} env`], { env, encoding: "utf8" });
@@ -44,6 +45,7 @@ describe("Playwright config", () => {
       "HOME=/home/x",
       `PATH=${env["PATH"]}`,
       "SF2E_DATA_URL=https://example.org",
+      "TELESCOPE_CHANNEL=delta",
     ]);
   });
 

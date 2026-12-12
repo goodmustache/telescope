@@ -6,9 +6,11 @@
 //
 // `--upstreams` names the JSON file `upstream.mjs install` wrote, and `--base-path` is the Pages
 // base (empty for a user or organization site). Every input is checked before bun runs or a file
-// is written. Bun builds the app with BASE_PATH set to the pages base on semver and to the pages
-// base plus `/delta` on delta. `apps/web/build` is then copied into the output directory, which
-// must be absent or empty, with version.json beside it. Nothing is deleted.
+// is written. On semver, `curl` then fetches the data's version.json, and the build stops unless
+// the data is on its semver channel, so a semver site never loads delta data. Bun builds the app
+// with BASE_PATH set to the pages base on semver and to the pages base plus `/delta` on delta, and
+// TELESCOPE_CHANNEL set to the channel. `apps/web/build` is then copied into the output directory,
+// which must be absent or empty, with version.json beside it. Nothing is deleted.
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -40,13 +42,35 @@ let escapeForLog,
   validRepo,
   basePath,
   parseDataUrl,
-  issuesUrl;
+  parseChannel,
+  dataBaseUrl,
+  issuesUrl,
+  curlEnv,
+  processNetworkEnv;
 
 const SHA = /^[0-9a-f]{40}$/;
 const SEMVER_TAG = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 const CHANNELS = new Set(["delta", "semver"]);
 const SCHEMA = "sf2e-schema";
 const BUILD = join("apps", "web", "build");
+
+/**
+ * curl's options for the data check: `-q` comes first so no `~/.curlrc` is read, only https is allowed, a redirect is
+ * not followed (there is no `--location`), and the status follows the body on a line of its own.
+ */
+const CURL_OPTIONS = [
+  "-q",
+  "--silent",
+  "--show-error",
+  "--proto",
+  "=https",
+  "--max-time",
+  "30",
+  "--max-filesize",
+  "65536",
+  "--write-out",
+  "\n%{http_code}",
+];
 
 function checkChannelAndCommit(channel, commit) {
   if (!CHANNELS.has(channel)) throw new Error(`unknown channel ${escapeForLog(String(channel))}`);
@@ -82,6 +106,49 @@ function checkUpstreams(channel, upstreams) {
     );
   }
   return { repo, ref, commit };
+}
+
+/**
+ * Fetches `<dataBase>/version.json` with `curl` and checks that the data is on its semver channel. curl gets `PATH`,
+ * `HOME` and its network variables from `env`, nothing else.
+ */
+function checkSemverData(dataBase, env) {
+  const url = `${dataBase}/version.json`;
+  const shown = escapeForLog(url);
+  const r = spawnSync("curl", [...CURL_OPTIONS, url], {
+    env: { PATH: env.PATH, HOME: env.HOME, ...curlEnv(env) },
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 60_000,
+    maxBuffer: 1 << 20,
+  });
+  if (r.error) throw new Error(`curl ${shown} could not run: ${errorForLog(r.error)}`);
+  if (r.signal) throw new Error(`curl ${shown} was stopped by ${escapeForLog(String(r.signal))}`);
+  // The exit code comes first: curl stops at --max-filesize (exit 56, or 63 from an older curl) after printing the status.
+  if (r.status !== 0) {
+    throw new Error(`curl ${shown} failed with exit code ${r.status}: ${escapeForLog(r.stderr)}`);
+  }
+  const end = r.stdout.lastIndexOf("\n");
+  const status = r.stdout.slice(end + 1);
+  if (status !== "200") {
+    throw new Error(`${shown} answered with HTTP status ${escapeForLog(status)}, not 200`);
+  }
+  const channel = parseJson(end < 0 ? "" : r.stdout.slice(0, end), shown)?.channel;
+  if (channel !== "semver") {
+    const got =
+      typeof channel === "string"
+        ? escapeForLog(channel)
+        : channel === undefined
+          ? "none"
+          : channel === null
+            ? "null"
+            : Array.isArray(channel)
+              ? "a list"
+              : typeof channel === "object"
+                ? "an object"
+                : `a ${typeof channel}`;
+    throw new Error(`${shown} must have channel "semver", got ${got}`);
+  }
 }
 
 /** True when `path` is `dir` or inside it; a child whose name only starts with `..` is inside. */
@@ -146,10 +213,12 @@ function checkBuild(buildDir) {
 /**
  * Builds one channel's site into `out`, which must be absent or an empty directory. `root` (the
  * working directory by default) holds `package.json` and `apps/web/build`, and `out` resolves
- * against it. Bun gets `PATH`, `HOME` and `BASE_PATH`, plus `BUN_INSTALL`, `SF2E_DATA_URL` and
- * `GITHUB_REPOSITORY` from `env`, and an empty external config in place of any `bunfig.toml` in the tree; no
- * `.env` file is loaded, and no `BUN_OPTIONS` or `BUN_INSPECT` variable reaches it. Throws before running bun or
- * writing on invalid input.
+ * against it. On semver, `curl` first checks that the data at `dataBaseUrl(SF2E_DATA_URL, "semver")`
+ * is on its semver channel, getting `PATH`, `HOME` and its network variables from `env`. Bun gets
+ * `PATH`, `HOME`, `BASE_PATH` and `TELESCOPE_CHANNEL`, plus `BUN_INSTALL`, `SF2E_DATA_URL`,
+ * `GITHUB_REPOSITORY` and `DO_NOT_TRACK` from `env`, and an empty external config in place of any
+ * `bunfig.toml` in the tree; no `.env` file is loaded, and no `BUN_OPTIONS` or `BUN_INSPECT` variable
+ * reaches it. Throws before running bun or writing on invalid input or data on another channel.
  */
 export function buildSite({ channel, commit, upstreams, pagesBase, out, root = ".", env }) {
   checkChannelAndCommit(channel, commit);
@@ -168,6 +237,7 @@ export function buildSite({ channel, commit, upstreams, pagesBase, out, root = "
   const outDir = resolve(rootDir, out);
   const buildDir = join(rootDir, BUILD);
   checkOut(out, outDir, buildDir);
+  if (channel === "semver") checkSemverData(dataBaseUrl(env.SF2E_DATA_URL, channel), env);
 
   // Bun's report goes to stderr, so stdout stays empty. The tree's own tsconfig applies: the build needs it.
   const r = withEmptyBunConfig((configFlag) =>
@@ -180,6 +250,7 @@ export function buildSite({ channel, commit, upstreams, pagesBase, out, root = "
           PATH: env.PATH,
           HOME: env.HOME,
           BASE_PATH: siteBase,
+          TELESCOPE_CHANNEL: parseChannel(channel),
           BUN_INSTALL: env.BUN_INSTALL,
           SF2E_DATA_URL: env.SF2E_DATA_URL,
           GITHUB_REPOSITORY: env.GITHUB_REPOSITORY,
@@ -224,6 +295,7 @@ function main(args) {
       SF2E_DATA_URL: process.env.SF2E_DATA_URL,
       GITHUB_REPOSITORY: process.env.GITHUB_REPOSITORY,
       DO_NOT_TRACK: process.env.DO_NOT_TRACK,
+      ...processNetworkEnv(),
     },
   });
 }
@@ -231,10 +303,11 @@ function main(args) {
 try {
   ({ errorForLog, escapeForLog, parseJson, parseOptions } = await import("./cli.mjs"));
   ({ withEmptyBunConfig } = await import("./bun-child.mjs"));
+  ({ curlEnv, processNetworkEnv } = await import("./network-env.mjs"));
   ({ parseVersion } = await import("./release.mjs"));
   ({ validRepo } = await import("./upstream-request.mjs"));
   ({ basePath } = await import("../apps/web/base-path.ts"));
-  ({ parseDataUrl } = await import("../apps/web/csp.ts"));
+  ({ parseDataUrl, parseChannel, dataBaseUrl } = await import("../apps/web/csp.ts"));
   ({ issuesUrl } = await import("../apps/web/repository.ts"));
   if (import.meta.main) main(process.argv.slice(2));
 } catch (e) {

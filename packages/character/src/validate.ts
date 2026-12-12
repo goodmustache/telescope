@@ -22,6 +22,27 @@ import {
 
 type Obj = { readonly [k: string]: unknown };
 
+/**
+ * The highest character level.
+ *
+ * Rules: Starfinder Player Core › Introduction › Key Terms › Level
+ */
+const MAX_LEVEL = 20;
+
+/**
+ * The lowest character level. Level 0 is an optional variant; the standard game starts at 1.
+ *
+ * Rules: Starfinder GM Core › Building Games › Variant Rules › Level 0 Characters
+ */
+const MIN_LEVEL = 0;
+
+/**
+ * The highest spell rank.
+ *
+ * Rules: Starfinder Player Core › Spells › Spell Slots
+ */
+const MAX_SPELL_RANK = 10;
+
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const UTC_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/;
 const KEY_LEVEL = /^(?:0|[1-9]\d?)$/;
@@ -369,7 +390,7 @@ class Checker {
     } else {
       const spell = this.entityId(v, at);
       const rank = Object.hasOwn(value, "rank")
-        ? this.int(own(value, "rank"), child(path, "rank"), 1, 10)
+        ? this.int(own(value, "rank"), child(path, "rank"), 1, MAX_SPELL_RANK)
         : undefined;
       if (spell !== undefined && rank !== undefined) {
         result = { pick: { spell, rank }, identity: `spell ${spell} ${rank}` };
@@ -418,7 +439,7 @@ class Checker {
       ? this.slot(own(o, "slot"), child(path, "slot"))
       : undefined;
     const level = Object.hasOwn(o, "level")
-      ? this.int(own(o, "level"), child(path, "level"), 0, 20)
+      ? this.int(own(o, "level"), child(path, "level"), MIN_LEVEL, MAX_LEVEL)
       : undefined;
     let via: string | undefined;
     if (Object.hasOwn(o, "via")) {
@@ -554,8 +575,8 @@ class Checker {
     }
     const field = own(o, "field");
     if (field === "level") {
-      const b = hasBefore ? this.int(before, beforePath, 0, 20) : undefined;
-      const a = hasAfter ? this.int(after, afterPath, 0, 20) : undefined;
+      const b = hasBefore ? this.int(before, beforePath, MIN_LEVEL, MAX_LEVEL) : undefined;
+      const a = hasAfter ? this.int(after, afterPath, MIN_LEVEL, MAX_LEVEL) : undefined;
       if (this.count !== start || at === undefined || b === undefined || a === undefined) {
         return undefined;
       }
@@ -618,7 +639,7 @@ function isKey(key: string): boolean {
     const at = segment.lastIndexOf("@");
     if (at < 0) return false;
     const level = segment.slice(at + 1);
-    return isSlot(segment.slice(0, at)) && KEY_LEVEL.test(level) && Number(level) <= 20;
+    return isSlot(segment.slice(0, at)) && KEY_LEVEL.test(level) && Number(level) <= MAX_LEVEL;
   });
 }
 
@@ -681,7 +702,7 @@ export function validateV1(doc: unknown): { file?: CharacterFile; problems: Prob
     else c.add("id", `must be a lowercase UUID v4 (got ${quote(v)})`);
   }
   const name = has("name") ? c.text(own(o, "name"), "name", 200) : undefined;
-  const level = has("level") ? c.int(own(o, "level"), "level", 0, 20) : undefined;
+  const level = has("level") ? c.int(own(o, "level"), "level", MIN_LEVEL, MAX_LEVEL) : undefined;
   const details = has("details") ? c.details(own(o, "details"), "details") : {};
   const ruleset = has("ruleset") ? c.ruleset(own(o, "ruleset"), "ruleset", true) : undefined;
   const choices = has("choices") ? c.choices(own(o, "choices"), "choices", level) : undefined;

@@ -68,7 +68,7 @@ Classify each bug as *spec missing*, *spec wrong* or *code violates spec*, fix t
 
 ## Hard rules
 
-- **Never commit source PDFs** or raw extraction output (`*.pdf`, `raw/`). The user's books live outside the repos, at `~/Downloads/Starfinder PDFs`. The githooks (GUARD-001) and the Claude Code hook (GUARD-004) in [guard-git/docs/spec.md](guard-git/docs/spec.md) refuse them locally; CI's per-commit guard is the gate (REPO-001, REPO-003).
+- **Never commit source PDFs** or raw extraction output (`*.pdf`, `raw/`). The user's books live outside the repos, in the `Starfinder PDFs/` folder beside the repo checkouts. The githooks (GUARD-001) and the Claude Code hook (GUARD-004) in [guard-git/docs/spec.md](guard-git/docs/spec.md) refuse them locally; CI's per-commit guard is the gate (REPO-001, REPO-003).
 - **Legal.**
   - Keep the Paizo Community Use Policy (CUP) notice verbatim, along with the ORC notice and attribution in `LEGAL.md`. The app's footer and `/legal` page also carry them.
   - Game *mechanics* text may be reproduced verbatim under ORC, with attribution.
@@ -77,6 +77,7 @@ Classify each bug as *spec missing*, *spec wrong* or *code violates spec*, fix t
 - **Companion, not a game engine.** Telescope fully calculates the character's numbers (every bonus and penalty from equipment, boons, feats, spell effects, conditions and so on, with the stacking rules and breakdowns) and tracks state the player enters. It doesn't adjudicate outcomes against the GM's numbers or run encounters or NPCs. An optional dice roller is planned for later.
 - **`guard-git/` is a subtree.** Never edit it or run `bun install` inside it; changes go through the guard-git repository and a `git subtree pull`.
 - `docs/superpowers/**` are dated cycle records, not current behaviour; `docs/specs` wins on conflict.
+- **Cite rules in code.** Code implementing a rule, modifier, adjustment or errata carries a `Rules: <book title> › <chapter or appendix> › <section> › <entry>` line, one per source, with headings as printed in the body (parentheses kept, chapter numbers dropped; boxed sidebars count as headings; TOC-only section names and side tabs omitted) and no page, line or gloss; errata and Society rulings cite their document and section; a rule with no book source says `Modelling choice: <why>`. Specs name book and page.
 - **No force-pushes**, and only push when the user asks you to.
 
 ## Tooling

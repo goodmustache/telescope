@@ -3,7 +3,11 @@ import type { Attribute as SchemaAttribute } from "@goodmustache/sf2e-schema/ts/
 /** The character file format this build writes, and the newest it reads (CHAR-009). */
 export const CURRENT_FORMAT = 1;
 
-/** An attribute, as the `Attribute` enum names it, lowercased and without its prefix. */
+/**
+ * An attribute, as the `Attribute` enum names it, lowercased and without its prefix.
+ *
+ * Rules: Starfinder Player Core › Introduction › Character Creation › The Six Attribute Modifiers
+ */
 export type Attribute = Lowercase<Exclude<keyof typeof SchemaAttribute, "UNSPECIFIED">>;
 
 /** One pick of a choice (CHAR-004). A string pick is an entity id. */

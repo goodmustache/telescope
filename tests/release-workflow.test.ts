@@ -2,15 +2,14 @@
 // Tests for docs/specs/release.md: the structure and wiring of the workflows.
 import { testEnv } from "./helpers/env.ts";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { escapeForLog, escapeRegExp, replaceUntilStable } from "../scripts/cli.mjs";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { HASH_FILES, evaluate, interpolate, loadWorkflow, removeTempDirs, root, runJob, shells, tempDir, type BunCall, type Job, type Need, type State, type Step, type Workflow } from "./helpers/workflow.ts";
 import { committedLock, committedPackageJson, installedSchemaVersion, lockedSchemaObject } from "./helpers/lock.ts";
 import { copyGuardGit } from "./helpers/repo.ts";
-import { writeBunStub } from "./helpers/bun-stub.ts";
-import { UNRECORDED_ENV } from "./helpers/gh.ts";
+import { CURL_ARGS, curlCalls, DEFAULT_DATA, writeCurlStub } from "./helpers/curl-stub.ts";
 import { lex } from "./helpers/source.ts";
 import { parse } from "yaml";
 
@@ -514,31 +513,20 @@ describe("builds", () => {
   const BUILD = "--no-env-file --config=<f> --bun --filter @telescope/web build";
   /** Each call of the stub bun: its arguments, joined by spaces. */
   const calls = (bun: BunCall[]) => bun.map((c) => c.argv.join(" "));
-  /** A stub `curl` that logs each call's argv and env names and serves the data's version.json on its semver channel. */
-  const CURL = `const fs = require("node:fs");
-const path = require("node:path");
-const env = Object.keys(process.env).filter((k) => !${JSON.stringify(UNRECORDED_ENV)}.includes(k) && !k.startsWith("STUB_")).sort();
-fs.appendFileSync(path.join(__dirname, "curl.log"), JSON.stringify({ argv: process.argv.slice(2), env }) + "\\n");
-process.stdout.write(${JSON.stringify(JSON.stringify({ channel: "semver", version: "0.1.0" }))} + "\\n200");
-`;
   /**
    * The build job's steps after one that puts the stub `curl` first on PATH, so the semver build's data check reaches
-   * no network, and the calls the stub logged.
+   * no network, and the calls the stub logged, with their env names.
    */
   const withCurl = (channel: string) => {
     const dir = tempDir("curl-");
-    writeBunStub(dir, "curl", CURL);
-    const log = join(dir, "curl.log");
+    writeCurlStub(dir);
     return {
       steps: [{ name: "Stub curl", run: `echo '${dir}' >> "$GITHUB_PATH"\n` }, ...jobs[`build-${channel}`]!.steps],
-      curl: (): { argv: string[]; env: string[] }[] =>
-        existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n").map((l) => JSON.parse(l) as { argv: string[]; env: string[] }) : [],
+      curl: () => curlCalls(dir).map(({ argv, env }) => ({ argv, env: Object.keys(env).sort() })),
     };
   };
-  const CURL_ARGS = ["-q", "--silent", "--show-error", "--proto", "=https", "--max-time", "30", "--max-filesize", "65536", "--write-out", "\n%{http_code}"];
   /** What the stub `curl` logs for a build: a semver build checks the default data site's version.json once, with only PATH and HOME. */
-  const curlCalls = (channel: string) =>
-    channel === "semver" ? [{ argv: [...CURL_ARGS, "https://goodmustache.github.io/sf2e-data/version.json"], env: ["HOME", "PATH"] }] : [];
+  const expectedCurl = (channel: string) => (channel === "semver" ? [{ argv: [...CURL_ARGS, DEFAULT_DATA], env: ["HOME", "PATH"] }] : []);
 
   describe.each(SOURCES)("from %s", (_source, source) => {
     it.each<[string, string, Record<string, string>, string, "annotated" | "lightweight"]>([
@@ -553,7 +541,7 @@ process.stdout.write(${JSON.stringify(JSON.stringify({ channel: "semver", versio
       const { steps, curl } = withCurl(channel);
       const r = await runJob({ job: `build-${channel}`, shell: shells[0]!, work, sha: runSha, runId: "41", attempt: "2", needs, vars, pagesBase: "/telescope", steps, state: { repos: { [repo]: schemaRepo(pinTag) } } });
       expect(r.failed, r.output).toBeUndefined();
-      expect(curl()).toEqual(curlCalls(channel));
+      expect(curl()).toEqual(expectedCurl(channel));
       expect(r.ok).toBe(true);
       const frozen = channel === "semver" && repo === SCHEMA ? " --frozen-lockfile" : "";
       expect(calls(r.bun)).toEqual(["run guard", `--no-env-file --config=<f> install --linker isolated${frozen}`, ...CHECKS.map((c) => c.replace("bun ", "")), BUILD]);
@@ -589,7 +577,7 @@ process.stdout.write(${JSON.stringify(JSON.stringify({ channel: "semver", versio
     const { steps, curl } = withCurl(channel);
     const r = await runJob({ job: `build-${channel}`, shell: shells[0]!, work, sha: runSha, needs: buildNeeds(channel), pagesBase, steps, state: { repos: { [SCHEMA]: schemaRepo() } } });
     expect(r.failed, r.output).toBeUndefined();
-    expect(curl()).toEqual(curlCalls(channel));
+    expect(curl()).toEqual(expectedCurl(channel));
     expect(r.bun.filter((c) => c.argv.join(" ") === BUILD).map((c) => c.basePath)).toEqual([base]);
   });
 

@@ -22,6 +22,14 @@ import {
   plantBunConfig,
   writeBunStub,
 } from "./helpers/bun-stub.ts";
+import {
+  CURL_ARGS,
+  type CurlAnswer,
+  curlCalls,
+  DEFAULT_DATA,
+  SEMVER_DATA,
+  writeCurlStub,
+} from "./helpers/curl-stub.ts";
 import { NETWORK_TEST_ENV, networkNames, testEnv } from "./helpers/env.ts";
 import { UNRECORDED_ENV } from "./helpers/gh.ts";
 import { root as repoRoot } from "./helpers/repo.ts";
@@ -104,62 +112,6 @@ fs.writeFileSync(path.join(build, "_app", "app.js"), "app");
 if (mode === "link") fs.symlinkSync("../index.html", path.join(build, "_app", ${JSON.stringify(LINK)}));
 `;
 
-/**
- * A stub `curl`, written by `writeBunStub`, that logs each call's argv, its env (without `UNRECORDED_ENV` and
- * the `STUB_` variables) and the Bun runtime variables its caller set, then answers as its `curl.json` file
- * says: it kills itself with `signal`, or writes `stderr` and exits with `exit`, or prints `body`, a newline
- * and `status`, as `--write-out '\n%{http_code}'` would.
- */
-const CURL = `const fs = require("node:fs");
-const path = require("node:path");
-const saved = ${JSON.stringify(BUN_RUNTIME_VARIABLES.map((v) => `STUB_${v}`))};
-const env = {};
-for (const [k, v] of Object.entries(process.env)) {
-  if (!${JSON.stringify(UNRECORDED_ENV)}.includes(k) && !saved.includes(k)) env[k] = v;
-}
-const runtime = saved.filter((k) => k in process.env).map((k) => k.slice("STUB_".length));
-fs.appendFileSync(path.join(__dirname, "curl.log"), JSON.stringify({ argv: process.argv.slice(2), env, runtime }) + "\\n");
-const answer = JSON.parse(fs.readFileSync(path.join(__dirname, "curl.json"), "utf8"));
-if (answer.signal !== undefined) process.kill(process.pid, answer.signal);
-if (answer.stderr !== undefined) fs.writeSync(2, answer.stderr);
-if (answer.body !== undefined) fs.writeSync(1, answer.body + "\\n" + answer.status);
-if (answer.exit !== undefined) process.exit(answer.exit);
-`;
-
-/** What the stub `curl` does: see `CURL`. */
-interface CurlAnswer {
-  body?: string;
-  status?: string;
-  stderr?: string;
-  exit?: number;
-  signal?: string;
-}
-
-interface CurlCall {
-  argv: string[];
-  env: Record<string, string>;
-  runtime: string[];
-}
-
-/** The data's `version.json` on its semver channel, which the stub `curl` serves by default. */
-const SEMVER_DATA = JSON.stringify({ channel: "semver", version: "0.1.0" });
-
-/** The arguments build-site.mjs gives `curl` before the URL. */
-const CURL_ARGS = [
-  "-q",
-  "--silent",
-  "--show-error",
-  "--proto",
-  "=https",
-  "--max-time",
-  "30",
-  "--max-filesize",
-  "65536",
-  "--write-out",
-  "\n%{http_code}",
-];
-const DEFAULT_DATA = "https://goodmustache.github.io/sf2e-data/version.json";
-
 interface BunCall {
   argv: string[];
   config: string | undefined;
@@ -175,18 +127,8 @@ function stub(mode = "ok", answer: CurlAnswer = { body: SEMVER_DATA, status: "20
   const bin = tempDir("site-bin-");
   writeBunStub(bin, "bun", BUN);
   writeFileSync(join(bin, "mode"), mode);
-  writeBunStub(bin, "curl", CURL);
-  writeFileSync(join(bin, "curl.json"), JSON.stringify(answer));
+  writeCurlStub(bin, answer);
   return bin;
-}
-
-function curlCalls(bin: string): CurlCall[] {
-  const log = join(bin, "curl.log");
-  if (!existsSync(log)) return [];
-  return readFileSync(log, "utf8")
-    .trimEnd()
-    .split("\n")
-    .map((line) => JSON.parse(line) as CurlCall);
 }
 
 function bunCalls(bin: string): BunCall[] {

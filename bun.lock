@@ -45,7 +45,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@bufbuild/protobuf": "^2.17.0",
-        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.3.0",
+        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.4.0",
       },
       "devDependencies": {
         "@telescope/ruleset": "workspace:*",
@@ -58,7 +58,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@bufbuild/protobuf": "^2.17.0",
-        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.3.0",
+        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.4.0",
       },
       "devDependencies": {
         "typescript": "7.0.2",
@@ -95,7 +95,7 @@
 
     "@eslint/plugin-kit": ["@eslint/plugin-kit@0.7.3", "", { "dependencies": { "@eslint/core": "1.2.1", "levn": "0.4.1" } }, "sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q=="],
 
-    "@goodmustache/sf2e-schema": ["@goodmustache/sf2e-schema@github:goodmustache/sf2e-schema#a47be97", { "dependencies": { "@bufbuild/protobuf": "^2.17.0" } }, "goodmustache-sf2e-schema-a47be97", "sha512-s0b3xG2B+pA0LZyvIze7hvI0mul9FvKWX4VQPzfE6qwW1XlM9O6Urv1PuUWAOci1kaXX2WcwP+bHMjsPgN1qAA=="],
+    "@goodmustache/sf2e-schema": ["@goodmustache/sf2e-schema@github:goodmustache/sf2e-schema#6aa5866", { "dependencies": { "@bufbuild/protobuf": "^2.17.0" } }, "goodmustache-sf2e-schema-6aa5866", "sha512-0uL5K47H/JCCKdj/x8aLOGOFw9zfS004D8DG4SEs3nsoWtdL0v2mfHB7o3mOPCEwXoKaIr0PKy3L284TNZCPbg=="],
 
     "@humanfs/core": ["@humanfs/core@0.19.2", "", { "dependencies": { "@humanfs/types": "0.15.0" } }, "sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA=="],
 

@@ -40,3 +40,11 @@ export function installedSchemaVersion(root: string): string {
   const pkg = JSON.parse(readFileSync(join(root, "packages", "ruleset", "node_modules", "@goodmustache", "sf2e-schema", "package.json"), "utf8")) as { version: string };
   return pkg.version;
 }
+
+/** The tag `packages/ruleset/package.json` pins the schema at, such as `v1.2.3`; the one place tests read the repository's pin. */
+export function pinnedTag(root: string): string {
+  const pkg = JSON.parse(readFileSync(join(root, "packages", "ruleset", "package.json"), "utf8")) as { dependencies: Record<string, string> };
+  const m = /#(v\d+\.\d+\.\d+)$/.exec(pkg.dependencies["@goodmustache/sf2e-schema"] ?? "");
+  if (!m) throw new Error("packages/ruleset/package.json has no @goodmustache/sf2e-schema pin at a vX.Y.Z tag");
+  return m[1]!;
+}

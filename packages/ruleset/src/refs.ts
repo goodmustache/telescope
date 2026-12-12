@@ -39,7 +39,7 @@ const TRAIT_VALUE_TERMS: ReadonlySet<TermKind> = new Set([
 ]);
 
 /** The pattern a string field's values, or a string list's items, must match. */
-function stringPattern(f: DescField): string | undefined {
+export function stringPattern(f: DescField): string | undefined {
   const { type } = getOption(f, fieldRules);
   const rules = type.case === "repeated" ? type.value.items?.type : type;
   return rules?.case === "string" ? rules.value.pattern : undefined;

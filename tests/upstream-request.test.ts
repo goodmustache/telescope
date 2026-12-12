@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { escapeForLog } from "../scripts/cli.mjs";
+import { pinnedTag } from "./helpers/lock.ts";
 import { root } from "./helpers/repo.ts";
 import {
   parseJsonText,
@@ -155,7 +156,7 @@ describe("readPin", () => {
   });
 
   it("[RELEASE-012] reads the repository's pin from packages/ruleset/package.json", () => {
-    expect(readPin(pinRoot())).toEqual(pin);
+    expect(readPin(pinRoot())).toEqual({ repo: pin.repo, tag: pinnedTag(root) });
   });
 });
 

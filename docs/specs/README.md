@@ -35,7 +35,7 @@ owner: <github handle or team>
 ## Workflow
 
 1. Brainstorm with Superpowers. The design doc lists the requirement IDs it adds, changes or removes.
-2. Update the living spec **first**, before writing code.
+2. Update the living spec **first**, before writing code. When the change makes or depends on a ruling against the official rules (the books are silent, ambiguous or in conflict, or we deviate on purpose), add or update its entry in the [rulings log](../rulings.md) in the same change and cite its `RULING-NNN` ID next to the requirement (REPO-012).
 3. Write tests that cite the IDs, then implement (TDD).
 4. Finish with `bun run spec:check` and the `spec-gap-audit` skill.
 

@@ -1,0 +1,372 @@
+import type { JsonObject } from "@bufbuild/protobuf";
+import { describe, expect, it, vi } from "vitest";
+import { entity, progression, skill } from "../test/fixtures/index.ts";
+import { checkPicks } from "./legality.ts";
+import { inFeatPool } from "./pools.ts";
+import { openCharacterSlots, openSlotsFor } from "./slots.ts";
+import { type StateInput, testState } from "./slots.testing.ts";
+import type { OpenChoice } from "./types.ts";
+
+vi.mock("./expr.ts", async () => ({ evalExpr: (await import("./slots.testing.ts")).fakeEvalExpr }));
+vi.mock("./predicate.ts", async () => ({
+  evaluate: (await import("./slots.testing.ts")).fakeEvaluate,
+}));
+
+const PASSIVE = "ACTIVATION_PASSIVE";
+const feat = (
+  id: string,
+  category: string,
+  extra: JsonObject = {},
+  traits: string[] = [],
+  level = 1,
+) =>
+  entity(id, {
+    traits: traits.map((name) => ({ name })),
+    feat: { level, category: `FEAT_CATEGORY_${category}`, ...extra },
+  });
+
+function entities(): JsonObject[] {
+  return [
+    progression({
+      featSlots: [
+        { level: 1, category: "FEAT_CATEGORY_ANCESTRY" },
+        { level: 1, category: "FEAT_CATEGORY_GENERAL" },
+        { level: 1, category: "FEAT_CATEGORY_GENERAL" },
+      ],
+    }),
+    skill("brawn", "ATTRIBUTE_STRENGTH"),
+    feat("feat.own", "ANCESTRY", {}, ["fixture"]),
+    feat("feat.foreign", "ANCESTRY", {}, ["other"]),
+    feat("feat.versatile", "ANCESTRY", {}, ["versatile"]),
+    feat("feat.adopted-pool", "ANCESTRY", {}, ["adopted"]),
+    feat("feat.lineage-a", "ANCESTRY", {}, ["fixture", "fixture-lineage"]),
+    feat("feat.lineage-b", "ANCESTRY", {}, ["fixture", "fixture-lineage"]),
+    feat("feat.toughness", "GENERAL"),
+    feat("feat.again", "GENERAL", { repeatable: true }),
+    feat("feat.high", "GENERAL", {}, [], 2),
+    feat("feat.talisman", "GENERAL", {}, [], 7),
+    feat("feat.adopted", "GENERAL"),
+    entity("heritage.versatile", { heritage: { featTraits: ["versatile"] } }),
+    entity("background.picker", {
+      background: {},
+      effects: [
+        {
+          id: "skill",
+          activation: PASSIVE,
+          choiceSet: { id: "skill", count: { constant: 1 }, filter: { kind: "ENTITY_KIND_SKILL" } },
+        },
+        {
+          id: "gift",
+          activation: PASSIVE,
+          choiceSet: { id: "gift", count: { constant: 1 }, explicit: { ids: ["feat.talisman"] } },
+        },
+        {
+          id: "two",
+          activation: PASSIVE,
+          choiceSet: {
+            id: "two",
+            count: { constant: 2 },
+            filter: { kind: "ENTITY_KIND_FEAT", traits: ["fixture"] },
+          },
+        },
+      ],
+    }),
+    entity("feat.strike", {
+      feat: { level: 1, category: "FEAT_CATEGORY_CLASS", repeatable: true },
+      effects: [
+        {
+          id: "attack",
+          activation: PASSIVE,
+          choiceSet: {
+            id: "attack",
+            count: { constant: 1 },
+            distinctAcrossInstances: true,
+            optionList: {
+              options: [
+                { id: "melee", label: "Melee" },
+                { id: "ranged", label: "Ranged" },
+              ],
+            },
+          },
+        },
+      ],
+    }),
+  ];
+}
+
+const state = (input: Partial<StateInput> = {}) =>
+  testState({ ...input, entities: [...entities(), ...(input.entities ?? [])] });
+
+function slot(choices: readonly OpenChoice[], key: string): OpenChoice {
+  const c = choices.find((x) => x.key === key);
+  expect(c).toBeDefined();
+  return c as OpenChoice;
+}
+
+const ANCESTRY = "character/ancestry-feat-1@1";
+const GENERAL_1 = "character/general-feat-1@1";
+const GENERAL_2 = "character/general-feat-2@1";
+
+describe("pick legality", () => {
+  it("[BUILD-017] a pick of the wrong kind, or that misses the filter, is illegal-pick", () => {
+    const s = state();
+    const [skillChoice, , two] = openSlotsFor("background.picker", s);
+    expect(
+      checkPicks(
+        slot([skillChoice as OpenChoice], "background.picker/skill@1"),
+        ["feat.toughness", { option: "x" }],
+        s,
+      ),
+    ).toEqual({
+      legal: [],
+      problems: [
+        {
+          kind: "illegal-pick",
+          severity: "error",
+          slot: "background.picker/skill@1",
+          pick: 0,
+          entityId: "feat.toughness",
+          message:
+            'Pick "feat.toughness" is not legal in slot "background.picker/skill": it is not of the slot\'s kind.',
+        },
+        {
+          kind: "illegal-pick",
+          severity: "error",
+          slot: "background.picker/skill@1",
+          pick: 1,
+          message:
+            'Pick {"option":"x"} is not legal in slot "background.picker/skill": the slot does not take an option.',
+        },
+      ],
+    });
+    expect(
+      checkPicks(two as OpenChoice, ["feat.foreign"], s).problems.map((p) => p.message),
+    ).toEqual([
+      'Pick "feat.foreign" is not legal in slot "background.picker/two": it lacks the slot\'s traits.',
+    ]);
+  });
+
+  it("[BUILD-017] a picked feat above level 1 is illegal-pick, from a feat slot or an explicit list", () => {
+    const s = state();
+    expect(checkPicks(slot(openCharacterSlots(s), GENERAL_1), ["feat.high"], s).problems).toEqual([
+      {
+        kind: "illegal-pick",
+        severity: "error",
+        slot: GENERAL_1,
+        pick: 0,
+        entityId: "feat.high",
+        message:
+          'Pick "feat.high" is not legal in slot "character/general-feat-1": its level is above the character\'s.',
+      },
+    ]);
+    const gift = slot(openSlotsFor("background.picker", s), "background.picker/gift@1");
+    expect(gift.options).toEqual([]);
+    expect(checkPicks(gift, ["feat.talisman"], s)).toEqual({
+      legal: [],
+      problems: [
+        {
+          kind: "illegal-pick",
+          severity: "error",
+          slot: "background.picker/gift@1",
+          pick: 0,
+          entityId: "feat.talisman",
+          message:
+            'Pick "feat.talisman" is not legal in slot "background.picker/gift": its level is above the character\'s.',
+        },
+      ],
+    });
+  });
+
+  it("[BUILD-017] inFeatPool: outside the pool false; inside a versatile heritage's or an Adopted-Ancestry pool true", () => {
+    const s = state({ featPoolTraits: ["fixture", "versatile", "adopted"] });
+    expect(inFeatPool("feat.foreign", s)).toBe(false);
+    expect(inFeatPool("feat.own", s)).toBe(true);
+    expect(inFeatPool("feat.versatile", s)).toBe(true);
+    expect(inFeatPool("feat.adopted-pool", s)).toBe(true);
+    expect(inFeatPool("feat.versatile", state({ featPoolTraits: ["fixture"] }))).toBe(false);
+    expect(inFeatPool("skill.brawn", s)).toBe(false);
+  });
+
+  it("[BUILD-017] checkPicks accepts an out-of-pool ancestry feat: pools are the fixed point's", () => {
+    const s = state({ featPoolTraits: ["fixture"] });
+    const ancestry = slot(openCharacterSlots(s), ANCESTRY);
+    expect(ancestry.options).not.toContain("feat.foreign");
+    expect(checkPicks(ancestry, ["feat.foreign"], s)).toEqual({
+      legal: ["feat.foreign"],
+      problems: [],
+    });
+  });
+
+  it("[BUILD-017] a second lineage feat is lineage-limit", () => {
+    const TWO = "background.picker/two@1";
+    // `background.picker/two@1` sorts before `character/ancestry-feat-1@1`, so its lineage feat comes first.
+    const s = state({ picks: { [TWO]: ["feat.lineage-a"], [ANCESTRY]: ["feat.lineage-b"] } });
+    expect(
+      checkPicks(slot(openCharacterSlots(s), ANCESTRY), ["feat.lineage-b"], s).problems,
+    ).toEqual([
+      {
+        kind: "lineage-limit",
+        severity: "error",
+        slot: ANCESTRY,
+        pick: 0,
+        entityId: "feat.lineage-b",
+        message: 'Feat "feat.lineage-b" is a second lineage feat; a character has at most one.',
+      },
+    ]);
+    expect(
+      checkPicks(slot(openSlotsFor("background.picker", s), TWO), ["feat.lineage-a"], s).problems,
+    ).toEqual([]);
+    const fresh = state();
+    expect(
+      checkPicks(
+        slot(openSlotsFor("background.picker", fresh), TWO),
+        ["feat.lineage-a", "feat.lineage-b"],
+        fresh,
+      ).problems.map((p) => [p.kind, p.pick]),
+    ).toEqual([["lineage-limit", 1]]);
+  });
+
+  it("[BUILD-017] the same non-repeatable feat twice is duplicate-feat; a repeatable one twice is legal", () => {
+    const s = state({
+      picks: { [GENERAL_1]: ["feat.toughness"], [GENERAL_2]: ["feat.toughness"] },
+    });
+    const choices = openCharacterSlots(s);
+    expect(checkPicks(slot(choices, GENERAL_1), ["feat.toughness"], s).problems).toEqual([]);
+    expect(checkPicks(slot(choices, GENERAL_2), ["feat.toughness"], s).problems).toEqual([
+      {
+        kind: "duplicate-feat",
+        severity: "error",
+        slot: GENERAL_2,
+        pick: 0,
+        entityId: "feat.toughness",
+        message: 'Feat "feat.toughness" is already taken and cannot be taken again.',
+      },
+    ]);
+    const again = state({ picks: { [GENERAL_1]: ["feat.again"], [GENERAL_2]: ["feat.again"] } });
+    expect(
+      checkPicks(slot(openCharacterSlots(again), GENERAL_2), ["feat.again"], again).problems,
+    ).toEqual([]);
+  });
+
+  it("[BUILD-017] a feat a fixed grant gave is held first, so picking it is duplicate-feat", () => {
+    const giver = entity("background.giver", {
+      background: {},
+      effects: [{ id: "gift", activation: PASSIVE, grantEntity: { entityId: "feat.toughness" } }],
+    });
+    // As the contract builds it: the pick is in choicePicks, and the feat has one granted entry.
+    const s = state({
+      entities: [giver],
+      granted: {
+        "background.giver": { order: 2 },
+        "feat.toughness": { grantor: "background.giver", order: 3 },
+      },
+      picks: { [GENERAL_1]: ["feat.toughness"] },
+    });
+    expect(
+      checkPicks(slot(openCharacterSlots(s), GENERAL_1), ["feat.toughness"], s).problems,
+    ).toEqual([
+      {
+        kind: "duplicate-feat",
+        severity: "error",
+        slot: GENERAL_1,
+        pick: 0,
+        entityId: "feat.toughness",
+        message: 'Feat "feat.toughness" is already taken and cannot be taken again.',
+      },
+    ]);
+    // A granted entry whose grantor holds the feat through no pick is a grant the pick repeats.
+    const unpicked = state({
+      granted: { "feat.toughness": { grantor: "background.picker", order: 3 } },
+      picks: { [GENERAL_1]: ["feat.toughness"] },
+    });
+    expect(
+      checkPicks(
+        slot(openCharacterSlots(unpicked), GENERAL_1),
+        ["feat.toughness"],
+        unpicked,
+      ).problems.map((p) => p.kind),
+    ).toEqual(["duplicate-feat"]);
+    const picked = state({
+      entities: [giver],
+      granted: { "feat.toughness": { grantor: "character", order: 3 } },
+      picks: { [GENERAL_1]: ["feat.toughness"] },
+    });
+    expect(
+      checkPicks(slot(openCharacterSlots(picked), GENERAL_1), ["feat.toughness"], picked).problems,
+    ).toEqual([]);
+  });
+
+  it("[BUILD-016] a distinct_across_instances pick repeated by another instance is illegal-pick", () => {
+    const first = "character/general-feat-1@1>feat.strike/attack@1";
+    const second = "character/general-feat-2@1>feat.strike/attack@1";
+    const s = state({ picks: { [first]: [{ option: "melee" }], [second]: [{ option: "melee" }] } });
+    const a = slot(openSlotsFor("feat.strike", s, GENERAL_1), first);
+    const b = slot(openSlotsFor("feat.strike", s, GENERAL_2), second);
+    expect(checkPicks(a, [{ option: "melee" }], s).problems).toEqual([]);
+    expect(checkPicks(b, [{ option: "melee" }], s).problems).toEqual([
+      {
+        kind: "illegal-pick",
+        severity: "error",
+        slot: second,
+        pick: 0,
+        message:
+          'Pick {"option":"melee"} of slot "feat.strike/attack" is already picked by another instance.',
+      },
+    ]);
+    expect(checkPicks(b, [{ option: "ranged" }], s).problems).toEqual([]);
+  });
+
+  it("[BUILD-017] excess picks apply in pick order up to the count, the rest too-many-picks; illegal picks use no count", () => {
+    const s = state();
+    const two = slot(openSlotsFor("background.picker", s), "background.picker/two@1");
+    const r = checkPicks(
+      two,
+      ["feat.foreign", "feat.own", "feat.versatile", "feat.lineage-a", "feat.lineage-b"],
+      s,
+    );
+    expect(r.legal).toEqual(["feat.own", "feat.lineage-a"]);
+    expect(r.problems.map((p) => [p.kind, p.pick])).toEqual([
+      ["illegal-pick", 0],
+      ["illegal-pick", 2],
+      ["lineage-limit", 4],
+    ]);
+    const over = checkPicks(two, ["feat.own", "feat.lineage-a", "feat.lineage-b"].reverse(), s);
+    expect(over.problems.map((p) => [p.kind, p.pick])).toEqual([["lineage-limit", 1]]);
+    const three = checkPicks(
+      slot(openCharacterSlots(s), GENERAL_1),
+      ["feat.toughness", "feat.again"],
+      s,
+    );
+    expect(three).toEqual({
+      legal: ["feat.toughness"],
+      problems: [
+        {
+          kind: "too-many-picks",
+          severity: "error",
+          slot: GENERAL_1,
+          pick: 1,
+          entityId: "feat.again",
+          message: 'Pick "feat.again" is more than slot "character/general-feat-1" takes.',
+        },
+      ],
+    });
+  });
+
+  it("[BUILD-003] picks of a slot that is not open are orphaned-pick", () => {
+    const s = state();
+    const gone: OpenChoice = {
+      ...slot(openCharacterSlots(s), GENERAL_1),
+      key: "character/general-feat-9@1",
+      slot: "character/general-feat-9",
+    };
+    expect(
+      checkPicks(gone, ["feat.toughness"], s).problems.map((p) => [p.kind, p.slot, p.message]),
+    ).toEqual([
+      [
+        "orphaned-pick",
+        "character/general-feat-9@1",
+        'Pick "feat.toughness" is in slot "character/general-feat-9", which is not open.',
+      ],
+    ]);
+  });
+});

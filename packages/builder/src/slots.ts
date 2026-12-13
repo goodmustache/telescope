@@ -1,26 +1,731 @@
-// The slots an entity opens (BUILD-003 to BUILD-016). Contract stub: the signature is fixed, the body not implemented.
-import type { State } from "./state.ts";
-import type { OpenChoice } from "./types.ts";
+// The slots an entity or the engine opens (BUILD-003 to BUILD-016). Each slot is built once as a `SlotDef`: what it
+// offers, what it accepts and when it is complete. `openSlotsFor` and `openCharacterSlots` turn the defs into open
+// choices; `checkPicks` (legality.ts) judges stored picks against the same defs, so options and legality never drift.
+// `ChoiceSet` slots live in slots-choice.ts, the `character/*` slots in slots-character.ts and the deity reads in
+// worship.ts.
+import { Sanctification } from "@goodmustache/sf2e-schema/ts/sf2e/v1/bodies_pb.js";
+import {
+  Activation,
+  type Effect,
+  type GrantProficiency,
+  OnRedundant,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
+import { EntityKind, FeatCategory } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import type { Expr } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
+import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
+import { evalExpr } from "./expr.ts";
+import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
+import { inFeatPool, traitNames } from "./pools.ts";
+import { evaluate } from "./predicate.ts";
+import { characterSlots } from "./slots-character.ts";
+import { choiceSetDef, type Preset, presetsFor } from "./slots-choice.ts";
+import type { Owner, State } from "./state.ts";
+import type { BuildProblem, ChoiceKind, OpenChoice, Pick } from "./types.ts";
+import { divineSkill, worship } from "./worship.ts";
+
+export { characterSlots };
+
+/** The grantor of every slot the engine opens. */
+export const CHARACTER = "character";
+
+/** One slot: the open choice without its picks, plus how it judges a pick. */
+export interface SlotDef {
+  readonly key: string;
+  readonly slot: string;
+  readonly via?: string;
+  readonly grantor: string;
+  readonly kind: ChoiceKind;
+  /** Unset for a budget choice and for an unbounded one (worship). */
+  readonly count?: number;
+  readonly budget?: number;
+  readonly optional: boolean;
+  readonly freeLore: boolean;
+  readonly loreTopics: readonly string[];
+  /** The legal options, in a stable order. */
+  readonly options: () => Pick[];
+  /** Why the slot refuses `pick` at stored position `index`, or undefined when it accepts it. */
+  readonly accept: (pick: Pick, index: number) => string | undefined;
+  /** A pick's cost against `budget`. */
+  readonly cost: (pick: Pick) => number;
+  /** Whether each instance of the grantor must pick differently (PC p. 65). */
+  readonly distinctAcrossInstances: boolean;
+  /** The picks a preset fills the choice with; such a choice takes no stored pick. */
+  readonly preset?: { readonly picks: readonly Pick[]; readonly complete: boolean };
+  /** A completeness rule beyond the count or budget. */
+  readonly complete?: (picks: readonly Pick[]) => boolean;
+}
+
+// ---- Shared helpers --------------------------------------------------------------------------------------------
+
+const MAX_SHOWN = 200;
+
+/** `value` for a problem message: JSON-escaped, and cut so that a message stays within 1,000 characters. */
+export function show(value: unknown): string {
+  const text = JSON.stringify(value) ?? String(value);
+  return text.length > MAX_SHOWN ? `${text.slice(0, MAX_SHOWN)}…` : text;
+}
+
+/** One comparable string per pick, so `{ lore }` topics compare as CHAR-004 compares them. */
+export function pickKey(pick: Pick): string {
+  if (typeof pick === "string") return `entity:${pick}`;
+  if ("lore" in pick) return `lore:${loreTopicKey(pick.lore)}`;
+  if ("attribute" in pick) return `attribute:${pick.attribute}`;
+  if ("option" in pick) return `option:${pick.option}`;
+  return `spell:${pick.spell}@${pick.rank}`;
+}
+
+const KINDS: Readonly<Record<NonNullable<Entity["body"]["case"]>, EntityKind>> = {
+  ancestry: EntityKind.ANCESTRY,
+  heritage: EntityKind.HERITAGE,
+  background: EntityKind.BACKGROUND,
+  class: EntityKind.CLASS,
+  subclass: EntityKind.SUBCLASS,
+  classFeature: EntityKind.CLASS_FEATURE,
+  feat: EntityKind.FEAT,
+  skill: EntityKind.SKILL,
+  condition: EntityKind.CONDITION,
+  trait: EntityKind.TRAIT,
+  progression: EntityKind.PROGRESSION,
+  variant: EntityKind.VARIANT,
+  spell: EntityKind.SPELL,
+  language: EntityKind.LANGUAGE,
+  sense: EntityKind.SENSE,
+  movement: EntityKind.MOVEMENT,
+  damageType: EntityKind.DAMAGE_TYPE,
+  weaponGroup: EntityKind.WEAPON_GROUP,
+  tradition: EntityKind.TRADITION,
+  item: EntityKind.ITEM,
+  deity: EntityKind.DEITY,
+  philosophy: EntityKind.PHILOSOPHY,
+};
+
+/** The `EntityKind` of an entity's body. */
+export function kindOf(entity: Entity): EntityKind {
+  return entity.body.case === undefined ? EntityKind.UNSPECIFIED : KINDS[entity.body.case];
+}
+
+const byKindCache = new WeakMap<ReadonlyMap<string, Entity>, Map<EntityKind, Entity[]>>();
+
+/** Every entity of `kind` in the ruleset, in id order; cached per entity map, which every run shares. */
+export function entitiesOfKind(state: State, kind: EntityKind): readonly Entity[] {
+  let byKind = byKindCache.get(state.entities);
+  if (byKind === undefined) {
+    byKind = new Map();
+    for (const e of [...state.entities.values()].toSorted((a, b) => compareStrings(a.id, b.id))) {
+      const k = kindOf(e);
+      const list = byKind.get(k);
+      if (list === undefined) byKind.set(k, [e]);
+      else list.push(e);
+    }
+    byKindCache.set(state.entities, byKind);
+  }
+  return byKind.get(kind) ?? [];
+}
+
+/** The first entity pick of a root slot. */
+export function rootPick(state: State, name: string): Entity | undefined {
+  const pick = state.choicePicks.get(`${CHARACTER}/${name}@1`)?.[0];
+  return typeof pick === "string" ? state.entities.get(pick) : undefined;
+}
+
+/** The ruleset's progression entity, when it has exactly one (BUILD-002). */
+export function progressionOf(state: State): Entity | undefined {
+  const all = entitiesOfKind(state, EntityKind.PROGRESSION);
+  return all.length === 1 ? all[0] : undefined;
+}
+
+/** Whether `e` is a skill other than the Lore template. */
+export const isSkillEntity = (e: Entity | undefined): e is Entity =>
+  e?.body.case === "skill" && !e.body.value.isLoreTemplate;
 
 /**
- * The slots `entityId` opens on `state`; `parentKey` is the `via` of its slots (`Owner.via`). Options come from
- * `state.entities`, so a filter offers every matching entity of the ruleset.
+ * A count or budget `Expr`, or the problem that keeps the slot from opening: a predicate for "The count of slot …",
+ * with the evaluator's error escaped and cut by `show`.
  */
-export const openSlotsFor: (
+export function evalCount(
+  e: Expr | undefined,
+  state: State,
+  owner: Owner,
+  fallback: number,
+): { value: number } | { problem: string } {
+  if (e === undefined) return { value: fallback };
+  const r = evalExpr(e, state, owner);
+  if ("value" in r) return { value: r.value };
+  if ("situational" in r) return { problem: "depends on a value that is not known at build" };
+  return { problem: `cannot be computed: ${show(r.error)}` };
+}
+
+/** A `data` problem of `entityId`, on `slot` when the problem belongs to one. */
+export const dataProblem = (
+  entityId: string,
+  message: string,
+  slot?: string,
+  severity: "error" | "warning" = "error",
+): BuildProblem => ({
+  kind: "data",
+  severity,
+  ...(slot === undefined ? {} : { slot }),
+  entityId,
+  message,
+});
+
+/** Whether a passive effect applies, reading its activation predicate on the state before its grantor (BUILD-020). */
+export function effectApplies(
+  effect: Effect,
+  entityId: string,
+  state: State,
+  owner: Owner,
+): boolean {
+  if (effect.activation !== Activation.PASSIVE) return false;
+  if (effect.when === undefined) return true;
+  const before = state.granted.get(entityId)?.order ?? Number.POSITIVE_INFINITY;
+  return evaluate(effect.when, state, before, owner) === true;
+}
+
+// ---- Trainings -------------------------------------------------------------------------------------------------
+
+/** The training key of a skill or `{ lore }` pick; undefined for any other pick. */
+export function skillPickKey(pick: Pick): string | undefined {
+  if (typeof pick === "string") return pick;
+  if ("lore" in pick) return `lore.${loreTopicKey(pick.lore)}`;
+  return undefined;
+}
+
+/**
+ * The training keys already trained, without the trainings the slot's own picks gave. A training is the slot's own
+ * when its source is the slot's grantor, its key is one of the slot's picks, and the grantor does not train that key
+ * otherwise (`direct`, the keys the grantor's own skill grants train).
+ */
+function trainedByOthers(
+  state: State,
+  grantor: string,
+  key: string,
+  direct: ReadonlySet<string>,
+): Set<string> {
+  const own = new Set(
+    (state.choicePicks.get(key) ?? []).map(skillPickKey).filter((k) => k !== undefined),
+  );
+  return new Set(
+    state.trainings
+      .filter(
+        (t) =>
+          t.rank > 0 && !(t.source === grantor && own.has(t.selector) && !direct.has(t.selector)),
+      )
+      .map((t) => t.selector),
+  );
+}
+
+/** What a skill slot's pick may be: a skill, a `{ lore }` topic, or either. */
+interface SkillAllow {
+  readonly skills: boolean;
+  readonly lore: boolean;
+}
+
+/**
+ * A slot taking skills or Lore topics not already trained (BUILD-013, BUILD-014). `allow` is what the slot takes as a
+ * whole; `allowAt` narrows it per stored position. `direct` lists the keys the grantor trains through its own skill
+ * grants, which stay trained even when a pick names them.
+ */
+export function untrainedSkillDef(
+  state: State,
+  base: { key: string; slot: string; via?: string; grantor: string; count: number },
+  allow: SkillAllow,
+  allowAt: (index: number) => SkillAllow = () => allow,
+  direct: ReadonlySet<string> = new Set(),
+): SlotDef {
+  const trained = trainedByOthers(state, base.grantor, base.key, direct);
+  return {
+    ...base,
+    kind: allow.skills ? "skill" : "lore",
+    optional: false,
+    freeLore: allow.lore,
+    loreTopics: [],
+    distinctAcrossInstances: false,
+    cost: () => 1,
+    options: () =>
+      allow.skills
+        ? entitiesOfKind(state, EntityKind.SKILL)
+            .filter((e) => isSkillEntity(e) && !trained.has(e.id))
+            .map((e) => e.id)
+        : [],
+    accept: (pick, index) => {
+      const at = allowAt(index);
+      if (typeof pick === "string") {
+        if (!at.skills) return "the slot takes a Lore topic";
+        if (!isSkillEntity(state.entities.get(pick))) return "it is not a skill";
+      } else if (!("lore" in pick) || !at.lore) {
+        return at.lore ? "the slot takes a skill or a Lore topic" : "the slot takes a skill";
+      }
+      const k = skillPickKey(pick);
+      return k !== undefined && trained.has(k) ? "it is already trained" : undefined;
+    },
+  };
+}
+
+// ---- Feat slots (BUILD-015) ------------------------------------------------------------------------------------
+
+/**
+ * Whether a feat of `category` fits a slot of `slotCategory`.
+ *
+ * Rules: Starfinder Player Core › Classes › Reading Class Entries › Class Features › Ancestry Feats
+ * Rules: Starfinder Player Core › Classes › Reading Class Entries › Class Features › Class Feats
+ * Rules: Starfinder Player Core › Classes › Reading Class Entries › Class Features › Skill Feats
+ * Rules: Starfinder Player Core › Classes › Reading Class Entries › Class Features › General Feats
+ * Rules: Starfinder Player Core › Classes › Archetypes
+ */
+function fitsCategory(slotCategory: FeatCategory, category: FeatCategory): boolean {
+  switch (slotCategory) {
+    case FeatCategory.CLASS:
+      return category === FeatCategory.CLASS || category === FeatCategory.ARCHETYPE;
+    case FeatCategory.GENERAL:
+      return category === FeatCategory.GENERAL || category === FeatCategory.SKILL;
+    default:
+      return category === slotCategory;
+  }
+}
+
+/**
+ * Why a class slot refuses class feat `e`: a class slot takes only the class feats that carry the picked class's
+ * trait. An archetype feat needs no class trait; only the slot's other limits apply to it.
+ *
+ * Rules: Starfinder Player Core › Classes › Reading Class Entries › Class Features › Class Feats
+ * Rules: Starfinder Player Core › Classes › Archetypes
+ * Modelling choice: the schema has no class-feat trait field, so the class's trait is the slug of the class's id, the
+ * part after the kind prefix (`class.soldier` → `soldier`), matched exactly against a `FEAT_CATEGORY_CLASS` feat's trait
+ * names, which are slugs (sf2e-schema model.md "Feat slots": "trait limits"; "Reference conventions").
+ */
+function classTraitReason(e: Entity, state: State): string | undefined {
+  const cls = rootPick(state, "class");
+  if (cls?.body.case !== "class") return "the character has no class";
+  const slug = cls.id.slice(cls.id.indexOf(".") + 1);
+  return [...traitNames(e)].some((t) => compareStrings(t, slug) === 0)
+    ? undefined
+    : "it lacks the class's trait";
+}
+
+/** A slot taking one feat of `category` with level ≤ the character's (BUILD-015, BUILD-017). */
+export function featSlotDef(
+  state: State,
+  base: { key: string; slot: string; via?: string; grantor: string },
+  category: FeatCategory,
+): SlotDef {
+  const accept = (pick: Pick): string | undefined => {
+    if (typeof pick !== "string") return "the slot takes a feat";
+    const e = state.entities.get(pick);
+    if (e?.body.case !== "feat") return "it is not a feat";
+    if (!fitsCategory(category, e.body.value.category))
+      return "it does not fit the slot's category";
+    if (category === FeatCategory.CLASS && e.body.value.category === FeatCategory.CLASS) {
+      const reason = classTraitReason(e, state);
+      if (reason !== undefined) return reason;
+    }
+    if (e.body.value.level > state.level) return "its level is above the character's";
+    return undefined;
+  };
+  return {
+    ...base,
+    kind: "entity",
+    count: 1,
+    optional: false,
+    freeLore: false,
+    loreTopics: [],
+    distinctAcrossInstances: false,
+    cost: () => 1,
+    accept,
+    // The ancestry-slot pool is judged in the fixed point (BUILD-019), so an out-of-pool feat is accepted here but
+    // not offered.
+    options: () =>
+      entitiesOfKind(state, EntityKind.FEAT)
+        .filter((e) => accept(e.id) === undefined)
+        .filter((e) => category !== FeatCategory.ANCESTRY || inFeatPool(e.id, state))
+        .map((e) => e.id),
+  };
+}
+
+/** `FEAT_CATEGORY_ANCESTRY` → `ancestry`. */
+export function categoryName(category: FeatCategory): string {
+  return (FeatCategory[category] ?? "unspecified").toLowerCase();
+}
+
+// ---- Entity slots ----------------------------------------------------------------------------------------------
+
+/** A slot an entity could open, before the id-collision check. */
+interface Candidate {
+  readonly id: string;
+  readonly what: string;
+  readonly build: () => SlotDef | undefined;
+}
+
+/** The training keys a skill grant trains, and whether a Lore template stands for a picked topic. */
+function grantedSkills(gp: GrantProficiency, entity: Entity, state: State, owner: Owner): string[] {
+  const fromChoice = (choiceId: string): string[] =>
+    (state.choicePicks.get(ownerChoiceKey(owner, choiceId)) ?? [])
+      .map(skillPickKey)
+      .filter((k) => k !== undefined);
+  const src = gp.skillSource;
+  if (src.case === "choiceId") return fromChoice(src.value);
+  if (src.case === "deityDivineSkill") {
+    const skill = divineSkill(state);
+    return skill === undefined ? [] : [skill];
+  }
+  const key = gp.selector?.key ?? "";
+  if (key === "") return [];
+  const target = state.entities.get(key);
+  if (target?.body.case === "skill" && target.body.value.isLoreTemplate) {
+    // A Lore grant's topic comes from the entity's Lore choice (sf2e-schema model.md, `SELECTOR_TARGET_SKILL`).
+    const loreChoice = entity.effects.find(
+      (e) => e.kind.case === "choiceSet" && e.kind.value.allowLoreTopic,
+    );
+    return loreChoice?.kind.case === "choiceSet"
+      ? fromChoice(loreChoice.kind.value.id).filter((k) => k.startsWith("lore."))
+      : [];
+  }
+  return [key];
+}
+
+/**
+ * The redundant-training slot of a skill grant (BUILD-014): one replacement per redundant training, the redundant
+ * skills' first and the redundant Lore topics' after them.
+ *
+ * Rules: Starfinder Player Core › Skills
+ * Rules: Starfinder Player Core › Skills › Improving Skills › Skill Increases
+ * Rules: Starfinder Player Core › Introduction › Character Creation › Step 7: Record Class Details
+ * Rules: Starfinder Player Core › Classes › Reading Class Entries › Initial Proficiencies
+ * Modelling choice: the replacement is mandatory and a Lore is replaced only by a Lore (RULING-001); a skill the
+ * grantor trains through any of its applying skill grants counts as already trained.
+ */
+function redundantDef(
+  effect: Effect,
+  gp: GrantProficiency,
+  entity: Entity,
+  owner: Owner,
+  state: State,
+): SlotDef | undefined {
+  const order = state.granted.get(entity.id)?.order ?? Number.POSITIVE_INFINITY;
+  const earlier = new Set(
+    state.trainings.filter((t) => t.rank > 0 && t.order < order).map((t) => t.selector),
+  );
+  const redundant = grantedSkills(gp, entity, state, owner).filter((k) => earlier.has(k));
+  if (redundant.length === 0) return undefined;
+  const lore = redundant.filter((k) => k.startsWith("lore.")).length;
+  const skills = redundant.length - lore;
+  const direct = new Set<string>();
+  for (const e of entity.effects) {
+    if (
+      e.kind.case === "grantProficiency" &&
+      e.kind.value.selector?.target === SelectorTarget.SKILL &&
+      effectApplies(e, entity.id, state, owner)
+    )
+      for (const k of grantedSkills(e.kind.value, entity, state, owner)) direct.add(k);
+  }
+  return untrainedSkillDef(
+    state,
+    {
+      key: ownerChoiceKey(owner, effect.id),
+      slot: `${entity.id}/${effect.id}`,
+      ...(owner.via === undefined ? {} : { via: owner.via }),
+      grantor: entity.id,
+      count: redundant.length,
+    },
+    { skills: skills > 0, lore: lore > 0 },
+    (index) => ({ skills: index < skills, lore: index >= skills }),
+    direct,
+  );
+}
+
+/**
+ * The sanctification slot (BUILD-008), bounded by the patron deity.
+ *
+ * Rules: Starfinder Player Core › Introduction › Religion › Deities › Sanctification
+ */
+function sanctificationDef(
+  effect: Effect,
+  entityId: string,
+  owner: Owner,
+  state: State,
+): SlotDef | undefined {
+  const patron = worship(state).patron;
+  if (patron?.body.case !== "deity") return undefined;
+  const allowed: Record<number, string[]> = {
+    [Sanctification.CAN_HOLY]: ["holy", "none"],
+    [Sanctification.CAN_UNHOLY]: ["unholy", "none"],
+    [Sanctification.CAN_EITHER]: ["holy", "unholy", "none"],
+    [Sanctification.MUST_HOLY]: ["holy"],
+    [Sanctification.MUST_UNHOLY]: ["unholy"],
+  };
+  const options = allowed[patron.body.value.sanctification];
+  if (options === undefined) return undefined;
+  return {
+    key: ownerChoiceKey(owner, effect.id),
+    slot: `${entityId}/${effect.id}`,
+    ...(owner.via === undefined ? {} : { via: owner.via }),
+    grantor: entityId,
+    kind: "option",
+    count: 1,
+    optional: false,
+    freeLore: false,
+    loreTopics: [],
+    distinctAcrossInstances: false,
+    cost: () => 1,
+    options: () => options.map((option) => ({ option })),
+    accept: (pick) =>
+      typeof pick === "object" && "option" in pick && options.includes(pick.option)
+        ? undefined
+        : "the patron deity does not allow it",
+  };
+}
+
+/**
+ * The slots `entity` could open. `problems` gets the problems of this instance's slots, `entityProblems` those of the
+ * entity's data, which are the same for every instance.
+ */
+function candidatesFor(
+  entity: Entity,
+  owner: Owner,
+  state: State,
+  presets: Map<string, Preset>,
+  problems: BuildProblem[],
+  entityProblems: BuildProblem[],
+): Candidate[] {
+  const out: Candidate[] = [];
+  const body = entity.body;
+  if (body.case === "class") {
+    for (const sub of body.value.subclassSlots.filter((s) => s.level <= state.level)) {
+      out.push({
+        id: sub.id,
+        what: "subclass slot",
+        build: () => subclassDef(entity.id, sub.id, sub.subclassKind, owner, state),
+      });
+    }
+  }
+  for (const effect of entity.effects) {
+    const k = effect.kind;
+    if (k.case === "choiceSet") {
+      const cs = k.value;
+      out.push({
+        id: cs.id,
+        what: "choice",
+        build: () =>
+          effectApplies(effect, entity.id, state, owner)
+            ? choiceSetDef(cs, entity.id, owner, state, presets.get(cs.id), problems)
+            : undefined,
+      });
+    } else if (k.case === "grantFeatSlot" && k.value.level <= state.level) {
+      const category = k.value.category;
+      out.push({
+        id: effect.id,
+        what: "feat slot",
+        build: () =>
+          effectApplies(effect, entity.id, state, owner)
+            ? featSlotDef(
+                state,
+                {
+                  key: ownerChoiceKey(owner, effect.id),
+                  slot: `${entity.id}/${effect.id}`,
+                  ...(owner.via === undefined ? {} : { via: owner.via }),
+                  grantor: entity.id,
+                },
+                category,
+              )
+            : undefined,
+      });
+    } else if (k.case === "grantSanctification") {
+      out.push({
+        id: effect.id,
+        what: "sanctification",
+        build: () =>
+          effectApplies(effect, entity.id, state, owner)
+            ? sanctificationDef(effect, entity.id, owner, state)
+            : undefined,
+      });
+    } else if (k.case === "grantProficiency" && k.value.selector?.target === SelectorTarget.SKILL) {
+      const gp = k.value;
+      if (gp.onRedundant === OnRedundant.UNSPECIFIED) {
+        // Modelling choice: a level-1 skill grant should say what redundancy does (RULING-002).
+        entityProblems.push(
+          dataProblem(
+            entity.id,
+            `Skill grant ${show(effect.id)} of ${show(entity.id)} does not say what happens when the skill is already trained.`,
+            undefined,
+            "warning",
+          ),
+        );
+      }
+      if (gp.onRedundant === OnRedundant.CHOOSE_SKILL) {
+        out.push({
+          id: effect.id,
+          what: "redundant training",
+          build: () =>
+            effectApplies(effect, entity.id, state, owner)
+              ? redundantDef(effect, gp, entity, owner, state)
+              : undefined,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * The subclass slot of a class (BUILD-012).
+ *
+ * Rules: Starfinder Player Core › Classes › Reading Class Entries › Class Features
+ */
+function subclassDef(
+  classId: string,
+  id: string,
+  subclassKind: string,
+  owner: Owner,
+  state: State,
+): SlotDef {
+  const accept = (pick: Pick): string | undefined => {
+    if (typeof pick !== "string") return "the slot takes a subclass";
+    const e = state.entities.get(pick);
+    if (e?.body.case !== "subclass") return "it is not a subclass";
+    if (e.body.value.classId !== classId || e.body.value.subclassKind !== subclassKind) {
+      return "it is not of the slot's class and kind";
+    }
+    return undefined;
+  };
+  return {
+    key: ownerChoiceKey(owner, id),
+    slot: `${classId}/${id}`,
+    ...(owner.via === undefined ? {} : { via: owner.via }),
+    grantor: classId,
+    kind: "entity",
+    count: 1,
+    optional: false,
+    freeLore: false,
+    loreTopics: [],
+    distinctAcrossInstances: false,
+    cost: () => 1,
+    accept,
+    options: () =>
+      entitiesOfKind(state, EntityKind.SUBCLASS)
+        .filter((e) => accept(e.id) === undefined)
+        .map((e) => e.id),
+  };
+}
+
+/**
+ * Every slot `entityId` opens on `state`, the data problems of this instance's slots, and the data problems of the
+ * entity itself, which do not depend on the instance (BUILD-003).
+ */
+export function entitySlots(
   entityId: string,
   state: State,
   parentKey?: string,
-) => OpenChoice[] = () => {
-  throw new Error("not implemented");
-};
+): { defs: SlotDef[]; problems: BuildProblem[]; entityProblems: BuildProblem[] } {
+  const entity = state.entities.get(entityId);
+  if (entity === undefined) return { defs: [], problems: [], entityProblems: [] };
+  const owner: Owner = { entityId, ...(parentKey === undefined ? {} : { via: parentKey }) };
+  const problems: BuildProblem[] = [];
+  const entityProblems: BuildProblem[] = [];
+  const candidates = candidatesFor(
+    entity,
+    owner,
+    state,
+    presetsFor(entityId, state, parentKey),
+    problems,
+    entityProblems,
+  );
+  const byId = new Map<string, Candidate[]>();
+  for (const c of candidates) byId.set(c.id, [...(byId.get(c.id) ?? []), c]);
+  const defs: SlotDef[] = [];
+  for (const [id, group] of byId) {
+    if (id === "") {
+      entityProblems.push(
+        dataProblem(
+          entityId,
+          `A ${group[0]?.what ?? "slot"} of ${show(entityId)} has no id, so it does not open.`,
+        ),
+      );
+      continue;
+    }
+    if (group.length > 1) {
+      problems.push(
+        dataProblem(
+          entityId,
+          `${show(entityId)} has ${group.length} slots with the id ${show(id)} (${group.map((c) => c.what).join(", ")}), so none opens.`,
+          ownerChoiceKey(owner, id),
+        ),
+      );
+      continue;
+    }
+    const def = group[0]?.build();
+    if (def !== undefined) defs.push(def);
+  }
+  return { defs, problems, entityProblems };
+}
+
+// ---- Open choices ----------------------------------------------------------------------------------------------
+
+/** The open choice of `def`: its picks are the preset's, or the legal picks `state.choicePicks` holds. */
+export function toChoice(def: SlotDef, state: State): OpenChoice {
+  const picks = def.preset?.picks ?? state.choicePicks.get(def.key) ?? [];
+  let complete: boolean;
+  if (def.preset !== undefined) complete = def.preset.complete;
+  else if (def.budget !== undefined) {
+    const spent = picks.reduce((sum, p) => sum + def.cost(p), 0);
+    complete = def.optional ? spent <= def.budget : spent === def.budget;
+  } else if (def.count !== undefined) complete = def.optional || picks.length >= def.count;
+  else complete = true;
+  if (def.complete !== undefined) complete = complete && def.complete(picks);
+  return {
+    key: def.key,
+    slot: def.slot,
+    level: 1,
+    ...(def.via === undefined ? {} : { via: def.via }),
+    grantor: def.grantor,
+    kind: def.kind,
+    ...(def.count === undefined ? {} : { count: def.count }),
+    ...(def.budget === undefined ? {} : { budget: def.budget }),
+    optional: def.optional,
+    options: def.preset?.picks ?? def.options(),
+    freeLore: def.freeLore,
+    loreTopics: def.loreTopics,
+    picks,
+    complete,
+  };
+}
+
+/**
+ * The slots `entityId` opens on `state`; `parentKey` is the `via` of its slots (`Owner.via`). Options come from
+ * `state.entities`, so a filter offers every matching entity of the ruleset. `entitySlotProblems` gives the data
+ * problems of the same entity.
+ */
+export const openSlotsFor = (entityId: string, state: State, parentKey?: string): OpenChoice[] =>
+  entitySlots(entityId, state, parentKey).defs.map((d) => toChoice(d, state));
+
+/**
+ * The data problems of the slots one instance of `entityId` opens: an id collision, and a count or level `Expr` that
+ * cannot be computed (BUILD-003, BUILD-016). `entityDataProblems` gives the problems of the entity's own data.
+ */
+export const entitySlotProblems = (
+  entityId: string,
+  state: State,
+  parentKey?: string,
+): BuildProblem[] => entitySlots(entityId, state, parentKey).problems;
+
+/**
+ * The data problems of `entityId`'s own data, which are the same for every instance and so are reported once per
+ * entity: a slot with no id (BUILD-003), and the warning for a skill grant with unset `onRedundant` (BUILD-014).
+ */
+export const entityDataProblems = (entityId: string, state: State): BuildProblem[] =>
+  entitySlots(entityId, state).entityProblems;
 
 /**
  * Every `character/*` slot the engine opens on `state` (BUILD-004 to BUILD-015): `character/ancestry`,
  * `character/heritage`, `character/background`, `character/class`, `character/deity`, `character/patron-deity`
- * and `character/divine-skill` when they open, `character/free-boosts`, `character/alternate-ancestry-boosts`,
- * `character/voluntary-flaws`, `character/additional-skills`, and `character/<category>-feat-<n>` for each level-1
- * progression feat slot. Options come from `state.entities`.
+ * and `character/divine-skill` when they open, `character/additional-skills`, and `character/<category>-feat-<n>`
+ * for each level-1 progression feat slot. Options come from `state.entities`. `characterSlotProblems` gives their data
+ * problems. The phase-A slots `character/free-boosts`, `character/alternate-ancestry-boosts` and
+ * `character/voluntary-flaws` are not here: `settleAttributes` (attributes.ts) opens and checks them.
  */
-export const openCharacterSlots: (state: State) => OpenChoice[] = () => {
-  throw new Error("not implemented");
-};
+export const openCharacterSlots = (state: State): OpenChoice[] =>
+  characterSlots(state).defs.map((d) => toChoice(d, state));
+
+/** The data problems of the `character/*` slots (an additional-skills count that does not evaluate). */
+export const characterSlotProblems = (state: State): BuildProblem[] =>
+  characterSlots(state).problems;

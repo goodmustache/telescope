@@ -17,8 +17,6 @@ This log is the project's single record of rulings against the official rules, f
 - Paizo community forums, accessed 2026-12-12, <https://paizo.com/community/forums>
 - Pathfinder Player Core and Pathfinder GM Core (Paizo, 2023), the Pathfinder Second Edition Remaster rules, where the Starfinder text is the same, through Archives of Nethys, Pathfinder Second Edition rules reference, accessed 2026-12-12, <https://2e.aonprd.com>
 
-An `Implemented in` value written `planned BUILD requirement for <topic>` names a requirement of telescope's `docs/specs/builder.md` that has no number yet; the topic is replaced by its ID once numbered.
-
 ### RULING-001
 
 Redundant skill training is mandatory, and a redundant Lore is replaced by a Lore.
@@ -29,7 +27,7 @@ Redundant skill training is mandatory, and a redundant Lore is replaced by a Lor
 - **Ruling:** The general rule on p. 183 governs over the softer "can select" of pp. 21 and 100: the replacement is mandatory, so the redundant-training choice is incomplete until filled. The replacement is any skill not already trained; when the redundant skill is a Lore, the replacement is a Lore.
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: no errata, FAQ or developer answer reconciles the two wordings; the Pathfinder Remaster text has the same split.
-- **Implemented in:** planned BUILD requirement for the redundant-training slot; sf2e-schema `ON_REDUNDANT_CHOOSE_SKILL` annotation.
+- **Implemented in:** BUILD-014; sf2e-schema `ON_REDUNDANT_CHOOSE_SKILL` annotation.
 - **Revisit when:** errata or a FAQ changes Player Core p. 21, 100 or 183.
 
 ### RULING-002
@@ -42,7 +40,7 @@ The redundant-training substitute applies only to grants that data marks `ON_RED
 - **Ruling:** The engine opens the substitute choice only for a grant whose `onRedundant` is `ON_REDUNDANT_CHOOSE_SKILL`, the meaning the schema already publishes; `ON_REDUNDANT_NONE` or unset gives no substitute (RULING-019). Data sets `ON_REDUNDANT_CHOOSE_SKILL` on every skill-training grant, and the builder reports a `data` warning for a level-1 skill-training grant without `onRedundant`, so the deviation shows only in faulty data.
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: no ruling (this is a choice of representation with a rules effect, not a reading of the text).
-- **Implemented in:** planned BUILD requirement for the redundant-training slot and its missing-`onRedundant` warning; MODEL-031 (unset means `ON_REDUNDANT_NONE`).
+- **Implemented in:** BUILD-014; MODEL-031 (unset means `ON_REDUNDANT_NONE`).
 - **Revisit when:** a rule grants skill training that must not be substituted, or sf2e-data cannot mark every skill-training grant.
 
 ### RULING-003
@@ -55,7 +53,7 @@ A bonus or penalty to a check also applies to the DC derived from that check.
 - **Ruling:** Yes. A derived DC (Perception DC, save DCs, skill DCs) is 10 plus the applied total of its check, so every always-on modifier of the check carries to the DC. Situational modifiers are not in the total and stay notes.
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: only the p. 393 formula; no ruling on modifiers worded for checks alone.
-- **Implemented in:** planned BUILD requirement for derived DCs in the modifier pipeline.
+- **Implemented in:** BUILD-022.
 - **Revisit when:** errata or a FAQ addresses check-only modifiers on DCs.
 
 ### RULING-004
@@ -68,7 +66,7 @@ Untyped bonuses add together.
 - **Ruling:** The rules define untyped penalties only. An untyped bonus in data adds to every other untyped bonus, like untyped penalties; typed bonuses and penalties keep the highest-per-type and worst-per-type rule.
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: no official ruling; forum consensus is that untyped bonuses stack.
-- **Implemented in:** planned BUILD requirement for stacking; sf2e-schema `BONUS_TYPE_UNTYPED` annotation.
+- **Implemented in:** BUILD-023; sf2e-schema `BONUS_TYPE_UNTYPED` annotation.
 - **Revisit when:** a book or errata defines untyped bonuses.
 
 ### RULING-005
@@ -81,7 +79,7 @@ Alternate ancestry boosts combine with voluntary flaws.
 - **Ruling:** Yes. Both options apply together; with alternate boosts the ancestry has no flaws, so the one-flaw-per-attribute limit counts the voluntary flaws only.
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: the Pathfinder Remaster text is the same and states no conflict.
-- **Implemented in:** planned BUILD requirements for the alternate-boosts and voluntary-flaws slots.
+- **Implemented in:** BUILD-010, BUILD-011.
 - **Revisit when:** errata or a FAQ addresses the combination.
 
 ### RULING-006
@@ -94,7 +92,7 @@ The additional-skills count is never below 0, and its picks may be Lore skills.
 - **Ruling:** The count is max(0, class number + Intelligence modifier). At 1st level the modifier is at least −1 and the class number at least 3, so the guard never applies in Player Core. Each pick is any skill not already trained, including a Lore skill (a Lore is a skill).
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: no minimum stated anywhere.
-- **Implemented in:** planned BUILD requirement for the `character/additional-skills` slot.
+- **Implemented in:** BUILD-013.
 - **Revisit when:** a class or variant can make the count negative, or errata restricts the picks.
 
 ### RULING-007
@@ -107,7 +105,7 @@ Level-1 prerequisites and option conditions are checked on the final level-1 sta
 - **Ruling:** Prerequisites are evaluated against the final level-1 state without the feat itself. Each pass evaluates every picked feat's monotone prerequisites (positive terms only) with all surviving feats included, drops every failing feat at once and recomputes; it stops when a pass drops nothing, and a dropped feat never returns. A non-monotone prerequisite is evaluated once on the final state and, if false, is reported but does not drop the feat. Granted feats that ignore prerequisites skip the check. A choice option's condition (`ChoiceOption.when`) is evaluated on the final level-1 state without that choice's own picks and what they grant, not on the grantor's state, so a feat later in the order (Twin Weapons) can make options of an earlier class feature's choice legal. A monotone condition is checked in the same passes: picks whose condition is false are dropped with the failing feats, never return, apply nothing and are reported illegal. A non-monotone condition is evaluated once on the final state and, if false, the pick is reported illegal but not dropped. Effect activation predicates keep reading the state before their grantor.
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: only individual feat text such as pp. 52 and 143; no general rule.
-- **Implemented in:** planned BUILD requirements for the prerequisites fixed point and pick legality; sf2e-schema `ChoiceOption.when` annotation.
+- **Implemented in:** BUILD-017, BUILD-019; sf2e-schema `ChoiceOption.when` annotation.
 - **Revisit when:** a book gives a general prerequisite order for character creation.
 
 ### RULING-008
@@ -120,7 +118,7 @@ The Ancestry Paragon extra ancestry feat has the normal level-1 limits.
 - **Ruling:** Yes: the extra slot is an ordinary ancestry feat slot (feat level ≤ 1, prerequisites, feat-pool traits).
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: the variant states no exception.
-- **Implemented in:** planned BUILD requirements for variants and pick legality.
+- **Implemented in:** BUILD-015, BUILD-017, BUILD-028.
 - **Revisit when:** errata or a FAQ adds an exception.
 
 ### RULING-009
@@ -133,7 +131,7 @@ The Skill Paragon variant is not automated.
 - **Ruling:** The variant names no chooser, so it stays not automated: its entity is not `AUTOMATION_FULL`, the build reports `variant-not-automated` and marks the sheet unreliable.
 - **Decided by:** default, no official answer found (2026-12-12)
 - **Evidence searched:** Standard sources: no ruling.
-- **Implemented in:** planned BUILD requirement for variants.
+- **Implemented in:** BUILD-028.
 - **Revisit when:** errata or a FAQ names the chooser.
 
 ### RULING-010
@@ -146,7 +144,7 @@ The Skill Paragon variant is not automated.
 - **Ruling:** The count is 1 + max(0, Intelligence modifier), so the 1 always applies and a negative modifier subtracts nothing, matching p. 97's rule for the modifier. sf2e-data writes it as an `Expr` on the ancestry; the engine computes counts from data and builds in no language rule.
 - **Decided by:** default, no official answer found (2026-12-12)
 - **Evidence searched:** Standard sources: no ruling.
-- **Implemented in:** sf2e-data ancestry data (`Expr`); planned BUILD requirement for `Expr` and language counts.
+- **Implemented in:** sf2e-data ancestry data (`Expr`); BUILD-026, BUILD-027.
 - **Revisit when:** errata or a FAQ rewords the entry.
 
 ### RULING-011
@@ -159,7 +157,7 @@ Backgrounds that read the character's deity require a deity.
 - **Ruling:** The deity choice is optional, but it becomes required (the choice is incomplete without it) when a granted effect reads the deity. The worship choice accepts philosophies, but a philosophy never satisfies a rule that reads the character's deity: these backgrounds need a worshipped deity with divine attributes, the patron deity when several are worshipped (RULING-024).
 - **Decided by:** default, no official answer found (2026-12-12)
 - **Evidence searched:** Standard sources: left to GM adjudication; no ruling.
-- **Implemented in:** planned BUILD requirement for the `character/deity` slot.
+- **Implemented in:** BUILD-005.
 - **Revisit when:** errata or a FAQ allows these backgrounds without a deity.
 
 ### RULING-012
@@ -172,7 +170,7 @@ Access to uncommon options is not checked; such picks stand, flagged unverified.
 - **Ruling:** Access is not modelled: a legal-in-every-other-way uncommon pick stands and is flagged unverified, never rejected, since access depends on criteria and GM permission the file does not record.
 - **Decided by:** default, no official answer found (2026-12-12)
 - **Evidence searched:** Standard sources: access is criteria-based (Access entries, home world) or the GM's call.
-- **Implemented in:** planned BUILD requirements for pick legality and language collection.
+- **Implemented in:** BUILD-017, BUILD-026.
 - **Revisit when:** the character file records access (home world, GM permissions).
 
 ### RULING-013
@@ -185,7 +183,7 @@ A feat can be taken only once unless it is repeatable.
 - **Ruling:** A feat without `repeatable` is legal at most once per character; a second pick is a `duplicate-feat` problem. The rule is inferred from p. 16; no explicit rule states it.
 - **Decided by:** user (design approval, 2026-12-12)
 - **Evidence searched:** Standard sources: forum consensus matches the inference; no explicit rule.
-- **Implemented in:** planned BUILD requirement for pick legality; sf2e-schema `FeatBody.repeatable` annotation.
+- **Implemented in:** BUILD-017; sf2e-schema `FeatBody.repeatable` annotation.
 - **Revisit when:** a book states the rule or an exception.
 
 ### RULING-014
@@ -198,7 +196,7 @@ Grants are applied in a fixed order that follows Player Core's creation steps.
 - **Ruling:** Attributes first (ancestry or alternate boosts and flaws, voluntary flaws, heritage, background, class and patron deity boosts, class key boost, free boosts), then everything else in the order progression and variants, ancestry, heritage, background, patron deity (the worshipped deity, or the one chosen as patron, RULING-024), class (its effects, subclass, class features), feats in slot order, additional skills; within an entity, effects in list order, granted entities right after their grantor.
 - **Decided by:** user (design approval, 2026-12-12)
 - **Evidence searched:** Standard sources: p. 23 orders attribute boosts only; nothing orders the other grants.
-- **Implemented in:** planned BUILD requirement for roots and application order.
+- **Implemented in:** BUILD-002.
 - **Revisit when:** a book orders non-attribute grants.
 
 ### RULING-015
@@ -211,7 +209,7 @@ Attribute boosts from feats, class features or subclasses at 1st level are rejec
 - **Ruling:** Such an effect is a `data` problem and is not applied, so attributes are settled before any feat is evaluated. Player Core has no such grant at 1st level.
 - **Decided by:** user (design approval, 2026-12-12)
 - **Evidence searched:** Standard sources: no rule for other boost sources at creation.
-- **Implemented in:** planned BUILD requirement for attributes.
+- **Implemented in:** BUILD-002.
 - **Revisit when:** a book grants a 1st-level attribute boost from a feat or feature (later levels are separate work).
 
 ### RULING-016
@@ -224,7 +222,7 @@ Excess picks: legal picks apply in stored order up to the count.
 - **Ruling:** Legal picks apply in the order stored, up to the count; the rest are `too-many-picks` problems and are not applied. The engine never removes a pick from the file.
 - **Decided by:** user (design approval, 2026-12-12)
 - **Evidence searched:** Standard sources: p. 97 says only that language counts follow Intelligence.
-- **Implemented in:** planned BUILD requirements for pick legality and problems.
+- **Implemented in:** BUILD-009, BUILD-017.
 - **Revisit when:** a book says which picks are lost.
 
 ### RULING-017
@@ -237,7 +235,7 @@ Initiative modifiers are notes on Perception and skills, not a statistic.
 - **Ruling:** Initiative is not a sheet statistic. An `INITIATIVE` modifier is listed as a note on Perception and on each skill, applying only when that check is rolled for initiative.
 - **Decided by:** user (design approval, 2026-12-12)
 - **Evidence searched:** Standard sources: no initiative statistic is defined.
-- **Implemented in:** planned BUILD requirement for pipeline stats; sf2e-schema `SELECTOR_TARGET_INITIATIVE` annotation.
+- **Implemented in:** BUILD-021; sf2e-schema `SELECTOR_TARGET_INITIATIVE` annotation.
 - **Revisit when:** a book defines an initiative modifier.
 
 ### RULING-018
@@ -250,7 +248,7 @@ An attribute check is the attribute modifier plus modifiers, with no proficiency
 - **Ruling:** An attribute check is the attribute modifier plus applicable modifiers (including `ALL_CHECKS` ones), with no proficiency bonus.
 - **Decided by:** user (design approval, 2026-12-12)
 - **Evidence searched:** Standard sources: no printed attribute-check statistic.
-- **Implemented in:** planned BUILD requirement for pipeline stats; sf2e-schema `SELECTOR_TARGET_ATTRIBUTE_CHECK` annotation.
+- **Implemented in:** BUILD-021; sf2e-schema `SELECTOR_TARGET_ATTRIBUTE_CHECK` annotation.
 - **Revisit when:** a book defines attribute checks.
 
 ### RULING-019
@@ -263,7 +261,7 @@ A redundant grant marked `ON_REDUNDANT_NONE`, or unmarked, gives no substitute.
 - **Ruling:** Nothing extra: a redundant grant with `ON_REDUNDANT_NONE` or no `onRedundant` changes nothing. Abilities that give a substitute say so in their own text and data models it (`ON_REDUNDANT_CHOOSE_SKILL`, or a granted entity instead).
 - **Decided by:** user (design approval, 2026-12-12)
 - **Evidence searched:** Standard sources: no general rule; the Galaxy Guide Errata (2025-12-29) rewrites an archetype feat to state its own substitute for redundant proficiencies, consistent with per-ability handling.
-- **Implemented in:** MODEL-031 (unset means `ON_REDUNDANT_NONE`); sf2e-schema `ON_REDUNDANT_NONE` annotation; planned BUILD requirement for the redundant-training slot.
+- **Implemented in:** MODEL-031 (unset means `ON_REDUNDANT_NONE`); sf2e-schema `ON_REDUNDANT_NONE` annotation; BUILD-014.
 - **Revisit when:** a book adds a general rule for other redundant proficiencies.
 
 ### RULING-020
@@ -276,7 +274,7 @@ A versatile heritage with no ancestry is open to every ancestry.
 - **Ruling:** A heritage with an empty `ancestryId` is versatile and legal with any ancestry; restrictions a heritage lists in its text, and the GM's restrictions, are not checked.
 - **Decided by:** user (design approval, 2026-12-12)
 - **Evidence searched:** Standard sources: no list of excluded ancestries.
-- **Implemented in:** MODEL-008 (a heritage with no `ancestryId` is versatile); sf2e-schema `HeritageBody` annotation; planned BUILD requirement for the `character/heritage` slot.
+- **Implemented in:** MODEL-008 (a heritage with no `ancestryId` is versatile); sf2e-schema `HeritageBody` annotation; BUILD-004.
 - **Revisit when:** a versatile heritage lists a restriction the schema can express.
 
 ### RULING-021
@@ -289,7 +287,7 @@ A versatile heritage with no ancestry is open to every ancestry.
 - **Ruling:** One activation merges the carrying states: a `WHILE_EQUIPPED` effect applies when its item is worn, held, carried, invested or wielded. An effect that needs a narrower state uses `WHILE_INVESTED` or `WHILE_WIELDED`; other distinctions are not modelled.
 - **Decided by:** user (design approval, 2026-12-12)
 - **Evidence searched:** Standard sources: no ruling.
-- **Implemented in:** sf2e-schema `ACTIVATION_WHILE_EQUIPPED` annotation; planned BUILD requirement for the equipment hook.
+- **Implemented in:** sf2e-schema `ACTIVATION_WHILE_EQUIPPED` annotation; BUILD-029.
 - **Revisit when:** data needs an effect active in only one carrying state (gear and inventory).
 
 ### RULING-022
@@ -315,7 +313,7 @@ A deity with more than one divine skill gives one, picked by the character.
 - **Ruling:** The character picks one of the listed divine skills; every rule that reads the deity's divine skill uses that pick. A deity with one divine skill needs no pick.
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: no errata, FAQ or ruling on deities with two divine skills.
-- **Implemented in:** sf2e-schema `DeityBody.divine_skill_ids` annotation; planned BUILD requirement for `character/divine-skill`.
+- **Implemented in:** sf2e-schema `DeityBody.divine_skill_ids` annotation; BUILD-007.
 - **Revisit when:** errata or a FAQ says how a two-skill deity's divine skill is chosen.
 
 ### RULING-024
@@ -328,5 +326,5 @@ A character may worship several deities and philosophies; "your deity" reads one
 - **Ruling:** The worship choice (`character/deity`) takes any number of deities and philosophies. A rule reading "your deity" (divine attribute, divine skill, sanctification, deity Lore) uses one patron deity the character names (`character/patron-deity`, opened when two or more deities are worshipped); with one deity, that deity is the patron. A philosophy never satisfies a deity read. Worshipped deities other than the patron, and philosophies, apply no effects; the sheet lists the edicts and anathema of every worshipped deity and philosophy.
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: no errata, FAQ or ruling on several deities or on which one a deity-reading rule uses; no Starfinder book prints pantheon stat blocks (Player Core pp. 35–39, GM Core pp. 144–145).
-- **Implemented in:** sf2e-schema `PhilosophyBody` (MODEL-048) annotation; planned BUILD requirements for the `character/deity` and `character/patron-deity` slots and the sheet's edicts and anathema.
+- **Implemented in:** sf2e-schema `PhilosophyBody` (MODEL-048) annotation; BUILD-002, BUILD-005, BUILD-006, BUILD-026.
 - **Revisit when:** a Starfinder book prints pantheons with divine statistics, or errata or a FAQ addresses several deities.

@@ -397,6 +397,8 @@ export function grantedSkills(
  * The skills of grant `gp` that `earlier` already trains at the grant's rank or better (BUILD-014).
  *
  * Rules: Starfinder Player Core › Skills
+ * Modelling choice: a grant is redundant only at the granted rank or better; the book speaks only of "already trained"
+ * (RULING-025).
  */
 export function redundantSkills(
   gp: GrantProficiency,

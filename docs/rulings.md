@@ -328,3 +328,16 @@ A character may worship several deities and philosophies; "your deity" reads one
 - **Evidence searched:** Standard sources: no errata, FAQ or ruling on several deities or on which one a deity-reading rule uses; no Starfinder book prints pantheon stat blocks (Player Core pp. 35–39, GM Core pp. 144–145).
 - **Implemented in:** sf2e-schema `PhilosophyBody` (MODEL-048) annotation; BUILD-002, BUILD-005, BUILD-006, BUILD-026.
 - **Revisit when:** a Starfinder book prints pantheons with divine statistics, or errata or a FAQ addresses several deities.
+
+### RULING-025
+
+A skill grant is redundant only when the skill is already trained at the granted rank or better.
+
+- **Question:** Does a skill proficiency grant count as redundant whenever the skill is already trained, or only when the character already holds the granted rank?
+- **Official text:** "Each time after the first that you'd become trained in a given skill, you instead allocate the trained proficiency to any other skill of your choice—though if the skill is a Lore skill, the new skill must also be a Lore skill." (Starfinder Player Core p. 183). "If your class would make you trained in a skill you're already trained in (typically due to your background), you can select another skill to become trained in." (Starfinder Player Core pp. 21, 100).
+- **Status:** rules-silent
+- **Ruling:** A grant is redundant when an earlier training of the skill is at the granted rank or higher. A grant of a higher rank than the character holds is not redundant, and a grant at untrained rank is never redundant. Only a redundant grant triggers its `OnRedundant` handling. The books speak only of becoming trained in a skill already trained, and no Player Core skill grant gives a rank above trained.
+- **Decided by:** user (2026-12-13)
+- **Evidence searched:** Starfinder Player Core Errata and FAQ (2026-01-14), searched 2026-12-13: no entry on a skill grant above trained, or on gaining a rank the character already holds.
+- **Implemented in:** BUILD-014; MODEL-038; sf2e-schema `OnRedundant` annotation.
+- **Revisit when:** errata or a FAQ addresses a skill grant above trained, or a book adds a skill grant above trained.

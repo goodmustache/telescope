@@ -142,8 +142,9 @@ describe("referenceFields", () => {
       "Immunity.trait",
       "ProgressionBody.lineageTrait",
     ];
-    // The `trait` body member holds a `TraitBody`, not a trait name.
-    const EXCLUDED = ["Entity.trait"];
+    // The `trait` body member holds a `TraitBody`, not a trait name; `ClassBody.classTrait` names a trait
+    // outside the schema's reference closure (model.md "Reference closure").
+    const EXCLUDED = ["ClassBody.classTrait", "Entity.trait"];
     expect(traitFields).toEqual([...HANDLED, ...EXCLUDED].sort());
   });
 

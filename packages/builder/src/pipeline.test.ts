@@ -6,7 +6,7 @@ import type { Attribute, Sheet, Stat } from "./types.ts";
 
 const ancestry = ent("ancestry.sample", { ancestry: { hp: 8, size: "SIZE_MEDIUM" } });
 const klass = ent("class.sample", {
-  class: { hpPerLevel: 10, keyAttributes: ["ATTRIBUTE_WISDOM"] },
+  class: { classTrait: "sample", hpPerLevel: 10, keyAttributes: ["ATTRIBUTE_WISDOM"] },
 });
 const skills = [
   ent("skill.brawn", { skill: { attribute: "ATTRIBUTE_STRENGTH" } }),

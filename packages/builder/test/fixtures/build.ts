@@ -119,6 +119,7 @@ export function starterEntities(): JsonObject[] {
     }),
     entity("class.fixture", {
       class: {
+        classTrait: "fixture",
         keyAttributes: ["ATTRIBUTE_STRENGTH"],
         hpPerLevel: 10,
         additionalSkills: { constant: 1 },

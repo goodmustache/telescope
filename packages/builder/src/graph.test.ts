@@ -331,7 +331,7 @@ describe("prerequisites in the walk", () => {
   const otherAncestry = [
     entity("ancestry.other", { ancestry: { hp: 6, size: "SIZE_SMALL", featTraits: ["other"] } }),
     entity("trait.other"),
-    entity("class.other", { class: { keyAttributes: ["ATTRIBUTE_WISDOM"] } }),
+    entity("class.other", { class: { classTrait: "other", keyAttributes: ["ATTRIBUTE_WISDOM"] } }),
     feat("feat.other-ways", "ANCESTRY", {}, [modifier("ways", "AC", 1)], {
       traits: [{ name: "other" }],
     }),
@@ -434,6 +434,7 @@ describe("prerequisites in the walk", () => {
   it("[BUILD-019] two feats among a class's level-1 features are separate placements: one failing drops only itself", () => {
     const klass = entity("class.fixture", {
       class: {
+        classTrait: "fixture",
         keyAttributes: ["ATTRIBUTE_STRENGTH"],
         hpPerLevel: 10,
         additionalSkills: { constant: 1 },
@@ -676,6 +677,7 @@ describe("legality across the walk", () => {
   it("[BUILD-017] a feat a class choice grants first in application order, and a choice whose key sorts first also picks, is duplicate-feat on the class choice", () => {
     const klass = entity("class.fixture", {
       class: {
+        classTrait: "fixture",
         keyAttributes: ["ATTRIBUTE_STRENGTH"],
         hpPerLevel: 10,
         additionalSkills: { constant: 1 },
@@ -733,7 +735,9 @@ describe("legality across the walk", () => {
     const b = run(
       [
         ...starterEntities(),
-        entity("class.absent-too", { class: { keyAttributes: ["ATTRIBUTE_WISDOM"] } }),
+        entity("class.absent-too", {
+          class: { classTrait: "absent-too", keyAttributes: ["ATTRIBUTE_WISDOM"] },
+        }),
         gated,
         choiceGrant,
       ],

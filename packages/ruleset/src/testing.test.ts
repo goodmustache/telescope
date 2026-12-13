@@ -11,7 +11,7 @@ const DATE = "2030-01-01";
 
 describe("entity", () => {
   it("covers every body kind", () => {
-    expect(BODIES).toHaveLength(20);
+    expect(BODIES).toHaveLength(22);
   });
 
   it.each(BODIES.map((f) => [f.name.replaceAll("_", "-"), f.localName] as const))(
@@ -67,6 +67,11 @@ describe("bundle", () => {
     expect(parsed.release!.supersedes).toMatchObject([
       { sourceId: "core", releaseDate: "2029-01-01" },
     ]);
+  });
+
+  it("declares the schema version it is given", () => {
+    const given = bundle({ source: "core", date: DATE, schemaVersion: "0.5.0" });
+    expect(fromJson(ReleaseBundleSchema, given).schemaVersion).toBe("0.5.0");
   });
 
   it("makes a rulebook with no content by default", () => {

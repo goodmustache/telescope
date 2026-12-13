@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue } from "@bufbuild/protobuf";
+import schemaPackage from "@goodmustache/sf2e-schema/package.json" with { type: "json" };
 import { describe, expect, it } from "vitest";
 import { bodyMemberOf, createCatalog } from "./catalog.ts";
 import { bundle, entity, patch, remove, replace } from "./testing.ts";
@@ -161,10 +162,25 @@ describe("createCatalog bundle checks", () => {
     ]);
   });
 
+  it("[RULESET-001] runs against an installed schema at 0.5.x", () => {
+    expect(schemaPackage.version).toMatch(/^0\.5\.\d+$/);
+  });
+
+  it.each(["0.6.0", "1.0.0", "0.1.9"])(
+    "[RULESET-001] rejects schemaVersion %j outside 0.2.0 to the installed minor",
+    (schemaVersion) => {
+      expect(problemsOf([{ ...core(), schemaVersion }])).toEqual([
+        `${KEY}: schemaVersion \`${schemaVersion}\` is not \`0.2.0\` to \`0.5.x\``,
+      ]);
+    },
+  );
+
   it.each([
     "0.1.0",
-    "0.3.0",
     "1.2.0",
+    "0.10.0",
+    "0.02.0",
+    "00.2.0",
     "0.2",
     "0.2.x",
     "0.2.0-rc.1",
@@ -184,9 +200,12 @@ describe("createCatalog bundle checks", () => {
     expectProblem([rest], "schemaVersion");
   });
 
-  it.each(["0.2.0", "0.2.17"])("[RULESET-001] accepts schemaVersion %j", (schemaVersion) => {
-    expect(problemsOf([{ ...core(), schemaVersion }])).toEqual([]);
-  });
+  it.each(["0.2.0", "0.2.17", "0.3.0", "0.4.3", "0.5.0", "0.5.12"])(
+    "[RULESET-001] accepts schemaVersion %j",
+    (schemaVersion) => {
+      expect(problemsOf([{ ...core(), schemaVersion }])).toEqual([]);
+    },
+  );
 
   it("[RULESET-001] rejects a missing source", () => {
     expectProblem([{ ...core(), source: null }], "no source");

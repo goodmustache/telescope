@@ -40,6 +40,7 @@ const WORKSPACE_SCRIPTS: Record<string, Record<string, string>> = {
     test: "vitest run",
     "test:e2e": "playwright test",
   },
+  "packages/builder": { typecheck: "tsc -p tsconfig.json", test: "vitest run" },
   "packages/ruleset": { typecheck: "tsc -p tsconfig.json", test: "vitest run" },
   "packages/character": { typecheck: "tsc -p tsconfig.json", test: "vitest run" },
   "packages/society": { typecheck: "tsc -p tsconfig.json", test: "vitest run" },

@@ -1,9 +1,16 @@
 import { type DescField, type DescMessage, getOption, isMessage } from "@bufbuild/protobuf";
 import { type ReflectMessage, reflect } from "@bufbuild/protobuf/reflect";
 import { field as fieldRules } from "@goodmustache/sf2e-schema/ts/buf/validate/validate_pb.js";
+import {
+  AncestryBodySchema,
+  HeritageBodySchema,
+  ProgressionBodySchema,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/bodies_pb.js";
 import { TraitSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import {
   ChoiceFilterSchema,
+  GrantFeatPoolSchema,
+  GrantSanctificationSchema,
   ImmunitySchema,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import { type Entity, EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
@@ -103,6 +110,12 @@ function conventionRefs({ message }: ReflectMessage): readonly string[] {
   }
   if (isMessage(message, TraitSchema)) return [trait(message.name)];
   if (isMessage(message, ChoiceFilterSchema)) return message.traits.map(trait);
+  if (isMessage(message, AncestryBodySchema)) return message.featTraits.map(trait);
+  if (isMessage(message, HeritageBodySchema)) return message.featTraits.map(trait);
+  if (isMessage(message, GrantFeatPoolSchema)) return message.traits.map(trait);
+  if (isMessage(message, ProgressionBodySchema)) return [trait(message.lineageTrait)];
+  // A sanctification pick grants one of these traits (model.md "Reference closure").
+  if (isMessage(message, GrantSanctificationSchema)) return [trait("holy"), trait("unholy")];
   if (isMessage(message, ImmunitySchema)) {
     return message.target.case === "trait" ? [trait(message.target.value)] : [];
   }

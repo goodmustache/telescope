@@ -7,7 +7,7 @@ Telescope is a free, no-tracking, static single-page app for **Starfinder Second
 | Path | What lives there |
 |---|---|
 | `apps/web` | SvelteKit (Svelte 5 runes) UI **only**: routes, components, styling. Static SPA via `adapter-static`, hash routing, CSP in `apps/web/csp.ts`, SvelteKit config in `apps/web/vite.config.ts` (Kit 3 has no `svelte.config.js`). App-internal imports use `#lib/*`. Base path: ARCH-002. |
-| `packages/ruleset`, `packages/character`, `packages/society` | Pure TypeScript engines (`@telescope/*`). They must **never** import Svelte, SvelteKit, DOM APIs or app code. Enforced by `lib: ["ES2024"]`, Oxlint `no-restricted-imports` and `tests/architecture.test.ts` (ARCH-001). The only runtime dependencies allowed are `@bufbuild/protobuf` and `@goodmustache/sf2e-schema`. |
+| `packages/ruleset`, `packages/character`, `packages/builder`, `packages/society` | Pure TypeScript engines (`@telescope/*`); `builder` turns a character file and a resolved ruleset into open choices, problems and a computed sheet (`docs/specs/builder.md`). They must **never** import Svelte, SvelteKit, DOM APIs or app code. Enforced by `lib: ["ES2024"]`, Oxlint `no-restricted-imports` and `tests/architecture.test.ts` (ARCH-001). The only runtime dependencies allowed are `@bufbuild/protobuf` and `@goodmustache/sf2e-schema`. |
 | `tests/` | Repo-level vitest tests. |
 | `guard-git/` | The shared [guard-git](https://github.com/goodmustache/guard-git) subtree (REPO-006): the git hooks, the Claude Code hook, the log helpers, the spec check (`spec-check.mjs`) and its Stop hook (`stop-spec-check.mjs`), and the `spec-gap-audit` skill and `spec-auditor` agent, which `.claude/` loads through two committed symbolic links (REPO-009). Never edit it here. |
 | `scripts/` | The guard, setup-claude and the release scripts. |
@@ -52,7 +52,7 @@ Revisit when SvelteKit, svelte-check and typescript-eslint support TS 7's API (t
 
 | Repo | Role |
 |---|---|
-| [telescope](https://github.com/goodmustache/telescope) | The SvelteKit SPA, plus pure-TypeScript engines (`ruleset`, `character`, `society`) |
+| [telescope](https://github.com/goodmustache/telescope) | The SvelteKit SPA, plus pure-TypeScript engines (`ruleset`, `character`, `builder`, `society`) |
 | [sf2e-schema](https://github.com/goodmustache/sf2e-schema) | The data model: Protobuf as source of truth, plus generated TypeScript and JSON Schema |
 | [sf2e-data](https://github.com/goodmustache/sf2e-data) | Versioned game data (YAML), grouped by source and release date, licensed under ORC |
 

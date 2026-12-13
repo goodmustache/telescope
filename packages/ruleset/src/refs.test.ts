@@ -57,6 +57,7 @@ describe("referenceFields", () => {
     "ClassFeatureBody.classId": "classId",
     "ConditionBody.overrides": "overrides",
     "DamageAdjustment.damageTypeId": "damageTypeId",
+    "DeityBody.divineSkillIds": "divineSkillIds",
     "EntityIdList.ids": "explicit.ids",
     "GrantEntity.entityId": "entityId",
     "GrantLanguage.fixed": "grantLanguage.fixed",
@@ -66,6 +67,7 @@ describe("referenceFields", () => {
     "HeritageBody.ancestryId": "ancestryId",
     "Immunity.conditionId": "conditionId",
     "Immunity.damageTypeId": "damageTypeId",
+    "PresetPick.entityId": "entityId",
     "Ref.entityId": "entityId",
     "SetSpeed.movementId": "movementId",
     "SpellBody.traditions": "traditions",
@@ -78,6 +80,7 @@ describe("referenceFields", () => {
     "classId",
     "conditionId",
     "damageTypeId",
+    "divineSkillIds",
     "entityId",
     "explicit.ids",
     "featureIds",
@@ -106,11 +109,14 @@ describe("referenceFields", () => {
       .map((f) => `${f.parent.name}.${f.jsonName}`)
       .filter((name) => !listed.has(name));
     expect(others.sort()).toEqual([
+      "ChoiceOption.id",
+      "ChoicePreset.choiceId",
       "ChoiceSet.id",
       "Effect.id",
       "Effect.toggleId",
       "Entity.id",
       "GrantEntity.choiceId",
+      "GrantProficiency.choiceId",
       "GrantSpellcasting.choiceIds",
       "GrantSpellcasting.id",
       "Provenance.sourceId",
@@ -121,6 +127,26 @@ describe("referenceFields", () => {
     ]);
   });
 
+  it("[RULESET-009] handles every trait-name field, and leaves out only the trait body", () => {
+    const traitFields = reachableFields()
+      .filter((f) => /[tT]raits?$/.test(f.jsonName))
+      .map((f) => `${f.parent.name}.${f.jsonName}`)
+      .sort();
+    // Handled in `conventionRefs` as `trait.<name>`; `Entity.traits` through each `Trait.name`.
+    const HANDLED = [
+      "AncestryBody.featTraits",
+      "ChoiceFilter.traits",
+      "Entity.traits",
+      "GrantFeatPool.traits",
+      "HeritageBody.featTraits",
+      "Immunity.trait",
+      "ProgressionBody.lineageTrait",
+    ];
+    // The `trait` body member holds a `TraitBody`, not a trait name.
+    const EXCLUDED = ["Entity.trait"];
+    expect(traitFields).toEqual([...HANDLED, ...EXCLUDED].sort());
+  });
+
   it("[RULESET-009] has no map fields to derive from", () => {
     expect(reachableFields().filter((f) => f.fieldKind === "map")).toEqual([]);
   });
@@ -128,8 +154,8 @@ describe("referenceFields", () => {
 
 describe("entityRefs of a body", () => {
   const CASES: Readonly<Record<string, readonly [body: JsonObject, expected: string[]]>> = {
-    ancestry: [{ hp: 8 }, []],
-    heritage: [{ ancestryId: "ancestry.a" }, ["ancestry.a"]],
+    ancestry: [{ hp: 8, featTraits: ["a", "b"] }, ["trait.a", "trait.b"]],
+    heritage: [{ ancestryId: "ancestry.a", featTraits: ["b"] }, ["ancestry.a", "trait.b"]],
     background: [{}, []],
     class: [
       {
@@ -148,7 +174,10 @@ describe("entityRefs of a body", () => {
     skill: [{}, []],
     condition: [{ overrides: ["condition.a", "condition.b"] }, ["condition.a", "condition.b"]],
     trait: [{}, []],
-    progression: [{ featSlots: [{ level: 1, category: "FEAT_CATEGORY_CLASS" }] }, []],
+    progression: [
+      { featSlots: [{ level: 1, category: "FEAT_CATEGORY_CLASS" }], lineageTrait: "a" },
+      ["trait.a"],
+    ],
     variant: [{}, []],
     spell: [{ traditions: ["tradition.a", "tradition.b"] }, ["tradition.a", "tradition.b"]],
     language: [{}, []],
@@ -170,6 +199,24 @@ describe("entityRefs of a body", () => {
         variants: [{ grade: "ITEM_GRADE_TACTICAL", level: 2 }],
       },
       ["damage-type.a", "weapon-group.a"],
+    ],
+    deity: [
+      {
+        divineAttributes: ["ATTRIBUTE_WISDOM", "ATTRIBUTE_CHARISMA"],
+        divineSkillIds: ["skill.a", "skill.b"],
+        sanctification: "SANCTIFICATION_CAN_EITHER",
+        edicts: [{ origin: "TEXT_ORIGIN_ORIGINAL", markdown: "feat.a" }],
+        anathema: [{ origin: "TEXT_ORIGIN_ORIGINAL", markdown: "feat.b" }],
+      },
+      ["skill.a", "skill.b"],
+    ],
+    // Edicts and anathema are text only, so a philosophy names nothing.
+    philosophy: [
+      {
+        edicts: [{ origin: "TEXT_ORIGIN_ORIGINAL", markdown: "feat.a" }],
+        anathema: [{ origin: "TEXT_ORIGIN_ORIGINAL", markdown: "feat.b" }],
+      },
+      [],
     ],
   };
 
@@ -251,6 +298,8 @@ describe("entityRefs of an effect", () => {
       ["condition.a", "condition.b", "spell.a", "spell.b", "tradition.a"],
     ],
     grantFeatSlot: [{ level: 1, category: "FEAT_CATEGORY_CLASS" }, []],
+    grantSanctification: [{}, ["trait.holy", "trait.unholy"]],
+    grantFeatPool: [{ traits: ["a", "b"], fromChoice: "pick" }, ["trait.a", "trait.b"]],
   };
 
   it("[RULESET-009] has a case per effect kind", () => {
@@ -276,6 +325,56 @@ describe("entityRefs of an effect", () => {
       "trait.a",
       "trait.b",
     ]);
+  });
+
+  it("[RULESET-009] a preset names its picked entities, not its choice ids or text picks", () => {
+    const presets = [
+      {
+        choiceId: "pick",
+        picks: { picks: [{ entityId: "skill.a" }, { lore: "feat.b" }, { option: "feat.c" }] },
+      },
+      { choiceId: "other", fromChoice: "pick" },
+      { choiceId: "third", deityDivineSkill: true },
+    ];
+    expect(
+      effectRefs({ grantEntity: { entityId: "feat.a", presets, ignorePrerequisites: true } }),
+    ).toEqual(["feat.a", "skill.a"]);
+  });
+
+  it("[RULESET-009] a proficiency's skill source and redundant grant", () => {
+    const skill = { target: "SELECTOR_TARGET_SKILL" };
+    expect(
+      effectRefs({
+        grantProficiency: {
+          selector: skill,
+          rank: "PROFICIENCY_RANK_TRAINED",
+          choiceId: "pick",
+          onRedundant: "ON_REDUNDANT_GRANT_ENTITY",
+          redundantGrant: { entityId: "feat.a" },
+        },
+      }),
+    ).toEqual(["feat.a"]);
+    expect(
+      effectRefs({
+        grantProficiency: {
+          selector: skill,
+          rank: "PROFICIENCY_RANK_TRAINED",
+          deityDivineSkill: true,
+        },
+      }),
+    ).toEqual([]);
+  });
+
+  it("[RULESET-009] an option list's option ids are local; its conditions are read", () => {
+    const optionList = {
+      options: [
+        { id: "a", label: "feat.x", cost: 2, when: has("a") },
+        { id: "b", label: "B" },
+      ],
+    };
+    expect(
+      effectRefs({ choiceSet: { id: "pick", budget: reads("a"), optional: true, optionList } }),
+    ).toEqual(["condition.a", "feat.a"]);
   });
 
   it("[RULESET-009] an immunity names a condition or a trait", () => {
@@ -379,6 +478,19 @@ describe("entityRefs of a predicate", () => {
     expect(predicateRefs({ term: { kind, value: "" } })).toEqual([]);
   });
 
+  it("[RULESET-009] choice-option and has-kind terms name nothing", () => {
+    expect(
+      predicateRefs({
+        all: {
+          items: [
+            { term: { kind: "TERM_KIND_CHOICE_OPTION", choiceId: "pick", value: "feat.a" } },
+            { term: { kind: "TERM_KIND_HAS_KIND", entityKind: "ENTITY_KIND_DEITY" } },
+          ],
+        },
+      }),
+    ).toEqual([]);
+  });
+
   it("[RULESET-009] a proficiency term's selector", () => {
     expect(
       predicateRefs({
@@ -439,6 +551,9 @@ describe("entityRefs", () => {
     ]);
     expect(refs({ traits: [{ name: "" }] })).toEqual([]);
     expect(effectRefs({ immunity: { trait: "" } })).toEqual([]);
+    expect(refs({ ancestry: { featTraits: [""] } }, "ancestry.sample")).toEqual([]);
+    expect(refs({ progression: { lineageTrait: "" } }, "progression.sample")).toEqual([]);
+    expect(effectRefs({ grantFeatPool: { traits: [""] } })).toEqual([]);
     expect(
       effectRefs({ choiceSet: { filter: { kind: "ENTITY_KIND_FEAT", traits: [""] } } }),
     ).toEqual([]);

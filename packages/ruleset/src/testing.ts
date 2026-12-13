@@ -65,7 +65,8 @@ export function remove(id: string): JsonObject {
 
 /**
  * A release bundle. `kind` is a `SourceKind` JSON name (default
- * `SOURCE_KIND_RULEBOOK`), and `supersedes` lists `sourceId@releaseDate`.
+ * `SOURCE_KIND_RULEBOOK`), `schemaVersion` defaults to `0.2.0`, and
+ * `supersedes` lists `sourceId@releaseDate`.
  * Entities and REPLACE overrides get this release's provenance, under any
  * provenance fields they set themselves.
  */
@@ -73,18 +74,19 @@ export function bundle(opts: {
   source: string;
   date: string;
   kind?: string;
+  schemaVersion?: string;
   supersedes?: string[];
   entities?: JsonObject[];
   overrides?: JsonObject[];
 }): JsonObject {
-  const { source, date, kind = "SOURCE_KIND_RULEBOOK" } = opts;
+  const { source, date, kind = "SOURCE_KIND_RULEBOOK", schemaVersion = "0.2.0" } = opts;
   const withProvenance = (e: JsonObject): JsonObject => {
     const given = e["provenance"] ?? {};
     if (!isObject(given)) return e;
     return { ...e, provenance: { sourceId: source, releaseDate: date, ...given } };
   };
   return {
-    schemaVersion: "0.2.0",
+    schemaVersion,
     source: {
       id: source,
       title: `Sample source ${source}`,

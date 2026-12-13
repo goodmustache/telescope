@@ -6,6 +6,7 @@ import {
 import { type Entity, EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { type Override, OverrideOp } from "@goodmustache/sf2e-schema/ts/sf2e/v1/override_pb.js";
 import { SourceKind, SourceReleaseSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/source_pb.js";
+import schemaPackage from "@goodmustache/sf2e-schema/package.json" with { type: "json" };
 import { orderReleases, uncheckedPinKey } from "./order.ts";
 import { stringPattern } from "./refs.ts";
 import {
@@ -16,7 +17,37 @@ import {
   type ReleasePin,
 } from "./types.ts";
 
-const SUPPORTED_SCHEMA = /^0\.2\.\d+$/;
+/** A `schemaVersion`: `MAJOR.MINOR.PATCH`, numbers without leading zeros except the patch. */
+const SCHEMA_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.\d+$/;
+/** The oldest schema whose bundles this build reads: no wire or JSON format changed since. */
+const OLDEST_SCHEMA = [0, 2] as const;
+/** The installed schema's major and minor: the newest whose bundles this build reads. */
+const NEWEST_SCHEMA = installedSchema();
+const SCHEMA_RANGE = `\`${OLDEST_SCHEMA.join(".")}.0\` to \`${NEWEST_SCHEMA.join(".")}.x\``;
+
+function installedSchema(): readonly [number, number] {
+  const installed = majorMinor(schemaPackage.version);
+  if (installed === undefined)
+    throw new Error("@goodmustache/sf2e-schema has no MAJOR.MINOR.PATCH version");
+  return installed;
+}
+
+function majorMinor(version: string): readonly [number, number] | undefined {
+  const match = SCHEMA_VERSION.exec(version);
+  return match === null ? undefined : [Number(match[1]), Number(match[2])];
+}
+
+/** Whether `[major, minor]` `a` comes before `b`. */
+const before = (a: readonly [number, number], b: readonly [number, number]): boolean =>
+  a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+
+/** Whether this build reads bundles that declare `version`. */
+function isSupportedSchema(version: string): boolean {
+  const given = majorMinor(version);
+  if (given === undefined) return false;
+  return !before(given, OLDEST_SCHEMA) && !before(NEWEST_SCHEMA, given);
+}
+
 const RELEASE_DATE = releaseDatePattern();
 
 function releaseDatePattern(): RegExp {
@@ -76,8 +107,8 @@ function bodyProblem(entity: Entity, id: string): string | undefined {
 function sourceProblems(bundle: ReleaseBundle): string[] {
   const { schemaVersion, source, release } = bundle;
   const problems: string[] = [];
-  if (!SUPPORTED_SCHEMA.test(schemaVersion)) {
-    problems.push(`schemaVersion \`${schemaVersion}\` is not 0.2.x`);
+  if (!isSupportedSchema(schemaVersion)) {
+    problems.push(`schemaVersion \`${schemaVersion}\` is not ${SCHEMA_RANGE}`);
   }
   if (source === undefined) {
     problems.push("no source");

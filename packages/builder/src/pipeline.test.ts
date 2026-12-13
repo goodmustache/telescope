@@ -1,0 +1,754 @@
+import { describe, expect, it } from "vitest";
+import { computeSheet, type ModifierSource, type SheetExtras } from "./pipeline.ts";
+import { attributeValues, eff, ent, makeState, modifier, src } from "./pipeline.testing.ts";
+import type { State, Training } from "./state.ts";
+import type { Attribute, Sheet, Stat } from "./types.ts";
+
+const ancestry = ent("ancestry.sample", { ancestry: { hp: 8, size: "SIZE_MEDIUM" } });
+const klass = ent("class.sample", {
+  class: { hpPerLevel: 10, keyAttributes: ["ATTRIBUTE_WISDOM"] },
+});
+const skills = [
+  ent("skill.brawn", { skill: { attribute: "ATTRIBUTE_STRENGTH" } }),
+  ent("skill.finesse", { skill: { attribute: "ATTRIBUTE_DEXTERITY" } }),
+  ent("skill.insight", { skill: { attribute: "ATTRIBUTE_WISDOM" } }),
+];
+const loreTemplate = ent("skill.lore", {
+  skill: { attribute: "ATTRIBUTE_INTELLIGENCE", isLoreTemplate: true },
+});
+
+const train = (selector: string, rank: number, source: string, order = 0): Training => ({
+  selector,
+  rank,
+  source,
+  order,
+});
+
+const attributes: Partial<Record<Attribute, number>> = {
+  strength: 1,
+  dexterity: 1,
+  constitution: 2,
+  intelligence: 1,
+  wisdom: 3,
+};
+
+function sampleState(over: Partial<Parameters<typeof makeState>[0]> = {}): State {
+  return makeState({
+    entities: [ancestry, klass, ...skills, loreTemplate],
+    attributes,
+    keyAttribute: "wisdom",
+    trainings: [
+      train("perception", 1, "class.sample"),
+      train("save.fortitude", 1, "class.sample"),
+      train("save.reflex", 1, "class.sample"),
+      train("save.will", 2, "class.sample"),
+      train("class-dc", 1, "class.sample"),
+      train("armor-proficiency.ARMOR_CATEGORY_UNARMORED", 1, "class.sample"),
+      train("skill.insight", 1, "background.sample", 1),
+      train("lore.spacefaring", 1, "background.sample", 1),
+    ],
+    ...over,
+  });
+}
+
+function extras(over: Partial<SheetExtras> = {}): SheetExtras {
+  return {
+    attributes: attributeValues(attributes),
+    reliable: true,
+    ancestry,
+    class: klass,
+    skills,
+    worship: [],
+    ...over,
+  };
+}
+
+const sheetOf = (
+  sources: readonly ModifierSource[] = [],
+  state = sampleState(),
+  ex = extras(),
+): Sheet => computeSheet(state, sources, ex);
+
+function stat(sheet: Sheet, id: string): Stat {
+  const s = sheet.stats.get(id) ?? sheet.speeds.get(id);
+  if (s === undefined) throw new Error(`no stat ${id}`);
+  return s;
+}
+const total = (sheet: Sheet, id: string): number => stat(sheet, id).total;
+
+const CHECKS = [
+  "perception",
+  "save.fortitude",
+  "save.reflex",
+  "save.will",
+  "skill.brawn",
+  "skill.finesse",
+  "skill.insight",
+  "lore.spacefaring",
+  "attribute-check.strength",
+  "attribute-check.dexterity",
+  "attribute-check.constitution",
+  "attribute-check.intelligence",
+  "attribute-check.wisdom",
+  "attribute-check.charisma",
+];
+
+describe("computeSheet", () => {
+  it("[BUILD-025] max HP is ancestry 8 + class 10 + Con 2 = 20, with a part for each", () => {
+    const hp = stat(sheetOf(), "hp.max");
+    expect(hp.total).toBe(20);
+    expect(hp.base).toEqual([
+      { label: "ancestry", value: 8, source: "ancestry.sample" },
+      { label: "class", value: 10, source: "class.sample" },
+      { label: "constitution", value: 2 },
+    ]);
+  });
+
+  it("[BUILD-001] a state with nothing granted computes: attributes +0, max HP 0", () => {
+    const empty = computeSheet(makeState(), [], {
+      attributes: attributeValues(),
+      reliable: true,
+      skills: [],
+      worship: [],
+    });
+    expect(total(empty, "hp.max")).toBe(0);
+    expect(total(empty, "ac")).toBe(10);
+    expect(empty.size).toBeUndefined();
+  });
+
+  it("[BUILD-025] [BUILD-024] Perception trained at level 1 is Wis + 3", () => {
+    const p = stat(sheetOf(), "perception");
+    expect(p.total).toBe(6);
+    expect(p.base).toEqual([
+      { label: "wisdom", value: 3 },
+      { label: "trained", value: 3, source: "class.sample" },
+    ]);
+  });
+
+  it("[BUILD-025] [BUILD-024] an untrained skill is its attribute + 0", () => {
+    const s = stat(sheetOf(), "skill.brawn");
+    expect(s.total).toBe(1);
+    expect(s.base).toEqual([
+      { label: "strength", value: 1 },
+      { label: "untrained", value: 0 },
+    ]);
+    expect(total(sheetOf(), "skill.insight")).toBe(6);
+    expect(total(sheetOf(), "save.will")).toBe(3 + 5);
+  });
+
+  it("[BUILD-021] a trained Lore is a stat on the Lore template's attribute", () => {
+    expect(stat(sheetOf(), "lore.spacefaring").base).toEqual([
+      { label: "intelligence", value: 1 },
+      { label: "trained", value: 3, source: "background.sample" },
+    ]);
+    const noTemplate = sampleState({ entities: [ancestry, klass, ...skills] });
+    expect(total(sheetOf([], noTemplate), "lore.spacefaring")).toBe(4);
+    const unsetTemplate = sampleState({
+      entities: [
+        ancestry,
+        klass,
+        ...skills,
+        ent("skill.lore", { skill: { attribute: "ATTRIBUTE_UNSPECIFIED", isLoreTemplate: true } }),
+      ],
+    });
+    expect(stat(sheetOf([], unsetTemplate), "lore.spacefaring").base[0]).toEqual({
+      label: "intelligence",
+      value: 1,
+    });
+  });
+
+  it("[BUILD-025] class DC is 10 + key attribute + proficiency", () => {
+    const dc = stat(sheetOf(), "class-dc");
+    expect(dc.total).toBe(16);
+    expect(dc.base).toEqual([
+      { label: "base", value: 10 },
+      { label: "wisdom", value: 3 },
+      { label: "trained", value: 3, source: "class.sample" },
+    ]);
+  });
+
+  it("[BUILD-025] unarmored AC is 10 + Dex + unarmored defense proficiency", () => {
+    const ac = stat(sheetOf(), "ac");
+    expect(ac.total).toBe(14);
+    expect(ac.base).toEqual([
+      { label: "base", value: 10 },
+      { label: "dexterity", value: 1 },
+      { label: "trained", value: 3, source: "class.sample" },
+    ]);
+  });
+
+  it("[BUILD-021] an attribute check is the attribute with no proficiency", () => {
+    const s = stat(sheetOf(), "attribute-check.wisdom");
+    expect(s.total).toBe(3);
+    expect(s.base).toEqual([{ label: "wisdom", value: 3 }]);
+  });
+
+  it("[BUILD-022] ALL_SAVES reaches each save and nothing else", () => {
+    const base = sheetOf();
+    const sheet = sheetOf([src("feat.a", modifier("m", "ALL_SAVES", 1))]);
+    for (const [id, s] of sheet.stats) {
+      const delta = s.total - (base.stats.get(id)?.total ?? 0);
+      expect([id, delta]).toEqual([
+        id,
+        id.startsWith("save.") || id.startsWith("dc.save.") ? 1 : 0,
+      ]);
+    }
+  });
+
+  it("[BUILD-022] ALL_SKILLS reaches each skill and Lore; a SKILL modifier reaches its skill", () => {
+    const sheet = sheetOf([
+      src("feat.a", modifier("m", "ALL_SKILLS", 1)),
+      src("feat.c", modifier("o", "SKILL", 1, "ITEM", "skill.brawn")),
+    ]);
+    expect(total(sheet, "skill.finesse")).toBe(2);
+    expect(total(sheet, "skill.brawn")).toBe(3);
+    expect(total(sheet, "lore.spacefaring")).toBe(4 + 1);
+    expect(total(sheet, "perception")).toBe(6);
+  });
+
+  const loreFeat = ent("feat.lore-sample", {
+    feat: { level: 1, category: "FEAT_CATEGORY_GENERAL" },
+    effects: [
+      {
+        id: "topic",
+        activation: "ACTIVATION_PASSIVE",
+        choiceSet: { id: "topic", count: { constant: 1 }, allowLoreTopic: true },
+      },
+    ],
+  });
+  const twoLores = (picks: [string, string][]): State =>
+    sampleState({
+      entities: [ancestry, klass, ...skills, loreTemplate, loreFeat],
+      trainings: [
+        train("lore.spacefaring", 1, "background.sample"),
+        train("lore.starships", 1, "background.sample"),
+      ],
+      choicePicks: new Map(picks.map(([key, lore]) => [key, [{ lore }]] as const)),
+    });
+
+  it("[BUILD-021] a SKILL modifier keyed to the Lore template reaches only its own picked Lore and that Lore's DC", () => {
+    const state = twoLores([["feat.lore-sample/topic@1", "Spacefaring"]]);
+    const base = sheetOf([], state);
+    const sheet = sheetOf(
+      [src("feat.lore-sample", modifier("m", "SKILL", 1, "CIRCUMSTANCE", "skill.lore"))],
+      state,
+    );
+    for (const [id, s] of sheet.stats) {
+      const delta = id === "lore.spacefaring" || id === "dc.lore.spacefaring" ? 1 : 0;
+      expect([id, s.total]).toEqual([id, (base.stats.get(id)?.total ?? 0) + delta]);
+    }
+  });
+
+  it("[BUILD-021] two instances of one feat keep their Lore topics apart through via", () => {
+    const state = twoLores([
+      ["a/x@1>feat.lore-sample/topic@1", "Spacefaring"],
+      ["b/y@1>feat.lore-sample/topic@1", "Starships"],
+    ]);
+    const sheet = sheetOf(
+      [
+        src("feat.lore-sample", modifier("m", "SKILL", 1, "CIRCUMSTANCE", "skill.lore"), {
+          via: "a/x@1",
+        }),
+        src("feat.lore-sample", modifier("m", "SKILL", 1, "CIRCUMSTANCE", "skill.lore"), {
+          via: "b/y@1",
+        }),
+      ],
+      state,
+    );
+    expect(stat(sheet, "lore.spacefaring").modifiers.map((m) => m.status)).toEqual(["applied"]);
+    expect(stat(sheet, "lore.starships").modifiers.map((m) => m.status)).toEqual(["applied"]);
+    expect(total(sheet, "lore.spacefaring")).toBe(5);
+    expect(total(sheet, "lore.starships")).toBe(5);
+  });
+
+  it("[BUILD-027] a modifier's choice ref reads the picks of its own instance", () => {
+    const counted = eff({
+      id: "count",
+      modifier: {
+        selector: { target: "SELECTOR_TARGET_PERCEPTION" },
+        bonusType: "BONUS_TYPE_UNTYPED",
+        value: { ref: { kind: "REF_KIND_CHOICE", choiceId: "topic" } },
+      },
+    });
+    const state = twoLores([["a/x@1>feat.lore-sample/topic@1", "Spacefaring"]]);
+    expect(
+      total(sheetOf([src("feat.lore-sample", counted, { via: "a/x@1" })], state), "perception"),
+    ).toBe(4);
+    expect(total(sheetOf([src("feat.lore-sample", counted)], state), "perception")).toBe(3);
+  });
+
+  it("[BUILD-022] ALL_CHECKS reaches every check, never AC, class DC or a flat check", () => {
+    const base = sheetOf();
+    const sheet = sheetOf([src("feat.a", modifier("m", "ALL_CHECKS", 1))]);
+    for (const id of CHECKS) expect([id, total(sheet, id)]).toEqual([id, total(base, id) + 1]);
+    expect(total(sheet, "ac")).toBe(14);
+    expect(total(sheet, "class-dc")).toBe(16);
+    expect([...sheet.stats.keys()].filter((id) => id.includes("flat"))).toEqual([]);
+  });
+
+  it("[BUILD-022] a −1 ALL_CHECKS_AND_DCS penalty reaches AC and class DC directly, and each derived DC once", () => {
+    const base = sheetOf();
+    const sheet = sheetOf([src("condition.sample", modifier("m", "ALL_CHECKS_AND_DCS", -1))]);
+    for (const [id, s] of sheet.stats) {
+      if (id === "hp.max") continue;
+      expect([id, s.total]).toEqual([id, (base.stats.get(id)?.total ?? 0) - 1]);
+    }
+    expect(stat(sheet, "dc.perception").modifiers).toEqual([
+      {
+        value: -1,
+        bonusType: "status",
+        source: "condition.sample",
+        effectId: "m",
+        status: "applied",
+      },
+    ]);
+  });
+
+  it("[BUILD-022] a derived DC is 10 + its check's applied total, with a checks-only bonus (RULING-003)", () => {
+    const sheet = sheetOf([
+      src("feat.a", modifier("m", "PERCEPTION", 1, "CIRCUMSTANCE")),
+      src("feat.b", modifier("t", "PERCEPTION", 2, "STATUS"), { truth: "situational" }),
+    ]);
+    const dc = stat(sheet, "dc.perception");
+    expect(dc.total).toBe(10 + 7);
+    expect(dc.base).toEqual([{ label: "base", value: 10 }, ...stat(sheet, "perception").base]);
+    expect(dc.modifiers.map((m) => m.status)).toEqual(["applied", "situational"]);
+    expect(total(sheet, "dc.save.will")).toBe(18);
+    expect(total(sheet, "dc.skill.brawn")).toBe(11);
+    expect(total(sheet, "dc.lore.spacefaring")).toBe(14);
+  });
+
+  it("[BUILD-021] INITIATIVE modifiers are notes on Perception, skills and Lores, not in totals", () => {
+    const sheet = sheetOf([src("feat.a", modifier("m", "INITIATIVE", 2))]);
+    const note = "Initiative: +2 status from feat.a (m)";
+    expect(stat(sheet, "perception")).toMatchObject({ total: 6, modifiers: [], notes: [note] });
+    expect(stat(sheet, "skill.brawn")).toMatchObject({ total: 1, notes: [note] });
+    expect(stat(sheet, "lore.spacefaring").notes).toEqual([note]);
+    expect(stat(sheet, "save.will").notes).toEqual([]);
+    expect(sheet.stats.has("initiative")).toBe(false);
+  });
+
+  it("[BUILD-020] [BUILD-023] situational and toggled modifiers are listed, never summed; false ones are absent", () => {
+    const toggled = eff({
+      id: "tog",
+      activation: "ACTIVATION_TOGGLED",
+      toggleId: "on",
+      label: "On",
+      modifier: {
+        selector: { target: "SELECTOR_TARGET_AC" },
+        bonusType: "BONUS_TYPE_CIRCUMSTANCE",
+        value: { constant: 2 },
+      },
+    });
+    const sheet = sheetOf([
+      src("feat.a", toggled),
+      src("feat.b", modifier("sit", "AC", 1), { truth: "situational" }),
+      src("feat.c", modifier("no", "AC", 5), { truth: false }),
+      src(
+        "feat.d",
+        eff({
+          id: "grade",
+          modifier: {
+            selector: { target: "SELECTOR_TARGET_AC" },
+            bonusType: "BONUS_TYPE_ITEM",
+            value: { ref: { kind: "REF_KIND_ITEM_GRADE" } },
+          },
+        }),
+      ),
+    ]);
+    const ac = stat(sheet, "ac");
+    expect(ac.total).toBe(14);
+    expect(ac.modifiers).toEqual([
+      {
+        value: 2,
+        bonusType: "circumstance",
+        source: "feat.a",
+        effectId: "tog",
+        status: "situational",
+      },
+      { value: 1, bonusType: "status", source: "feat.b", effectId: "sit", status: "situational" },
+      { value: 0, bonusType: "item", source: "feat.d", effectId: "grade", status: "situational" },
+    ]);
+  });
+
+  it("[BUILD-027] a modifier whose expression is an error adds nothing", () => {
+    const bad = eff({
+      id: "bad",
+      modifier: {
+        selector: { target: "SELECTOR_TARGET_AC" },
+        bonusType: "BONUS_TYPE_ITEM",
+        value: { op: { operator: "OPERATOR_DIV_FLOOR", args: [{ constant: 1 }, { constant: 0 }] } },
+      },
+    });
+    expect(stat(sheetOf([src("feat.a", bad)]), "ac")).toMatchObject({ total: 14, modifiers: [] });
+  });
+
+  it("[BUILD-023] stacking applies per stat: two status bonuses to AC give +2", () => {
+    const ac = stat(
+      sheetOf([
+        src("feat.a", modifier("m", "AC", 1)),
+        src("feat.b", modifier("m", "ALL_CHECKS_AND_DCS", 2)),
+      ]),
+      "ac",
+    );
+    expect(ac.total).toBe(16);
+    expect(ac.modifiers.map((m) => m.status)).toEqual(["suppressed", "applied"]);
+  });
+
+  it("[BUILD-022] [BUILD-023] UNARMORED reaches AC; a modifier with no bonus type is untyped and adds", () => {
+    const noType = eff({
+      id: "bare",
+      modifier: { selector: { target: "SELECTOR_TARGET_AC" }, value: { constant: 1 } },
+    });
+    const ac = stat(
+      sheetOf([src("feat.a", modifier("plain", "UNARMORED", 1, "UNTYPED")), src("feat.b", noType)]),
+      "ac",
+    );
+    expect(ac.modifiers.map((m) => [m.source, m.bonusType, m.status])).toEqual([
+      ["feat.a", "untyped", "applied"],
+      ["feat.b", "untyped", "applied"],
+    ]);
+    expect(ac.total).toBe(stat(sheetOf(), "ac").total + 2);
+  });
+
+  it("[BUILD-024] the highest granted rank per selector wins, sourced from its first grant", () => {
+    const state = sampleState({
+      trainings: [
+        train("perception", 1, "class.sample", 0),
+        train("perception", 2, "feat.keen", 3),
+        train("perception", 2, "feat.later", 5),
+      ],
+    });
+    expect(stat(sheetOf([], state), "perception").base[1]).toEqual({
+      label: "expert",
+      value: 5,
+      source: "feat.keen",
+    });
+  });
+
+  it("[BUILD-026] speeds take the highest setSpeed per movement, then SPEED modifiers", () => {
+    const speed = (id: string, movementId: string, value: number) =>
+      eff({ id, setSpeed: { movementId, value: { constant: value } } });
+    const sheet = sheetOf([
+      src("ancestry.sample", speed("land", "movement.land", 25)),
+      src("feat.a", speed("fast", "movement.land", 30)),
+      src("feat.b", speed("fly", "movement.fly", 20)),
+      src("feat.c", modifier("quick", "SPEED", 5)),
+      src("feat.d", modifier("wing", "SPEED", 10, "CIRCUMSTANCE", "movement.fly")),
+    ]);
+    expect([...sheet.speeds.keys()]).toEqual(["movement.fly", "movement.land"]);
+    expect(stat(sheet, "movement.land")).toMatchObject({
+      total: 35,
+      base: [{ label: "speed", value: 30, source: "feat.a" }],
+    });
+    expect(total(sheet, "movement.fly")).toBe(35);
+  });
+
+  it("[BUILD-020] [BUILD-026] a toggled or situational setSpeed is listed as situational on its speed, never summed", () => {
+    const speed = (
+      id: string,
+      movementId: string,
+      value: number,
+      activation = "ACTIVATION_PASSIVE",
+    ) =>
+      eff({
+        id,
+        activation,
+        ...(activation === "ACTIVATION_TOGGLED" ? { toggleId: "t", label: "T" } : {}),
+        setSpeed: { movementId, value: { constant: value } },
+      });
+    const sheet = sheetOf([
+      src("ancestry.sample", speed("land", "movement.land", 25)),
+      src("feat.a", speed("dash", "movement.land", 40), { truth: "situational" }),
+      src("feat.b", speed("wings", "movement.fly", 20, "ACTIVATION_TOGGLED")),
+      src("feat.c", modifier("quick", "SPEED", 5)),
+    ]);
+    expect([...sheet.speeds.keys()]).toEqual(["movement.fly", "movement.land"]);
+    expect(stat(sheet, "movement.land")).toMatchObject({
+      total: 30,
+      modifiers: [
+        { value: 5, bonusType: "status", source: "feat.c", effectId: "quick", status: "applied" },
+        {
+          value: 40,
+          bonusType: "untyped",
+          source: "feat.a",
+          effectId: "dash",
+          status: "situational",
+        },
+      ],
+    });
+    expect(stat(sheet, "movement.fly")).toEqual({
+      id: "movement.fly",
+      total: 0,
+      base: [{ label: "speed", value: 0 }],
+      modifiers: [
+        {
+          value: 20,
+          bonusType: "untyped",
+          source: "feat.b",
+          effectId: "wings",
+          status: "situational",
+        },
+      ],
+      notes: [],
+      unverified: false,
+    });
+  });
+
+  it("[BUILD-026] resistances and weaknesses keep the highest per damage type", () => {
+    const adj = (
+      kind: "resistance" | "weakness",
+      id: string,
+      damageTypeId: string,
+      value: number,
+    ) => eff({ id, [kind]: { damageTypeId, value: { constant: value } } });
+    const sheet = sheetOf([
+      src("heritage.a", adj("resistance", "r1", "damage-type.fire", 2)),
+      src("feat.b", adj("resistance", "r2", "damage-type.fire", 3)),
+      src("feat.b", adj("resistance", "r3", "damage-type.cold", 1)),
+      src("feat.c", adj("weakness", "w1", "damage-type.sonic", 2)),
+      src("feat.d", adj("weakness", "w2", "damage-type.sonic", 2)),
+    ]);
+    expect(sheet.resistances).toEqual([
+      { id: "damage-type.cold", value: 1, source: "feat.b", unverified: false },
+      { id: "damage-type.fire", value: 3, source: "feat.b", unverified: false },
+    ]);
+    expect(sheet.weaknesses).toEqual([
+      { id: "damage-type.sonic", value: 2, source: "feat.c", unverified: false },
+    ]);
+  });
+
+  it("[BUILD-026] immunities, resources, senses, notes, size and traits are collected with sources", () => {
+    const sheet = sheetOf(
+      [
+        src("ancestry.sample", eff({ id: "dark", grantSense: { senseId: "sense.darkvision" } })),
+        src("feat.a", eff({ id: "scent", grantSense: { senseId: "sense.scent", range: 30 } })),
+        src("feat.a", eff({ id: "imm", immunity: { conditionId: "condition.sample" } })),
+        src(
+          "class.sample",
+          eff({
+            id: "res",
+            resource: { id: "points", max: { constant: 2 }, recharge: "RECHARGE_DAILY" },
+          }),
+        ),
+        src(
+          "feat.b",
+          eff({
+            id: "n",
+            note: {
+              markdown: "Remember this.",
+              selector: { target: "SELECTOR_TARGET_PERCEPTION" },
+            },
+          }),
+        ),
+        src("feat.c", eff({ id: "n2", note: { markdown: "Sometimes." } }), {
+          truth: "situational",
+        }),
+        src("feat.d", eff({ id: "n3", note: { markdown: "Never." } }), { truth: false }),
+        src(
+          "feat.e",
+          eff({
+            id: "tog",
+            activation: "ACTIVATION_TOGGLED",
+            toggleId: "t",
+            label: "T",
+            grantSense: { senseId: "sense.x" },
+          }),
+        ),
+      ],
+      sampleState({ selfTraits: ["trait.zeta", "trait.alpha"] }),
+    );
+    expect(sheet.senses).toEqual([
+      { id: "sense.darkvision", source: "ancestry.sample", unverified: false },
+      { id: "sense.scent", value: 30, source: "feat.a", unverified: false },
+    ]);
+    expect(sheet.immunities).toEqual([
+      { id: "condition.sample", source: "feat.a", unverified: false },
+    ]);
+    expect(sheet.resources).toEqual([
+      { id: "points", value: 2, source: "class.sample", unverified: false },
+    ]);
+    expect(sheet.notes).toEqual([
+      { id: "Remember this.", source: "feat.b", unverified: false },
+      { id: "Sometimes.", source: "feat.c", unverified: false },
+    ]);
+    expect(stat(sheet, "perception").notes).toEqual(["Remember this."]);
+    expect(sheet.size).toBe("medium");
+    expect(sheet.traits).toEqual(["trait.alpha", "trait.zeta"]);
+  });
+
+  it("[BUILD-026] languages: fixed ones and the picks of the effect's slot; uncommon picks are unverified", () => {
+    const langs = [
+      ent("language.common-tongue", { language: {} }),
+      ent("language.odd-tongue", { language: {}, rarity: "RARITY_UNCOMMON" }),
+      ent("language.trade", { language: {} }),
+    ];
+    const state = sampleState({
+      entities: [ancestry, klass, ...skills, loreTemplate, ...langs],
+      choicePicks: new Map([
+        ["c/d@1>ancestry.sample/langs@1", ["language.odd-tongue", "language.trade"]],
+      ]),
+    });
+    const sheet = sheetOf(
+      [
+        src(
+          "ancestry.sample",
+          eff({
+            id: "langs",
+            grantLanguage: { fixed: ["language.common-tongue"], choiceCount: { constant: 2 } },
+          }),
+          { via: "c/d@1" },
+        ),
+      ],
+      state,
+    );
+    expect(sheet.languages).toEqual([
+      { id: "language.common-tongue", source: "ancestry.sample", unverified: false },
+      { id: "language.odd-tongue", source: "ancestry.sample", unverified: true },
+      { id: "language.trade", source: "ancestry.sample", unverified: false },
+    ]);
+  });
+
+  it("[BUILD-026] grantSpellcasting is collected untouched", () => {
+    const sheet = sheetOf([
+      src(
+        "class.sample",
+        eff({
+          id: "cast",
+          grantSpellcasting: {
+            id: "sample-casting",
+            traditionId: "tradition.sample",
+            kind: "SPELLCASTING_KIND_PREPARED",
+          },
+        }),
+      ),
+    ]);
+    expect(sheet.spellcasting).toEqual([
+      { id: "sample-casting", source: "class.sample", unverified: false },
+    ]);
+  });
+
+  it("[BUILD-026] an unverified source marks its grants and the stats it changes", () => {
+    const sheet = sheetOf([
+      src("feat.odd", modifier("m", "PERCEPTION", 1), { unverified: true }),
+      src("feat.odd", eff({ id: "s", grantSense: { senseId: "sense.x" } }), { unverified: true }),
+    ]);
+    expect(stat(sheet, "perception").unverified).toBe(true);
+    expect(stat(sheet, "dc.perception").unverified).toBe(true);
+    expect(stat(sheet, "skill.brawn").unverified).toBe(false);
+    expect(sheet.senses).toEqual([{ id: "sense.x", source: "feat.odd", unverified: true }]);
+    const trained = sheetOf(
+      [
+        src(
+          "feat.odd",
+          eff({
+            id: "p",
+            grantProficiency: {
+              selector: { target: "SELECTOR_TARGET_PERCEPTION" },
+              rank: "PROFICIENCY_RANK_TRAINED",
+            },
+          }),
+          { unverified: true },
+        ),
+      ],
+      sampleState({ trainings: [train("perception", 1, "feat.odd")] }),
+    );
+    expect(stat(trained, "perception").unverified).toBe(true);
+  });
+
+  it("[BUILD-026] worship lists deities and philosophies in order with edicts and anathema, marking the patron", () => {
+    const text = (markdown: string) => [{ origin: "TEXT_ORIGIN_ORIGINAL", markdown }];
+    const deity = ent("deity.sample", {
+      deity: {
+        edicts: text("Be kind."),
+        anathema: text("Be cruel."),
+        divineAttributes: ["ATTRIBUTE_WISDOM", "ATTRIBUTE_CHARISMA"],
+        divineSkillIds: ["skill.insight"],
+      },
+    });
+    const philosophy = ent("philosophy.sample", {
+      philosophy: { edicts: text("Think."), anathema: [] },
+    });
+    const sheet = sheetOf(
+      [],
+      sampleState(),
+      extras({ worship: [philosophy, deity], patronDeity: "deity.sample" }),
+    );
+    expect(
+      sheet.worship.map((w) => [
+        w.id,
+        w.kind,
+        w.patron,
+        w.edicts.map((t) => t.markdown),
+        w.anathema.length,
+      ]),
+    ).toEqual([
+      ["philosophy.sample", "philosophy", false, ["Think."], 0],
+      ["deity.sample", "deity", true, ["Be kind."], 1],
+    ]);
+  });
+
+  it("[BUILD-021] the sheet carries phase A's attributes and the reliable flag", () => {
+    const ex = extras({ reliable: false });
+    const sheet = sheetOf([], sampleState(), ex);
+    expect(sheet.attributes).toBe(ex.attributes);
+    expect(sheet.reliable).toBe(false);
+  });
+
+  it("[BUILD-021] the base parts and the applied modifiers sum to the total for every stat", () => {
+    const sheet = sheetOf([
+      src("feat.a", modifier("a", "ALL_CHECKS_AND_DCS", -1)),
+      src("feat.b", modifier("b", "ALL_SKILLS", 2, "UNTYPED")),
+      src("feat.c", modifier("c", "ALL_SAVES", 1, "ITEM")),
+      src("feat.d", modifier("d", "ALL_SAVES", 2, "ITEM")),
+      src("feat.e", modifier("e", "HP_MAX", 3, "UNTYPED")),
+      src("feat.f", modifier("f", "ATTRIBUTE_CHECK", 1, "CIRCUMSTANCE", "ATTRIBUTE_STRENGTH")),
+      src(
+        "feat.g",
+        eff({ id: "g", setSpeed: { movementId: "movement.land", value: { constant: 25 } } }),
+      ),
+      src("feat.h", modifier("h", "SPEED", -5, "STATUS")),
+    ]);
+    const all = [...sheet.stats.values(), ...sheet.speeds.values()];
+    expect(all.length).toBe(26);
+    for (const s of all) {
+      const sum =
+        s.base.reduce((a, p) => a + p.value, 0) +
+        s.modifiers.filter((m) => m.status === "applied").reduce((a, m) => a + m.value, 0);
+      expect([s.id, sum]).toEqual([s.id, s.total]);
+    }
+    expect(total(sheet, "hp.max")).toBe(23);
+    expect(total(sheet, "attribute-check.strength")).toBe(1 + 1 - 1);
+    expect(total(sheet, "movement.land")).toBe(20);
+  });
+
+  it("[BUILD-021] holds every stat id, in a fixed order", () => {
+    expect([...sheetOf().stats.keys()]).toEqual([
+      "hp.max",
+      "perception",
+      "save.fortitude",
+      "save.reflex",
+      "save.will",
+      "skill.brawn",
+      "skill.finesse",
+      "skill.insight",
+      "lore.spacefaring",
+      "class-dc",
+      "ac",
+      "attribute-check.strength",
+      "attribute-check.dexterity",
+      "attribute-check.constitution",
+      "attribute-check.intelligence",
+      "attribute-check.wisdom",
+      "attribute-check.charisma",
+      "dc.perception",
+      "dc.save.fortitude",
+      "dc.save.reflex",
+      "dc.save.will",
+      "dc.skill.brawn",
+      "dc.skill.finesse",
+      "dc.skill.insight",
+      "dc.lore.spacefaring",
+    ]);
+  });
+});

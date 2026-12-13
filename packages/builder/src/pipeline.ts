@@ -10,7 +10,16 @@ import type { Truth } from "./predicate.ts";
 import { type Candidate, stack } from "./stacking.ts";
 import type { Owner, State } from "./state.ts";
 import { baseStats, derivedDcBase, reach } from "./stats.ts";
-import type { Attribute, AttributeValue, Granted, Part, Sheet, Stat, Worshipped } from "./types.ts";
+import type {
+  Attribute,
+  AttributeValue,
+  Granted,
+  Part,
+  Sheet,
+  SpeedStat,
+  Stat,
+  Worshipped,
+} from "./types.ts";
 
 /** An applied effect and the entity carrying it, with its activation's truth on the build. */
 export interface ModifierSource {
@@ -173,7 +182,7 @@ export const computeSheet: (
     });
   }
 
-  const speeds = new Map<string, Stat>();
+  const speeds = new Map<string, SpeedStat>();
   const allSpeedIds = [
     ...new Set([
       ...speedIds,
@@ -185,19 +194,19 @@ export const computeSheet: (
     ]),
   ].toSorted(compareStrings);
   // Modelling choice: a speed that only a situational or toggled effect sets has base 0 and lists that effect as a
-  // situational line, so a reader sees the speed it would have instead of a missing entry; the total 0 is not a real
-  // speed of 0 (BUILD-026).
+  // situational line, so a reader sees the speed it would have instead of a missing entry; `situationalOnly` marks
+  // that the total is not a speed (BUILD-026).
   for (const id of allSpeedIds) {
     const b = speedBases.get(id);
-    speeds.set(
-      id,
-      finish(
+    speeds.set(id, {
+      ...finish(
         id,
         b === undefined
           ? [{ label: "speed", value: 0 }]
           : [{ label: "speed", value: b.value, source: b.source.source }],
       ),
-    );
+      situationalOnly: b === undefined,
+    });
   }
 
   return {

@@ -106,6 +106,15 @@ export interface Stat {
   readonly unverified: boolean;
 }
 
+/** A speed: a `Stat` keyed by movement id (BUILD-026). */
+export interface SpeedStat extends Stat {
+  /**
+   * No always-on effect sets this speed: the base is 0 and the total is not a speed. The situational lines say what the
+   * speed would be.
+   */
+  readonly situationalOnly: boolean;
+}
+
 /** An attribute modifier after phase A (BUILD-018). */
 export interface AttributeValue {
   readonly modifier: number;
@@ -140,7 +149,7 @@ export interface Sheet {
   readonly reliable: boolean;
   readonly attributes: Readonly<Record<Attribute, AttributeValue>>;
   readonly stats: ReadonlyMap<string, Stat>;
-  readonly speeds: ReadonlyMap<string, Stat>;
+  readonly speeds: ReadonlyMap<string, SpeedStat>;
   readonly senses: readonly Granted[];
   readonly languages: readonly Granted[];
   readonly resistances: readonly Granted[];

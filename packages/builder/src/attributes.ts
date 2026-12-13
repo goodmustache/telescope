@@ -84,7 +84,7 @@ interface Adjustment {
   readonly flaw: boolean;
   readonly label: string;
   readonly source: string;
-  readonly slot?: string;
+  readonly key?: string;
   readonly pick?: number;
   readonly entityId?: string;
 }
@@ -160,7 +160,7 @@ export const settleAttributes = (
           problems.push({
             kind: "orphaned-pick",
             severity: "error",
-            slot: keyOf(slot),
+            key: keyOf(slot),
             entityId: entity.id,
             message: `The picks of ${show(slot)} do not apply: the alternate ancestry boosts replace the ancestry's boosts and flaws.`,
           });
@@ -206,7 +206,7 @@ export const settleAttributes = (
     return { ...choice, picks: picks.map(({ pick }) => pick), complete: complete(picks.length) };
   });
   problems.sort(
-    (x, y) => compareStrings(x.slot ?? "", y.slot ?? "") || (x.pick ?? -1) - (y.pick ?? -1),
+    (x, y) => compareStrings(x.key ?? "", y.key ?? "") || (x.pick ?? -1) - (y.pick ?? -1),
   );
   return { values, choices, problems };
 
@@ -283,7 +283,7 @@ export const settleAttributes = (
     const out: Adjustment[] = [];
     const legal: { pick: Pick; index: number }[] = [];
     storedPicks(slot).forEach((pick, index) => {
-      const where = { slot: key, pick: index, entityId: entity.id };
+      const where = { key, pick: index, entityId: entity.id };
       const offered = positions[index];
       if (offered === undefined) {
         problems.push({
@@ -355,7 +355,7 @@ export const settleAttributes = (
     const legal: { pick: Pick; index: number }[] = [];
     const used = new Set<Attribute>();
     storedPicks(slot).forEach((pick, index) => {
-      const where = { slot: key, pick: index };
+      const where = { key, pick: index };
       const attribute = pickedAttribute(pick);
       const why =
         attribute === undefined
@@ -445,11 +445,11 @@ function applyAdjustments(
       value.partial = true;
       value.parts.push({ label: `${adj.label} (partial)`, value: 0, source: adj.source });
     } else {
-      if (adj.slot !== undefined && adj.pick !== undefined) overCap.add(`${adj.slot}#${adj.pick}`);
+      if (adj.key !== undefined && adj.pick !== undefined) overCap.add(`${adj.key}#${adj.pick}`);
       problems.push({
         kind: "attribute-over-cap",
         severity: "error",
-        ...(adj.slot === undefined ? {} : { slot: adj.slot }),
+        ...(adj.key === undefined ? {} : { key: adj.key }),
         ...(adj.pick === undefined ? {} : { pick: adj.pick }),
         ...(adj.entityId === undefined ? {} : { entityId: adj.entityId }),
         message: `${adj.label} to ${show(adj.attribute)} does not apply: at 1st level no attribute modifier can be higher than +4.`,

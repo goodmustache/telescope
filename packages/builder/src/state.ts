@@ -40,10 +40,18 @@ export interface State {
   /** Final attribute modifiers from phase A. */
   readonly attributes: Readonly<Record<Attribute, number>>;
   readonly keyAttribute?: Attribute;
-  /** Granted entities by id, with the entity that granted each (unset for a root pick) and its order. */
+  /**
+   * Granted entities by id, with the entity that granted each (unset for a root pick), its order and its `Owner.via`;
+   * an entity granted more than once keeps its first instance in application order.
+   */
   readonly granted: ReadonlyMap<
     string,
-    { readonly entity: Entity; readonly grantor?: string; readonly order: number }
+    {
+      readonly entity: Entity;
+      readonly grantor?: string;
+      readonly order: number;
+      readonly via?: string;
+    }
   >;
   readonly trainings: readonly Training[];
   /** The legal picks that apply, by choice key (CHAR-003), so each instance of a repeatable feat has its own. */
@@ -54,4 +62,46 @@ export interface State {
   readonly selfTraits: ReadonlySet<string>;
   /** The traits whose ancestry feats an ancestry slot may take (BUILD-017). */
   readonly featPoolTraits: ReadonlySet<string>;
+  /**
+   * How each granted instance was granted, by `instanceKey`: its grantor instance and the effect that granted it
+   * (unset for a feat-slot or subclass pick, which no `GrantEntity` grants). Presets read it, so every instance takes
+   * the presets of its own grant, and an instance without an entry takes none. Without the map, presets are found
+   * from `granted` and the instance's `via`.
+   */
+  readonly grants?: ReadonlyMap<string, InstanceGrant>;
+  /**
+   * The feats a fixed grant gave (a `GrantEntity` by id, a redundant grant or class advancement), counted per grant.
+   * A grant whose placement the fixed point dropped, or that a cycle cuts, gives nothing and is not here.
+   * The duplicate and lineage checks read it (BUILD-017).
+   */
+  readonly fixedFeats?: ReadonlySet<string>;
+  /**
+   * Every granted instance by `instanceKey`, with its owner and application-order index. An instance's own effects
+   * read the state before its own order (BUILD-020), and until `redundant` has an entry its skill grants are
+   * redundant against the trainings before it (BUILD-014). Without it, the entity's first instance in `granted`
+   * stands for every instance.
+   */
+  readonly instances?: ReadonlyMap<string, { readonly owner: Owner; readonly order: number }>;
+  /**
+   * The skills each skill grant found already trained, at its rank or better, when it applied, by the grant's choice
+   * key (`ownerChoiceKey(owner, effect id)`); an empty list when none was. A grant that follows a grant of its own
+   * entity sees what that grant trained (BUILD-014). Without an entry, the trainings before the grant's instance stand
+   * in.
+   */
+  readonly redundant?: ReadonlyMap<string, readonly string[]>;
 }
+
+/** The grant that gave one instance: the granting instance, and the granting effect's id. */
+export interface InstanceGrant {
+  readonly grantor: Owner;
+  readonly effectId?: string;
+}
+
+/** The key of one instance in `State.grants`: its `via` and entity id. */
+export const instanceKey = (owner: Owner): string => `${owner.via ?? ""}\u0000${owner.entityId}`;
+
+/** The application-order index of instance `owner`; past every index when it is not granted. */
+export const instanceOrder = (state: State, owner: Owner): number =>
+  (state.instances === undefined
+    ? state.granted.get(owner.entityId)?.order
+    : state.instances.get(instanceKey(owner))?.order) ?? Number.POSITIVE_INFINITY;

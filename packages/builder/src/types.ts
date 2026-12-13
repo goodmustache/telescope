@@ -30,7 +30,7 @@ export interface BuildProblem {
   readonly kind: ProblemKind;
   readonly severity: "error" | "warning";
   /** The choice key the problem is about. */
-  readonly slot?: string;
+  readonly key?: string;
   /** The index of the pick in the stored choice. */
   readonly pick?: number;
   readonly entityId?: string;

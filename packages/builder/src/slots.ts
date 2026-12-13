@@ -7,20 +7,25 @@ import { Sanctification } from "@goodmustache/sf2e-schema/ts/sf2e/v1/bodies_pb.j
 import {
   Activation,
   type Effect,
+  type GrantLanguage,
   type GrantProficiency,
   OnRedundant,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
-import { EntityKind, FeatCategory } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+import {
+  EntityKind,
+  FeatCategory,
+  Rarity,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import type { Expr } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
 import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import { evalExpr } from "./expr.ts";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
 import { inFeatPool, traitNames } from "./pools.ts";
-import { evaluate } from "./predicate.ts";
+import { evaluate, trainingRank } from "./predicate.ts";
 import { characterSlots } from "./slots-character.ts";
 import { choiceSetDef, type Preset, presetsFor } from "./slots-choice.ts";
-import type { Owner, State } from "./state.ts";
+import { instanceOrder, type Owner, type State, type Training } from "./state.ts";
 import type { BuildProblem, ChoiceKind, OpenChoice, Pick } from "./types.ts";
 import { divineSkill, worship } from "./worship.ts";
 
@@ -156,31 +161,28 @@ export function evalCount(
   return { problem: `cannot be computed: ${show(r.error)}` };
 }
 
-/** A `data` problem of `entityId`, on `slot` when the problem belongs to one. */
+/** A `data` problem of `entityId`, on choice `key` when the problem belongs to one. */
 export const dataProblem = (
   entityId: string,
   message: string,
-  slot?: string,
+  key?: string,
   severity: "error" | "warning" = "error",
 ): BuildProblem => ({
   kind: "data",
   severity,
-  ...(slot === undefined ? {} : { slot }),
+  ...(key === undefined ? {} : { key }),
   entityId,
   message,
 });
 
-/** Whether a passive effect applies, reading its activation predicate on the state before its grantor (BUILD-020). */
-export function effectApplies(
-  effect: Effect,
-  entityId: string,
-  state: State,
-  owner: Owner,
-): boolean {
+/**
+ * Whether a passive effect of instance `owner` applies, reading its activation predicate on the state before that
+ * instance (BUILD-020).
+ */
+export function effectApplies(effect: Effect, state: State, owner: Owner): boolean {
   if (effect.activation !== Activation.PASSIVE) return false;
   if (effect.when === undefined) return true;
-  const before = state.granted.get(entityId)?.order ?? Number.POSITIVE_INFINITY;
-  return evaluate(effect.when, state, before, owner) === true;
+  return evaluate(effect.when, state, instanceOrder(state, owner), owner) === true;
 }
 
 // ---- Trainings -------------------------------------------------------------------------------------------------
@@ -357,8 +359,17 @@ interface Candidate {
   readonly build: () => SlotDef | undefined;
 }
 
-/** The training keys a skill grant trains, and whether a Lore template stands for a picked topic. */
-function grantedSkills(gp: GrantProficiency, entity: Entity, state: State, owner: Owner): string[] {
+/**
+ * The training keys skill grant `gp` of one instance (`owner`) of `entity` trains: the picks of its `choiceId`, the
+ * patron deity's divine skill, the topics of every Lore choice of the entity for a grant keyed to the Lore template
+ * (as `SKILL` modifiers keyed to it read them), or the selector's skill.
+ */
+export function grantedSkills(
+  gp: GrantProficiency,
+  entity: Entity,
+  state: State,
+  owner: Owner,
+): string[] {
   const fromChoice = (choiceId: string): string[] =>
     (state.choicePicks.get(ownerChoiceKey(owner, choiceId)) ?? [])
       .map(skillPickKey)
@@ -373,15 +384,31 @@ function grantedSkills(gp: GrantProficiency, entity: Entity, state: State, owner
   if (key === "") return [];
   const target = state.entities.get(key);
   if (target?.body.case === "skill" && target.body.value.isLoreTemplate) {
-    // A Lore grant's topic comes from the entity's Lore choice (sf2e-schema model.md, `SELECTOR_TARGET_SKILL`).
-    const loreChoice = entity.effects.find(
-      (e) => e.kind.case === "choiceSet" && e.kind.value.allowLoreTopic,
+    // A Lore grant's topics come from the entity's Lore choices (sf2e-schema model.md, `SELECTOR_TARGET_SKILL`).
+    const topics = entity.effects.flatMap((e) =>
+      e.kind.case === "choiceSet" && e.kind.value.allowLoreTopic ? fromChoice(e.kind.value.id) : [],
     );
-    return loreChoice?.kind.case === "choiceSet"
-      ? fromChoice(loreChoice.kind.value.id).filter((k) => k.startsWith("lore."))
-      : [];
+    return [...new Set(topics.filter((k) => k.startsWith("lore.")))];
   }
   return [key];
+}
+
+/**
+ * The skills of grant `gp` that `earlier` already trains at the grant's rank or better (BUILD-014).
+ *
+ * Rules: Starfinder Player Core › Skills
+ */
+export function redundantSkills(
+  gp: GrantProficiency,
+  entity: Entity,
+  state: State,
+  owner: Owner,
+  earlier: readonly Training[],
+): string[] {
+  const rank = trainingRank(gp.rank);
+  if (rank === undefined || rank < 1) return [];
+  const held = new Set(earlier.filter((t) => t.rank >= rank).map((t) => t.selector));
+  return grantedSkills(gp, entity, state, owner).filter((k) => held.has(k));
 }
 
 /**
@@ -389,7 +416,6 @@ function grantedSkills(gp: GrantProficiency, entity: Entity, state: State, owner
  * skills' first and the redundant Lore topics' after them.
  *
  * Rules: Starfinder Player Core › Skills
- * Rules: Starfinder Player Core › Skills › Improving Skills › Skill Increases
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 7: Record Class Details
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Initial Proficiencies
  * Modelling choice: the replacement is mandatory and a Lore is replaced only by a Lore (RULING-001); a skill the
@@ -402,11 +428,16 @@ function redundantDef(
   owner: Owner,
   state: State,
 ): SlotDef | undefined {
-  const order = state.granted.get(entity.id)?.order ?? Number.POSITIVE_INFINITY;
-  const earlier = new Set(
-    state.trainings.filter((t) => t.rank > 0 && t.order < order).map((t) => t.selector),
-  );
-  const redundant = grantedSkills(gp, entity, state, owner).filter((k) => earlier.has(k));
+  const order = instanceOrder(state, owner);
+  const redundant =
+    state.redundant?.get(ownerChoiceKey(owner, effect.id)) ??
+    redundantSkills(
+      gp,
+      entity,
+      state,
+      owner,
+      state.trainings.filter((t) => t.order < order),
+    );
   if (redundant.length === 0) return undefined;
   const lore = redundant.filter((k) => k.startsWith("lore.")).length;
   const skills = redundant.length - lore;
@@ -415,7 +446,7 @@ function redundantDef(
     if (
       e.kind.case === "grantProficiency" &&
       e.kind.value.selector?.target === SelectorTarget.SKILL &&
-      effectApplies(e, entity.id, state, owner)
+      effectApplies(e, state, owner)
     )
       for (const k of grantedSkills(e.kind.value, entity, state, owner)) direct.add(k);
   }
@@ -477,6 +508,56 @@ function sanctificationDef(
 }
 
 /**
+ * The language slot of a `grantLanguage` effect with a `choiceCount` (BUILD-026): that many languages, common or
+ * uncommon, other than the effect's fixed ones.
+ *
+ * Rules: Starfinder Player Core › Ancestries & Backgrounds › Ancestry Entries › Languages
+ * Rules: Starfinder Player Core › Ancestries & Backgrounds › Languages
+ * Modelling choice: uncommon access is not checked, so an uncommon language is offered and its pick stands, flagged
+ * unverified (RULING-012).
+ */
+function languageDef(
+  effect: Effect,
+  gl: GrantLanguage,
+  entityId: string,
+  owner: Owner,
+  state: State,
+  problems: BuildProblem[],
+): SlotDef | undefined {
+  const key = ownerChoiceKey(owner, effect.id);
+  const slot = `${entityId}/${effect.id}`;
+  const n = evalCount(gl.choiceCount, state, owner, 0);
+  if ("problem" in n) {
+    problems.push(dataProblem(entityId, `The count of slot ${show(slot)} ${n.problem}.`, key));
+    return undefined;
+  }
+  const accept = (pick: Pick): string | undefined => {
+    const e = typeof pick === "string" ? state.entities.get(pick) : undefined;
+    if (e?.body.case !== "language") return "it is not a language";
+    if (e.rarity > Rarity.UNCOMMON) return "it is neither common nor uncommon";
+    return gl.fixed.includes(e.id) ? "the effect already grants it" : undefined;
+  };
+  return {
+    key,
+    slot,
+    ...(owner.via === undefined ? {} : { via: owner.via }),
+    grantor: entityId,
+    kind: "entity",
+    count: Math.max(0, n.value),
+    optional: false,
+    freeLore: false,
+    loreTopics: [],
+    distinctAcrossInstances: false,
+    cost: () => 1,
+    accept,
+    options: () =>
+      entitiesOfKind(state, EntityKind.LANGUAGE)
+        .filter((e) => accept(e.id) === undefined)
+        .map((e) => e.id),
+  };
+}
+
+/**
  * The slots `entity` could open. `problems` gets the problems of this instance's slots, `entityProblems` those of the
  * entity's data, which are the same for every instance.
  */
@@ -507,7 +588,7 @@ function candidatesFor(
         id: cs.id,
         what: "choice",
         build: () =>
-          effectApplies(effect, entity.id, state, owner)
+          effectApplies(effect, state, owner)
             ? choiceSetDef(cs, entity.id, owner, state, presets.get(cs.id), problems)
             : undefined,
       });
@@ -517,7 +598,7 @@ function candidatesFor(
         id: effect.id,
         what: "feat slot",
         build: () =>
-          effectApplies(effect, entity.id, state, owner)
+          effectApplies(effect, state, owner)
             ? featSlotDef(
                 state,
                 {
@@ -530,12 +611,22 @@ function candidatesFor(
               )
             : undefined,
       });
+    } else if (k.case === "grantLanguage" && k.value.choiceCount !== undefined) {
+      const gl = k.value;
+      out.push({
+        id: effect.id,
+        what: "language choice",
+        build: () =>
+          effectApplies(effect, state, owner)
+            ? languageDef(effect, gl, entity.id, owner, state, problems)
+            : undefined,
+      });
     } else if (k.case === "grantSanctification") {
       out.push({
         id: effect.id,
         what: "sanctification",
         build: () =>
-          effectApplies(effect, entity.id, state, owner)
+          effectApplies(effect, state, owner)
             ? sanctificationDef(effect, entity.id, owner, state)
             : undefined,
       });
@@ -557,7 +648,7 @@ function candidatesFor(
           id: effect.id,
           what: "redundant training",
           build: () =>
-            effectApplies(effect, entity.id, state, owner)
+            effectApplies(effect, state, owner)
               ? redundantDef(effect, gp, entity, owner, state)
               : undefined,
         });

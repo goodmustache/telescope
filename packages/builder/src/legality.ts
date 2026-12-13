@@ -5,7 +5,6 @@ import { compareStrings } from "./keys.ts";
 import { traitName, traitNames } from "./pools.ts";
 import {
   CHARACTER,
-  effectApplies,
   characterSlots,
   entitySlots,
   pickKey,
@@ -31,50 +30,37 @@ function featOf(pick: Pick, state: State): Entity | undefined {
   return e?.body.case === "feat" ? e : undefined;
 }
 
+/** The lineage trait the progression names, when it names one. */
+function lineageTraitOf(state: State): string | undefined {
+  const p = progressionOf(state);
+  return p?.body.case === "progression" && p.body.value.lineageTrait !== ""
+    ? traitName(p.body.value.lineageTrait)
+    : undefined;
+}
+
 /**
- * Whether an applying effect of a granted entity grants feat `featId` by id (a `GrantEntity` with `entityId`): a
- * fixed grant, which no pick gives and which `state.choicePicks` therefore never hides.
+ * Whether `entity` is a lineage feat: it carries the progression's lineage trait.
+ *
+ * Rules: Starfinder Player Core › Ancestries & Backgrounds › Versatile Heritages › Lineage Feats
  */
-function fixedGrant(featId: string, state: State): boolean {
-  for (const { entity } of state.granted.values()) {
-    for (const effect of entity.effects) {
-      const k = effect.kind;
-      if (
-        k.case === "grantEntity" &&
-        k.value.source.case === "entityId" &&
-        k.value.source.value === featId &&
-        effectApplies(effect, entity.id, state, { entityId: entity.id })
-      ) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
-/** The entity that owns choice `key` (`[via>]<entity id>/<choice id>@1`); `character` for the engine's slots. */
-function keyOwner(key: string): string {
-  const tail = key.slice(key.lastIndexOf(">") + 1);
-  return tail.slice(0, tail.indexOf("/"));
+export function isLineageFeat(entity: Entity | undefined, state: State): boolean {
+  const lineage = lineageTraitOf(state);
+  return entity?.body.case === "feat" && lineage !== undefined && traitNames(entity).has(lineage);
 }
 
 /**
- * Whether the feat `featId` is held before choice `key`: by a fixed grant (which comes first), by a granted entry whose
- * grantor holds it through no pick, or by a pick in a choice whose key sorts before `key`.
+ * Whether the feat `featId` is held before choice `key`: by a fixed grant that applies (which comes first), or by a
+ * pick in a choice whose key sorts before `key`.
  *
  * Modelling choice: a clash goes to the fixed grant, then to the choice whose key sorts first, then to the earlier
  * pick; the order is total and needs no application order.
  */
 function heldBefore(featId: string, key: string, state: State): boolean {
-  if (fixedGrant(featId, state)) return true;
-  const grantor = state.granted.get(featId)?.grantor;
-  let pickedByGrantor = false;
+  if (state.fixedFeats?.has(featId) === true) return true;
   for (const [k, picks] of state.choicePicks) {
-    if (!picks.includes(featId)) continue;
-    if (keyOwner(k) === grantor) pickedByGrantor = true;
-    if (k !== key && compareStrings(k, key) < 0) return true;
+    if (picks.includes(featId) && k !== key && compareStrings(k, key) < 0) return true;
   }
-  return grantor !== undefined && !pickedByGrantor;
+  return false;
 }
 
 /**
@@ -98,7 +84,7 @@ export const checkPicks = (
     problems.push({
       kind,
       severity: "error",
-      slot: choice.key,
+      key: choice.key,
       pick: index,
       ...(typeof pick === "string" ? { entityId: pick } : {}),
       message,
@@ -126,14 +112,7 @@ export const checkPicks = (
     return { legal: [...def.preset.picks], problems };
   }
 
-  const lineage = (() => {
-    const p = progressionOf(state);
-    return p?.body.case === "progression" && p.body.value.lineageTrait !== ""
-      ? traitName(p.body.value.lineageTrait)
-      : undefined;
-  })();
-  const isLineage = (e: Entity | undefined): boolean =>
-    e !== undefined && lineage !== undefined && traitNames(e).has(lineage);
+  const isLineage = (e: Entity | undefined): boolean => isLineageFeat(e, state);
   const lineageHeld = (featId: string): boolean => {
     const held = new Set([
       ...state.granted.keys(),

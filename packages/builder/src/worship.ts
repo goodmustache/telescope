@@ -44,15 +44,22 @@ const presetReadsDeity = (g: GrantEntity | undefined): boolean =>
   g?.presets.some((p) => p.value.case === "deityDivineSkill") ?? false;
 
 /**
- * Which applying effects of the granted entities read the deity (BUILD-005): any read, and a read of the divine skill.
- * A `fromDeity` boost counts, although phase A opens its slot.
+ * Which applying effects of the granted instances read the deity (BUILD-005): any read, and a read of the divine
+ * skill. Each instance's effects apply on its own state. A `fromDeity` boost counts, although phase A opens its slot.
  */
 export function deityReads(state: State): { deity: boolean; divineSkill: boolean } {
   let deity = false;
   let skill = false;
-  for (const { entity } of state.granted.values()) {
-    for (const effect of entity.effects) {
-      if (!effectApplies(effect, entity.id, state, { entityId: entity.id })) continue;
+  const owners =
+    state.instances === undefined
+      ? [...state.granted.values()].map(({ entity, via }) =>
+          via === undefined ? { entityId: entity.id } : { entityId: entity.id, via },
+        )
+      : [...state.instances.values()].map((i) => i.owner);
+  for (const owner of owners) {
+    const entity = state.entities.get(owner.entityId);
+    for (const effect of entity?.effects ?? []) {
+      if (!effectApplies(effect, state, owner)) continue;
       const k = effect.kind;
       if (k.case === "grantSanctification") deity = true;
       if (k.case === "attributeBoosts" && k.value.chooseOneOf.some((c) => c.fromDeity))

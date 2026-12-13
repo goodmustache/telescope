@@ -101,7 +101,7 @@ describe("phase A attributes", () => {
         pick("charisma"),
       ],
     });
-    expect(r.problems.map((p) => [p.kind, p.slot, p.pick])).toEqual([
+    expect(r.problems.map((p) => [p.kind, p.key, p.pick])).toEqual([
       ["illegal-pick", "character/free-boosts@1", 1],
       ["too-many-picks", "character/free-boosts@1", 5],
     ]);
@@ -117,7 +117,7 @@ describe("phase A attributes", () => {
       {
         kind: "illegal-pick",
         severity: "error",
-        slot: "ancestry.fixture/boosts@1",
+        key: "ancestry.fixture/boosts@1",
         pick: 0,
         entityId: "ancestry.fixture",
         message:
@@ -153,7 +153,7 @@ describe("phase A attributes", () => {
     const bad = settle([background], {
       "background.fixture/boosts": [pick("strength"), pick("wisdom")],
     });
-    expect(bad.problems.map((p) => [p.kind, p.slot, p.pick])).toEqual([
+    expect(bad.problems.map((p) => [p.kind, p.key, p.pick])).toEqual([
       ["illegal-pick", "background.fixture/boosts@1", 0],
     ]);
     expect(modifiers(bad.values)).toEqual({ ...ZERO, wisdom: 1 });
@@ -180,7 +180,7 @@ describe("phase A attributes", () => {
       "character/alternate-ancestry-boosts": [pick("intelligence"), pick("charisma")],
     });
     expect(modifiers(r.values)).toEqual({ ...ZERO, intelligence: 1, charisma: 1 });
-    expect(r.problems.map((p) => [p.kind, p.slot, p.pick, p.entityId])).toEqual([
+    expect(r.problems.map((p) => [p.kind, p.key, p.pick, p.entityId])).toEqual([
       ["orphaned-pick", "ancestry.fixture/boosts@1", undefined, "ancestry.fixture"],
     ]);
     expect(choice(r, "ancestry.fixture/boosts")).toBeUndefined();
@@ -206,7 +206,7 @@ describe("phase A attributes", () => {
       {
         kind: "illegal-pick",
         severity: "error",
-        slot: "character/alternate-ancestry-boosts@1",
+        key: "character/alternate-ancestry-boosts@1",
         pick: 0,
         message:
           'Pick 1 of "character/alternate-ancestry-boosts", "skill.brawn", is not allowed: it is not an attribute.',
@@ -239,7 +239,7 @@ describe("phase A attributes", () => {
     const r = settle([ANCESTRY], {
       "character/voluntary-flaws": [pick("wisdom"), pick("charisma")],
     });
-    expect(r.problems.map((p) => [p.kind, p.slot, p.pick])).toEqual([
+    expect(r.problems.map((p) => [p.kind, p.key, p.pick])).toEqual([
       ["illegal-pick", "character/voluntary-flaws@1", 0],
     ]);
     expect(r.values.wisdom.modifier).toBe(-1);
@@ -280,7 +280,7 @@ describe("phase A attributes", () => {
       {
         kind: "attribute-over-cap",
         severity: "error",
-        slot: "character/free-boosts@1",
+        key: "character/free-boosts@1",
         pick: 0,
         message:
           'Free boost to "strength" does not apply: at 1st level no attribute modifier can be higher than +4.',
@@ -302,7 +302,7 @@ describe("phase A attributes", () => {
         ],
       },
     );
-    expect(r.problems.map((p) => [p.kind, p.slot, p.pick])).toEqual([
+    expect(r.problems.map((p) => [p.kind, p.key, p.pick])).toEqual([
       ["attribute-over-cap", "character/free-boosts@1", 0],
     ]);
     expect(choice(r, "character/free-boosts")).toMatchObject({
@@ -395,7 +395,7 @@ describe("phase A attributes", () => {
         },
       ]),
     ]);
-    expect(r.problems.map((p) => [p.kind, p.entityId, p.slot])).toEqual([
+    expect(r.problems.map((p) => [p.kind, p.entityId, p.key])).toEqual([
       ["data", "background.fixture", undefined],
     ]);
     expect(r.values.wisdom.modifier).toBe(1);

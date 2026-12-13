@@ -1,34 +1,15 @@
 import { fromJson, type JsonObject } from "@bufbuild/protobuf";
 import { EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
-import type { Expr } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
-import { RefKind } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
 import {
   type Predicate,
   PredicateSchema,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { entity } from "../test/fixtures/index.ts";
 import { evaluate, isMonotone, trainingRank, type Truth } from "./predicate.ts";
 import { ProficiencyRank } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { Owner, State, Training } from "./state.ts";
 import type { Pick } from "./types.ts";
-
-// `evalExpr` is the pipeline's (BUILD-027). These tests pin how `evaluate` combines its results, so they stand in a
-// small evaluator for constants, level and attribute refs, and a condition-value ref that is situational.
-vi.mock("./expr.ts", () => ({
-  evalExpr: (e: Expr, state: State) => {
-    if (e.value.case === "constant") return { value: e.value.value };
-    if (e.value.case === "ref" && e.value.value.kind === RefKind.LEVEL)
-      return { value: state.level };
-    if (e.value.case === "ref" && e.value.value.kind === RefKind.ATTRIBUTE_MODIFIER) {
-      return { value: state.attributes.strength };
-    }
-    if (e.value.case === "ref" && e.value.value.kind === RefKind.CONDITION_VALUE) {
-      return { situational: true };
-    }
-    return { error: "unsupported in this test" };
-  },
-}));
 
 const pred = (json: JsonObject): Predicate => fromJson(PredicateSchema, json);
 const term = (kind: string, extra: JsonObject = {}): Predicate =>
@@ -205,8 +186,10 @@ describe("predicate terms [BUILD-020]", () => {
   });
 
   it("[BUILD-020] an expression error makes a Compare situational, never false", () => {
-    const keyAttr = { ref: { kind: "REF_KIND_KEY_ATTRIBUTE_MODIFIER" } };
-    const p = pred({ compare: { lhs: keyAttr, op: "COMPARE_OP_GE", rhs: { constant: 1 } } });
+    const divByZero = {
+      op: { operator: "OPERATOR_DIV_FLOOR", args: [{ constant: 1 }, { constant: 0 }] },
+    };
+    const p = pred({ compare: { lhs: divByZero, op: "COMPARE_OP_GE", rhs: { constant: 1 } } });
     expect(at(p, makeState())).toBe("situational");
   });
 

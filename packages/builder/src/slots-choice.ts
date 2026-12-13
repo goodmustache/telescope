@@ -19,7 +19,7 @@ import {
   type SlotDef,
   show,
 } from "./slots.ts";
-import type { Owner, State } from "./state.ts";
+import { instanceKey, type Owner, type State } from "./state.ts";
 import type { BuildProblem, ChoiceKind, Pick } from "./types.ts";
 import { divineSkill } from "./worship.ts";
 
@@ -30,7 +30,9 @@ export type Preset = { picks: Pick[]; complete: boolean };
 
 /**
  * The presets that fill choices of `entityId`, by choice id, from the `GrantEntity` (or `redundantGrant`) of its
- * grantor that granted it. `parentKey` is the entity's `via`; the grantor's own `via` is recovered from it.
+ * grantor that granted it. `parentKey` is the entity's `via`. The presets come from the instance's own grant in
+ * `state.grants`; only a state without `state.grants` falls back to the entity's first grantor, with its `via`
+ * recovered from `parentKey`.
  */
 export function presetsFor(
   entityId: string,
@@ -38,6 +40,26 @@ export function presetsFor(
   parentKey: string | undefined,
 ): Map<string, Preset> {
   const out = new Map<string, Preset>();
+  const record = state.grants?.get(
+    instanceKey({ entityId, ...(parentKey === undefined ? {} : { via: parentKey }) }),
+  );
+  if (record !== undefined) {
+    const effect = state.entities
+      .get(record.grantor.entityId)
+      ?.effects.find((e) => e.id === record.effectId);
+    const k = effect?.kind;
+    const grant =
+      k?.case === "grantEntity"
+        ? k.value
+        : k?.case === "grantProficiency"
+          ? k.value.redundantGrant
+          : undefined;
+    for (const preset of grant?.presets ?? [])
+      out.set(preset.choiceId, resolvePreset(preset, state, record.grantor));
+    return out;
+  }
+  // The walk records every instance a `GrantEntity` gives, so an instance without a record took no grant's presets.
+  if (state.grants !== undefined) return out;
   const grantorId = state.granted.get(entityId)?.grantor;
   const grantor = grantorId === undefined ? undefined : state.entities.get(grantorId);
   if (grantor === undefined) return out;

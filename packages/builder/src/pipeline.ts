@@ -39,6 +39,11 @@ export interface SheetExtras {
   /** Every worshipped deity and philosophy in worship order, and the patron deity's id (RULING-024). */
   readonly worship: readonly Entity[];
   readonly patronDeity?: string;
+  /**
+   * The entities that stand unverified, whether or not they carry effects: a stat whose base part comes from one, such
+   * as `hp.max` from an uncommon ancestry, is unverified.
+   */
+  readonly unverifiedEntities?: ReadonlySet<string>;
 }
 
 /** A modifier line before stacking, remembering whether its source is unverified. */
@@ -60,7 +65,10 @@ export const computeSheet: (
   extras: SheetExtras,
 ) => Sheet = (state, sources, extras) => {
   const live = sources.filter((s) => s.truth !== false);
-  const unverifiedSources = new Set(live.filter((s) => s.unverified).map((s) => s.source));
+  const unverifiedSources = new Set([
+    ...live.filter((s) => s.unverified).map((s) => s.source),
+    ...(extras.unverifiedEntities ?? []),
+  ]);
   const value = (e: Expr | undefined, s: ModifierSource): Value => {
     if (e === undefined) return undefined;
     const r = evalExpr(e, state, ownerOf(s));
@@ -176,6 +184,9 @@ export const computeSheet: (
       ),
     ]),
   ].toSorted(compareStrings);
+  // Modelling choice: a speed that only a situational or toggled effect sets has base 0 and lists that effect as a
+  // situational line, so a reader sees the speed it would have instead of a missing entry; the total 0 is not a real
+  // speed of 0 (BUILD-026).
   for (const id of allSpeedIds) {
     const b = speedBases.get(id);
     speeds.set(

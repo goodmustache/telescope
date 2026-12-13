@@ -1,5 +1,5 @@
 import type { JsonObject } from "@bufbuild/protobuf";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { entity, progression, skill } from "../test/fixtures/index.ts";
 import { checkPicks } from "./legality.ts";
 import {
@@ -11,11 +11,6 @@ import {
 import { type StateInput, testState } from "./slots.testing.ts";
 import type { OpenChoice, Pick } from "./types.ts";
 import { worship } from "./worship.ts";
-
-vi.mock("./expr.ts", async () => ({ evalExpr: (await import("./slots.testing.ts")).fakeEvalExpr }));
-vi.mock("./predicate.ts", async () => ({
-  evaluate: (await import("./slots.testing.ts")).fakeEvaluate,
-}));
 
 const PASSIVE = "ACTIVATION_PASSIVE";
 const text = (markdown: string): JsonObject => ({ origin: "TEXT_ORIGIN_ORIGINAL", markdown });
@@ -163,7 +158,7 @@ describe("root slots", () => {
         {
           kind: "illegal-pick",
           severity: "error",
-          slot: "character/heritage@1",
+          key: "character/heritage@1",
           pick: 0,
           entityId: "heritage.other",
           message:
@@ -198,7 +193,7 @@ describe("worship, patron deity and divine skill", () => {
         {
           kind: "illegal-pick",
           severity: "error",
-          slot: "character/deity@1",
+          key: "character/deity@1",
           pick: 1,
           entityId: "deity.alpha",
           message: 'Pick "deity.alpha" is repeated in slot "character/deity".',
@@ -495,7 +490,7 @@ describe("subclass slot", () => {
       {
         kind: "data",
         severity: "error",
-        slot: "class.clash/style@1",
+        key: "class.clash/style@1",
         entityId: "class.clash",
         message:
           '"class.clash" has 2 slots with the id "style" (subclass slot, choice), so none opens.',
@@ -642,7 +637,7 @@ describe("skill slots", () => {
         {
           kind: "illegal-pick",
           severity: "error",
-          slot: "background.two/a@1",
+          key: "background.two/a@1",
           pick: 0,
           entityId: "skill.finesse",
           message:
@@ -883,7 +878,7 @@ describe("presets", () => {
         {
           kind: "illegal-pick",
           severity: "error",
-          slot: "feat.assured/skill@1",
+          key: "feat.assured/skill@1",
           pick: 0,
           entityId: "skill.brawn",
           message:
@@ -1114,7 +1109,7 @@ describe("choice sets", () => {
       {
         kind: "too-many-picks",
         severity: "error",
-        slot: "class-feature.weapon/traits@1",
+        key: "class-feature.weapon/traits@1",
         pick: 1,
         message:
           'Pick {"option":"keen"} goes over the budget of slot "class-feature.weapon/traits".',
@@ -1260,7 +1255,7 @@ describe("choice sets", () => {
     ]);
   });
 
-  it("[BUILD-016] a count that cannot be computed opens no slot; its data problem escapes and cuts the error", () => {
+  it("[BUILD-016] a count that cannot be computed opens no slot; its data problem escapes the error", () => {
     const broken = entity("background.broken", {
       background: {},
       effects: [
@@ -1287,17 +1282,12 @@ describe("choice sets", () => {
     expect(problem).toMatchObject({
       kind: "data",
       severity: "error",
-      slot: "background.broken/pick@1",
+      key: "background.broken/pick@1",
       entityId: "background.broken",
     });
-    const message = must(problem).message;
-    expect(
-      message.startsWith(
-        'The count of slot "background.broken/pick" cannot be computed: "division by zero\\n000',
-      ),
-    ).toBe(true);
-    expect(message).not.toContain("\n");
-    expect(message.length).toBeLessThanOrEqual(1000);
+    expect(must(problem).message).toBe(
+      'The count of slot "background.broken/pick" cannot be computed: "the expression divides by zero".',
+    );
   });
 
   it("[BUILD-003] a slot of a granted entity carries the via it is given; the key prefixes it", () => {

@@ -157,10 +157,11 @@ const MONOTONE_TERMS: ReadonlySet<TermKind> = new Set([
 
 /**
  * Whether `p` is monotone (BUILD-019): built under `all`/`any` only from `HAS_ENTITY`, `HAS_KIND`, `SELF_TRAIT`,
- * `PROFICIENCY_AT_LEAST`, `CHOICE_EQUALS`, `CHOICE_OPTION` terms and `Compare`s whose refs are only level and attributes.
+ * `PROFICIENCY_AT_LEAST`, `CHOICE_EQUALS`, `CHOICE_OPTION` terms and `Compare`s whose refs are only level, attributes
+ * and the key attribute.
  *
- * Modelling choice: phase A fixes level and attributes before any feat is judged, so such a `Compare` cannot change
- * between passes; a choice ref can, in either direction (RULING-007).
+ * Modelling choice: phase A fixes level, the attributes and the key attribute before any feat is judged, so such a
+ * `Compare` cannot change between passes; a choice ref can, in either direction (RULING-007).
  */
 export const isMonotone = (p: Predicate): boolean => {
   switch (p.test.case) {
@@ -183,7 +184,9 @@ function fixedByPhaseA(e: Expr | undefined): boolean {
       return true;
     case "ref":
       return (
-        e.value.value.kind === RefKind.LEVEL || e.value.value.kind === RefKind.ATTRIBUTE_MODIFIER
+        e.value.value.kind === RefKind.LEVEL ||
+        e.value.value.kind === RefKind.ATTRIBUTE_MODIFIER ||
+        e.value.value.kind === RefKind.KEY_ATTRIBUTE_MODIFIER
       );
     case "op":
       return e.value.value.args.every(fixedByPhaseA);

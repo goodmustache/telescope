@@ -12,6 +12,7 @@ export type {
   Part,
   ProblemKind,
   Sheet,
+  SpeedStat,
   Stat,
   Status,
   Worshipped,

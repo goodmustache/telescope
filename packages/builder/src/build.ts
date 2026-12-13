@@ -168,9 +168,9 @@ export const build = (file: CharacterFile, ruleset: Ruleset, options: BuildOptio
     return r;
   };
   // A drop can unmask placements the earlier runs never reached: a pick or a later fixed grant that was a duplicate of
-  // the dropped feat (a dropped grant holds nothing), a grant whose `when` the dropped feat made false. The fixed point then runs again over every placement reached so
-  // far, with the drops so far kept out for good. This ends: placements are finite, every round adds at least one,
-  // and a drop only removes, so no placement is ever let back in.
+  // the dropped feat (a dropped grant holds nothing), a grant whose `when` the dropped feat made false. The fixed point
+  // then runs again over every placement reached so far, with the drops so far kept out for good. This ends: placements
+  // are finite, every round adds at least one, and a drop only removes, so no placement is ever let back in.
   const dropped = new Map<Placement, DropReason>();
   const reached = new Set<Placement>(run(new Set()).placements.keys());
   let fp: FixedPointResult;

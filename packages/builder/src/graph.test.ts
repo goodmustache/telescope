@@ -735,6 +735,7 @@ describe("legality across the walk", () => {
     const b = run(
       [
         ...starterEntities(),
+        entity("trait.absent-too"),
         entity("class.absent-too", {
           class: { classTrait: "absent-too", keyAttributes: ["ATTRIBUTE_WISDOM"] },
         }),

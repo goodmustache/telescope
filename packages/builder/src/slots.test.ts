@@ -821,6 +821,48 @@ describe("skill slots", () => {
     ]);
   });
 
+  it("[BUILD-003] [BUILD-014] an entity's data problems are a slot with no id and an unset-onRedundant skill grant", () => {
+    const both = entity("background.both", {
+      background: {},
+      effects: [
+        {
+          id: "train",
+          activation: PASSIVE,
+          grantProficiency: {
+            selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.brawn" },
+            rank: "PROFICIENCY_RANK_TRAINED",
+          },
+        },
+        {
+          id: "",
+          activation: PASSIVE,
+          choiceSet: { id: "", explicit: { ids: ["skill.brawn"] } },
+        },
+      ],
+    });
+    const s = testState({
+      entities: [...common(), both],
+      granted: { "background.both": { order: 3 } },
+    });
+    expect(entityDataProblems("background.both", s)).toEqual([
+      {
+        kind: "data",
+        severity: "warning",
+        entityId: "background.both",
+        message:
+          'Skill grant "train" of "background.both" does not say what happens when the skill is already trained.',
+      },
+      {
+        kind: "data",
+        severity: "error",
+        entityId: "background.both",
+        message: 'A choice of "background.both" has no id, so it does not open.',
+      },
+    ]);
+    expect(entityDataProblems("background.missing", s)).toEqual([]);
+    expect(openSlotsFor("background.both", s)).toEqual([]);
+  });
+
   it("[BUILD-014] a GRANT_ENTITY grant opens no slot", () => {
     const s = trained(
       trainer("ON_REDUNDANT_GRANT_ENTITY", { redundantGrant: { entityId: "skill.finesse" } }),
@@ -1337,6 +1379,61 @@ describe("choice sets", () => {
     expect(must(problem).message).toBe(
       'The count of slot "background.broken/pick" cannot be computed: "the expression divides by zero".',
     );
+  });
+
+  describe("a count that reads the picks of its own choice", () => {
+    const OWN = 'cannot be computed: "the expression reads the picks of the choice it counts".';
+    const own = (id: string) => ({ ref: { kind: "REF_KIND_CHOICE", choiceId: id } });
+    const check = (effect: JsonObject, slot: string, what: string) => {
+      const e = entity("background.selfref", {
+        background: {},
+        effects: [{ id: "pick", activation: PASSIVE, ...effect }],
+      });
+      const s = state({ extra: [e] });
+      expect(openSlotsFor("background.selfref", s)).toEqual([]);
+      const [problem, ...rest] = entitySlotProblems("background.selfref", s);
+      expect(rest).toEqual([]);
+      expect(problem).toMatchObject({
+        kind: "data",
+        severity: "error",
+        key: `background.selfref/${slot}@1`,
+      });
+      expect(must(problem).message).toBe(`The ${what} of slot "background.selfref/${slot}" ${OWN}`);
+    };
+
+    it("[BUILD-027] a choice set's count that reads its own picks is a data problem", () => {
+      check(
+        { choiceSet: { id: "pick", count: own("pick"), filter: { kind: "ENTITY_KIND_SKILL" } } },
+        "pick",
+        "count",
+      );
+    });
+
+    it("[BUILD-027] a choice set's budget that reads its own picks is a data problem", () => {
+      check(
+        { choiceSet: { id: "pick", budget: own("pick"), filter: { kind: "ENTITY_KIND_SKILL" } } },
+        "pick",
+        "count",
+      );
+    });
+
+    it("[BUILD-027] a filter's maxLevel that reads its own picks is a data problem", () => {
+      check(
+        {
+          choiceSet: {
+            id: "pick",
+            count: { constant: 1 },
+            filter: { kind: "ENTITY_KIND_SKILL", maxLevel: own("pick") },
+          },
+        },
+        "pick",
+        "level bound",
+      );
+    });
+
+    it("[BUILD-027] a grantLanguage choiceCount that reads its own picks is a data problem", () => {
+      check({ grantLanguage: { fixed: [], choiceCount: own("pick") } }, "pick", "count");
+    });
   });
 
   it("[BUILD-003] a slot of a granted entity carries the via it is given; the key prefixes it", () => {

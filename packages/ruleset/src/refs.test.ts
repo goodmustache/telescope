@@ -136,15 +136,15 @@ describe("referenceFields", () => {
     const HANDLED = [
       "AncestryBody.featTraits",
       "ChoiceFilter.traits",
+      "ClassBody.classTrait",
       "Entity.traits",
       "GrantFeatPool.traits",
       "HeritageBody.featTraits",
       "Immunity.trait",
       "ProgressionBody.lineageTrait",
     ];
-    // The `trait` body member holds a `TraitBody`, not a trait name; `ClassBody.classTrait` names a trait
-    // outside the schema's reference closure (model.md "Reference closure").
-    const EXCLUDED = ["ClassBody.classTrait", "Entity.trait"];
+    // The `trait` body member holds a `TraitBody`, not a trait name.
+    const EXCLUDED = ["Entity.trait"];
     expect(traitFields).toEqual([...HANDLED, ...EXCLUDED].sort());
   });
 
@@ -166,8 +166,9 @@ describe("entityRefs of a body", () => {
           { level: 2, featureIds: ["class-feature.c"] },
         ],
         subclassSlots: [{ id: "slot", label: "Slot", level: 1, subclassKind: "sample" }],
+        classTrait: "fighter",
       },
-      ["class-feature.a", "class-feature.b", "class-feature.c", "condition.a"],
+      ["class-feature.a", "class-feature.b", "class-feature.c", "condition.a", "trait.fighter"],
     ],
     subclass: [{ classId: "class.a" }, ["class.a"]],
     classFeature: [{ classId: "class.a", level: 1 }, ["class.a"]],
@@ -554,6 +555,7 @@ describe("entityRefs", () => {
     expect(effectRefs({ immunity: { trait: "" } })).toEqual([]);
     expect(refs({ ancestry: { featTraits: [""] } }, "ancestry.sample")).toEqual([]);
     expect(refs({ progression: { lineageTrait: "" } }, "progression.sample")).toEqual([]);
+    expect(refs({ class: { classTrait: "" } }, "class.sample")).toEqual([]);
     expect(effectRefs({ grantFeatPool: { traits: [""] } })).toEqual([]);
     expect(
       effectRefs({ choiceSet: { filter: { kind: "ENTITY_KIND_FEAT", traits: [""] } } }),

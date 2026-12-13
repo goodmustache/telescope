@@ -160,6 +160,19 @@ describe("gaps", () => {
     ]);
   });
 
+  it("[RULESET-009] a class's classTrait is a reference to its trait entity", () => {
+    const klass = entity("class.a", { class: { classTrait: "fighter" } });
+    const bare = entity("class.b", { class: { classTrait: "" } });
+    const body = release("core@2031-01-01", { entities: [klass, bare] });
+    expect(gaps([body], "core@2031-01-01")).toEqual([
+      "reference core@2031-01-01 trait.fighter class.a",
+    ]);
+    const withTrait = release("core@2031-01-01", {
+      entities: [klass, bare, entity("trait.fighter")],
+    });
+    expect(gaps([withTrait], "core@2031-01-01")).toEqual([]);
+  });
+
   it("[RULESET-006] reports a reference whose definer's entity was removed", () => {
     const book = release("book@2033-01-01", { entities: [referring("feat.b", "feat.a")] });
     const pins = ["core@2031-01-01", "cut@2032-01-01", "book@2033-01-01"];

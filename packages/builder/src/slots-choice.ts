@@ -191,8 +191,8 @@ export function choiceSetDef(
   // Modelling choice: an unset count is 1, the schema's documented default for a single pick.
   const size =
     cs.budget === undefined
-      ? evalCount(cs.count, state, owner, 1)
-      : evalCount(cs.budget, state, owner, 0);
+      ? evalCount(cs.count, state, owner, 1, cs.id)
+      : evalCount(cs.budget, state, owner, 0, cs.id);
   if ("problem" in size) {
     problems.push(dataProblem(entityId, `The count of slot ${show(slot)} ${size.problem}.`, key));
     return undefined;
@@ -200,7 +200,7 @@ export function choiceSetDef(
   const opts = cs.options;
   let maxLevel: number | undefined;
   if (opts.case === "filter" && opts.value.maxLevel !== undefined) {
-    const r = evalCount(opts.value.maxLevel, state, owner, 0);
+    const r = evalCount(opts.value.maxLevel, state, owner, 0, cs.id);
     if ("problem" in r) {
       problems.push(
         dataProblem(entityId, `The level bound of slot ${show(slot)} ${r.problem}.`, key),

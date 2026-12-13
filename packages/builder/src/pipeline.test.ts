@@ -492,7 +492,33 @@ describe("computeSheet", () => {
       ],
       notes: [],
       unverified: false,
+      situationalOnly: true,
     });
+  });
+
+  it("[BUILD-026] a speed is situationalOnly exactly when no always-on effect sets it", () => {
+    const speed = (id: string, movementId: string, value: number, toggled = false) =>
+      eff({
+        id,
+        activation: toggled ? "ACTIVATION_TOGGLED" : "ACTIVATION_PASSIVE",
+        ...(toggled ? { toggleId: "t", label: "T" } : {}),
+        setSpeed: { movementId, value: { constant: value } },
+      });
+    const sheet = sheetOf([
+      src("ancestry.sample", speed("land", "movement.land", 25)),
+      src("feat.a", speed("dash", "movement.land", 40), { truth: "situational" }),
+      src("feat.b", speed("wings", "movement.fly", 20, true)),
+      src("feat.c", speed("burrow", "movement.burrow", 10)),
+    ]);
+    expect(sheet.speeds.get("movement.land")?.situationalOnly).toBe(false);
+    expect(sheet.speeds.get("movement.burrow")?.situationalOnly).toBe(false);
+    const fly = sheet.speeds.get("movement.fly");
+    expect(fly).toMatchObject({
+      situationalOnly: true,
+      total: 0,
+      base: [{ label: "speed", value: 0 }],
+    });
+    expect(fly?.modifiers.map((m) => m.status)).toEqual(["situational"]);
   });
 
   it("[BUILD-026] resistances and weaknesses keep the highest per damage type", () => {

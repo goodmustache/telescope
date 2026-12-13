@@ -272,17 +272,20 @@ describe("monotone predicates [BUILD-019]", () => {
     );
   });
 
+  it("[BUILD-019] a Compare of the key attribute modifier against a constant is monotone", () => {
+    const keyAttr = { ref: { kind: "REF_KIND_KEY_ATTRIBUTE_MODIFIER" } };
+    expect(
+      isMonotone(pred({ compare: { lhs: keyAttr, op: "COMPARE_OP_GE", rhs: { constant: 1 } } })),
+    ).toBe(true);
+  });
+
   it("[BUILD-019] not, a choice-ref Compare and a situational term are not monotone", () => {
     const has = { term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.a" } };
     const choice = { ref: { kind: "REF_KIND_CHOICE", choiceId: "style" } };
-    const keyAttr = { ref: { kind: "REF_KIND_KEY_ATTRIBUTE_MODIFIER" } };
     expect(isMonotone(pred({ not: has }))).toBe(false);
     expect(isMonotone(pred({ all: { items: [has, { not: has }] } }))).toBe(false);
     expect(
       isMonotone(pred({ compare: { lhs: choice, op: "COMPARE_OP_GE", rhs: { constant: 1 } } })),
-    ).toBe(false);
-    expect(
-      isMonotone(pred({ compare: { lhs: keyAttr, op: "COMPARE_OP_GE", rhs: { constant: 1 } } })),
     ).toBe(false);
     expect(isMonotone(term("SELF_CONDITION", { value: "condition.fixture" }))).toBe(false);
   });

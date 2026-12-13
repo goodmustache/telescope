@@ -135,6 +135,7 @@ describe("build", () => {
   it("[BUILD-019] a feat whose prerequisite fails is a prerequisite-not-met problem and applies nothing", () => {
     const entities = [
       ...starterEntities(),
+      entity("trait.other"),
       entity("class.other", {
         class: { classTrait: "other", keyAttributes: ["ATTRIBUTE_WISDOM"] },
       }),
@@ -161,9 +162,51 @@ describe("build", () => {
     ]);
   });
 
+  it("[BUILD-019] a feat whose key-attribute prerequisite fails is dropped like any monotone check, and one that holds applies", () => {
+    const needsKey = (id: string, min: number) =>
+      feat(
+        id,
+        "ANCESTRY",
+        {
+          prerequisites: {
+            compare: {
+              lhs: { ref: { kind: "REF_KIND_KEY_ATTRIBUTE_MODIFIER" } },
+              op: "COMPARE_OP_GE",
+              rhs: { constant: min },
+            },
+          },
+        },
+        [modifier("m", "AC", 1)],
+        { traits: [{ name: "fixture" }] },
+      );
+    const run = (id: string) => {
+      const choices = starterChoices().map((c) =>
+        c.slot === "character/ancestry-feat-1" ? { ...c, picks: [id] } : c,
+      );
+      const { ruleset, file } = starter(choices, [
+        ...starterEntities(),
+        needsKey("feat.key-low", 1),
+        needsKey("feat.key-high", 9),
+      ]);
+      return build(file, ruleset);
+    };
+    const low = run("feat.key-low");
+    expect(low.problems).toEqual([]);
+    expect(stat(low, "ac").modifiers.map((m) => [m.source, m.status])).toContainEqual([
+      "feat.key-low",
+      "applied",
+    ]);
+    const high = run("feat.key-high");
+    expect(high.problems).toMatchObject([
+      { kind: "prerequisite-not-met", entityId: "feat.key-high" },
+    ]);
+    expect(stat(high, "ac").modifiers.map((m) => m.source)).not.toContain("feat.key-high");
+  });
+
   it("[BUILD-030] the stored choices of a dropped feat are not reported again", () => {
     const entities = [
       ...starterEntities(),
+      entity("trait.other"),
       entity("class.other", {
         class: { classTrait: "other", keyAttributes: ["ATTRIBUTE_WISDOM"] },
       }),

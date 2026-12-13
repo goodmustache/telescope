@@ -4,7 +4,7 @@ owner: goodmustache
 ---
 # Architecture
 
-Telescope is split into a thin SvelteKit UI (`apps/web`) and pure TypeScript engines (`packages/ruleset`, `packages/character`, `packages/society`). Keeping the engines free of UI and browser dependencies makes them testable without a browser and reusable by other tools. The UI is a static single-page app published on GitHub Pages under the configured base path (the `BASE_PATH` build input, empty by default so the app is served at the root; the e2e suite defaults to `/telescope`, and the published goodmustache site takes `/telescope` from `actions/configure-pages`).
+Telescope is split into a thin SvelteKit UI (`apps/web`) and pure TypeScript engines (`packages/ruleset`, `packages/character`, `packages/builder`, `packages/society`). Keeping the engines free of UI and browser dependencies makes them testable without a browser and reusable by other tools. The UI is a static single-page app published on GitHub Pages under the configured base path (the `BASE_PATH` build input, empty by default so the app is served at the root; the e2e suite defaults to `/telescope`, and the published goodmustache site takes `/telescope` from `actions/configure-pages`).
 
 ## Requirements
 

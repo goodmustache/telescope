@@ -9,7 +9,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { withEmptyBunConfig } from "../scripts/bun-child.mjs";
 import { escapeForLog } from "../scripts/cli.mjs";
 import { NETWORK_TEST_ENV, networkNames, testEnv } from "./helpers/env.ts";
-import { assertLocked, bunInstallArgs, packageJsonWithOverride, parseBunLock } from "../scripts/upstream.mjs";
+import { assertLocked, bunInstallArgs, LOCK_WORKSPACES, packageJsonWithOverride, parseBunLock } from "../scripts/upstream.mjs";
 import { committedLock, committedPackageJson, lockedSchemaObject, pinnedTag } from "./helpers/lock.ts";
 import { BUN_RUNTIME_VARIABLES, inspectPreload, plantBunConfig, writeBunStub } from "./helpers/bun-stub.ts";
 import { ghCalls, ghEnvs, UNRECORDED_ENV, writeGhStub, type GhState, type GitObject, type StubAsset, type StubRelease } from "./helpers/gh.ts";
@@ -379,7 +379,7 @@ describe("packageJsonWithOverride", () => {
 
 describe("assertLocked", () => {
   const SCHEMA_DEP = `{"dependencies":{"@goodmustache/sf2e-schema":"github:o/r#v0.2.0"}}`;
-  const RULESET_WS = `{"packages/character":${SCHEMA_DEP},"packages/ruleset":${SCHEMA_DEP}}`;
+  const RULESET_WS = `{"packages/builder":${SCHEMA_DEP},"packages/character":${SCHEMA_DEP},"packages/ruleset":${SCHEMA_DEP}}`;
   const ENTRY = (res: string, label = "o-r-3833801", integrity: unknown = "sha512-x") =>
     `["@goodmustache/sf2e-schema@${res}",{},${JSON.stringify(label)},${JSON.stringify(integrity)}]`;
   const PACKAGES = `{"@goodmustache/sf2e-schema":${ENTRY("github:o/r#3833801")},}`;
@@ -388,9 +388,13 @@ describe("assertLocked", () => {
   const O = { repo: "o/r", object: LITERAL_OBJECT };
   const resolves = (res: string, tail: string) => `bun.lock resolves @goodmustache/sf2e-schema from ${escapeForLog(res)}, ${tail}`;
 
+  it("[RELEASE-014] the schema's workspaces are packages/builder, packages/character and packages/ruleset", () => {
+    expect(LOCK_WORKSPACES).toEqual(["packages/builder", "packages/character", "packages/ruleset"]);
+  });
+
   it("[RELEASE-014] the valid lock is the one with trailing commas", () => {
     expect(VALID).toBe(
-      `{"lockfileVersion":1,"workspaces":{"packages/character":{"dependencies":{"@goodmustache/sf2e-schema":"github:o/r#v0.2.0"}},"packages/ruleset":{"dependencies":{"@goodmustache/sf2e-schema":"github:o/r#v0.2.0"}}},"packages":{"@goodmustache/sf2e-schema":["@goodmustache/sf2e-schema@github:o/r#3833801",{},"o-r-3833801","sha512-x"],},}`,
+      `{"lockfileVersion":1,"workspaces":{"packages/builder":{"dependencies":{"@goodmustache/sf2e-schema":"github:o/r#v0.2.0"}},"packages/character":{"dependencies":{"@goodmustache/sf2e-schema":"github:o/r#v0.2.0"}},"packages/ruleset":{"dependencies":{"@goodmustache/sf2e-schema":"github:o/r#v0.2.0"}}},"packages":{"@goodmustache/sf2e-schema":["@goodmustache/sf2e-schema@github:o/r#3833801",{},"o-r-3833801","sha512-x"],},}`,
     );
   });
 
@@ -424,7 +428,7 @@ describe("assertLocked", () => {
     expect(() => assertLocked(other, O)).not.toThrow();
   });
 
-  it("[RELEASE-014] the committed bun.lock locks the schema by a short object name, in packages/character and packages/ruleset", () => {
+  it("[RELEASE-014] the committed bun.lock locks the schema by a short object name, in packages/builder, packages/character and packages/ruleset", () => {
     expect(LOCKED).toMatch(/^[0-9a-f]{7}$/);
     expect(P.startsWith(LOCKED)).toBe(false);
     expect(() => assertLocked(realLock, { repo: SCHEMA, object: PIN_OBJECT })).not.toThrow();
@@ -470,12 +474,13 @@ describe("assertLocked", () => {
       O,
       'bun.lock is not valid JSON: duplicate key "dependencies"',
     ],
-    ["no workspace listing the schema (2)", lock(`{"packages/character":{},"packages/ruleset":{"dependencies":{}}}`), O, "bun.lock lists @goodmustache/sf2e-schema 0 times in its workspaces"],
+    ["no workspace listing the schema (2)", lock(`{"packages/builder":{},"packages/character":{},"packages/ruleset":{"dependencies":{}}}`), O, "bun.lock lists @goodmustache/sf2e-schema 0 times in its workspaces"],
     ["only packages/ruleset listing the schema (2)", lock(`{"packages/ruleset":${SCHEMA_DEP}}`), O, "bun.lock lists @goodmustache/sf2e-schema 1 times in its workspaces"],
-    ["a third workspace listing the schema (2)", lock(`{"packages/character":${SCHEMA_DEP},"packages/ruleset":${SCHEMA_DEP},${OTHER_WS("devDependencies")}}`), O, "bun.lock lists @goodmustache/sf2e-schema 3 times in its workspaces"],
-    ["packages/ruleset listing the schema in two groups (3)", lock(`{"packages/character":{},"packages/ruleset":{"dependencies":{"@goodmustache/sf2e-schema":"x"},"peerDependencies":{"@goodmustache/sf2e-schema":"x"}}}`), O, `bun.lock lists @goodmustache/sf2e-schema in "packages/ruleset", "packages/ruleset", not packages/character and packages/ruleset`],
-    ["the schema under apps/web and packages/ruleset (3)", lock(`{"packages/ruleset":${SCHEMA_DEP},${OTHER_WS("optionalDependencies")}}`), O, `bun.lock lists @goodmustache/sf2e-schema in "packages/ruleset", ${escapeForLog("apps/web")}, not packages/character and packages/ruleset`],
-    ["the schema at the root and packages/ruleset (3)", lock(`{"":{"dependencies":{"@goodmustache/sf2e-schema":"x"}},"packages/ruleset":${SCHEMA_DEP}}`), O, `bun.lock lists @goodmustache/sf2e-schema in "", "packages/ruleset", not packages/character and packages/ruleset`],
+    ["only packages/character and packages/ruleset listing the schema (2)", lock(`{"packages/character":${SCHEMA_DEP},"packages/ruleset":${SCHEMA_DEP}}`), O, "bun.lock lists @goodmustache/sf2e-schema 2 times in its workspaces"],
+    ["a fourth workspace listing the schema (2)", lock(`{"packages/builder":${SCHEMA_DEP},"packages/character":${SCHEMA_DEP},"packages/ruleset":${SCHEMA_DEP},${OTHER_WS("devDependencies")}}`), O, "bun.lock lists @goodmustache/sf2e-schema 4 times in its workspaces"],
+    ["packages/ruleset listing the schema in two groups (3)", lock(`{"packages/builder":${SCHEMA_DEP},"packages/character":{},"packages/ruleset":{"dependencies":{"@goodmustache/sf2e-schema":"x"},"peerDependencies":{"@goodmustache/sf2e-schema":"x"}}}`), O, `bun.lock lists @goodmustache/sf2e-schema in "packages/builder", "packages/ruleset", "packages/ruleset", not packages/builder, packages/character and packages/ruleset`],
+    ["the schema under apps/web, packages/builder and packages/ruleset (3)", lock(`{"packages/builder":${SCHEMA_DEP},"packages/ruleset":${SCHEMA_DEP},${OTHER_WS("optionalDependencies")}}`), O, `bun.lock lists @goodmustache/sf2e-schema in "packages/builder", "packages/ruleset", ${escapeForLog("apps/web")}, not packages/builder, packages/character and packages/ruleset`],
+    ["the schema at the root, packages/builder and packages/ruleset (3)", lock(`{"":{"dependencies":{"@goodmustache/sf2e-schema":"x"}},"packages/builder":${SCHEMA_DEP},"packages/ruleset":${SCHEMA_DEP}}`), O, `bun.lock lists @goodmustache/sf2e-schema in "", "packages/builder", "packages/ruleset", not packages/builder, packages/character and packages/ruleset`],
     [
       "a second entry keyed a/@goodmustache/sf2e-schema (4)",
       lock(RULESET_WS, `{"@goodmustache/sf2e-schema":${ENTRY("github:o/r#3833801")},"a/@goodmustache/sf2e-schema":${ENTRY("github:o/r#3833801")}}`),
@@ -772,12 +777,12 @@ catch (e) { process.stderr.write(e.message); process.exit(1); }`;
     expect(lock).not.toBe(realLock);
     const r = install({ gh: pinTag(), installed: PIN_VERSION, lock });
     expect(r.status).toBe(1);
-    expect(r.stderr).toBe("upstream: bun.lock lists @goodmustache/sf2e-schema 3 times in its workspaces\n");
+    expect(r.stderr).toBe("upstream: bun.lock lists @goodmustache/sf2e-schema 4 times in its workspaces\n");
     const moved = lock.replace(/("packages\/character": \{[\s\S]*?)"@goodmustache\/sf2e-schema": "github:goodmustache\/sf2e-schema#v[\d.]+",\n\s*/, "$1");
     expect(moved).not.toBe(lock);
     const atRoot = install({ gh: pinTag(), installed: PIN_VERSION, lock: moved });
     expect(atRoot.status).toBe(1);
-    expect(atRoot.stderr).toBe('upstream: bun.lock lists @goodmustache/sf2e-schema in "", "packages/ruleset", not packages/character and packages/ruleset\n');
+    expect(atRoot.stderr).toBe('upstream: bun.lock lists @goodmustache/sf2e-schema in "", "packages/builder", "packages/ruleset", not packages/builder, packages/character and packages/ruleset\n');
     expect(atRoot.out).toBeUndefined();
   });
 

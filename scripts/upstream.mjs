@@ -32,7 +32,8 @@ const PATCHED_REFUSED = `package.json patches ${SCHEMA}, which would change the 
 const OVERRIDES_REFUSED = "package.json already has overrides, so the schema override can't be added";
 
 /** The `bun.lock` workspace keys of the packages that depend on the schema, in code-unit order. */
-export const LOCK_WORKSPACES = ["packages/character", "packages/ruleset"];
+export const LOCK_WORKSPACES = ["packages/builder", "packages/character", "packages/ruleset"];
+const LOCK_WORKSPACES_TEXT = `${LOCK_WORKSPACES.slice(0, -1).join(", ")} and ${LOCK_WORKSPACES.at(-1)}`;
 
 /**
  * Resolves the schema request through `gh`. Semver: the tag's object and commit; its version is the tag's.
@@ -107,7 +108,7 @@ export function parseBunLock(text) {
 const isObject = (value) => value !== null && typeof value === "object";
 
 /**
- * Checks that `bun.lock` lists the schema once in each of packages/character and packages/ruleset and nowhere else, and resolves it from `repo` (case-insensitively)
+ * Checks that `bun.lock` lists the schema once in each of packages/builder, packages/character and packages/ruleset and nowhere else, and resolves it from `repo` (case-insensitively)
  * at a short name that is a prefix of `object`, with the cache label and sha512 integrity Bun records for it and no patch
  * for it. Throws at the first of RELEASE-014's eight checks (and the patch check after them) that fails.
  */
@@ -122,7 +123,7 @@ export function assertLocked(lockText, { repo, object }) {
   }
   if (listed.length !== LOCK_WORKSPACES.length) throw new Error(`bun.lock lists ${SCHEMA} ${listed.length} times in its workspaces`);
   if ([...listed].sort().join("\n") !== LOCK_WORKSPACES.join("\n")) {
-    throw new Error(`bun.lock lists ${SCHEMA} in ${listed.map((w) => escapeForLog(w)).join(", ")}, not ${LOCK_WORKSPACES.join(" and ")}`);
+    throw new Error(`bun.lock lists ${SCHEMA} in ${listed.map((w) => escapeForLog(w)).join(", ")}, not ${LOCK_WORKSPACES_TEXT}`);
   }
   const packages = isObject(lock.packages) ? lock.packages : {};
   const keys = Object.keys(packages).filter((k) => {

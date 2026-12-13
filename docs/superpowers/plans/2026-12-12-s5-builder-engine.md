@@ -17,7 +17,7 @@
 - No per-ancestry, class or feat code; only the engine-built-in general rules listed in the design.
 - Code implementing a rule carries `Rules: <book title> › <chapter or appendix> › <section> › <entry>` (headings as printed, no page); rule-shaped code with no source says `Modelling choice: <why>`, ending `(RULING-NNN)` when a ruling covers it. In protos these are `sf2e.v1.Annotation` options (MODEL-033).
 - Fixtures are invented: made-up names, text and deities, `TEXT_ORIGIN_ORIGINAL`; never copied book entries. YAML fixtures in telescope are string constants in `.ts` files (tracked `.yaml` is pinned by `tests/workflow.test.ts`). sf2e-schema fixtures follow `test/fixtures/valid/l1-caster/`.
-- Strings compare by UTF-16 code unit (`compareStrings`), never `localeCompare`. Output is deterministic: same input, same `Build`, including problem order (slot key, then pick index).
+- Strings compare by UTF-16 code unit (`compareStrings`), never `localeCompare`. Output is deterministic: same input, same `Build`, including problem order (choice key, then pick index).
 - The engine never throws on a valid character file and resolved ruleset: data faults are `data` problems. Every interpolated value in a message is escaped; messages ≤ 1,000 characters.
 - `LEGAL.md` and `guard-git/` are never edited.
 - Commits are unsigned (`git -c commit.gpgsign=false commit`), end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`, and are preceded by `node scripts/repo-guard.mjs`. Fixes amend the commit they belong to (fixup + autosquash).

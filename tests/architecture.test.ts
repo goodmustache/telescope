@@ -53,7 +53,7 @@ function dependencyProblems(manifest: Manifest): string[] {
 
 describe("engine package boundaries", () => {
   it("finds the engine packages", () => {
-    expect(ENGINES.sort()).toEqual(["character", "ruleset", "society"]);
+    expect(ENGINES.sort()).toEqual(["builder", "character", "ruleset", "society"]);
   });
 
   it("[ARCH-001] engine sources import no Svelte, SvelteKit or app code", () => {

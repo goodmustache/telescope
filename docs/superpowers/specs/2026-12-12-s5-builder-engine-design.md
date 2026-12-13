@@ -76,7 +76,7 @@ interface Build {
 
 | Slot | Opened by | Picks |
 |---|---|---|
-| `character/ancestry`, `character/heritage`, `character/background`, `character/class` | engine (PC pp. 19–22) | one entity of the kind; heritage `ancestryId` must match or be unset (versatile, PC pp. 40, 82) |
+| `character/ancestry`, `character/heritage`, `character/background`, `character/class` | engine (PC pp. 19–22) | one entity of the kind; heritage `ancestryId` must match or be unset (versatile, PC pp. 41, 82) |
 | `character/deity` (worship) | engine (PC p. 25 Step 10: "the deity your character worships, if any"; "several deities as part of a personal pantheon" or "a philosophy"); optional; required (incomplete without a deity) when a granted effect reads the deity (RULING-011, RULING-024) | any number of distinct deities and philosophies; a philosophy never satisfies a deity read (PC p. 39) |
 | `character/patron-deity` | engine, when two or more deities are worshipped (RULING-024); with one deity, that deity is the patron | one of the worshipped deities; every "your deity" read (divine attributes, divine skill, sanctification) uses it; required when a granted effect reads the deity |
 | `character/divine-skill` | engine, when a read of the patron deity's divine skill meets a deity with several (Zon-Shelyn, PC p. 39; RULING-023) | one of the deity's `divineSkillIds` |
@@ -103,7 +103,7 @@ Attribute boosts (+1, flaw −1, start +0; distinct within one source; flaws are
 
 Three-valued (true / false / situational):
 
-- Known at build (the before-state reads below apply to effect activation predicates; option `when` and prerequisites read the final state, step 8): `HAS_ENTITY` (any granted entity, or granted sense, language or movement id, as of the state before the effect's own grantor in application order, so a heritage's "darkvision if your ancestry already has low-light vision" reads the ancestry's senses: PC p. 82, Borai/Prismeni), `HAS_KIND` (new; any granted entity of an `EntityKind`, e.g. "you worship a deity", PC p. 121), `SELF_TRAIT` (traits of granted ancestry, heritage, class entities and sanctification), `PROFICIENCY_AT_LEAST` (same before-state rule, so Armor/Weapon Proficiency's "if already trained" works, PC pp. 216, 231), `CHOICE_EQUALS`, `CHOICE_OPTION` (new), `Compare` over level, attribute and choice refs.
+- Known at build (the before-state reads below apply to effect activation predicates; option `when` and prerequisites read the final state, step 8): `HAS_ENTITY` (any granted entity, or granted sense, language or movement id, as of the state before the effect's own grantor in application order, so a heritage's "darkvision if your ancestry already has low-light vision" reads the ancestry's senses: PC pp. 85, 89, Borai/Prismeni), `HAS_KIND` (new; any granted entity of an `EntityKind`, e.g. "you worship a deity", PC p. 121), `SELF_TRAIT` (traits of granted ancestry, heritage, class entities and sanctification), `PROFICIENCY_AT_LEAST` (same before-state rule, so Armor/Weapon Proficiency's "if already trained" works, PC pp. 216, 231), `CHOICE_EQUALS`, `CHOICE_OPTION` (new), `Compare` over level, attribute and choice refs.
 - Situational: `SELF_CONDITION`, `TOGGLE_ACTIVE`, `EFFECT/ACTION/ITEM/TARGET_TRAIT`, `WEAPON_GROUP/CATEGORY`, `ARMOR_CATEGORY`; refs `CONDITION_VALUE`, `ITEM_GRADE`, `ITEM_LEVEL`. Kleene logic for `all`/`any`/`not`.
 - Situational or `ACTIVATION_TOGGLED` effects are listed as **situational** on their stat and never summed (PC pp. 24–25: only modifiers "that always apply"; situational ones noted next to the total). `WHILE_*` effects only through the equipment hook.
 - A prerequisite that is situational, or only `prerequisitesText`, → pick stands, flagged **unverified**.
@@ -129,7 +129,7 @@ Active variants apply generically (passive effects, `grantFeatSlot`). A variant 
 
 ### Problems
 
-`BuildProblem { kind, severity: "error" | "warning", slot?, pick?, entityId?, message }`; kinds `illegal-pick`, `too-many-picks`, `orphaned-pick`, `bad-via`, `prerequisite-not-met`, `attribute-over-cap`, `lineage-limit`, `duplicate-feat`, `unsupported-level` (level ≠ 1), `variant-not-automated`, `data`. Sorted by slot key, then pick index.
+`BuildProblem { kind, severity: "error" | "warning", slot?, pick?, entityId?, message }`; kinds `illegal-pick`, `too-many-picks`, `orphaned-pick`, `bad-via`, `prerequisite-not-met`, `attribute-over-cap`, `lineage-limit`, `duplicate-feat`, `unsupported-level` (level ≠ 1), `variant-not-automated`, `data`. Sorted by choice key (which tells instances of one slot apart), then pick index.
 
 ### Schema change (sf2e-schema v0.5.0, additive)
 
@@ -182,7 +182,7 @@ New `docs/specs/builder.md` BUILD-001…; new `docs/rulings.md` RULING-001… (n
 | R16 | Background: two boosts, two trainings (one Lore), usually a skill feat | PC pp. 20–21, 92–96 |
 | R17 | Ancestry feat at 1; class feat at 1 (envoy, operative, solarian, soldier) or 2 | PC pp. 41, 100 |
 | R18 | Key attribute; witchwarper chooses | PC p. 99 |
-| R19 | One heritage; versatile instead of standard; feat pool | PC pp. 40–41, 82 |
+| R19 | One heritage; versatile instead of standard; feat pool | PC pp. 41, 82 |
 | R21 | Size, Speed from ancestry | PC p. 41 |
 | R22 | Initiative is a Perception or skill check | PC p. 397 |
 | R23 | Ancestry Paragon: two ancestry feats at 1 | GM Core p. 86 |

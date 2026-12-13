@@ -1,0 +1,151 @@
+// Expression evaluation (BUILD-027).
+import { Attribute as SchemaAttribute } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import { type Expr, Operator, RefKind } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
+import { ownerChoiceKey } from "./keys.ts";
+import type { Owner, State } from "./state.ts";
+import type { Attribute } from "./types.ts";
+
+export type ExprResult = { value: number } | { situational: true } | { error: string };
+
+const DIVIDES_BY_ZERO = { error: "the expression divides by zero" };
+const SITUATIONAL = { situational: true } as const;
+
+/**
+ * Evaluates `e` on `state`: constants, refs (level, attribute, key attribute, choice count), integer operators and
+ * level tables. A situational ref (condition value, item grade or level) makes it situational; division by zero or
+ * a cycle is an error, which the caller reports as one `data` problem. `owner` is the instance that carries `e`: a
+ * `REF_KIND_CHOICE` ref counts the picks of `state.choicePicks` at `ownerChoiceKey(owner, ref.choiceId)` (0 when
+ * none).
+ */
+export const evalExpr: (e: Expr, state: State, owner: Owner) => ExprResult = (e, state, owner) =>
+  evaluate(e, state, owner, ownChoice(e, state, owner));
+
+/**
+ * The choice whose count, budget or `maxLevel` is `e` itself, in the owner entity: reading that choice's picks from
+ * `e` is a cycle, since the picks a choice allows depend on that value.
+ */
+function ownChoice(e: Expr, state: State, owner: Owner): string | undefined {
+  const entity: Entity | undefined =
+    state.entities.get(owner.entityId) ?? state.granted.get(owner.entityId)?.entity;
+  for (const effect of entity?.effects ?? []) {
+    const { kind } = effect;
+    if (kind.case === "choiceSet") {
+      const set = kind.value;
+      const maxLevel = set.options.case === "filter" ? set.options.value.maxLevel : undefined;
+      if (e === set.count || e === set.budget || e === maxLevel) return set.id;
+    } else if (kind.case === "grantLanguage" && e === kind.value.choiceCount) {
+      return effect.id;
+    }
+  }
+  return undefined;
+}
+
+function evaluate(e: Expr, state: State, owner: Owner, own: string | undefined): ExprResult {
+  const { value } = e;
+  switch (value.case) {
+    case "constant":
+      return { value: value.value };
+    case "ref":
+      return evalRef(value.value, state, owner, own);
+    case "op": {
+      const args: number[] = [];
+      let situational = false;
+      for (const arg of value.value.args) {
+        const r = evaluate(arg, state, owner, own);
+        if ("error" in r) return r;
+        if ("situational" in r) situational = true;
+        else args.push(r.value);
+      }
+      if (situational) return SITUATIONAL;
+      return applyOperator(value.value.operator, args);
+    }
+    case "levelTable": {
+      let best: { minLevel: number; value?: Expr | undefined } | undefined;
+      for (const entry of value.value.entries) {
+        if (entry.minLevel <= state.level && (best === undefined || entry.minLevel > best.minLevel))
+          best = entry;
+      }
+      // Modelling choice: a table whose first step is above the character's level gives nothing yet.
+      if (best === undefined) return { value: 0 };
+      return best.value === undefined
+        ? { error: "the expression is unset" }
+        : evaluate(best.value, state, owner, own);
+    }
+    default:
+      return { error: "the expression is unset" };
+  }
+}
+
+function evalRef(
+  ref: { kind: RefKind; attribute: SchemaAttribute; choiceId: string },
+  state: State,
+  owner: Owner,
+  own: string | undefined,
+): ExprResult {
+  switch (ref.kind) {
+    case RefKind.LEVEL:
+      return { value: state.level };
+    case RefKind.ATTRIBUTE_MODIFIER: {
+      const attribute = attributeName(ref.attribute);
+      return attribute === undefined
+        ? { error: "the expression reads no attribute" }
+        : { value: state.attributes[attribute] };
+    }
+    case RefKind.KEY_ATTRIBUTE_MODIFIER:
+      // Modelling choice: before a class sets the key attribute there is none, so it adds nothing.
+      return { value: state.keyAttribute === undefined ? 0 : state.attributes[state.keyAttribute] };
+    case RefKind.CHOICE:
+      if (ref.choiceId === "") return { error: "the expression reads no choice" };
+      if (ref.choiceId === own)
+        return { error: "the expression reads the picks of the choice it counts" };
+      return { value: state.choicePicks.get(ownerChoiceKey(owner, ref.choiceId))?.length ?? 0 };
+    case RefKind.ITEM_GRADE:
+    case RefKind.ITEM_LEVEL:
+    case RefKind.CONDITION_VALUE:
+      return SITUATIONAL;
+    default:
+      return { error: `the expression has an unknown ref kind ${String(ref.kind)}` };
+  }
+}
+
+function applyOperator(operator: Operator, args: readonly number[]): ExprResult {
+  const [first = 0, ...rest] = args;
+  let result: number;
+  switch (operator) {
+    case Operator.ADD:
+      result = args.reduce((a, b) => a + b, 0);
+      break;
+    case Operator.SUB:
+      result = rest.reduce((a, b) => a - b, first);
+      break;
+    case Operator.MUL:
+      result = args.reduce((a, b) => a * b, 1);
+      break;
+    case Operator.DIV_FLOOR:
+    case Operator.DIV_CEIL: {
+      if (rest.includes(0)) return DIVIDES_BY_ZERO;
+      const round = operator === Operator.DIV_FLOOR ? Math.floor : Math.ceil;
+      result = rest.reduce((a, b) => round(a / b), first);
+      break;
+    }
+    case Operator.MIN:
+      result = Math.min(...args);
+      break;
+    case Operator.MAX:
+      result = Math.max(...args);
+      break;
+    default:
+      return { error: `the expression has an unknown operator ${String(operator)}` };
+  }
+  return Number.isSafeInteger(result)
+    ? { value: result }
+    : { error: "the expression's value is outside the safe integers" };
+}
+
+/** The builder's attribute name of a schema `Attribute`, unset for `UNSPECIFIED` or an unknown number. */
+export function attributeName(a: SchemaAttribute): Attribute | undefined {
+  if (a === SchemaAttribute.UNSPECIFIED) return undefined;
+  const name = SchemaAttribute[a];
+  return name === undefined ? undefined : (name.toLowerCase() as Attribute);
+}

@@ -1,0 +1,401 @@
+// The modifier pipeline (BUILD-021 to BUILD-026): every stat with its breakdown, and the other effects.
+import { BonusType, Rarity, Size } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+import { Activation, type Effect } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
+import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import type { Expr } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
+import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
+import { evalExpr } from "./expr.ts";
+import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
+import type { Truth } from "./predicate.ts";
+import { type Candidate, stack } from "./stacking.ts";
+import type { Owner, State } from "./state.ts";
+import { baseStats, derivedDcBase, reach } from "./stats.ts";
+import type { Attribute, AttributeValue, Granted, Part, Sheet, Stat, Worshipped } from "./types.ts";
+
+/** An applied effect and the entity carrying it, with its activation's truth on the build. */
+export interface ModifierSource {
+  readonly effect: Effect;
+  readonly source: string;
+  readonly truth: Truth;
+  /** The carrying entity stands unverified (an uncommon pick, a situational or text-only prerequisite): every
+   * stat line and grant from this source is marked unverified. */
+  readonly unverified: boolean;
+  /** The carrying instance's `via` (`Owner.via`): its choice refs and slot picks are keyed with it. */
+  readonly via?: string;
+}
+
+/** What the sheet needs beyond the state and the effects (BUILD-025, BUILD-026). */
+export interface SheetExtras {
+  /** Phase A's values, with each boost and flaw as a part. */
+  readonly attributes: Readonly<Record<Attribute, AttributeValue>>;
+  /** False when an active variant is not fully automated (BUILD-028). */
+  readonly reliable: boolean;
+  /** The picked ancestry, for its `hp` and `size`. */
+  readonly ancestry?: Entity;
+  /** The picked class, for its `hpPerLevel`. */
+  readonly class?: Entity;
+  /** Every skill entity of the ruleset that is not a Lore template, in id order: one stat each. */
+  readonly skills: readonly Entity[];
+  /** Every worshipped deity and philosophy in worship order, and the patron deity's id (RULING-024). */
+  readonly worship: readonly Entity[];
+  readonly patronDeity?: string;
+  /**
+   * The entities that stand unverified, whether or not they carry effects: a stat whose base part comes from one, such
+   * as `hp.max` from an uncommon ancestry, is unverified.
+   */
+  readonly unverifiedEntities?: ReadonlySet<string>;
+}
+
+/** A modifier line before stacking, remembering whether its source is unverified. */
+interface Line extends Candidate {
+  readonly unverified: boolean;
+}
+
+type Value = { value: number } | { situational: true } | undefined;
+
+/**
+ * Computes every stat with its breakdown, and collects the other effects, from the applied sources. A source whose
+ * truth is false adds nothing; an effect whose expression is an error adds nothing (the build reports it).
+ *
+ * Rules: Starfinder Player Core › Introduction › Character Creation › Step 9: Calculate Modifiers
+ */
+export const computeSheet: (
+  state: State,
+  sources: readonly ModifierSource[],
+  extras: SheetExtras,
+) => Sheet = (state, sources, extras) => {
+  const live = sources.filter((s) => s.truth !== false);
+  const unverifiedSources = new Set([
+    ...live.filter((s) => s.unverified).map((s) => s.source),
+    ...(extras.unverifiedEntities ?? []),
+  ]);
+  const value = (e: Expr | undefined, s: ModifierSource): Value => {
+    if (e === undefined) return undefined;
+    const r = evalExpr(e, state, ownerOf(s));
+    return "error" in r ? undefined : r;
+  };
+  const situational = (s: ModifierSource): boolean =>
+    s.truth === "situational" || s.effect.activation === Activation.TOGGLED;
+  // Modelling choice: a sheet lists what always applies, so the other effects come only from always-on sources.
+  const alwaysOn = live.filter((s) => !situational(s));
+
+  const speedBases = collectSpeeds(alwaysOn, value);
+  // The speeds with an always-on value: only they take `SPEED` modifiers.
+  const speedIds = [...speedBases.keys()].toSorted(compareStrings);
+  const { stats: bases, index } = baseStats(state, extras.ancestry, extras.class, extras.skills);
+
+  const lines = new Map<string, Line[]>();
+  const notes = new Map<string, string[]>();
+  const add = <T>(map: Map<string, T[]>, id: string, item: T): void => {
+    const list = map.get(id);
+    if (list === undefined) map.set(id, [item]);
+    else list.push(item);
+  };
+  const sheetNotes: Granted[] = [];
+  for (const s of live) {
+    const { kind } = s.effect;
+    if (kind.case === "note") {
+      sheetNotes.push(granted(kind.value.markdown, s, undefined));
+      for (const id of reach(kind.value.selector, index, speedIds, ownLores(state, s)))
+        add(notes, id, kind.value.markdown);
+      continue;
+    }
+    if (kind.case !== "modifier") continue;
+    const v = value(kind.value.value, s);
+    if (v === undefined) continue;
+    const line: Line = {
+      value: "value" in v ? v.value : 0,
+      bonusType: bonusTypeName(kind.value.bonusType),
+      source: s.source,
+      effectId: s.effect.id,
+      situational: situational(s) || !("value" in v),
+      unverified: s.unverified,
+    };
+    if (kind.value.selector?.target === SelectorTarget.INITIATIVE) {
+      // Modelling choice: initiative is a Perception or skill check, so its modifiers are notes there (RULING-017).
+      // Rules: Starfinder Player Core › Playing the Game › Encounter Mode › Step 1: Roll Initiative
+      const note = initiativeNote(line);
+      for (const id of ["perception", ...index.skills, ...index.lores]) add(notes, id, note);
+      continue;
+    }
+    for (const id of reach(kind.value.selector, index, speedIds, ownLores(state, s)))
+      add(lines, id, line);
+  }
+  // A toggled or situational `setSpeed` is listed as situational on its speed, never summed (BUILD-020).
+  for (const s of live) {
+    if (s.effect.kind.case !== "setSpeed" || !situational(s)) continue;
+    const v = value(s.effect.kind.value.value, s);
+    if (v === undefined) continue;
+    add(lines, s.effect.kind.value.movementId, {
+      value: "value" in v ? v.value : 0,
+      bonusType: "untyped",
+      source: s.source,
+      effectId: s.effect.id,
+      situational: true,
+      unverified: s.unverified,
+    });
+  }
+
+  const finish = (id: string, base: readonly Part[]): Stat => {
+    const own = lines.get(id) ?? [];
+    const modifiers = stack(own);
+    const applied = own.filter((_, i) => modifiers[i]?.status === "applied");
+    return {
+      id,
+      total: sum(base) + applied.reduce((a, l) => a + l.value, 0),
+      base,
+      modifiers,
+      notes: notes.get(id) ?? [],
+      unverified:
+        base.some((p) => p.source !== undefined && unverifiedSources.has(p.source)) ||
+        applied.some((l) => l.unverified),
+    };
+  };
+
+  const stats = new Map<string, Stat>();
+  const checks: Stat[] = [];
+  for (const b of bases) {
+    const s = finish(b.id, b.base);
+    stats.set(b.id, s);
+    if (b.check && !b.id.startsWith("attribute-check.")) checks.push(s);
+  }
+  // Modelling choice: a DC derived from a check carries the check's always-on modifiers (RULING-003).
+  // Rules: Starfinder Player Core › Playing the Game › Checks › Step 3: Compare to DC › Getting a DC from a Modifier
+  for (const check of checks) {
+    const id = `dc.${check.id}`;
+    stats.set(id, {
+      id,
+      total: 10 + check.total,
+      base: derivedDcBase(check.base),
+      modifiers: check.modifiers,
+      notes: [],
+      unverified: check.unverified,
+    });
+  }
+
+  const speeds = new Map<string, Stat>();
+  const allSpeedIds = [
+    ...new Set([
+      ...speedIds,
+      ...live.flatMap((s) =>
+        s.effect.kind.case === "setSpeed" && lines.has(s.effect.kind.value.movementId)
+          ? [s.effect.kind.value.movementId]
+          : [],
+      ),
+    ]),
+  ].toSorted(compareStrings);
+  // Modelling choice: a speed that only a situational or toggled effect sets has base 0 and lists that effect as a
+  // situational line, so a reader sees the speed it would have instead of a missing entry; the total 0 is not a real
+  // speed of 0 (BUILD-026).
+  for (const id of allSpeedIds) {
+    const b = speedBases.get(id);
+    speeds.set(
+      id,
+      finish(
+        id,
+        b === undefined
+          ? [{ label: "speed", value: 0 }]
+          : [{ label: "speed", value: b.value, source: b.source.source }],
+      ),
+    );
+  }
+
+  return {
+    reliable: extras.reliable,
+    attributes: extras.attributes,
+    stats,
+    speeds,
+    senses: collect(alwaysOn, (s) =>
+      s.effect.kind.case === "grantSense"
+        ? [granted(s.effect.kind.value.senseId, s, s.effect.kind.value.range || undefined)]
+        : [],
+    ),
+    languages: collect(alwaysOn, (s) => languages(state, s)),
+    resistances: highestPerType(alwaysOn, "resistance", value),
+    weaknesses: highestPerType(alwaysOn, "weakness", value),
+    immunities: collect(alwaysOn, (s) =>
+      s.effect.kind.case === "immunity" && s.effect.kind.value.target.value !== undefined
+        ? [granted(s.effect.kind.value.target.value, s, undefined)]
+        : [],
+    ),
+    resources: collect(alwaysOn, (s) => {
+      if (s.effect.kind.case !== "resource") return [];
+      const max = value(s.effect.kind.value.max, s);
+      return [
+        granted(
+          s.effect.kind.value.id,
+          s,
+          max !== undefined && "value" in max ? max.value : undefined,
+        ),
+      ];
+    }),
+    traits: [...state.selfTraits].toSorted(compareStrings),
+    ...sizeOf(extras.ancestry),
+    notes: sheetNotes,
+    spellcasting: collect(alwaysOn, (s) =>
+      s.effect.kind.case === "grantSpellcasting"
+        ? [granted(s.effect.kind.value.id, s, undefined)]
+        : [],
+    ),
+    worship: extras.worship.flatMap((e) => worshipped(e, extras.patronDeity)),
+  };
+};
+
+const ownerOf = (s: ModifierSource): Owner =>
+  s.via === undefined ? { entityId: s.source } : { entityId: s.source, via: s.via };
+
+/**
+ * The Lore stat ids a source's own `allowLoreTopic` choices picked: what a `SKILL` modifier keyed to the Lore
+ * template reaches (sf2e-schema model.md "Selector.key").
+ */
+function ownLores(state: State, s: ModifierSource): string[] {
+  const entity = state.entities.get(s.source) ?? state.granted.get(s.source)?.entity;
+  const lores: string[] = [];
+  for (const effect of entity?.effects ?? []) {
+    if (effect.kind.case !== "choiceSet" || !effect.kind.value.allowLoreTopic) continue;
+    for (const pick of state.choicePicks.get(ownerChoiceKey(ownerOf(s), effect.kind.value.id)) ??
+      [])
+      if (typeof pick === "object" && "lore" in pick) lores.push(`lore.${loreTopicKey(pick.lore)}`);
+  }
+  return lores;
+}
+
+const sum = (parts: readonly Part[]): number => parts.reduce((a, p) => a + p.value, 0);
+
+function granted(
+  id: string,
+  s: ModifierSource,
+  value: number | undefined,
+  unverified = s.unverified,
+): Granted {
+  return value === undefined
+    ? { id, source: s.source, unverified }
+    : { id, value, source: s.source, unverified };
+}
+
+function collect(
+  sources: readonly ModifierSource[],
+  f: (s: ModifierSource) => Granted[],
+): Granted[] {
+  return sources.flatMap(f);
+}
+
+/**
+ * Modelling choice: a modifier with no bonus type counts as untyped.
+ */
+function bonusTypeName(t: BonusType): string {
+  const name = t === BonusType.UNSPECIFIED ? undefined : BonusType[t];
+  return name === undefined ? "untyped" : name.toLowerCase();
+}
+
+function initiativeNote(line: Line): string {
+  const sign = line.value < 0 ? "" : "+";
+  const tail = line.situational ? ", situational" : "";
+  return `Initiative: ${sign}${line.value} ${line.bonusType} from ${line.source} (${line.effectId})${tail}`;
+}
+
+/**
+ * The highest `setSpeed` per movement id; the first in application order wins a tie.
+ *
+ * Rules: Starfinder Player Core › Ancestries & Backgrounds › Ancestry Entries › Speed
+ * Modelling choice: when several effects set one speed, the highest applies.
+ */
+function collectSpeeds(
+  sources: readonly ModifierSource[],
+  value: (e: Expr | undefined, s: ModifierSource) => Value,
+): Map<string, { value: number; source: ModifierSource }> {
+  const speeds = new Map<string, { value: number; source: ModifierSource }>();
+  for (const s of sources) {
+    if (s.effect.kind.case !== "setSpeed") continue;
+    const v = value(s.effect.kind.value.value, s);
+    if (v === undefined || !("value" in v)) continue;
+    const id = s.effect.kind.value.movementId;
+    const current = speeds.get(id);
+    if (current === undefined || v.value > current.value)
+      speeds.set(id, { value: v.value, source: s });
+  }
+  return speeds;
+}
+
+/**
+ * The highest resistance or weakness per damage type, in damage-type id order; the first in application order wins
+ * a tie.
+ *
+ * Rules: Starfinder Player Core › Playing the Game › Immunity, Weakness, and Resistance
+ */
+function highestPerType(
+  sources: readonly ModifierSource[],
+  kind: "resistance" | "weakness",
+  value: (e: Expr | undefined, s: ModifierSource) => Value,
+): Granted[] {
+  const best = new Map<string, Granted & { value: number }>();
+  for (const s of sources) {
+    if (s.effect.kind.case !== kind) continue;
+    const v = value(s.effect.kind.value.value, s);
+    if (v === undefined || !("value" in v)) continue;
+    const id = s.effect.kind.value.damageTypeId;
+    const current = best.get(id);
+    if (current === undefined || v.value > current.value)
+      best.set(id, { id, value: v.value, source: s.source, unverified: s.unverified });
+  }
+  return [...best.values()].toSorted((a, b) => compareStrings(a.id, b.id));
+}
+
+/**
+ * The fixed languages of a `grantLanguage` effect, then the picks of its slot; a picked language that is not common
+ * is unverified, since access is not checked.
+ *
+ * Rules: Starfinder Player Core › Ancestries & Backgrounds › Ancestry Entries › Languages
+ * Rules: Starfinder Player Core › Ancestries & Backgrounds › Languages
+ * Modelling choice: uncommon access is not checked, so such picks stand, flagged unverified (RULING-012).
+ */
+function languages(state: State, s: ModifierSource): Granted[] {
+  if (s.effect.kind.case !== "grantLanguage") return [];
+  const fixed = s.effect.kind.value.fixed.map((id) => granted(id, s, undefined));
+  const picks = state.choicePicks.get(ownerChoiceKey(ownerOf(s), s.effect.id)) ?? [];
+  const picked = picks
+    .filter((p): p is string => typeof p === "string")
+    .map((id) => {
+      const rarity = state.entities.get(id)?.rarity ?? Rarity.UNSPECIFIED;
+      return granted(id, s, undefined, s.unverified || rarity > Rarity.COMMON);
+    });
+  return [...fixed, ...picked];
+}
+
+/**
+ * Rules: Starfinder Player Core › Ancestries & Backgrounds › Ancestry Entries › Size
+ */
+function sizeOf(ancestry: Entity | undefined): { size?: string } {
+  if (ancestry?.body.case !== "ancestry") return {};
+  const size = ancestry.body.value.size;
+  const name = size === Size.UNSPECIFIED ? undefined : Size[size];
+  return name === undefined ? {} : { size: name.toLowerCase() };
+}
+
+/**
+ * Rules: Starfinder Player Core › Introduction › Character Creation › Step 10: Finishing Details › Edicts and Anathema
+ * Modelling choice: the patron deity serves every "your deity" read (RULING-024).
+ */
+function worshipped(e: Entity, patron: string | undefined): Worshipped[] {
+  if (e.body.case === "deity")
+    return [
+      {
+        id: e.id,
+        kind: "deity",
+        patron: e.id === patron,
+        edicts: e.body.value.edicts,
+        anathema: e.body.value.anathema,
+      },
+    ];
+  if (e.body.case === "philosophy")
+    return [
+      {
+        id: e.id,
+        kind: "philosophy",
+        patron: false,
+        edicts: e.body.value.edicts,
+        anathema: e.body.value.anathema,
+      },
+    ];
+  return [];
+}

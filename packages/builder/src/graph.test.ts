@@ -1,0 +1,1006 @@
+import type { JsonObject } from "@bufbuild/protobuf";
+import type { Choice } from "@telescope/character";
+import { describe, expect, it } from "vitest";
+import {
+  choose,
+  feat,
+  grantFixed,
+  grantPicks,
+  modifier,
+  PASSIVE,
+  starterChoices,
+  starterEntities,
+  trainSkill,
+  withGeneralSlot,
+} from "../test/fixtures/build.ts";
+import {
+  entity,
+  fixtureBundle,
+  fixtureCharacter,
+  fixtureRuleset,
+  progression,
+} from "../test/fixtures/index.ts";
+import { build } from "./build.ts";
+import type { Build, Stat } from "./types.ts";
+
+const run = (
+  entities: JsonObject[],
+  extra: Choice[] = [],
+  replace: Choice[] = [],
+  drop: string[] = [],
+): Build => {
+  const ruleset = fixtureRuleset(fixtureBundle(entities));
+  const slots = new Set([...replace.map((c) => c.slot), ...drop]);
+  const choices = [...starterChoices().filter((c) => !slots.has(c.slot)), ...replace, ...extra];
+  return build(fixtureCharacter(ruleset, { choices }), ruleset);
+};
+
+const stat = (b: Build, id: string): Stat => {
+  const s = b.sheet.stats.get(id);
+  if (s === undefined) throw new Error(`no stat ${id}`);
+  return s;
+};
+
+const choice = (b: Build, key: string) => b.choices.find((c) => c.key === key);
+const kinds = (b: Build) => b.problems.map((p) => [p.kind, p.key ?? p.entityId]);
+const ANCESTRY_FEAT = "character/ancestry-feat-1";
+const GENERAL_FEAT = "character/general-feat-1";
+const pickIn = (slot: string, ...picks: Choice["picks"]): Choice => ({ slot, level: 1, picks });
+const fixtureTrait = { traits: [{ name: "fixture" }] };
+
+describe("application order", () => {
+  it("[BUILD-002] phase B reads final attributes: a feat condition on Strength sees every boost", () => {
+    const strong = feat(
+      "feat.strong",
+      "ANCESTRY",
+      {},
+      [
+        modifier("grip", "AC", 1, {
+          when: {
+            compare: {
+              lhs: {
+                ref: { kind: "REF_KIND_ATTRIBUTE_MODIFIER", attribute: "ATTRIBUTE_STRENGTH" },
+              },
+              op: "COMPARE_OP_GE",
+              rhs: { constant: 3 },
+            },
+          },
+        }),
+      ],
+      fixtureTrait,
+    );
+    const b = run([...starterEntities(), strong], [], [pickIn(ANCESTRY_FEAT, "feat.strong")]);
+    expect(b.problems).toEqual([]);
+    expect(stat(b, "ac").modifiers.map((m) => [m.source, m.status])).toContainEqual([
+      "feat.strong",
+      "applied",
+    ]);
+  });
+
+  it("[BUILD-002] feats apply in slot order, each followed by its own grants: an ancestry feat's granted training makes a general feat's training redundant", () => {
+    const entities = [
+      ...withGeneralSlot(starterEntities()),
+      feat("feat.first", "ANCESTRY", {}, [grantFixed("grant", "feat.trainer")], fixtureTrait),
+      feat("feat.trainer", "SKILL", {}, [trainSkill("train", "skill.lore-free")]),
+      feat("feat.second", "GENERAL", {}, [
+        trainSkill("train", "skill.finesse", "ON_REDUNDANT_CHOOSE_SKILL"),
+      ]),
+    ].map((e) =>
+      e["id"] === "feat.trainer"
+        ? feat("feat.trainer", "SKILL", {}, [trainSkill("train", "skill.finesse")])
+        : e,
+    );
+    const b = run(
+      entities,
+      [pickIn(GENERAL_FEAT, "feat.second")],
+      [pickIn(ANCESTRY_FEAT, "feat.first"), pickIn("character/additional-skills", "skill.insight")],
+    );
+    expect(choice(b, `${GENERAL_FEAT}@1>feat.second/train@1`)).toMatchObject({
+      via: `${GENERAL_FEAT}@1`,
+      complete: false,
+    });
+  });
+
+  it("[BUILD-014] a trained skill at level 1 is level + 2, never + 4", () => {
+    const b = run(starterEntities());
+    const brawn = stat(b, "skill.brawn");
+    expect(brawn.base.find((p) => p.label === "trained")).toMatchObject({
+      value: 3,
+      source: "class.fixture",
+    });
+  });
+});
+
+describe("via", () => {
+  const entities = () => [
+    ...starterEntities().map((e) =>
+      e["id"] === "subclass.fixture-path"
+        ? entity("subclass.fixture-path", {
+            subclass: { classId: "class.fixture", subclassKind: "path" },
+            effects: [choose("drill", "SKILL"), grantFixed("bonus", "feat.inner")],
+          })
+        : e,
+    ),
+    feat("feat.outer", "ANCESTRY", {}, [grantFixed("grant", "feat.inner")], fixtureTrait),
+    feat("feat.inner", "SKILL", { repeatable: true }, [choose("focus", "SKILL")]),
+  ];
+
+  it("[BUILD-003] a slot's via is the nearest granting pick's key, unset for root and subclass grants, and every slot is level 1", () => {
+    const b = run(entities(), [], [pickIn(ANCESTRY_FEAT, "feat.outer")]);
+    expect(choice(b, "subclass.fixture-path/drill@1")).toMatchObject({ level: 1 });
+    expect(choice(b, "subclass.fixture-path/drill@1")?.via).toBeUndefined();
+    expect(choice(b, "feat.inner/focus@1")?.via).toBeUndefined();
+    expect(choice(b, `${ANCESTRY_FEAT}@1>feat.inner/focus@1`)).toMatchObject({
+      via: `${ANCESTRY_FEAT}@1`,
+      level: 1,
+    });
+    expect(b.choices.every((c) => c.level === 1)).toBe(true);
+  });
+
+  it("[BUILD-003] a stored choice under the wrong via is bad-via, and one the graph does not open is orphaned-pick, never applied", () => {
+    const b = run(
+      entities(),
+      [
+        {
+          slot: "feat.inner/focus",
+          level: 1,
+          via: "character/heritage@1",
+          picks: ["skill.finesse"],
+        },
+        pickIn(GENERAL_FEAT, "feat.outer"),
+      ],
+      [pickIn(ANCESTRY_FEAT, "feat.outer")],
+    );
+    expect(kinds(b)).toEqual([
+      ["orphaned-pick", `${GENERAL_FEAT}@1`],
+      ["bad-via", "character/heritage@1>feat.inner/focus@1"],
+    ]);
+    expect(b.problems.every((p) => p.message.length <= 1000)).toBe(true);
+  });
+
+  it("[BUILD-003] two fixed grants of one entity under one nearest choice get distinct, deterministic keys", () => {
+    const twice = feat(
+      "feat.twice",
+      "ANCESTRY",
+      { repeatable: true },
+      [grantFixed("a", "feat.inner"), grantFixed("b", "feat.inner")],
+      fixtureTrait,
+    );
+    const inner = feat("feat.inner", "SKILL", { repeatable: true }, [choose("focus", "SKILL")]);
+    const b = run([...starterEntities(), twice, inner], [], [pickIn(ANCESTRY_FEAT, "feat.twice")]);
+    const keys = b.choices.filter((c) => c.slot === "feat.inner/focus").map((c) => c.key);
+    expect(keys).toEqual([
+      `${ANCESTRY_FEAT}@1>feat.inner/focus@1`,
+      `${ANCESTRY_FEAT}@1>feat.twice/b@1>feat.inner/focus@1`,
+    ]);
+    expect(b.problems).toEqual([]);
+  });
+
+  it("[BUILD-003] every instance reads its own choice through its via", () => {
+    const counter = feat(
+      "feat.counter",
+      "ANCESTRY",
+      {},
+      [
+        {
+          id: "pick",
+          activation: PASSIVE,
+          choiceSet: { id: "pick", count: { constant: 2 }, filter: { kind: "ENTITY_KIND_SKILL" } },
+        },
+        {
+          id: "count",
+          activation: PASSIVE,
+          modifier: {
+            selector: { target: "SELECTOR_TARGET_AC" },
+            bonusType: "BONUS_TYPE_UNTYPED",
+            value: { ref: { kind: "REF_KIND_CHOICE", choiceId: "pick" } },
+          },
+        },
+      ],
+      fixtureTrait,
+    );
+    const b = run(
+      [...starterEntities(), counter],
+      [
+        {
+          slot: "feat.counter/pick",
+          level: 1,
+          via: `${ANCESTRY_FEAT}@1`,
+          picks: ["skill.brawn", "skill.finesse"],
+        },
+      ],
+      [pickIn(ANCESTRY_FEAT, "feat.counter")],
+    );
+    expect(b.problems).toEqual([]);
+    expect(stat(b, "ac").modifiers.find((m) => m.source === "feat.counter")).toMatchObject({
+      value: 2,
+    });
+  });
+});
+
+describe("problems", () => {
+  it("[BUILD-030] problems sort by choice key, then pick index", () => {
+    const b = run(
+      starterEntities(),
+      [],
+      [
+        pickIn("character/free-boosts", { attribute: "strength" }, { attribute: "strength" }),
+        pickIn(ANCESTRY_FEAT, "feat.absent-one"),
+        pickIn("character/additional-skills", "skill.brawn", "skill.insight"),
+      ],
+    );
+    const order = b.problems.map((p) => [p.key, p.pick]);
+    expect(order).toEqual(
+      [...order].sort(([ka, pa], [kb, pb]) =>
+        String(ka) < String(kb) ? -1 : String(ka) > String(kb) ? 1 : Number(pa) - Number(pb),
+      ),
+    );
+    expect(b.problems.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("[BUILD-002] a grant cycle is one data problem and grants nothing further", () => {
+    const a = feat("feat.loop-a", "SKILL", {}, [grantFixed("next", "feat.loop-b")]);
+    const bFeat = feat("feat.loop-b", "SKILL", {}, [
+      grantFixed("back", "feat.loop-a"),
+      modifier("ac", "AC", 1),
+    ]);
+    const entities = starterEntities().map((e) =>
+      e["id"] === "background.fixture"
+        ? { ...e, effects: [...(e["effects"] as JsonObject[]), grantFixed("loop", "feat.loop-a")] }
+        : e,
+    );
+    const b = run([...entities, a, bFeat]);
+    expect(b.problems).toMatchObject([{ kind: "data", entityId: "feat.loop-a" }]);
+    expect(stat(b, "ac").modifiers.filter((m) => m.source === "feat.loop-b")).toHaveLength(1);
+  });
+
+  it("[BUILD-002] a grant cycle through a picked feat is one data problem, and the picked feat and its grant apply", () => {
+    const ancestral = feat(
+      "feat.ancestral",
+      "ANCESTRY",
+      {},
+      [grantFixed("g", "feat.loop"), modifier("m", "AC", 3)],
+      fixtureTrait,
+    );
+    const loop = feat("feat.loop", "GENERAL", {}, [
+      grantFixed("g", "feat.ancestral"),
+      modifier("m", "AC", 2),
+    ]);
+    const b = run([
+      ...starterEntities().filter((e) => e["id"] !== "feat.ancestral"),
+      ancestral,
+      loop,
+    ]);
+    expect(b.problems).toMatchObject([{ kind: "data", entityId: "feat.ancestral" }]);
+    expect(
+      stat(b, "ac")
+        .modifiers.map((m) => m.source)
+        .filter((m) => m.startsWith("feat.")),
+    ).toEqual(["feat.ancestral", "feat.loop"]);
+  });
+
+  it("[BUILD-030] a grant of an entity missing from the ruleset is one data problem", () => {
+    const a = feat("feat.lost", "ANCESTRY", {}, [grantFixed("next", "feat.nowhere")], fixtureTrait);
+    const b = run([...starterEntities(), a], [], [pickIn(ANCESTRY_FEAT, "feat.lost")]);
+    expect(b.problems).toMatchObject([{ kind: "data", entityId: "feat.nowhere" }]);
+  });
+
+  it("[BUILD-002] an attributeBoosts effect outside phase A is one data problem and does not apply", () => {
+    const a = feat(
+      "feat.booster",
+      "ANCESTRY",
+      {},
+      [{ id: "boost", activation: PASSIVE, attributeBoosts: { fixed: ["ATTRIBUTE_CHARISMA"] } }],
+      fixtureTrait,
+    );
+    const b = run([...starterEntities(), a], [], [pickIn(ANCESTRY_FEAT, "feat.booster")]);
+    expect(b.problems).toMatchObject([{ kind: "data", entityId: "feat.booster" }]);
+    expect(b.sheet.attributes.charisma.modifier).toBe(-1);
+  });
+
+  it("[BUILD-027] an effect expression error and a prerequisite Compare error are data problems", () => {
+    const divZero = {
+      op: { operator: "OPERATOR_DIV_FLOOR", args: [{ constant: 1 }, { constant: 0 }] },
+    };
+    const a = feat(
+      "feat.broken",
+      "ANCESTRY",
+      { prerequisites: { compare: { lhs: divZero, op: "COMPARE_OP_GE", rhs: { constant: 0 } } } },
+      [
+        {
+          ...modifier("bad", "AC", 1),
+          modifier: {
+            selector: { target: "SELECTOR_TARGET_AC" },
+            bonusType: "BONUS_TYPE_UNTYPED",
+            value: divZero,
+          },
+        },
+      ],
+      fixtureTrait,
+    );
+    const b = run([...starterEntities(), a], [], [pickIn(ANCESTRY_FEAT, "feat.broken")]);
+    expect(b.problems.map((p) => [p.kind, p.entityId])).toEqual([
+      ["data", "feat.broken"],
+      ["data", "feat.broken"],
+    ]);
+    expect(stat(b, "ac").modifiers.filter((m) => m.source === "feat.broken")).toEqual([]);
+  });
+});
+
+describe("prerequisites in the walk", () => {
+  const otherAncestry = [
+    entity("ancestry.other", { ancestry: { hp: 6, size: "SIZE_SMALL", featTraits: ["other"] } }),
+    entity("trait.other"),
+    entity("class.other", { class: { keyAttributes: ["ATTRIBUTE_WISDOM"] } }),
+    feat("feat.other-ways", "ANCESTRY", {}, [modifier("ways", "AC", 1)], {
+      traits: [{ name: "other" }],
+    }),
+  ];
+
+  it("[BUILD-017] a standard heritage's featTraits join the ancestry feat pool", () => {
+    const kin = feat("feat.kin", "ANCESTRY", {}, [modifier("kin", "AC", 1)], {
+      traits: [{ name: "kin" }],
+    });
+    const entities = [
+      ...starterEntities().map((e) =>
+        e["id"] === "heritage.fixture"
+          ? entity("heritage.fixture", {
+              heritage: { ancestryId: "ancestry.fixture", featTraits: ["kin"] },
+            })
+          : e,
+      ),
+      entity("trait.kin"),
+      kin,
+    ];
+    const b = run(entities, [], [pickIn(ANCESTRY_FEAT, "feat.kin")]);
+    expect(b.problems).toEqual([]);
+    expect(stat(b, "ac").modifiers.map((m) => m.source)).toContain("feat.kin");
+  });
+
+  it("[BUILD-019] an ancestry feat whose pool came from a dropped adopted-ancestry feat is exactly one illegal-pick", () => {
+    const adopted = feat(
+      "feat.adopted",
+      "GENERAL",
+      { prerequisites: { term: { kind: "TERM_KIND_HAS_ENTITY", value: "class.other" } } },
+      [
+        choose("ancestry", "ANCESTRY"),
+        { id: "pool", activation: PASSIVE, grantFeatPool: { fromChoice: "ancestry" } },
+      ],
+    );
+    const entities = [...withGeneralSlot(starterEntities()), ...otherAncestry, adopted];
+    const picks = [
+      pickIn(GENERAL_FEAT, "feat.adopted"),
+      {
+        slot: "feat.adopted/ancestry",
+        level: 1,
+        via: `${GENERAL_FEAT}@1`,
+        picks: ["ancestry.other"],
+      },
+    ];
+    const b = run(entities, picks, [pickIn(ANCESTRY_FEAT, "feat.other-ways")]);
+    expect(b.problems).toMatchObject([
+      { kind: "illegal-pick", key: `${ANCESTRY_FEAT}@1`, pick: 0, entityId: "feat.other-ways" },
+      { kind: "prerequisite-not-met", key: `${GENERAL_FEAT}@1`, pick: 0, entityId: "feat.adopted" },
+    ]);
+    expect(stat(b, "ac").modifiers.filter((m) => m.source === "feat.other-ways")).toEqual([]);
+
+    // With the prerequisite met, the pool holds and both feats apply.
+    const met = run(
+      entities.map((e) =>
+        e["id"] === "feat.adopted"
+          ? feat("feat.adopted", "GENERAL", {}, [
+              choose("ancestry", "ANCESTRY"),
+              { id: "pool", activation: PASSIVE, grantFeatPool: { fromChoice: "ancestry" } },
+            ])
+          : e,
+      ),
+      picks,
+      [pickIn(ANCESTRY_FEAT, "feat.other-ways")],
+    );
+    expect(met.problems).toEqual([]);
+    expect(stat(met, "ac").modifiers.map((m) => m.source)).toContain("feat.other-ways");
+  });
+
+  it("[BUILD-019] a drop that unmasks a placement judges it too: one failing feat in two ancestry slots is dropped in both", () => {
+    const twoSlots = starterEntities().map((e) =>
+      e["id"] === "progression.fixture"
+        ? progression({
+            featSlots: [
+              { level: 1, category: "FEAT_CATEGORY_ANCESTRY" },
+              { level: 1, category: "FEAT_CATEGORY_ANCESTRY" },
+            ],
+          })
+        : e,
+    );
+    const gated = feat(
+      "feat.gated",
+      "ANCESTRY",
+      { prerequisites: { term: { kind: "TERM_KIND_HAS_ENTITY", value: "class.other" } } },
+      [modifier("bonus", "AC", 5)],
+      fixtureTrait,
+    );
+    const b = run(
+      [...twoSlots, ...otherAncestry, gated],
+      [pickIn("character/ancestry-feat-2", "feat.gated")],
+      [pickIn(ANCESTRY_FEAT, "feat.gated")],
+    );
+    expect(kinds(b)).toEqual([
+      ["prerequisite-not-met", `${ANCESTRY_FEAT}@1`],
+      ["prerequisite-not-met", "character/ancestry-feat-2@1"],
+    ]);
+    expect(stat(b, "ac").modifiers.filter((m) => m.source === "feat.gated")).toEqual([]);
+  });
+
+  it("[BUILD-019] two feats among a class's level-1 features are separate placements: one failing drops only itself", () => {
+    const klass = entity("class.fixture", {
+      class: {
+        keyAttributes: ["ATTRIBUTE_STRENGTH"],
+        hpPerLevel: 10,
+        additionalSkills: { constant: 1 },
+        subclassSlots: [{ id: "path", level: 1, subclassKind: "path" }],
+        advancement: [{ level: 1, featureIds: ["feat.drilled", "feat.gated-drill"] }],
+      },
+      effects: [
+        { id: "boost", activation: PASSIVE, attributeBoosts: { fixed: ["ATTRIBUTE_STRENGTH"] } },
+        trainSkill("skill", "skill.brawn"),
+      ],
+    });
+    const b = run([
+      ...starterEntities().map((e) => (e["id"] === "class.fixture" ? klass : e)),
+      ...otherAncestry,
+      feat("feat.drilled", "CLASS", {}, [modifier("drilled", "AC", 1)]),
+      feat(
+        "feat.gated-drill",
+        "CLASS",
+        { prerequisites: { term: { kind: "TERM_KIND_HAS_ENTITY", value: "class.other" } } },
+        [modifier("gated", "AC", 2)],
+      ),
+    ]);
+    expect(b.problems).toMatchObject([
+      { kind: "prerequisite-not-met", entityId: "feat.gated-drill" },
+    ]);
+    const sources = stat(b, "ac").modifiers.map((m) => m.source);
+    expect(sources).toContain("feat.drilled");
+    expect(sources).not.toContain("feat.gated-drill");
+  });
+
+  it("[BUILD-019] a dropped feat's grants vanish, and its training no longer makes a later grant redundant", () => {
+    const entities = [
+      ...withGeneralSlot(starterEntities()),
+      ...otherAncestry,
+      feat(
+        "feat.gated",
+        "ANCESTRY",
+        { prerequisites: { term: { kind: "TERM_KIND_HAS_ENTITY", value: "class.other" } } },
+        [trainSkill("train", "skill.finesse"), grantFixed("grant", "feat.observant")],
+        fixtureTrait,
+      ),
+      feat("feat.later", "GENERAL", {}, [
+        trainSkill("train", "skill.finesse", "ON_REDUNDANT_CHOOSE_SKILL"),
+      ]),
+    ];
+    const b = run(
+      entities.map((e) =>
+        e["id"] === "background.fixture"
+          ? entity("background.fixture", {
+              background: {},
+              effects: [trainSkill("skill", "skill.insight")],
+            })
+          : e,
+      ),
+      [pickIn(GENERAL_FEAT, "feat.later")],
+      [
+        pickIn(ANCESTRY_FEAT, "feat.gated"),
+        pickIn("character/additional-skills", { lore: "Docking" }),
+      ],
+      ["background.fixture/boosts"],
+    );
+    expect(kinds(b).filter(([k]) => k === "prerequisite-not-met")).toEqual([
+      ["prerequisite-not-met", `${ANCESTRY_FEAT}@1`],
+    ]);
+    expect(b.choices.find((c) => c.slot === "feat.later/train")).toBeUndefined();
+    expect(stat(b, "perception").modifiers.map((m) => m.source)).not.toContain("feat.observant");
+    expect(stat(b, "skill.finesse").base.find((p) => p.label === "trained")?.source).toBe(
+      "feat.later",
+    );
+  });
+
+  it("[BUILD-017] a pick of an option whose when is false is illegal-pick and does not apply", () => {
+    const picky = feat(
+      "feat.options",
+      "ANCESTRY",
+      {},
+      [
+        {
+          id: "style",
+          activation: PASSIVE,
+          choiceSet: {
+            id: "style",
+            count: { constant: 1 },
+            optionList: {
+              options: [
+                {
+                  id: "heavy",
+                  label: "Heavy",
+                  when: { term: { kind: "TERM_KIND_HAS_ENTITY", value: "class.other" } },
+                },
+                { id: "light", label: "Light" },
+              ],
+            },
+          },
+        },
+      ],
+      fixtureTrait,
+    );
+    const b = run(
+      [...starterEntities(), ...otherAncestry, picky],
+      [
+        {
+          slot: "feat.options/style",
+          level: 1,
+          via: `${ANCESTRY_FEAT}@1`,
+          picks: [{ option: "heavy" }],
+        },
+      ],
+      [pickIn(ANCESTRY_FEAT, "feat.options")],
+    );
+    expect(b.problems).toMatchObject([
+      { kind: "illegal-pick", key: `${ANCESTRY_FEAT}@1>feat.options/style@1`, pick: 0 },
+    ]);
+    expect(choice(b, `${ANCESTRY_FEAT}@1>feat.options/style@1`)?.picks).toEqual([]);
+  });
+});
+
+describe("legality across the walk", () => {
+  it("[BUILD-016] a preset's pick fills the granted feat's choice, and the feat is not a duplicate of itself", () => {
+    const assured = feat("feat.assured", "SKILL", {}, [choose("skill", "SKILL")]);
+    const background = entity("background.fixture", {
+      background: {},
+      effects: [
+        {
+          id: "boosts",
+          activation: PASSIVE,
+          attributeBoosts: {
+            chooseOneOf: [{ attributes: ["ATTRIBUTE_STRENGTH", "ATTRIBUTE_WISDOM"] }],
+            freeCount: 1,
+          },
+        },
+        choose("pick", "SKILL"),
+        grantFixed("grant", "feat.assured", {
+          presets: [{ choiceId: "skill", fromChoice: "pick" }],
+        }),
+      ],
+    });
+    const entities = [
+      ...starterEntities().map((e) => (e["id"] === "background.fixture" ? background : e)),
+      assured,
+    ];
+    const b = run(entities, [pickIn("background.fixture/pick", "skill.finesse")]);
+    expect(b.problems).toEqual([]);
+    expect(choice(b, "feat.assured/skill@1")).toMatchObject({
+      picks: ["skill.finesse"],
+      complete: true,
+    });
+  });
+
+  it("[BUILD-016] every instance takes the presets of its own grant, under the via that tells it apart", () => {
+    const background = entity("background.fixture", {
+      background: {},
+      effects: [
+        {
+          id: "boosts",
+          activation: PASSIVE,
+          attributeBoosts: {
+            chooseOneOf: [{ attributes: ["ATTRIBUTE_STRENGTH", "ATTRIBUTE_WISDOM"] }],
+            freeCount: 1,
+          },
+        },
+        choose("pick", "SKILL"),
+        grantFixed("g1", "class-feature.knack", {
+          presets: [{ choiceId: "skill", fromChoice: "pick" }],
+        }),
+        grantFixed("g2", "class-feature.knack", {
+          presets: [{ choiceId: "skill", fromChoice: "pick" }],
+        }),
+      ],
+    });
+    const heritage = entity("heritage.fixture", {
+      heritage: { ancestryId: "ancestry.fixture" },
+      effects: [
+        grantFixed("g", "class-feature.knack", {
+          presets: [{ choiceId: "skill", picks: { picks: [{ entityId: "skill.insight" }] } }],
+        }),
+      ],
+    });
+    const knack = entity("class-feature.knack", {
+      classFeature: {},
+      effects: [choose("skill", "SKILL")],
+    });
+    const entities = [
+      ...starterEntities().map((e) =>
+        e["id"] === "background.fixture"
+          ? background
+          : e["id"] === "heritage.fixture"
+            ? heritage
+            : e,
+      ),
+      knack,
+    ];
+    const b = run(entities, [pickIn("background.fixture/pick", "skill.finesse")]);
+    expect(b.problems).toEqual([]);
+    expect(
+      b.choices
+        .filter((c) => c.slot === "class-feature.knack/skill")
+        .map((c) => [c.key, c.picks, c.complete]),
+    ).toEqual([
+      ["background.fixture/g1@1>class-feature.knack/skill@1", ["skill.finesse"], true],
+      ["background.fixture/g2@1>class-feature.knack/skill@1", ["skill.finesse"], true],
+      ["class-feature.knack/skill@1", ["skill.insight"], true],
+    ]);
+  });
+
+  it("[BUILD-017] a feat a background grants by choice and picked again in a later slot is one duplicate-feat on the later pick", () => {
+    const background = entity("background.fixture", {
+      background: {},
+      effects: [
+        {
+          id: "boosts",
+          activation: PASSIVE,
+          attributeBoosts: {
+            chooseOneOf: [{ attributes: ["ATTRIBUTE_STRENGTH", "ATTRIBUTE_WISDOM"] }],
+            freeCount: 1,
+          },
+        },
+        trainSkill("skill", "skill.insight"),
+        choose("feat", "FEAT"),
+        grantPicks("grant", "feat"),
+      ],
+    });
+    const general = feat("feat.keen", "GENERAL", {}, [modifier("keen", "PERCEPTION", 1)]);
+    const entities = [
+      ...withGeneralSlot(starterEntities()).map((e) =>
+        e["id"] === "background.fixture" ? background : e,
+      ),
+      general,
+    ];
+    const b = run(entities, [
+      pickIn("background.fixture/feat", "feat.keen"),
+      pickIn(GENERAL_FEAT, "feat.keen"),
+    ]);
+    expect(b.problems).toMatchObject([
+      { kind: "duplicate-feat", key: `${GENERAL_FEAT}@1`, pick: 0 },
+    ]);
+    expect(stat(b, "perception").modifiers.filter((m) => m.source === "feat.keen")).toHaveLength(1);
+  });
+
+  it("[BUILD-017] a feat a class choice grants first in application order, and a choice whose key sorts first also picks, is duplicate-feat on the class choice", () => {
+    const klass = entity("class.fixture", {
+      class: {
+        keyAttributes: ["ATTRIBUTE_STRENGTH"],
+        hpPerLevel: 10,
+        additionalSkills: { constant: 1 },
+        subclassSlots: [{ id: "path", level: 1, subclassKind: "path" }],
+      },
+      effects: [
+        { id: "boost", activation: PASSIVE, attributeBoosts: { fixed: ["ATTRIBUTE_STRENGTH"] } },
+        trainSkill("skill", "skill.brawn"),
+        choose("feat", "FEAT"),
+        grantPicks("grant", "feat"),
+      ],
+    });
+    const keen = feat("feat.keen", "GENERAL", {}, [modifier("keen", "PERCEPTION", 1)]);
+    const chooser = feat(
+      "feat.chooser",
+      "ANCESTRY",
+      {},
+      [choose("pick", "FEAT"), grantPicks("grant", "pick")],
+      fixtureTrait,
+    );
+    const entities = [
+      ...starterEntities().map((e) => (e["id"] === "class.fixture" ? klass : e)),
+      keen,
+      chooser,
+    ];
+    const b = run(
+      entities,
+      [
+        pickIn("class.fixture/feat", "feat.keen"),
+        { slot: "feat.chooser/pick", level: 1, via: `${ANCESTRY_FEAT}@1`, picks: ["feat.keen"] },
+      ],
+      [pickIn(ANCESTRY_FEAT, "feat.chooser")],
+    );
+    expect(b.problems).toMatchObject([
+      { kind: "duplicate-feat", key: "class.fixture/feat@1", pick: 0 },
+    ]);
+    expect(stat(b, "perception").modifiers.filter((m) => m.source === "feat.keen")).toHaveLength(1);
+    expect(choice(b, "class.fixture/feat@1")?.picks).toEqual([]);
+  });
+
+  it("[BUILD-002] a feat granted with ignorePrerequisites skips its prerequisites", () => {
+    const gated = feat(
+      "feat.gated",
+      "SKILL",
+      { prerequisites: { term: { kind: "TERM_KIND_HAS_ENTITY", value: "class.absent-too" } } },
+      [modifier("ac", "AC", 1)],
+    );
+    const choiceGrant = feat(
+      "feat.giver",
+      "ANCESTRY",
+      {},
+      [choose("pick", "FEAT"), grantPicks("grant", "pick", { ignorePrerequisites: true })],
+      fixtureTrait,
+    );
+    const b = run(
+      [
+        ...starterEntities(),
+        entity("class.absent-too", { class: { keyAttributes: ["ATTRIBUTE_WISDOM"] } }),
+        gated,
+        choiceGrant,
+      ],
+      [{ slot: "feat.giver/pick", level: 1, via: `${ANCESTRY_FEAT}@1`, picks: ["feat.gated"] }],
+      [pickIn(ANCESTRY_FEAT, "feat.giver")],
+    );
+    expect(b.problems).toEqual([]);
+    expect(stat(b, "ac").modifiers.map((m) => m.source)).toContain("feat.gated");
+  });
+
+  it("[BUILD-014] ON_REDUNDANT_GRANT_ENTITY grants its redundantGrant in place of a redundant training", () => {
+    const keen = feat("feat.keen", "GENERAL", {}, [modifier("keen", "PERCEPTION", 1)]);
+    const redundant = (onRedundant: string): JsonObject[] =>
+      starterEntities().map((e) =>
+        e["id"] === "heritage.fixture"
+          ? entity("heritage.fixture", {
+              heritage: { ancestryId: "ancestry.fixture" },
+              effects: [
+                {
+                  id: "skill",
+                  activation: PASSIVE,
+                  grantProficiency: {
+                    selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.brawn" },
+                    rank: "PROFICIENCY_RANK_TRAINED",
+                    onRedundant,
+                    redundantGrant: { entityId: "feat.keen" },
+                  },
+                },
+              ],
+            })
+          : e["id"] === "ancestry.fixture"
+            ? {
+                ...e,
+                effects: [...(e["effects"] as JsonObject[]), trainSkill("brawn", "skill.brawn")],
+              }
+            : e,
+      );
+    const granted = run([...redundant("ON_REDUNDANT_GRANT_ENTITY"), keen]);
+    expect(granted.problems).toEqual([]);
+    expect(stat(granted, "perception").modifiers.map((m) => m.source)).toContain("feat.keen");
+    const none = run([...redundant("ON_REDUNDANT_NONE"), keen]);
+    expect(stat(none, "perception").modifiers.map((m) => m.source)).not.toContain("feat.keen");
+  });
+
+  it("[BUILD-014] a grant that follows its own entity's grant of the same training is redundant", () => {
+    const b2 = feat("feat.b", "SKILL", {}, [
+      trainSkill("train", "skill.finesse", "ON_REDUNDANT_CHOOSE_SKILL"),
+    ]);
+    const background = (effects: JsonObject[]): JsonObject[] =>
+      starterEntities().map((e) =>
+        e["id"] === "background.fixture"
+          ? entity("background.fixture", { background: {}, effects })
+          : e,
+      );
+    const effects = starterEntities().find((e) => e["id"] === "background.fixture")?.["effects"];
+    const boosts = (effects as JsonObject[])[0] as JsonObject;
+    const train = trainSkill("t", "skill.finesse", "ON_REDUNDANT_CHOOSE_SKILL");
+    const lore = pickIn("character/additional-skills", { lore: "Docking" });
+    const redundantSlots = (b: Build) =>
+      b.choices
+        .filter((c) => c.slot === "background.fixture/t" || c.slot === "feat.b/train")
+        .map((c) => [c.key, c.count]);
+    const after = run([...background([boosts, grantFixed("g", "feat.b"), train]), b2], [], [lore]);
+    expect(redundantSlots(after)).toEqual([["background.fixture/t@1", 1]]);
+    const filled = run(
+      [...background([boosts, grantFixed("g", "feat.b"), train]), b2],
+      [pickIn("background.fixture/t", "skill.insight")],
+      [lore],
+    );
+    expect(filled.problems).toEqual([]);
+    expect(stat(filled, "skill.insight").base.map((p) => p.label)).toContain("trained");
+    const before = run([...background([boosts, train, grantFixed("g", "feat.b")]), b2], [], [lore]);
+    expect(redundantSlots(before)).toEqual([["feat.b/train@1", 1]]);
+  });
+
+  it.each([
+    ["a higher rank than the skill's training", "EXPERT", "expert"],
+    ["untrained rank", "UNTRAINED", "trained"],
+  ])("[BUILD-014] a grant of %s is not redundant", (_, rank, label) => {
+    const keen = feat("feat.keen", "GENERAL", {}, [modifier("keen", "PERCEPTION", 1)]);
+    const grant = (onRedundant: string): JsonObject[] =>
+      starterEntities().map((e) =>
+        e["id"] === "heritage.fixture"
+          ? entity("heritage.fixture", {
+              heritage: { ancestryId: "ancestry.fixture" },
+              effects: [
+                {
+                  id: "skill",
+                  activation: PASSIVE,
+                  grantProficiency: {
+                    selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.brawn" },
+                    rank: `PROFICIENCY_RANK_${rank}`,
+                    onRedundant,
+                    redundantGrant: { entityId: "feat.keen" },
+                  },
+                },
+              ],
+            })
+          : e["id"] === "ancestry.fixture"
+            ? {
+                ...e,
+                effects: [...(e["effects"] as JsonObject[]), trainSkill("brawn", "skill.brawn")],
+              }
+            : e,
+      );
+    const granted = run([...grant("ON_REDUNDANT_GRANT_ENTITY"), keen]);
+    expect(granted.problems).toEqual([]);
+    expect(stat(granted, "perception").modifiers.map((m) => m.source)).not.toContain("feat.keen");
+    expect(stat(granted, "skill.brawn").base.map((p) => p.label)).toContain(label);
+    const chosen = run(grant("ON_REDUNDANT_CHOOSE_SKILL"));
+    expect(chosen.choices.filter((c) => c.slot === "heritage.fixture/skill")).toEqual([]);
+  });
+});
+
+describe("unverified", () => {
+  it("[BUILD-017] an uncommon ancestry with no effects still marks max HP unverified", () => {
+    const entities = starterEntities().map((e) =>
+      e["id"] === "ancestry.fixture"
+        ? entity("ancestry.fixture", {
+            rarity: "RARITY_UNCOMMON",
+            ancestry: { hp: 8, size: "SIZE_MEDIUM", featTraits: ["fixture"] },
+          })
+        : e,
+    );
+    const b = run(entities, [], [], ["ancestry.fixture/boosts"]);
+    expect(stat(b, "hp.max").unverified).toBe(true);
+    expect(stat(b, "ac").unverified).toBe(false);
+  });
+
+  it("[BUILD-019] a feat with only prerequisite text stands, its modifiers unverified", () => {
+    const texty = feat(
+      "feat.texty",
+      "ANCESTRY",
+      { prerequisitesText: "Made-up requirement." },
+      [modifier("ac", "AC", 1)],
+      fixtureTrait,
+    );
+    const b = run([...starterEntities(), texty], [], [pickIn(ANCESTRY_FEAT, "feat.texty")]);
+    expect(b.problems).toEqual([]);
+    expect(stat(b, "ac").unverified).toBe(true);
+  });
+});
+
+describe("per-instance context", () => {
+  const dimsight = { term: { kind: "TERM_KIND_HAS_ENTITY", value: "sense.dimsight" } };
+  /** `starterEntities` with `grant` added to the progression's and the class's effects, plus `extra` entities. */
+  const grantedByProgressionAndClass = (grant: JsonObject, extra: JsonObject[]) => [
+    ...starterEntities().map((e) =>
+      e["id"] === "progression.fixture"
+        ? {
+            ...progression({ featSlots: [{ level: 1, category: "FEAT_CATEGORY_ANCESTRY" }] }),
+            effects: [grant],
+          }
+        : e["id"] === "class.fixture"
+          ? { ...e, effects: [...(e["effects"] as JsonObject[]), grant] }
+          : e,
+    ),
+    ...extra,
+  ];
+  const loreOnly = pickIn("character/additional-skills", { lore: "Docking" });
+
+  it("[BUILD-020] each instance of an entity reads the state before its own grant, for its trainings as for its modifiers", () => {
+    const e = feat("feat.e", "GENERAL", { repeatable: true }, [
+      { ...trainSkill("train", "skill.finesse"), when: dimsight },
+      modifier("mod", "SAVE", 1, { when: dimsight }, "will"),
+    ]);
+    const b = run(grantedByProgressionAndClass(grantFixed("g", "feat.e"), [e]), [], [loreOnly]);
+    expect(b.problems).toEqual([]);
+    expect(stat(b, "skill.finesse").base.map((p) => p.label)).toEqual(["dexterity", "trained"]);
+    expect(
+      stat(b, "save.will")
+        .modifiers.filter((m) => m.source === "feat.e")
+        .map((m) => m.status),
+    ).toEqual(["applied"]);
+  });
+
+  it("[BUILD-005] a later instance whose effect reads the deity makes worship required", () => {
+    const e = feat("feat.e", "GENERAL", { repeatable: true }, [
+      { id: "sanctify", activation: PASSIVE, grantSanctification: {}, when: dimsight },
+    ]);
+    const b = run(grantedByProgressionAndClass(grantFixed("g", "feat.e"), [e]), [], [loreOnly]);
+    expect(choice(b, "character/deity@1")?.optional).toBe(false);
+  });
+
+  it("[BUILD-014] the second instance's redundant training opens its own replacement slot", () => {
+    const twice = feat("feat.twice", "GENERAL", { repeatable: true }, [
+      trainSkill("train", "skill.finesse", "ON_REDUNDANT_CHOOSE_SKILL"),
+    ]);
+    const entities = starterEntities().map((e) =>
+      e["id"] === "class.fixture" || e["id"] === "background.fixture"
+        ? { ...e, effects: [...(e["effects"] as JsonObject[]), grantFixed("g", "feat.twice")] }
+        : e,
+    );
+    const b = run([...entities, twice], [], [loreOnly]);
+    expect(
+      b.choices
+        .filter((c) => c.slot === "feat.twice/train")
+        .map((c) => [c.key, c.count, c.complete]),
+    ).toEqual([["class.fixture/g@1>feat.twice/train@1", 1, false]]);
+  });
+
+  it("[BUILD-016] a picked instance takes no presets from another instance's grant", () => {
+    const knack = feat("feat.knack", "GENERAL", { repeatable: true }, [choose("skill", "SKILL")]);
+    const entities = withGeneralSlot(starterEntities()).map((e) =>
+      e["id"] === "class.fixture"
+        ? {
+            ...e,
+            effects: [
+              ...(e["effects"] as JsonObject[]),
+              grantFixed("g", "feat.knack", {
+                presets: [{ choiceId: "skill", picks: { picks: [{ entityId: "skill.insight" }] } }],
+              }),
+            ],
+          }
+        : e,
+    );
+    const b = run([...entities, knack], [pickIn(GENERAL_FEAT, "feat.knack")]);
+    expect(
+      b.choices
+        .filter((c) => c.slot === "feat.knack/skill")
+        .map((c) => [c.key, c.picks, c.complete]),
+    ).toEqual([
+      [`${GENERAL_FEAT}@1>feat.knack/skill@1`, [], false],
+      ["feat.knack/skill@1", ["skill.insight"], true],
+    ]);
+  });
+
+  it("[BUILD-021] a Lore-template skill grant trains the Lore picks of every allowLoreTopic choice of its entity", () => {
+    const loreChoice = (id: string, extra: JsonObject) => ({
+      id,
+      activation: PASSIVE,
+      choiceSet: { id, count: { constant: 1 }, allowLoreTopic: true, ...extra },
+    });
+    const background = entity("background.fixture", {
+      background: {},
+      effects: [
+        {
+          id: "boosts",
+          activation: PASSIVE,
+          attributeBoosts: {
+            chooseOneOf: [{ attributes: ["ATTRIBUTE_STRENGTH", "ATTRIBUTE_WISDOM"] }],
+            freeCount: 1,
+          },
+        },
+        loreChoice("either", { filter: { kind: "ENTITY_KIND_SKILL" } }),
+        {
+          id: "either-skill",
+          activation: PASSIVE,
+          grantProficiency: {
+            selector: { target: "SELECTOR_TARGET_SKILL" },
+            choiceId: "either",
+            rank: "PROFICIENCY_RANK_TRAINED",
+            onRedundant: "ON_REDUNDANT_NONE",
+          },
+        },
+        loreChoice("topic", {}),
+        trainSkill("lore", "skill.lore"),
+      ],
+    });
+    const entities = starterEntities().map((e) =>
+      e["id"] === "background.fixture" ? background : e,
+    );
+    const b = run(entities, [
+      pickIn("background.fixture/either", "skill.insight"),
+      pickIn("background.fixture/topic", { lore: "Mining" }),
+    ]);
+    expect(b.problems).toEqual([]);
+    expect(stat(b, "lore.mining").base.map((p) => p.label)).toContain("trained");
+  });
+});

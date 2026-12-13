@@ -29,10 +29,10 @@ export function packageJsonWithOverride(text: string, spec: string): string;
 export function parseBunLock(text: string): unknown;
 
 /** The `bun.lock` workspace keys of the packages that depend on the schema. */
-export const LOCK_WORKSPACES: readonly ["packages/character", "packages/ruleset"];
+export const LOCK_WORKSPACES: readonly ["packages/builder", "packages/character", "packages/ruleset"];
 
 /**
- * Checks that `bun.lock` lists the schema once in each of `packages/character` and `packages/ruleset` and nowhere else, and has one `packages` entry for it that
+ * Checks that `bun.lock` lists the schema once in each of `packages/builder`, `packages/character` and `packages/ruleset` and nowhere else, and has one `packages` entry for it that
  * resolves it from `repo` (case-insensitively) at a short name that is a prefix of `object`. Throws at the first of
  * RELEASE-014's eight checks that fails.
  */

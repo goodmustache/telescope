@@ -46,7 +46,9 @@ function common(): JsonObject[] {
     entity("heritage.other", { heritage: { ancestryId: "ancestry.other" } }),
     entity("heritage.versatile", { heritage: { featTraits: ["versatile"] } }),
     entity("background.fixture", { background: {} }),
-    entity("class.fixture", { class: { hpPerLevel: 10, additionalSkills: { constant: 2 } } }),
+    entity("class.fixture", {
+      class: { classTrait: "fixture", hpPerLevel: 10, additionalSkills: { constant: 2 } },
+    }),
     entity("deity.alpha", {
       deity: {
         divineAttributes: ["ATTRIBUTE_STRENGTH", "ATTRIBUTE_WISDOM"],
@@ -449,6 +451,7 @@ describe("subclass slot", () => {
     const extra = [
       entity("class.styled", {
         class: {
+          classTrait: "styled",
           subclassSlots: [
             { id: "style", level: 1, subclassKind: "style" },
             { id: "later", level: 3, subclassKind: "later" },
@@ -475,7 +478,10 @@ describe("subclass slot", () => {
 
   it("[BUILD-003] a ChoiceSet id equal to a SubclassSlot id of the same entity is one data problem, and neither opens", () => {
     const clash = entity("class.clash", {
-      class: { subclassSlots: [{ id: "style", level: 1, subclassKind: "style" }] },
+      class: {
+        classTrait: "clash",
+        subclassSlots: [{ id: "style", level: 1, subclassKind: "style" }],
+      },
       effects: [
         {
           id: "pick",
@@ -982,7 +988,7 @@ describe("feat slots", () => {
   it("[BUILD-015] a grantFeatSlot at level ≤ 1 opens <grantor>/<effect id> taking a feat of its category", () => {
     const cls = entity("class.feated", {
       name: "Feated",
-      class: {},
+      class: { classTrait: "feated" },
       effects: [
         {
           id: "class-feat",
@@ -1008,10 +1014,10 @@ describe("feat slots", () => {
     ]);
   });
 
-  it("[BUILD-015] a class slot takes a class feat with the picked class's trait and refuses another class's; an archetype feat needs no class trait", () => {
-    const cls = entity("class.feated", {
-      name: "Feated",
-      class: {},
+  it("[BUILD-015] a class slot takes a class feat with the picked class's classTrait, whatever the class id, and refuses another class's; an archetype feat needs no class trait", () => {
+    const cls = entity("class.alpha", {
+      name: "Alpha",
+      class: { classTrait: "beta" },
       effects: [
         {
           id: "class-feat",
@@ -1032,36 +1038,79 @@ describe("feat slots", () => {
       traits: [{ name: "other" }],
       feat: { level: 1, category: "FEAT_CATEGORY_CLASS" },
     });
+    const bySlug = entity("feat.slug-class", {
+      traits: [{ name: "alpha" }],
+      feat: { level: 1, category: "FEAT_CATEGORY_CLASS" },
+    });
     const near = entity("feat.near-class", {
-      traits: [{ name: "Feated" }],
+      traits: [{ name: "Beta" }],
+      feat: { level: 1, category: "FEAT_CATEGORY_CLASS" },
+    });
+    const own = entity("feat.beta-class", {
+      traits: [{ name: "beta" }],
       feat: { level: 1, category: "FEAT_CATEGORY_CLASS" },
     });
     const s = state({
-      extra: [...feats, cls, archetype, archetypeHigh, foreign, near],
-      picks: { "character/class@1": ["class.feated"] },
+      extra: [...feats, cls, archetype, archetypeHigh, foreign, bySlug, near, own],
+      picks: { "character/class@1": ["class.alpha"] },
     });
-    const slot = must(byKey(openSlotsFor("class.feated", s), "class.feated/class-feat@1"));
-    expect(slot.options).toEqual(["feat.archetype", "feat.class"]);
+    const slot = must(byKey(openSlotsFor("class.alpha", s), "class.alpha/class-feat@1"));
+    expect(slot.options).toEqual(["feat.archetype", "feat.beta-class"]);
     expect(checkPicks(slot, ["feat.archetype"], s).problems).toEqual([]);
+    expect(checkPicks(slot, ["feat.beta-class"], s).problems).toEqual([]);
     expect(
-      ["feat.archetype-high", "feat.foreign-class", "feat.near-class"].map((id) =>
-        checkPicks(slot, [id], s).problems.map((p) => p.message),
+      ["feat.archetype-high", "feat.foreign-class", "feat.slug-class", "feat.near-class"].map(
+        (id) => checkPicks(slot, [id], s).problems.map((p) => p.message),
       ),
     ).toEqual([
       [
-        'Pick "feat.archetype-high" is not legal in slot "class.feated/class-feat": its level is above the character\'s.',
+        'Pick "feat.archetype-high" is not legal in slot "class.alpha/class-feat": its level is above the character\'s.',
       ],
       [
-        'Pick "feat.foreign-class" is not legal in slot "class.feated/class-feat": it lacks the class\'s trait.',
+        'Pick "feat.foreign-class" is not legal in slot "class.alpha/class-feat": it lacks the class\'s trait.',
       ],
       [
-        'Pick "feat.near-class" is not legal in slot "class.feated/class-feat": it lacks the class\'s trait.',
+        'Pick "feat.slug-class" is not legal in slot "class.alpha/class-feat": it lacks the class\'s trait.',
+      ],
+      [
+        'Pick "feat.near-class" is not legal in slot "class.alpha/class-feat": it lacks the class\'s trait.',
       ],
     ]);
     const noClass = state({ extra: [...feats, cls, archetype] });
     expect(
-      must(byKey(openSlotsFor("class.feated", noClass), "class.feated/class-feat@1")).options,
+      must(byKey(openSlotsFor("class.alpha", noClass), "class.alpha/class-feat@1")).options,
     ).toEqual(["feat.archetype"]);
+  });
+
+  it("[BUILD-015] a class with no classTrait admits no class feat", () => {
+    const cls = entity("class.old", {
+      name: "Old",
+      class: { classTrait: "" },
+      effects: [
+        {
+          id: "class-feat",
+          activation: PASSIVE,
+          grantFeatSlot: { level: 1, category: "FEAT_CATEGORY_CLASS" },
+        },
+      ],
+    });
+    const archetype = entity("feat.archetype", {
+      traits: [{ name: "archetype" }],
+      feat: { level: 1, category: "FEAT_CATEGORY_ARCHETYPE" },
+    });
+    const own = entity("feat.old-class", {
+      traits: [{ name: "old" }],
+      feat: { level: 1, category: "FEAT_CATEGORY_CLASS" },
+    });
+    const s = state({
+      extra: [...feats, cls, archetype, own],
+      picks: { "character/class@1": ["class.old"] },
+    });
+    const slot = must(byKey(openSlotsFor("class.old", s), "class.old/class-feat@1"));
+    expect(slot.options).toEqual(["feat.archetype"]);
+    expect(checkPicks(slot, ["feat.old-class"], s).problems.map((p) => p.message)).toEqual([
+      'Pick "feat.old-class" is not legal in slot "class.old/class-feat": the class names no class trait.',
+    ]);
   });
 });
 

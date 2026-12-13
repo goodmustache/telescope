@@ -274,7 +274,7 @@ export function untrainedSkillDef(
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Class Features › Class Feats
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Class Features › Skill Feats
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Class Features › General Feats
- * Rules: Starfinder Player Core › Classes › Archetypes
+ * Rules: Starfinder Player Core › Archetypes
  */
 function fitsCategory(slotCategory: FeatCategory, category: FeatCategory): boolean {
   switch (slotCategory) {
@@ -289,19 +289,18 @@ function fitsCategory(slotCategory: FeatCategory, category: FeatCategory): boole
 
 /**
  * Why a class slot refuses class feat `e`: a class slot takes only the class feats that carry the picked class's
- * trait. An archetype feat needs no class trait; only the slot's other limits apply to it.
+ * `classTrait`. An archetype feat needs no class trait; only the slot's other limits apply to it.
  *
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Class Features › Class Feats
- * Rules: Starfinder Player Core › Classes › Archetypes
- * Modelling choice: the schema has no class-feat trait field, so the class's trait is the slug of the class's id, the
- * part after the kind prefix (`class.soldier` → `soldier`), matched exactly against a `FEAT_CATEGORY_CLASS` feat's trait
- * names, which are slugs (sf2e-schema model.md "Feat slots": "trait limits"; "Reference conventions").
+ * Rules: Starfinder Player Core › Archetypes › Additional Feats
+ * Rules: Starfinder Player Core › Glossary & Index › envoy (trait)
  */
 function classTraitReason(e: Entity, state: State): string | undefined {
   const cls = rootPick(state, "class");
   if (cls?.body.case !== "class") return "the character has no class";
-  const slug = cls.id.slice(cls.id.indexOf(".") + 1);
-  return [...traitNames(e)].some((t) => compareStrings(t, slug) === 0)
+  const classTrait = cls.body.value.classTrait;
+  if (classTrait === "") return "the class names no class trait";
+  return [...traitNames(e)].some((t) => compareStrings(t, classTrait) === 0)
     ? undefined
     : "it lacks the class's trait";
 }

@@ -135,7 +135,9 @@ describe("build", () => {
   it("[BUILD-019] a feat whose prerequisite fails is a prerequisite-not-met problem and applies nothing", () => {
     const entities = [
       ...starterEntities(),
-      entity("class.other", { class: { keyAttributes: ["ATTRIBUTE_WISDOM"] } }),
+      entity("class.other", {
+        class: { classTrait: "other", keyAttributes: ["ATTRIBUTE_WISDOM"] },
+      }),
       feat(
         "feat.picky",
         "ANCESTRY",
@@ -162,7 +164,9 @@ describe("build", () => {
   it("[BUILD-030] the stored choices of a dropped feat are not reported again", () => {
     const entities = [
       ...starterEntities(),
-      entity("class.other", { class: { keyAttributes: ["ATTRIBUTE_WISDOM"] } }),
+      entity("class.other", {
+        class: { classTrait: "other", keyAttributes: ["ATTRIBUTE_WISDOM"] },
+      }),
       feat(
         "feat.picky",
         "ANCESTRY",
@@ -350,6 +354,7 @@ describe("build: key attribute", () => {
   it("[BUILD-009] a class with two key attributes takes the one its own boost raised as the key attribute", () => {
     const klass = entity("class.fixture", {
       class: {
+        classTrait: "fixture",
         keyAttributes: ["ATTRIBUTE_INTELLIGENCE", "ATTRIBUTE_CHARISMA"],
         hpPerLevel: 10,
         additionalSkills: { constant: 1 },

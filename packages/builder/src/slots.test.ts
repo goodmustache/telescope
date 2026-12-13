@@ -821,6 +821,48 @@ describe("skill slots", () => {
     ]);
   });
 
+  it("[BUILD-003] [BUILD-014] an entity's data problems are a slot with no id and an unset-onRedundant skill grant", () => {
+    const both = entity("background.both", {
+      background: {},
+      effects: [
+        {
+          id: "train",
+          activation: PASSIVE,
+          grantProficiency: {
+            selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.brawn" },
+            rank: "PROFICIENCY_RANK_TRAINED",
+          },
+        },
+        {
+          id: "",
+          activation: PASSIVE,
+          choiceSet: { id: "", explicit: { ids: ["skill.brawn"] } },
+        },
+      ],
+    });
+    const s = testState({
+      entities: [...common(), both],
+      granted: { "background.both": { order: 3 } },
+    });
+    expect(entityDataProblems("background.both", s)).toEqual([
+      {
+        kind: "data",
+        severity: "warning",
+        entityId: "background.both",
+        message:
+          'Skill grant "train" of "background.both" does not say what happens when the skill is already trained.',
+      },
+      {
+        kind: "data",
+        severity: "error",
+        entityId: "background.both",
+        message: 'A choice of "background.both" has no id, so it does not open.',
+      },
+    ]);
+    expect(entityDataProblems("background.missing", s)).toEqual([]);
+    expect(openSlotsFor("background.both", s)).toEqual([]);
+  });
+
   it("[BUILD-014] a GRANT_ENTITY grant opens no slot", () => {
     const s = trained(
       trainer("ON_REDUNDANT_GRANT_ENTITY", { redundantGrant: { entityId: "skill.finesse" } }),

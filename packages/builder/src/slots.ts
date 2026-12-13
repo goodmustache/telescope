@@ -560,8 +560,8 @@ function languageDef(
 }
 
 /**
- * The slots `entity` could open. `problems` gets the problems of this instance's slots, `entityProblems` those of the
- * entity's data, which are the same for every instance.
+ * The slots `entity` could open. Nothing is built until a candidate's `build` runs; `problems` gets the problems of
+ * this instance's slots.
  */
 function candidatesFor(
   entity: Entity,
@@ -569,7 +569,6 @@ function candidatesFor(
   state: State,
   presets: Map<string, Preset>,
   problems: BuildProblem[],
-  entityProblems: BuildProblem[],
 ): Candidate[] {
   const out: Candidate[] = [];
   const body = entity.body;
@@ -632,29 +631,20 @@ function candidatesFor(
             ? sanctificationDef(effect, entity.id, owner, state)
             : undefined,
       });
-    } else if (k.case === "grantProficiency" && k.value.selector?.target === SelectorTarget.SKILL) {
+    } else if (
+      k.case === "grantProficiency" &&
+      k.value.selector?.target === SelectorTarget.SKILL &&
+      k.value.onRedundant === OnRedundant.CHOOSE_SKILL
+    ) {
       const gp = k.value;
-      if (gp.onRedundant === OnRedundant.UNSPECIFIED) {
-        // Modelling choice: a level-1 skill grant should say what redundancy does (RULING-002).
-        entityProblems.push(
-          dataProblem(
-            entity.id,
-            `Skill grant ${show(effect.id)} of ${show(entity.id)} does not say what happens when the skill is already trained.`,
-            undefined,
-            "warning",
-          ),
-        );
-      }
-      if (gp.onRedundant === OnRedundant.CHOOSE_SKILL) {
-        out.push({
-          id: effect.id,
-          what: "redundant training",
-          build: () =>
-            effectApplies(effect, state, owner)
-              ? redundantDef(effect, gp, entity, owner, state)
-              : undefined,
-        });
-      }
+      out.push({
+        id: effect.id,
+        what: "redundant training",
+        build: () =>
+          effectApplies(effect, state, owner)
+            ? redundantDef(effect, gp, entity, owner, state)
+            : undefined,
+      });
     }
   }
   return out;
@@ -702,40 +692,66 @@ function subclassDef(
 }
 
 /**
- * Every slot `entityId` opens on `state`, the data problems of this instance's slots, and the data problems of the
- * entity itself, which do not depend on the instance (BUILD-003).
+ * The warning for each skill grant of `entity` with unset `onRedundant`, and the problem for its slots with no id
+ * (BUILD-003, BUILD-014): the data problems that do not depend on the instance. The slots are the `candidates`.
+ */
+function ownDataProblems(entity: Entity, candidates: readonly Candidate[]): BuildProblem[] {
+  const out: BuildProblem[] = [];
+  for (const effect of entity.effects) {
+    const k = effect.kind;
+    if (
+      k.case === "grantProficiency" &&
+      k.value.selector?.target === SelectorTarget.SKILL &&
+      k.value.onRedundant === OnRedundant.UNSPECIFIED
+    ) {
+      // Modelling choice: a level-1 skill grant should say what redundancy does (RULING-002).
+      out.push(
+        dataProblem(
+          entity.id,
+          `Skill grant ${show(effect.id)} of ${show(entity.id)} does not say what happens when the skill is already trained.`,
+          undefined,
+          "warning",
+        ),
+      );
+    }
+  }
+  const idless = candidates.filter((c) => c.id === "");
+  if (idless.length > 0) {
+    out.push(
+      dataProblem(
+        entity.id,
+        `A ${idless[0]?.what ?? "slot"} of ${show(entity.id)} has no id, so it does not open.`,
+      ),
+    );
+  }
+  return out;
+}
+
+/**
+ * Every slot `entityId` opens on `state`, and the data problems of this instance's slots. A slot with no id does not
+ * open; `entityDataProblems` reports it.
  */
 export function entitySlots(
   entityId: string,
   state: State,
   parentKey?: string,
-): { defs: SlotDef[]; problems: BuildProblem[]; entityProblems: BuildProblem[] } {
+): { defs: SlotDef[]; problems: BuildProblem[] } {
   const entity = state.entities.get(entityId);
-  if (entity === undefined) return { defs: [], problems: [], entityProblems: [] };
+  if (entity === undefined) return { defs: [], problems: [] };
   const owner: Owner = { entityId, ...(parentKey === undefined ? {} : { via: parentKey }) };
   const problems: BuildProblem[] = [];
-  const entityProblems: BuildProblem[] = [];
   const candidates = candidatesFor(
     entity,
     owner,
     state,
     presetsFor(entityId, state, parentKey),
     problems,
-    entityProblems,
   );
   const byId = new Map<string, Candidate[]>();
   for (const c of candidates) byId.set(c.id, [...(byId.get(c.id) ?? []), c]);
   const defs: SlotDef[] = [];
   for (const [id, group] of byId) {
-    if (id === "") {
-      entityProblems.push(
-        dataProblem(
-          entityId,
-          `A ${group[0]?.what ?? "slot"} of ${show(entityId)} has no id, so it does not open.`,
-        ),
-      );
-      continue;
-    }
+    if (id === "") continue;
     if (group.length > 1) {
       problems.push(
         dataProblem(
@@ -749,7 +765,7 @@ export function entitySlots(
     const def = group[0]?.build();
     if (def !== undefined) defs.push(def);
   }
-  return { defs, problems, entityProblems };
+  return { defs, problems };
 }
 
 // ---- Open choices ----------------------------------------------------------------------------------------------
@@ -805,8 +821,11 @@ export const entitySlotProblems = (
  * The data problems of `entityId`'s own data, which are the same for every instance and so are reported once per
  * entity: a slot with no id (BUILD-003), and the warning for a skill grant with unset `onRedundant` (BUILD-014).
  */
-export const entityDataProblems = (entityId: string, state: State): BuildProblem[] =>
-  entitySlots(entityId, state).entityProblems;
+export function entityDataProblems(entityId: string, state: State): BuildProblem[] {
+  const entity = state.entities.get(entityId);
+  if (entity === undefined) return [];
+  return ownDataProblems(entity, candidatesFor(entity, { entityId }, state, new Map(), []));
+}
 
 /**
  * Every `character/*` slot the engine opens on `state` (BUILD-004 to BUILD-015): `character/ancestry`,

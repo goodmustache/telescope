@@ -175,7 +175,7 @@ describe("repo-guard --staged in a hook's environment [REPO-010]", () => {
     expect(r.stdout).toBe('ERROR forbidden file is staged: "x.pdf"\n');
   });
 
-  it("[REPO-010] [RELEASE-017] gives each git call exactly PATH, HOME, the GIT_DIR, GIT_INDEX_FILE and GIT_WORK_TREE it was given, and GIT_NO_REPLACE_OBJECTS", () => {
+  it("[REPO-001] [REPO-010] [RELEASE-017] gives each git call exactly PATH, HOME, the GIT_DIR, GIT_INDEX_FILE and GIT_WORK_TREE it was given, and GIT_NO_REPLACE_OBJECTS", () => {
     // Kills passing git the whole environment: SECRET and the test's git configuration variables must not reach it.
     const dir = repo();
     expect(sh(dir, "echo x > notes.txt && git add notes.txt")).toMatchObject({ status: 0 });
@@ -186,6 +186,13 @@ describe("repo-guard --staged in a hook's environment [REPO-010]", () => {
       SECRET: "s",
       ...extra,
     });
+    // The tree check: the temporary repository has no legal files, so it fails on those alone.
+    expect(guardWith(dir, env())).toMatchObject({ status: 1, stderr: "" });
+    const tree = w.calls();
+    expect(tree.map((c) => c.argv[0])).toContain("ls-files");
+    expect(tree.map((c) => c.env)).toEqual(
+      tree.map(() => ["GIT_NO_REPLACE_OBJECTS", "HOME", "PATH"]),
+    );
     const hook = {
       GIT_DIR: join(dir, ".git"),
       GIT_INDEX_FILE: join(dir, ".git", "index"),
@@ -196,7 +203,7 @@ describe("repo-guard --staged in a hook's environment [REPO-010]", () => {
       stdout: "repo-guard: ok\n",
       stderr: "",
     });
-    const withHook = w.calls();
+    const withHook = w.calls().slice(tree.length);
     expect(withHook.length).toBeGreaterThan(0);
     expect(withHook.map((c) => c.env)).toEqual(
       withHook.map(() => [
@@ -218,7 +225,7 @@ describe("repo-guard --staged in a hook's environment [REPO-010]", () => {
       stdout: "repo-guard: ok\n",
       stderr: "",
     });
-    const plain = w.calls().slice(withHook.length);
+    const plain = w.calls().slice(tree.length + withHook.length);
     expect(plain.map((c) => c.argv[0])).toEqual(expect.arrayContaining(["diff", "rev-list"]));
     expect(plain.map((c) => c.env)).toEqual(
       plain.map(() => ["GIT_NO_REPLACE_OBJECTS", "HOME", "PATH"]),
@@ -232,7 +239,10 @@ describe("repo-guard with no arguments, the tracked check [REPO-001]", () => {
     expect(
       sh(dir, "mkdir sub && echo x > sub/y.pdf && echo x > x.pdf && git add -f sub/y.pdf x.pdf"),
     ).toMatchObject({ status: 0 });
-    const r = guardWith(join(dir, "sub"), { GIT_DIR: join(dir, ".git"), GIT_WORK_TREE: dir });
+    // The git dir lives outside the work tree, so repo-guard finds the repository only through GIT_DIR.
+    const gitDir = join(tempDir("repo-guard-gitdir-"), "repo.git");
+    expect(sh(dir, `mv .git '${gitDir}'`)).toMatchObject({ status: 0 });
+    const r = guardWith(join(dir, "sub"), { GIT_DIR: gitDir, GIT_WORK_TREE: dir });
     expect(r.status, r.stderr).toBe(1);
     // The temporary repository has no legal files, so the legal checks fail too.
     expect(r.stdout).toBe(

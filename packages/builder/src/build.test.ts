@@ -135,6 +135,7 @@ describe("build", () => {
   it("[BUILD-019] a feat whose prerequisite fails is a prerequisite-not-met problem and applies nothing", () => {
     const entities = [
       ...starterEntities(),
+      entity("trait.other"),
       entity("class.other", {
         class: { classTrait: "other", keyAttributes: ["ATTRIBUTE_WISDOM"] },
       }),
@@ -205,6 +206,7 @@ describe("build", () => {
   it("[BUILD-030] the stored choices of a dropped feat are not reported again", () => {
     const entities = [
       ...starterEntities(),
+      entity("trait.other"),
       entity("class.other", {
         class: { classTrait: "other", keyAttributes: ["ATTRIBUTE_WISDOM"] },
       }),

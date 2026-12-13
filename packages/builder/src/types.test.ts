@@ -87,10 +87,10 @@ describe("@telescope/builder", () => {
 });
 
 describe("test fixtures", () => {
-  it("[BUILD-001] resolve a v0.6 ruleset without gaps, and a character pinned to it", () => {
+  it("[BUILD-001] resolve a v0.7 ruleset without gaps, and a character pinned to it", () => {
     const resolved = fixtureRuleset();
     expect(resolved.gaps).toEqual([]);
-    expect(resolved.releases.map((r) => r.schemaVersion)).toEqual(["0.6.0"]);
+    expect(resolved.releases.map((r) => r.schemaVersion)).toEqual(["0.7.0"]);
     expect(resolved.entities.has("progression.fixture")).toBe(true);
     const file = fixtureCharacter(resolved, {
       choices: [{ slot: "character/ancestry", level: 1, picks: ["ancestry.fixture"] }],

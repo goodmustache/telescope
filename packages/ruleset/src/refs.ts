@@ -3,6 +3,7 @@ import { type ReflectMessage, reflect } from "@bufbuild/protobuf/reflect";
 import { field as fieldRules } from "@goodmustache/sf2e-schema/ts/buf/validate/validate_pb.js";
 import {
   AncestryBodySchema,
+  ClassBodySchema,
   HeritageBodySchema,
   ProgressionBodySchema,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/bodies_pb.js";
@@ -113,6 +114,7 @@ function conventionRefs({ message }: ReflectMessage): readonly string[] {
   if (isMessage(message, AncestryBodySchema)) return message.featTraits.map(trait);
   if (isMessage(message, HeritageBodySchema)) return message.featTraits.map(trait);
   if (isMessage(message, GrantFeatPoolSchema)) return message.traits.map(trait);
+  if (isMessage(message, ClassBodySchema)) return [trait(message.classTrait)];
   if (isMessage(message, ProgressionBodySchema)) return [trait(message.lineageTrait)];
   // A sanctification pick grants one of these traits (model.md "Reference closure").
   if (isMessage(message, GrantSanctificationSchema)) return [trait("holy"), trait("unholy")];

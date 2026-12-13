@@ -153,9 +153,10 @@ export function evalCount(
   state: State,
   owner: Owner,
   fallback: number,
+  counting?: string,
 ): { value: number } | { problem: string } {
   if (e === undefined) return { value: fallback };
-  const r = evalExpr(e, state, owner);
+  const r = evalExpr(e, state, owner, counting);
   if ("value" in r) return { value: r.value };
   if ("situational" in r) return { problem: "depends on a value that is not known at build" };
   return { problem: `cannot be computed: ${show(r.error)}` };
@@ -527,7 +528,7 @@ function languageDef(
 ): SlotDef | undefined {
   const key = ownerChoiceKey(owner, effect.id);
   const slot = `${entityId}/${effect.id}`;
-  const n = evalCount(gl.choiceCount, state, owner, 0);
+  const n = evalCount(gl.choiceCount, state, owner, 0, effect.id);
   if ("problem" in n) {
     problems.push(dataProblem(entityId, `The count of slot ${show(slot)} ${n.problem}.`, key));
     return undefined;

@@ -1339,6 +1339,61 @@ describe("choice sets", () => {
     );
   });
 
+  describe("a count that reads the picks of its own choice", () => {
+    const OWN = 'cannot be computed: "the expression reads the picks of the choice it counts".';
+    const own = (id: string) => ({ ref: { kind: "REF_KIND_CHOICE", choiceId: id } });
+    const check = (effect: JsonObject, slot: string, what: string) => {
+      const e = entity("background.selfref", {
+        background: {},
+        effects: [{ id: "pick", activation: PASSIVE, ...effect }],
+      });
+      const s = state({ extra: [e] });
+      expect(openSlotsFor("background.selfref", s)).toEqual([]);
+      const [problem, ...rest] = entitySlotProblems("background.selfref", s);
+      expect(rest).toEqual([]);
+      expect(problem).toMatchObject({
+        kind: "data",
+        severity: "error",
+        key: `background.selfref/${slot}@1`,
+      });
+      expect(must(problem).message).toBe(`The ${what} of slot "background.selfref/${slot}" ${OWN}`);
+    };
+
+    it("[BUILD-027] a choice set's count that reads its own picks is a data problem", () => {
+      check(
+        { choiceSet: { id: "pick", count: own("pick"), filter: { kind: "ENTITY_KIND_SKILL" } } },
+        "pick",
+        "count",
+      );
+    });
+
+    it("[BUILD-027] a choice set's budget that reads its own picks is a data problem", () => {
+      check(
+        { choiceSet: { id: "pick", budget: own("pick"), filter: { kind: "ENTITY_KIND_SKILL" } } },
+        "pick",
+        "count",
+      );
+    });
+
+    it("[BUILD-027] a filter's maxLevel that reads its own picks is a data problem", () => {
+      check(
+        {
+          choiceSet: {
+            id: "pick",
+            count: { constant: 1 },
+            filter: { kind: "ENTITY_KIND_SKILL", maxLevel: own("pick") },
+          },
+        },
+        "pick",
+        "level bound",
+      );
+    });
+
+    it("[BUILD-027] a grantLanguage choiceCount that reads its own picks is a data problem", () => {
+      check({ grantLanguage: { fixed: [], choiceCount: own("pick") } }, "pick", "count");
+    });
+  });
+
   it("[BUILD-003] a slot of a granted entity carries the via it is given; the key prefixes it", () => {
     const s = state({ extra: [weapon()] });
     expect(openSlotsFor("class-feature.weapon", s, "character/class-feat-1@1")[0]).toMatchObject({

@@ -1,7 +1,7 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { evalExpr } from "./expr.ts";
-import { ent, expr, makeState } from "./pipeline.testing.ts";
+import { expr, makeState } from "./pipeline.testing.ts";
 
 const owner = { entityId: "feat.sample" };
 const attr = (attribute: string): JsonObject => ({
@@ -80,26 +80,30 @@ describe("evalExpr", () => {
     expect(evalExpr(e, makeState(), owner)).toEqual({ error: "the expression divides by zero" });
   });
 
-  it("[BUILD-027] a choice count that reads its own choice is an error, not a loop", () => {
-    const feat = ent("feat.sample", {
-      feat: { level: 1, category: "FEAT_CATEGORY_GENERAL" },
-      effects: [
-        {
-          id: "pick",
-          activation: "ACTIVATION_PASSIVE",
-          choiceSet: {
-            id: "pick",
-            count: { ref: { kind: "REF_KIND_CHOICE", choiceId: "pick" } },
-            explicit: { ids: ["skill.a"] },
-          },
-        },
-      ],
+  describe("the choice an expression counts", () => {
+    const reading = (choiceId: string) => expr({ ref: { kind: "REF_KIND_CHOICE", choiceId } });
+    const OWN_ERROR = { error: "the expression reads the picks of the choice it counts" };
+    const state = makeState({ choicePicks: new Map([["feat.sample/other@1", ["skill.a"]]]) });
+
+    it("[BUILD-027] a choice count that reads its own choice is an error, not a loop", () => {
+      expect(evalExpr(reading("pick"), state, owner, "pick")).toEqual(OWN_ERROR);
+      expect(
+        evalExpr(
+          expr(op("ADD", { constant: 1 }, { ref: { kind: "REF_KIND_CHOICE", choiceId: "pick" } })),
+          state,
+          owner,
+          "pick",
+        ),
+      ).toEqual(OWN_ERROR);
     });
-    const count =
-      feat.effects[0]?.kind.case === "choiceSet" ? feat.effects[0].kind.value.count : undefined;
-    if (count === undefined) throw new Error("fixture has no count");
-    expect(evalExpr(count, makeState({ entities: [feat] }), owner)).toEqual({
-      error: "the expression reads the picks of the choice it counts",
+
+    it("[BUILD-027] a choice count that reads a different choice's picks works", () => {
+      expect(evalExpr(reading("other"), state, owner, "pick")).toEqual({ value: 1 });
+    });
+
+    it("[BUILD-027] with no counting choice, any choice ref counts its picks", () => {
+      expect(evalExpr(reading("other"), state, owner)).toEqual({ value: 1 });
+      expect(evalExpr(reading("pick"), state, owner)).toEqual({ value: 0 });
     });
   });
 

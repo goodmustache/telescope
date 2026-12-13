@@ -1,6 +1,5 @@
 // Expression evaluation (BUILD-027).
 import { Attribute as SchemaAttribute } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
-import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { type Expr, Operator, RefKind } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
 import { ownerChoiceKey } from "./keys.ts";
 import type { Owner, State } from "./state.ts";
@@ -16,43 +15,29 @@ const SITUATIONAL = { situational: true } as const;
  * level tables. A situational ref (condition value, item grade or level) makes it situational; division by zero or
  * a cycle is an error, which the caller reports as one `data` problem. `owner` is the instance that carries `e`: a
  * `REF_KIND_CHOICE` ref counts the picks of `state.choicePicks` at `ownerChoiceKey(owner, ref.choiceId)` (0 when
- * none).
+ * none). `counting` is the id of the choice (`ChoiceSet.id`, or the `grantLanguage` effect id) whose `count`,
+ * `budget`, filter `maxLevel` or `choiceCount` `e` is: reading that choice's picks from `e` is a cycle, since the
+ * picks a choice allows depend on that value.
  */
-export const evalExpr: (e: Expr, state: State, owner: Owner) => ExprResult = (e, state, owner) =>
-  evaluate(e, state, owner, ownChoice(e, state, owner));
+export const evalExpr: (e: Expr, state: State, owner: Owner, counting?: string) => ExprResult = (
+  e,
+  state,
+  owner,
+  counting,
+) => evaluate(e, state, owner, counting);
 
-/**
- * The choice whose count, budget or `maxLevel` is `e` itself, in the owner entity: reading that choice's picks from
- * `e` is a cycle, since the picks a choice allows depend on that value.
- */
-function ownChoice(e: Expr, state: State, owner: Owner): string | undefined {
-  const entity: Entity | undefined =
-    state.entities.get(owner.entityId) ?? state.granted.get(owner.entityId)?.entity;
-  for (const effect of entity?.effects ?? []) {
-    const { kind } = effect;
-    if (kind.case === "choiceSet") {
-      const set = kind.value;
-      const maxLevel = set.options.case === "filter" ? set.options.value.maxLevel : undefined;
-      if (e === set.count || e === set.budget || e === maxLevel) return set.id;
-    } else if (kind.case === "grantLanguage" && e === kind.value.choiceCount) {
-      return effect.id;
-    }
-  }
-  return undefined;
-}
-
-function evaluate(e: Expr, state: State, owner: Owner, own: string | undefined): ExprResult {
+function evaluate(e: Expr, state: State, owner: Owner, counting: string | undefined): ExprResult {
   const { value } = e;
   switch (value.case) {
     case "constant":
       return { value: value.value };
     case "ref":
-      return evalRef(value.value, state, owner, own);
+      return evalRef(value.value, state, owner, counting);
     case "op": {
       const args: number[] = [];
       let situational = false;
       for (const arg of value.value.args) {
-        const r = evaluate(arg, state, owner, own);
+        const r = evaluate(arg, state, owner, counting);
         if ("error" in r) return r;
         if ("situational" in r) situational = true;
         else args.push(r.value);
@@ -70,7 +55,7 @@ function evaluate(e: Expr, state: State, owner: Owner, own: string | undefined):
       if (best === undefined) return { value: 0 };
       return best.value === undefined
         ? { error: "the expression is unset" }
-        : evaluate(best.value, state, owner, own);
+        : evaluate(best.value, state, owner, counting);
     }
     default:
       return { error: "the expression is unset" };
@@ -81,7 +66,7 @@ function evalRef(
   ref: { kind: RefKind; attribute: SchemaAttribute; choiceId: string },
   state: State,
   owner: Owner,
-  own: string | undefined,
+  counting: string | undefined,
 ): ExprResult {
   switch (ref.kind) {
     case RefKind.LEVEL:
@@ -97,7 +82,7 @@ function evalRef(
       return { value: state.keyAttribute === undefined ? 0 : state.attributes[state.keyAttribute] };
     case RefKind.CHOICE:
       if (ref.choiceId === "") return { error: "the expression reads no choice" };
-      if (ref.choiceId === own)
+      if (ref.choiceId === counting)
         return { error: "the expression reads the picks of the choice it counts" };
       return { value: state.choicePicks.get(ownerChoiceKey(owner, ref.choiceId))?.length ?? 0 };
     case RefKind.ITEM_GRADE:

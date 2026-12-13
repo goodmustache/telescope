@@ -121,7 +121,7 @@ describe("the host runs guard-git from the subtree", () => {
     expect(read("scripts/cli.d.mts")).toContain('from "../guard-git/log.d.mts"');
   });
 
-  it("[REPO-009] a commit that stages a PDF is refused, and so are the commands that would get around the hooks", () => {
+  it("[REPO-003] a commit that stages a PDF or a raw/ path is refused, and so are the commands that would get around the hooks", () => {
     const dir = hostRepo();
     expect(git(dir, ["config", "--get", "core.hooksPath"]).stdout).toBe("guard-git/githooks\n");
     writeFileSync(join(dir, "x.pdf"), "%PDF\n");
@@ -129,6 +129,13 @@ describe("the host runs guard-git from the subtree", () => {
     const commit = git(dir, ["commit", "-m", "pdf"]);
     expect(commit.status).not.toBe(0);
     expect(commit.stderr).toBe('ERROR forbidden file is staged: "x.pdf"\n');
+    expect(git(dir, ["rm", "-q", "--cached", "x.pdf"]).status).toBe(0);
+    mkdirSync(join(dir, "raw"));
+    writeFileSync(join(dir, "raw", "y.txt"), "y\n");
+    expect(git(dir, ["add", "-f", "raw/y.txt"]).status).toBe(0);
+    const raw = git(dir, ["commit", "-m", "raw"]);
+    expect(raw.status).not.toBe(0);
+    expect(raw.stderr).toBe('ERROR forbidden file is staged: "raw/y.txt"\n');
     expect(git(dir, ["rev-list", "--count", "HEAD"]).stdout).toBe("1\n");
     expect(claudeHook(dir, "git status").status).toBe(0);
   });
@@ -142,7 +149,7 @@ describe("the host runs guard-git from the subtree", () => {
       "git commit -n -m x",
       "Blocked by guard-git/guard-git.mjs: `git commit --no-verify` and `-n` are not allowed: they skip the pre-commit hook that refuses PDFs and raw/ output.\n",
     ],
-  ])("[REPO-009] the Claude hook refuses %j", (command, message) => {
+  ])("[REPO-003] the Claude hook refuses %j", (command, message) => {
     const result = claudeHook(hostRepo(), command);
     expect(result.status).toBe(2);
     expect(result.stderr).toBe(message);
@@ -152,7 +159,7 @@ describe("the host runs guard-git from the subtree", () => {
     ["reset", (bad: string) => ["reset", "-q", "--hard", bad]],
     ["update-ref", (bad: string) => ["update-ref", "HEAD", bad]],
   ])(
-    "[REPO-009] a %s to a commit that adds a PDF is refused through the host's repo-guard",
+    "[REPO-003] a %s to a commit that adds a PDF is refused through the host's repo-guard",
     (_name, argsFor) => {
       const dir = hostRepo();
       const head = git(dir, ["rev-parse", "HEAD"]).stdout.trim();
@@ -169,14 +176,14 @@ describe("the host runs guard-git from the subtree", () => {
     },
   );
 
-  it("[REPO-009] a branch move to a clean commit is not refused", () => {
+  it("[REPO-003] a branch move to a clean commit is not refused", () => {
     const dir = hostRepo();
     const clean = commitAdding(dir, "x.txt");
     expect(git(dir, ["update-ref", "HEAD", clean]).status).toBe(0);
     expect(git(dir, ["rev-parse", "HEAD"]).stdout.trim()).toBe(clean);
   });
 
-  it("[REPO-009] a package.json script named scripts/repo-guard.mjs does not stand in for the deleted guard", () => {
+  it("[REPO-003] a package.json script named scripts/repo-guard.mjs does not stand in for the deleted guard", () => {
     const dir = hostRepo();
     writeFileSync(
       join(dir, "package.json"),

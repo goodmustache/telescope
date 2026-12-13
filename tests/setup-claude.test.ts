@@ -62,15 +62,17 @@ exec ${sq(process.execPath)} --no-env-file "$@"
   chmodSync(join(bin, "bun"), 0o755);
 }
 
-/** Runs a copy of setup-claude.sh in a new git repository; `installed` is what `claude plugin list --json` prints (a string as is). */
-function setup(installed: unknown, installRc = 0, listRc = 0, withServer = true, globalBin?: string, globalName = "setup-claude-global-", shell = "bash", wrapper?: string, withEntry = true) {
+/** Runs a copy of setup-claude.sh in a new git repository; `installed` is what `claude plugin list --json` prints (a string as is); `withClaude: false` leaves `claude` off PATH. */
+function setup(installed: unknown, installRc = 0, listRc = 0, withServer = true, globalBin?: string, globalName = "setup-claude-global-", shell = "bash", wrapper?: string, withEntry = true, withClaude = true) {
   const repo = tempDir("setup-claude-");
   mkdirSync(join(repo, "scripts"));
   copyFileSync(join(REPO, "scripts/setup-claude.sh"), join(repo, "scripts/setup-claude.sh"));
   execFileSync("git", ["init", "-q"], { cwd: repo, env: testEnv() });
   const bin = tempDir("setup-claude-bin-");
-  writeFileSync(join(bin, "claude"), CLAUDE_STUB);
-  chmodSync(join(bin, "claude"), 0o755);
+  if (withClaude) {
+    writeFileSync(join(bin, "claude"), CLAUDE_STUB);
+    chmodSync(join(bin, "claude"), 0o755);
+  }
   if (withServer) {
     writeFileSync(join(bin, "typescript-language-server"), "#!/bin/sh\n");
     chmodSync(join(bin, "typescript-language-server"), 0o755);
@@ -335,10 +337,26 @@ describe("setup-claude.sh", () => {
     ]);
   });
 
+  it("[REPO-007] reads the plugin list's output whatever its exit status", () => {
+    const { res, installs } = setup([{ id: "superpowers@anthropic-plugin-directory", scope: "user" }], 0, 1);
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toContain("superpowers is already installed for your user (superpowers@anthropic-plugin-directory); skipping.");
+    expect(installs).toEqual(["typescript-lsp@claude-plugins-official --scope project"]);
+  });
+
   it("[REPO-007] stops when an install fails, after setting core.hooksPath", () => {
     const { res, installs, hooksPath } = setup([], 1);
     expect(res.status).not.toBe(0);
     expect(installs).toEqual(["superpowers@claude-plugins-official --scope project"]);
     expect(hooksPath).toBe("guard-git/githooks\n");
+  });
+
+  it("[REPO-007] exits 1 when the claude CLI is missing, after setting core.hooksPath and before installing anything", () => {
+    const { res, installs, hooksPath, bin } = setup([], 0, 0, false, undefined, undefined, "bash", undefined, true, false);
+    expect(res.status).toBe(1);
+    expect(res.stderr).toBe("Claude Code CLI not found. Install it first: https://code.claude.com\n");
+    expect(hooksPath).toBe("guard-git/githooks\n");
+    expect(existsSync(join(bin, "bun.log"))).toBe(false);
+    expect(installs).toEqual([]);
   });
 });

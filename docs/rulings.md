@@ -29,7 +29,7 @@ Redundant skill training is mandatory, and a redundant Lore is replaced by a Lor
 - **Ruling:** The general rule on p. 183 governs over the softer "can select" of pp. 21 and 100: the replacement is mandatory, so the redundant-training choice is incomplete until filled. The replacement is any skill not already trained; when the redundant skill is a Lore, the replacement is a Lore.
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: no errata, FAQ or developer answer reconciles the two wordings; the Pathfinder Remaster text has the same split.
-- **Implemented in:** planned BUILD requirement for the redundant-training slot; sf2e-schema `ON_REDUNDANT_CHOOSE_SKILL`.
+- **Implemented in:** planned BUILD requirement for the redundant-training slot; sf2e-schema `ON_REDUNDANT_CHOOSE_SKILL` annotation.
 - **Revisit when:** errata or a FAQ changes Player Core p. 21, 100 or 183.
 
 ### RULING-002
@@ -99,15 +99,15 @@ The additional-skills count is never below 0, and its picks may be Lore skills.
 
 ### RULING-007
 
-Level-1 prerequisites are checked on the final level-1 state, and failing feats drop out to a fixed point.
+Level-1 prerequisites and option conditions are checked on the final level-1 state, and failing feats drop out to a fixed point.
 
-- **Question:** When one level-1 choice meets a prerequisite of another, in what order are prerequisites evaluated?
-- **Official text:** "You must meet the feat's prerequisites, but if you select this feat during character creation, you can select the feat later in the process in order to determine which prerequisites you meet." (Starfinder Player Core p. 52).
+- **Question:** When one level-1 choice meets a prerequisite of another, or makes an option of another choice available, in what order are prerequisites and option conditions evaluated?
+- **Official text:** "You must meet the feat's prerequisites, but if you select this feat during character creation, you can select the feat later in the process in order to determine which prerequisites you meet." (Starfinder Player Core p. 52). "Add the agile and twin traits to the list of weapon traits you can apply to your solar weapons." (Starfinder Player Core p. 143, Twin Weapons, a feat that widens the options of the class's solar weapon choice).
 - **Status:** rules-silent
-- **Ruling:** Prerequisites are evaluated against the final level-1 state without the feat itself. Each pass evaluates every picked feat's monotone prerequisites (positive terms only) with all surviving feats included, drops every failing feat at once and recomputes; it stops when a pass drops nothing, and a dropped feat never returns. A non-monotone prerequisite is evaluated once on the final state and, if false, is reported but does not drop the feat. Granted feats that ignore prerequisites skip the check.
+- **Ruling:** Prerequisites are evaluated against the final level-1 state without the feat itself. Each pass evaluates every picked feat's monotone prerequisites (positive terms only) with all surviving feats included, drops every failing feat at once and recomputes; it stops when a pass drops nothing, and a dropped feat never returns. A non-monotone prerequisite is evaluated once on the final state and, if false, is reported but does not drop the feat. Granted feats that ignore prerequisites skip the check. A choice option's condition (`ChoiceOption.when`) is evaluated on the final level-1 state without that choice's own picks and what they grant, not on the grantor's state, so a feat later in the order (Twin Weapons) can make options of an earlier class feature's choice legal. A monotone condition is checked in the same passes: picks whose condition is false are dropped with the failing feats, never return, apply nothing and are reported illegal. A non-monotone condition is evaluated once on the final state and, if false, the pick is reported illegal but not dropped. Effect activation predicates keep reading the state before their grantor.
 - **Decided by:** user (2026-12-12)
-- **Evidence searched:** Standard sources: only individual feat text such as p. 52; no general rule.
-- **Implemented in:** planned BUILD requirement for the prerequisites fixed point.
+- **Evidence searched:** Standard sources: only individual feat text such as pp. 52 and 143; no general rule.
+- **Implemented in:** planned BUILD requirements for the prerequisites fixed point and pick legality; sf2e-schema `ChoiceOption.when` annotation.
 - **Revisit when:** a book gives a general prerequisite order for character creation.
 
 ### RULING-008
@@ -156,7 +156,7 @@ Backgrounds that read the character's deity require a deity.
 - **Question:** Can a character without a deity, or following a philosophy, take a background that grants the deity's divine attribute and divine skill?
 - **Official text:** "One must be an attribute specified in your deity's Divine Attribute entry, and one is a free attribute boost. You're trained in the deity's listed divine skill and a Lore skill related to your deity" (Starfinder Player Core p. 94; the background on p. 95 reads the same divine attribute, divine skill and deity Lore). "Write down the deity your character worships, if any." (Starfinder Player Core p. 25). "These faiths and philosophies don't have an external godhead that offers benefits to devotees." (Starfinder Player Core p. 39; the faiths listed there give edicts and anathema only, with no divine attribute or divine skill.)
 - **Status:** rules-silent
-- **Ruling:** The deity choice is optional, but it becomes required (the choice is incomplete without it) when a granted effect reads the deity. A philosophy is not a deity and cannot fill it.
+- **Ruling:** The deity choice is optional, but it becomes required (the choice is incomplete without it) when a granted effect reads the deity. The worship choice accepts philosophies, but a philosophy never satisfies a rule that reads the character's deity: these backgrounds need a worshipped deity with divine attributes, the patron deity when several are worshipped (RULING-024).
 - **Decided by:** default, no official answer found (2026-12-12)
 - **Evidence searched:** Standard sources: left to GM adjudication; no ruling.
 - **Implemented in:** planned BUILD requirement for the `character/deity` slot.
@@ -185,7 +185,7 @@ A feat can be taken only once unless it is repeatable.
 - **Ruling:** A feat without `repeatable` is legal at most once per character; a second pick is a `duplicate-feat` problem. The rule is inferred from p. 16; no explicit rule states it.
 - **Decided by:** user (design approval, 2026-12-12)
 - **Evidence searched:** Standard sources: forum consensus matches the inference; no explicit rule.
-- **Implemented in:** planned BUILD requirement for pick legality; sf2e-schema `FeatBody.repeatable`.
+- **Implemented in:** planned BUILD requirement for pick legality; sf2e-schema `FeatBody.repeatable` annotation.
 - **Revisit when:** a book states the rule or an exception.
 
 ### RULING-014
@@ -195,7 +195,7 @@ Grants are applied in a fixed order that follows Player Core's creation steps.
 - **Question:** In what order are level-1 grants applied, so that "already trained" and slot identity do not depend on the order of the file?
 - **Official text:** "Ancestry: Each ancestry provides attribute boosts, and sometimes an attribute flaw. If you're taking any voluntary flaws, apply them in this step" … "Background: Your character's background provides two attribute boosts." … "Class: Your character's class applies an attribute boost to their key attribute" … "Four Free Boosts: After the other steps, you apply four more attribute boosts to attributes of your choice to finalize your starting attribute modifiers." (Starfinder Player Core p. 23).
 - **Status:** rules-silent
-- **Ruling:** Attributes first (ancestry or alternate boosts and flaws, voluntary flaws, heritage, background, class and deity boosts, class key boost, free boosts), then everything else in the order progression and variants, ancestry, heritage, background, deity, class (its effects, subclass, class features), feats in slot order, additional skills; within an entity, effects in list order, granted entities right after their grantor.
+- **Ruling:** Attributes first (ancestry or alternate boosts and flaws, voluntary flaws, heritage, background, class and patron deity boosts, class key boost, free boosts), then everything else in the order progression and variants, ancestry, heritage, background, patron deity (the worshipped deity, or the one chosen as patron, RULING-024), class (its effects, subclass, class features), feats in slot order, additional skills; within an entity, effects in list order, granted entities right after their grantor.
 - **Decided by:** user (design approval, 2026-12-12)
 - **Evidence searched:** Standard sources: p. 23 orders attribute boosts only; nothing orders the other grants.
 - **Implemented in:** planned BUILD requirement for roots and application order.
@@ -237,7 +237,7 @@ Initiative modifiers are notes on Perception and skills, not a statistic.
 - **Ruling:** Initiative is not a sheet statistic. An `INITIATIVE` modifier is listed as a note on Perception and on each skill, applying only when that check is rolled for initiative.
 - **Decided by:** user (design approval, 2026-12-12)
 - **Evidence searched:** Standard sources: no initiative statistic is defined.
-- **Implemented in:** planned BUILD requirement for pipeline stats.
+- **Implemented in:** planned BUILD requirement for pipeline stats; sf2e-schema `SELECTOR_TARGET_INITIATIVE` annotation.
 - **Revisit when:** a book defines an initiative modifier.
 
 ### RULING-018
@@ -304,3 +304,29 @@ A condition's maximum value generalises Dying's.
 - **Evidence searched:** Standard sources: no other condition has a maximum.
 - **Implemented in:** sf2e-schema `ConditionBody.max_value` annotation.
 - **Revisit when:** condition tracking implements values, or a book adds another capped condition.
+
+### RULING-023
+
+A deity with more than one divine skill gives one, picked by the character.
+
+- **Question:** When a deity lists more than one divine skill, what does a rule granting "the deity's listed divine skill" give?
+- **Official text:** "Divine Skill Crafting or Intimidation" (Starfinder Player Core p. 39, a deity entry). "You're trained in the deity's listed divine skill" (Starfinder Player Core p. 94).
+- **Status:** rules-silent
+- **Ruling:** The character picks one of the listed divine skills; every rule that reads the deity's divine skill uses that pick. A deity with one divine skill needs no pick.
+- **Decided by:** user (2026-12-12)
+- **Evidence searched:** Standard sources: no errata, FAQ or ruling on deities with two divine skills.
+- **Implemented in:** sf2e-schema `DeityBody.divine_skill_ids` annotation; planned BUILD requirement for `character/divine-skill`.
+- **Revisit when:** errata or a FAQ says how a two-skill deity's divine skill is chosen.
+
+### RULING-024
+
+A character may worship several deities and philosophies; "your deity" reads one patron deity.
+
+- **Question:** May a character worship more than one deity, or a philosophy, and which deity does a rule reading "your deity" use?
+- **Official text:** "Your character might worship several deities as part of a personal pantheon. You might instead choose a philosophy or decide your character is an atheist." (Starfinder Player Core p. 25). "These faiths and philosophies don't have an external godhead that offers benefits to devotees." (Starfinder Player Core p. 39; one faith listed there is practised beside a deity or instead of one). "In polytheistic traditions, a pantheon is a divine hierarchy of multiple (or even all) deities." (Starfinder GM Core p. 144).
+- **Status:** ambiguous
+- **Ruling:** The worship choice (`character/deity`) takes any number of deities and philosophies. A rule reading "your deity" (divine attribute, divine skill, sanctification, deity Lore) uses one patron deity the character names (`character/patron-deity`, opened when two or more deities are worshipped); with one deity, that deity is the patron. A philosophy never satisfies a deity read. Worshipped deities other than the patron, and philosophies, apply no effects; the sheet lists the edicts and anathema of every worshipped deity and philosophy.
+- **Decided by:** user (2026-12-12)
+- **Evidence searched:** Standard sources: no errata, FAQ or ruling on several deities or on which one a deity-reading rule uses; no Starfinder book prints pantheon stat blocks (Player Core pp. 35–39, GM Core pp. 144–145).
+- **Implemented in:** sf2e-schema `PhilosophyBody` (MODEL-048) annotation; planned BUILD requirements for the `character/deity` and `character/patron-deity` slots and the sheet's edicts and anathema.
+- **Revisit when:** a Starfinder book prints pantheons with divine statistics, or errata or a FAQ addresses several deities.

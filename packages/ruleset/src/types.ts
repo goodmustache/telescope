@@ -63,19 +63,15 @@ export interface Catalog {
   readonly relationProblems: readonly RelationProblem[];
 }
 
-/** Why completion added a release. */
+/** Why completion added a release, in the order that breaks ties between reasons. */
 export type AddReason =
-  "supersedes" | "override-target" | "reference" | "earlier-release" | "as-of";
+  "core" | "requires" | "amend-target" | "errata" | "earlier-release" | "as-of";
 
 export interface AddedRelease {
   readonly pin: ReleasePin;
   /** The release that needed it. */
   readonly from: ReleasePin;
   readonly reason: AddReason;
-  /** The required entity. */
-  readonly entityId?: string;
-  /** The entity that refers to `entityId`. */
-  readonly referrerId?: string;
 }
 
 export interface Selection {

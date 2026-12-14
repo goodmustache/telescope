@@ -1,7 +1,7 @@
 export { createCatalog } from "./catalog.ts";
 export { valueOrigin } from "./origin.ts";
 export { resolveRuleset } from "./resolve.ts";
-export { chooseReleases, completeSelection } from "./select.ts";
+export { chooseReleases, completeSelection, dependents } from "./select.ts";
 export {
   type AddedRelease,
   type AddReason,

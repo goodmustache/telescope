@@ -12,8 +12,20 @@ import {
 /** The relation fields that name other sources. */
 const LINKS = ["requires", "amends", "revises"] as const;
 
-const isAmending = (kind: SourceKind): boolean =>
+/** Whether sources of `kind` amend another source. */
+export const isAmending = (kind: SourceKind): boolean =>
   kind === SourceKind.ERRATA || kind === SourceKind.FAQ;
+
+/** The source that an errata or FAQ amends, when it names one in `sources` other than itself. */
+export function amendTarget(
+  sources: ReadonlyMap<string, SourceFacts>,
+  sourceId: string,
+): string | undefined {
+  const facts = sources.get(sourceId);
+  if (facts === undefined || !isAmending(facts.kind)) return undefined;
+  const { amends } = facts;
+  return amends !== undefined && amends !== sourceId && sources.has(amends) ? amends : undefined;
+}
 
 function factsOf(bundle: ReleaseBundle): SourceFacts {
   const {

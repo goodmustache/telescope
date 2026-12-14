@@ -1,6 +1,7 @@
 import { type JsonObject, toJson } from "@bufbuild/protobuf";
 import { ReleaseBundleSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/bundle_pb.js";
 import { EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import { SourceKind } from "@goodmustache/sf2e-schema/ts/sf2e/v1/source_pb.js";
 import { describe, expect, it } from "vitest";
 import { createCatalog } from "./catalog.ts";
 import { resolveRuleset } from "./resolve.ts";
@@ -112,6 +113,25 @@ describe("resolveRuleset", () => {
     );
     expect(ruleset.entities.get("feat.a")?.entity.name).toBe("Reprint");
     expect(ruleset.gaps).toEqual([]);
+  });
+
+  it("[RULESET-002] applies a release after a later-dated one it supersedes", () => {
+    const ruleset = resolve(
+      [
+        release("a@2031-01-01", {
+          entities: [entity("feat.a", { name: "Newest" })],
+          supersedes: ["a@2031-06-01"],
+        }),
+        release("a@2031-06-01", { entities: [entity("feat.a")] }),
+      ],
+      "a@2031-01-01",
+      "a@2031-06-01",
+    );
+    expect(ruleset.entities.get("feat.a")?.entity.name).toBe("Newest");
+    expect(ruleset.releases.map((r) => r.release?.releaseDate)).toEqual([
+      "2031-06-01",
+      "2031-01-01",
+    ]);
   });
 
   it("[RULESET-010] lists removed entities", () => {
@@ -465,11 +485,11 @@ describe("patch-base gaps", () => {
 
   it("[RULESET-006] counts a patch in a release that completion added", () => {
     const fixed = fix("fix@2032-01-01", { overrides: [patch("feat.a", "feat.level", {})] });
-    const late = release("core@2033-01-01", {
+    const late = fix("late@2033-01-01", {
       overrides: [patch("feat.a", "feat.level", {})],
-      supersedes: ["fix@2032-01-01"],
+      requires: ["fix"],
     });
-    expect(gaps([core, fixed, late], "core@2031-01-01", "core@2033-01-01")).toEqual([]);
+    expect(gaps([core, fixed, late], "core@2031-01-01", "late@2033-01-01")).toEqual([]);
   });
 
   it("[RULESET-006] compares each patch of a release with its own target's base", () => {
@@ -595,7 +615,7 @@ function generate(seed: number) {
   const r = random(seed);
   const sources = ["core", "book", "errata", "faq"].slice(0, 2 + r.below(3));
   const released = sources.flatMap((source) => {
-    const kind = `SOURCE_KIND_${r.pick(KINDS)}`;
+    const kind = `SOURCE_KIND_${source === "core" ? "RULEBOOK" : r.pick(KINDS)}`;
     const months = r.some([1, 2, 3, 4, 5, 6, 7, 8, 9], 0.35);
     return months.map((m) => ({ source, kind, key: `${source}@2031-0${m}-01` }));
   });
@@ -611,9 +631,20 @@ function generate(seed: number) {
     return patch(id, r.pick(MASKS), content(id));
   };
   // Superseding only releases earlier in one shuffled order makes no cycle.
-  const bundles = r.shuffle(released).map(({ kind, key }, i, order) =>
+  const relations = new Map(
+    sources.map((source): [string, Change] => {
+      const others = sources.filter((s) => s !== source);
+      if (source === "core" && r.chance(0.7)) return [source, { core: true }];
+      return [
+        source,
+        { requires: r.some(others, 0.3), ...(r.chance(0.8) && { amends: r.pick(others) }) },
+      ];
+    }),
+  );
+  const bundles = r.shuffle(released).map(({ source, kind, key }, i, order) =>
     release(key, {
       kind,
+      ...relations.get(source),
       supersedes: r.some(order.slice(0, i), 0.12).map((o) => o.key),
       entities: r.shuffle(r.some(IDS, 0.3)).map((id) => entity(id, content(id))),
       overrides: r.shuffle(r.some(IDS, 0.3)).map(override),
@@ -658,11 +689,20 @@ describe("generated catalogs", () => {
         // Idempotent.
         expect(completeSelection(catalog, done), label).toEqual({ pins: done, added: [] });
         expect(resolveRuleset(catalog, done).selection.added, label).toEqual([]);
-        // Closed under supersedes, and in catalog order.
+        // Closed under core, requires and amend targets, and in catalog order.
         const keys = new Set(done.map(pinKey));
-        for (const key of keys) {
-          const superseded = catalog.byKey.get(key)?.bundle.release?.supersedes ?? [];
-          for (const ref of superseded) expect(keys, label).toContain(pinKey(ref));
+        const chosenSources = new Set(done.map((p) => p.sourceId));
+        for (const sourceId of chosenSources) {
+          const facts = catalog.sources.get(sourceId)!;
+          const amending = facts.kind === SourceKind.ERRATA || facts.kind === SourceKind.FAQ;
+          const needed = [
+            ...facts.requires,
+            ...(amending && facts.amends !== undefined ? [facts.amends] : []),
+            ...(catalog.coreSourceId === undefined ? [] : [catalog.coreSourceId]),
+          ];
+          for (const id of needed) {
+            if (catalog.sources.has(id)) expect(chosenSources, label).toContain(id);
+          }
         }
         expect(
           catalog.releases.filter((c) => keys.has(c.key)).map((c) => c.pin),
@@ -670,17 +710,7 @@ describe("generated catalogs", () => {
         ).toEqual(done);
       }
 
-      // A gap has no release left to add.
-      const selected = new Set(selection.pins.map(pinKey));
-      for (const gap of ruleset.gaps) {
-        kinds.add(gap.kind);
-        if (gap.kind !== "override-target" && gap.kind !== "reference") continue;
-        const bound = catalog.byKey.get(pinKey(gap.pin))!.index;
-        const definer = catalog.definers
-          .get(gap.entityId)
-          ?.findLast((d) => (gap.kind === "reference" ? d.index <= bound : d.index < bound));
-        if (definer !== undefined) expect(selected, label).toContain(definer.key);
-      }
+      for (const gap of ruleset.gaps) kinds.add(gap.kind);
 
       // The order of the input does not matter.
       const shuffled = createCatalog(r.shuffle(bundles));
@@ -699,11 +729,12 @@ describe("generated catalogs", () => {
     }
     // The generator reaches every reason and kind of gap.
     expect([...reasons].toSorted()).toEqual([
+      "amend-target",
       "as-of",
+      "core",
       "earlier-release",
-      "override-target",
-      "reference",
-      "supersedes",
+      "errata",
+      "requires",
     ]);
     expect([...kinds].toSorted()).toEqual([
       "collision",

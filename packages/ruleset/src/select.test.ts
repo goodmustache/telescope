@@ -1,8 +1,9 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { createCatalog } from "./catalog.ts";
-import { chooseReleases, completeSelection } from "./select.ts";
-import { bundle, entity, patch, remove, replace } from "./testing.ts";
+import { resolveRuleset } from "./resolve.ts";
+import { chooseReleases, completePins, completeSelection, dependents } from "./select.ts";
+import { bundle, entity, replace } from "./testing.ts";
 import {
   type AddedRelease,
   pinKey,
@@ -19,6 +20,10 @@ function release(key: string, change: Change = {}): JsonObject {
   return bundle({ source: sourceId, date: releaseDate, ...change });
 }
 
+/** An errata release of `key` that amends `amends`. */
+const errata = (key: string, amends: string, change: Change = {}): JsonObject =>
+  release(key, { kind: "SOURCE_KIND_ERRATA", amends, ...change });
+
 function pinOf(key: string): ReleasePin {
   const [sourceId = "", releaseDate = ""] = key.split("@");
   return { sourceId, releaseDate };
@@ -28,10 +33,7 @@ function pinOf(key: string): ReleasePin {
 const referring = (id: string, ...ids: string[]): JsonObject =>
   entity(id, { effects: ids.map((entityId) => ({ grantEntity: { entityId } })) });
 
-const describeAdded = (a: AddedRelease) =>
-  [pinKey(a.pin), a.reason, pinKey(a.from), a.entityId, a.referrerId]
-    .filter((s) => s !== undefined)
-    .join(" ");
+const describeAdded = (a: AddedRelease) => `${pinKey(a.pin)} ${a.reason} ${pinKey(a.from)}`;
 
 const keys = (selection: Selection) => selection.pins.map(pinKey);
 
@@ -56,6 +58,29 @@ function problems(select: () => unknown): readonly string[] {
   }
   return [];
 }
+
+/** Chooses releases and checks that completing or resolving the result adds nothing. */
+function choose(
+  bundles: JsonObject[],
+  sourceIds: string[],
+  asOf?: string,
+  excludeSources?: string[],
+): Selection {
+  const catalog = createCatalog(bundles);
+  const selection = chooseReleases(catalog, {
+    sourceIds,
+    ...(asOf !== undefined && { asOf }),
+    ...(excludeSources !== undefined && { excludeSources }),
+  });
+  expect(completeSelection(catalog, selection.pins)).toEqual({
+    pins: selection.pins,
+    added: [],
+  });
+  expect(resolveRuleset(catalog, selection.pins).selection.added).toEqual([]);
+  return selection;
+}
+
+const chosen = (...args: Parameters<typeof choose>) => choose(...args).added.map(describeAdded);
 
 describe("completeSelection pins", () => {
   const bundles = [release("a@2031-01-01"), release("b@2031-01-01"), release("a@2032-01-01")];
@@ -106,479 +131,249 @@ describe("completeSelection pins", () => {
   });
 });
 
-describe("completeSelection stage 1", () => {
-  it("[RULESET-004] adds a supersedes chain across sources", () => {
-    expect(
-      addedBy(
-        [
-          release("a@2031-01-01"),
-          release("b@2032-01-01", { supersedes: ["a@2031-01-01"] }),
-          release("c@2033-01-01", { supersedes: ["b@2032-01-01"] }),
-        ],
-        "c@2033-01-01",
-      ),
-    ).toEqual(["a@2031-01-01 supersedes b@2032-01-01", "b@2032-01-01 supersedes c@2033-01-01"]);
+describe("completeSelection by relations", () => {
+  const core = [
+    release("core@2031-01-01", { core: true }),
+    release("core@2032-01-01", { core: true }),
+    release("core@2033-01-01", { core: true }),
+  ];
+
+  it("[RULESET-004] core is added with its releases up to asOf, else its earliest", () => {
+    expect(addedBy([...core, release("book@2032-06-01")], "book@2032-06-01")).toEqual([
+      "core@2031-01-01 core book@2032-06-01",
+      "core@2032-01-01 core book@2032-06-01",
+    ]);
+    expect(addedBy([...core, release("book@2030-06-01")], "book@2030-06-01")).toEqual([
+      "core@2031-01-01 core book@2030-06-01",
+    ]);
+    const book = release("book@2031-06-01");
+    expect(chosen([...core, book], ["book"], "2032-06-01")).toEqual([
+      "core@2031-01-01 core book@2031-06-01",
+      "core@2032-01-01 as-of core@2031-01-01",
+    ]);
+    expect(chosen([...core, book], ["book"], "2031-06-01")).toEqual([
+      "core@2031-01-01 core book@2031-06-01",
+    ]);
+    expect(chosen([...core, release("book@2030-06-01")], ["book"], "2030-12-31")).toEqual([
+      "core@2031-01-01 core book@2030-06-01",
+    ]);
+    // Nothing selected, nothing needed.
+    expect(addedBy(core)).toEqual([]);
   });
 
-  it("[RULESET-004] adds a superseded release with a later date, and applies it first", () => {
-    const selection = complete(
-      [
-        release("a@2031-01-01", { supersedes: ["b@2031-06-01"] }),
-        release("b@2031-06-01", { kind: "SOURCE_KIND_ERRATA", amends: "a" }),
-      ],
-      "a@2031-01-01",
+  it("[RULESET-004] requires is transitive with the same date rule", () => {
+    const bundles = [
+      release("x@2030-06-01"),
+      release("b@2031-01-01", { requires: ["x"] }),
+      release("a@2032-01-01", { requires: ["b", "a", "ghost"] }),
+      release("x@2032-06-01"),
+      release("b@2033-01-01", { requires: ["x"] }),
+    ];
+    expect(addedBy(bundles, "a@2032-01-01")).toEqual([
+      "x@2030-06-01 requires a@2032-01-01",
+      "b@2031-01-01 requires a@2032-01-01",
+    ]);
+    const late = [release("a@2032-01-01", { requires: ["z"] }), release("z@2035-01-01")];
+    expect(addedBy(late, "a@2032-01-01")).toEqual(["z@2035-01-01 requires a@2032-01-01"]);
+  });
+
+  it("[RULESET-004] a requires cycle adds each source once", () => {
+    const bundles = [
+      release("a@2031-01-01", { requires: ["b"] }),
+      release("b@2031-02-01", { requires: ["a"] }),
+    ];
+    expect(addedBy(bundles, "b@2031-02-01")).toEqual(["a@2031-01-01 requires b@2031-02-01"]);
+  });
+
+  it("[RULESET-004] a selected errata adds its amend target", () => {
+    const bundles = [
+      release("book@2031-01-01"),
+      errata("fix@2032-01-01", "book"),
+      release("book@2033-01-01"),
+      release("faq@2034-01-01", { kind: "SOURCE_KIND_FAQ", amends: "book" }),
+    ];
+    expect(addedBy(bundles, "fix@2032-01-01")).toEqual([
+      "book@2031-01-01 amend-target fix@2032-01-01",
+    ]);
+    expect(addedBy(bundles, "faq@2034-01-01")).toEqual([
+      "book@2031-01-01 amend-target faq@2034-01-01",
+      "book@2033-01-01 amend-target faq@2034-01-01",
+    ]);
+    // Only an errata or FAQ amends.
+    const book = [release("book@2031-01-01"), release("other@2032-01-01", { amends: "book" })];
+    expect(addedBy(book, "other@2032-01-01")).toEqual([]);
+  });
+
+  it("[RULESET-004] an errata amending itself or an unknown source adds nothing and is no dependent", () => {
+    const bundles = [
+      release("book@2031-01-01"),
+      errata("self@2032-01-01", "self"),
+      errata("lost@2032-02-01", "gone"),
+    ];
+    const catalog = createCatalog(bundles);
+    expect(addedBy(bundles, "self@2032-01-01", "lost@2032-02-01")).toEqual([]);
+    expect(keys(chooseReleases(catalog, { sourceIds: ["self", "lost"] }))).toEqual([
+      "self@2032-01-01",
+      "lost@2032-02-01",
+    ]);
+    expect(dependents(catalog, ["book", "self", "lost"])).toEqual(
+      new Map([
+        ["book", []],
+        ["lost", []],
+        ["self", []],
+      ]),
     );
-    expect(keys(selection)).toEqual(["b@2031-06-01", "a@2031-01-01"]);
-    expect(selection.added.map(describeAdded)).toEqual(["b@2031-06-01 supersedes a@2031-01-01"]);
   });
 
-  it("[RULESET-004] adds the earlier releases of an added release's source", () => {
-    expect(
-      addedBy(
-        [
-          release("a@2031-01-01"),
-          release("a@2031-02-01"),
-          release("a@2031-03-01"),
-          release("a@2031-04-01"),
-          release("b@2032-01-01", { supersedes: ["a@2031-03-01"] }),
-        ],
-        "b@2032-01-01",
-      ),
-    ).toEqual([
-      "a@2031-01-01 earlier-release a@2031-03-01",
-      "a@2031-02-01 earlier-release a@2031-03-01",
-      "a@2031-03-01 supersedes b@2032-01-01",
+  it("[RULESET-004] errata of selected sources are added up to asOf unless excluded", () => {
+    const bundles = [
+      release("book@2031-01-01"),
+      errata("e1@2032-01-01", "book"),
+      release("faq@2032-06-01", { kind: "SOURCE_KIND_FAQ", amends: "book" }),
+      errata("e2@2033-01-01", "book"),
+      errata("e1@2034-01-01", "book"),
+      errata("other@2032-01-01", "elsewhere"),
+    ];
+    expect(chosen(bundles, ["book"], "2033-06-01")).toEqual([
+      "e1@2032-01-01 errata book@2031-01-01",
+      "faq@2032-06-01 errata book@2031-01-01",
+      "e2@2033-01-01 errata book@2031-01-01",
+    ]);
+    expect(chosen(bundles, ["book"], "2033-06-01", ["e2"])).toEqual([
+      "e1@2032-01-01 errata book@2031-01-01",
+      "faq@2032-06-01 errata book@2031-01-01",
+    ]);
+    expect(chosen(bundles, ["book"]).at(-1)).toBe("e1@2034-01-01 errata book@2031-01-01");
+  });
+
+  it("[RULESET-004] completes what the errata rule adds", () => {
+    const bundles = [
+      release("book@2031-01-01"),
+      release("x@2031-06-01"),
+      errata("fix@2032-01-01", "book", { requires: ["x"] }),
+    ];
+    expect(chosen(bundles, ["book"])).toEqual([
+      "x@2031-06-01 requires fix@2032-01-01",
+      "fix@2032-01-01 errata book@2031-01-01",
     ]);
   });
 
-  it("[RULESET-004] uses catalog order, not dates, for earlier releases", () => {
-    expect(
-      addedBy(
-        [
-          release("a@2031-02-01"),
-          // Applies after a@2031-02-01, because it supersedes it.
-          release("a@2031-01-01", { supersedes: ["x@2031-03-01"] }),
-          release("x@2031-03-01", { kind: "SOURCE_KIND_ERRATA", amends: "a" }),
-          release("b@2032-01-01", { supersedes: ["a@2031-02-01"] }),
-        ],
-        "b@2032-01-01",
-      ),
-    ).toEqual(["a@2031-02-01 supersedes b@2032-01-01"]);
-  });
-
-  it("[RULESET-004] exempts the caller's pins from earlier releases", () => {
+  it("[RULESET-004] supersedes adds nothing", () => {
     const bundles = [
       release("a@2031-01-01"),
+      release("b@2032-01-01", { supersedes: ["a@2031-01-01"] }),
+      release("x@2031-01-01"),
+      release("x@2032-01-01", { supersedes: ["x@2031-01-01"] }),
+      errata("fix@2032-01-01", "x"),
+      release("x@2033-01-01", { supersedes: ["fix@2032-01-01"] }),
+    ];
+    expect(addedBy(bundles, "b@2032-01-01")).toEqual([]);
+    expect(addedBy(bundles, "x@2032-01-01")).toEqual([]);
+    expect(addedBy(bundles, "x@2033-01-01")).toEqual([]);
+  });
+
+  it("[RULESET-004] completePins adds only unpinned sources, dated on or before the latest needing pin", () => {
+    const bundles = [
+      release("lib@2031-01-01"),
+      release("a@2031-06-01", { requires: ["lib"] }),
+      release("lib@2032-01-01"),
+      release("b@2032-06-01", { requires: ["lib"] }),
+      release("lib@2033-01-01"),
+    ];
+    expect(addedBy(bundles, "a@2031-06-01", "b@2032-06-01")).toEqual([
+      "lib@2031-01-01 requires a@2031-06-01",
+      "lib@2032-01-01 requires b@2032-06-01",
+    ]);
+    expect(addedBy(bundles, "a@2031-06-01", "b@2032-06-01", "lib@2032-01-01")).toEqual([]);
+  });
+
+  it("[RULESET-004] completePins does not add errata", () => {
+    const bundles = [release("book@2031-01-01"), errata("fix@2032-01-01", "book")];
+    expect(addedBy(bundles, "book@2031-01-01")).toEqual([]);
+  });
+
+  it("[RULESET-004] adds the earlier releases of an added release's source, by catalog order", () => {
+    // a@2031-01-01 applies after a@2031-02-01, because it supersedes it.
+    const bundles = [
       release("a@2031-02-01"),
-      release("b@2032-01-01", { supersedes: ["a@2031-02-01"] }),
+      release("a@2031-01-01", { supersedes: ["a@2031-02-01"] }),
+      release("b@2031-01-15", { requires: ["a"] }),
     ];
-    expect(addedBy(bundles, "a@2031-02-01", "b@2032-01-01")).toEqual([]);
-  });
-
-  it("[RULESET-005] records a supersedes before an earlier release found in the same run", () => {
-    // The first run adds d and the later a, and the second finds the earlier a through both.
-    expect(
-      addedBy(
-        [
-          release("a@2031-01-01"),
-          release("a@2031-02-01"),
-          release("d@2031-03-01", { supersedes: ["a@2031-01-01"] }),
-          release("p@2031-04-01", { supersedes: ["a@2031-02-01", "d@2031-03-01"] }),
-        ],
-        "p@2031-04-01",
-      ),
-    ).toEqual([
-      "a@2031-01-01 supersedes d@2031-03-01",
-      "a@2031-02-01 supersedes p@2031-04-01",
-      "d@2031-03-01 supersedes p@2031-04-01",
+    expect(addedBy(bundles, "b@2031-01-15")).toEqual([
+      "a@2031-02-01 earlier-release a@2031-01-01",
+      "a@2031-01-01 requires b@2031-01-15",
     ]);
+    // The caller's pins are exempt.
+    expect(addedBy(bundles, "a@2031-01-01", "b@2031-01-15")).toEqual([]);
   });
 
-  it("[RULESET-005] keeps the cause of the run that adds a release", () => {
-    // The second run adds e and the earlier a. Only the third finds that e supersedes a.
-    expect(
-      addedBy(
-        [
-          release("a@2031-01-01"),
-          release("a@2031-02-01"),
-          release("e@2031-03-01", { supersedes: ["a@2031-01-01"] }),
-          release("d@2031-04-01", { supersedes: ["e@2031-03-01"] }),
-          release("p@2031-05-01", { supersedes: ["a@2031-02-01", "d@2031-04-01"] }),
-        ],
-        "p@2031-05-01",
-      ),
-    ).toEqual([
-      "a@2031-01-01 earlier-release a@2031-02-01",
-      "a@2031-02-01 supersedes p@2031-05-01",
-      "e@2031-03-01 supersedes d@2031-04-01",
-      "d@2031-04-01 supersedes p@2031-05-01",
-    ]);
-  });
-
-  it("[RULESET-005] breaks ties by the needing release in catalog order", () => {
-    expect(
-      addedBy(
-        [
-          release("z@2031-01-01"),
-          release("c@2032-01-01", { supersedes: ["z@2031-01-01"] }),
-          release("b@2033-01-01", { supersedes: ["z@2031-01-01"] }),
-        ],
-        "b@2033-01-01",
-        "c@2032-01-01",
-      ),
-    ).toEqual(["z@2031-01-01 supersedes c@2032-01-01"]);
-  });
-});
-
-describe("completeSelection stage 2", () => {
-  it.each([
-    ["REPLACE", replace("feat.a")],
-    ["PATCH", patch("feat.a", "name", { name: "New" })],
-  ])("[RULESET-004] adds the latest definer before a %s", (_op, override) => {
-    expect(
-      addedBy(
-        [
-          release("old@2031-01-01", { entities: [entity("feat.a")] }),
-          release("new@2032-01-01", { entities: [entity("feat.a")] }),
-          release("errata@2033-01-01", { overrides: [override] }),
-          release("reprint@2034-01-01", { entities: [entity("feat.a")] }),
-        ],
-        "errata@2033-01-01",
-      ),
-    ).toEqual(["new@2032-01-01 override-target errata@2033-01-01 feat.a"]);
-  });
-
-  it("[RULESET-004] adds nothing for an override in the bundle that defines its target", () => {
-    expect(
-      addedBy(
-        [
-          release("old@2031-01-01", { entities: [entity("feat.a")] }),
-          release("core@2032-01-01", {
-            entities: [entity("feat.a")],
-            overrides: [patch("feat.a", "name", { name: "New" })],
-          }),
-        ],
-        "core@2032-01-01",
-      ),
-    ).toEqual([]);
-  });
-
-  it("[RULESET-004] adds nothing for a target the selection has from another release", () => {
-    expect(
-      addedBy(
-        [
-          release("old@2031-01-01", { entities: [entity("feat.a")] }),
-          release("new@2032-01-01", { entities: [entity("feat.a")] }),
-          release("errata@2033-01-01", { overrides: [patch("feat.a", "name", {})] }),
-        ],
-        "old@2031-01-01",
-        "errata@2033-01-01",
-      ),
-    ).toEqual([]);
-  });
-
-  it("[RULESET-004] adds nothing for a target that only a later release defines", () => {
-    expect(
-      addedBy(
-        [
-          release("errata@2031-01-01", { overrides: [replace("feat.a")] }),
-          release("core@2032-01-01", { entities: [entity("feat.a")] }),
-        ],
-        "errata@2031-01-01",
-      ),
-    ).toEqual([]);
-  });
-
-  it("[RULESET-004] adds nothing when the latest definer is selected, even if an earlier is not", () => {
-    expect(
-      addedBy(
-        [
-          release("old@2031-01-01", { entities: [entity("feat.a")] }),
-          release("new@2032-01-01", { entities: [entity("feat.a")] }),
-          release("cut@2033-01-01", { overrides: [remove("feat.a")] }),
-          release("errata@2034-01-01", { overrides: [replace("feat.a")] }),
-        ],
-        "new@2032-01-01",
-        "cut@2033-01-01",
-        "errata@2034-01-01",
-      ),
-    ).toEqual([]);
-  });
-
-  it("[RULESET-004] adds nothing for a REMOVE of an absent target", () => {
-    expect(
-      addedBy(
-        [
-          release("core@2031-01-01", { entities: [entity("feat.a")] }),
-          release("errata@2032-01-01", { overrides: [remove("feat.a")] }),
-        ],
-        "errata@2032-01-01",
-      ),
-    ).toEqual([]);
-  });
-
-  it("[RULESET-005] adds the definers of every missing target in one run", () => {
-    // core supersedes book, but both qualify in the run before that applies.
-    expect(
-      addedBy(
-        [
-          release("book@2031-01-01", { entities: [entity("feat.b")] }),
-          release("core@2031-02-01", {
-            entities: [entity("feat.a")],
-            supersedes: ["book@2031-01-01"],
-          }),
-          release("errata@2032-01-01", { overrides: [replace("feat.a"), replace("feat.b")] }),
-        ],
-        "errata@2032-01-01",
-      ),
-    ).toEqual([
-      "book@2031-01-01 override-target errata@2032-01-01 feat.b",
-      "core@2031-02-01 override-target errata@2032-01-01 feat.a",
-    ]);
-  });
-
-  it("[RULESET-005] breaks ties by the needing release, then by entity id", () => {
+  it("[RULESET-004] adds nothing for a missing override target or reference, and reports it", () => {
     const bundles = [
-      release("core@2031-01-01", { entities: ["a", "b", "c"].map((x) => entity(`feat.${x}`)) }),
-      release("z@2032-01-01", { overrides: [replace("feat.c"), replace("feat.b")] }),
-      release("y@2033-01-01", { overrides: [replace("feat.a")] }),
+      release("book@2031-01-01", { entities: [entity("feat.a"), entity("feat.b")] }),
+      release("core@2032-01-01", { entities: [referring("feat.c", "feat.b")] }),
+      release("fix@2033-01-01", { overrides: [replace("feat.a")] }),
     ];
-    expect(addedBy(bundles, "y@2033-01-01", "z@2032-01-01")).toEqual([
-      "core@2031-01-01 override-target z@2032-01-01 feat.b",
+    const catalog = createCatalog(bundles);
+    const { selection, unmet } = completePins(
+      catalog,
+      ["core@2032-01-01", "fix@2033-01-01"].map(pinOf),
+    );
+    expect(selection.added).toEqual([]);
+    expect(unmet.map((u) => [u.reason, u.from.key, u.entityId, u.referrerId])).toEqual([
+      ["override-target", "fix@2033-01-01", "feat.a", undefined],
+      ["reference", "core@2032-01-01", "feat.b", "feat.c"],
     ]);
   });
-});
 
-describe("completeSelection stage 3", () => {
-  it("[RULESET-004] adds the latest definer of a reference, up to its referrer", () => {
+  it("[RULESET-005] from tie-break: reason order core, requires, amend-target, errata, earlier-release, as-of, then catalog order", () => {
     expect(
-      addedBy(
-        [
-          release("old@2031-01-01", { entities: [entity("feat.b")] }),
-          release("new@2032-01-01", { entities: [entity("feat.b")] }),
-          release("core@2033-01-01", { entities: [referring("feat.a", "feat.b")] }),
-          release("reprint@2034-01-01", { entities: [entity("feat.b")] }),
-        ],
-        "core@2033-01-01",
-      ),
-    ).toEqual(["new@2032-01-01 reference core@2033-01-01 feat.b feat.a"]);
-  });
-
-  it.each([
-    ["PATCH", { overrides: [patch("feat.a", "name", {})] }],
-    ["REPLACE", { overrides: [{ ...replace("feat.a"), entity: referring("feat.a", "feat.b") }] }],
-    ["redefinition", { entities: [referring("feat.a", "feat.b")] }],
-  ])("[RULESET-004] looks up to the last release that contributed, by a %s", (_op, change) => {
-    expect(
-      addedBy(
-        [
-          release("core@2031-01-01", { entities: [referring("feat.a", "feat.b")] }),
-          release("more@2032-01-01", { entities: [entity("feat.b")] }),
-          release("errata@2033-01-01", change),
-        ],
-        "core@2031-01-01",
-        "errata@2033-01-01",
-      ),
-    ).toEqual(["more@2032-01-01 reference errata@2033-01-01 feat.b feat.a"]);
-  });
-
-  it("[RULESET-004] adds nothing for a reference that only later releases define", () => {
-    expect(
-      addedBy(
-        [
-          release("core@2031-01-01", { entities: [referring("feat.a", "feat.b")] }),
-          release("more@2032-01-01", { entities: [entity("feat.b")] }),
-        ],
-        "core@2031-01-01",
-      ),
-    ).toEqual([]);
-  });
-
-  it("[RULESET-004] counts a definition in the referrer's own release", () => {
-    // The latest definer is core itself, which is selected, so nothing is added.
-    expect(
-      addedBy(
-        [
-          release("old@2031-01-01", { entities: [entity("feat.b")] }),
-          release("core@2032-01-01", {
-            entities: [referring("feat.a", "feat.b"), entity("feat.b")],
-            overrides: [remove("feat.b")],
-          }),
-        ],
-        "core@2032-01-01",
-      ),
-    ).toEqual([]);
-  });
-
-  it("[RULESET-004] follows a chain of overrides and references", () => {
-    expect(
-      addedBy(
-        [
-          release("d@2031-01-01", { entities: [entity("feat.c")] }),
-          release("c@2031-02-01", { entities: [referring("feat.b", "feat.c")] }),
-          release("b@2031-03-01", { entities: [entity("feat.x")] }),
-          release("b@2031-04-01", { entities: [referring("feat.a", "feat.b")] }),
-          release("errata@2032-01-01", { overrides: [patch("feat.a", "name", {})] }),
-        ],
-        "errata@2032-01-01",
-      ),
+      addedBy([...core, release("book@2034-01-01", { requires: ["core"] })], "book@2034-01-01"),
     ).toEqual([
-      "d@2031-01-01 reference c@2031-02-01 feat.c feat.b",
-      "c@2031-02-01 reference errata@2032-01-01 feat.b feat.a",
-      "b@2031-03-01 earlier-release b@2031-04-01",
-      "b@2031-04-01 override-target errata@2032-01-01 feat.a",
+      "core@2031-01-01 core book@2034-01-01",
+      "core@2032-01-01 core book@2034-01-01",
+      "core@2033-01-01 core book@2034-01-01",
+    ]);
+    const lib = [release("lib@2031-01-01"), errata("fix@2032-01-01", "lib", { requires: ["lib"] })];
+    expect(addedBy(lib, "fix@2032-01-01")).toEqual(["lib@2031-01-01 requires fix@2032-01-01"]);
+    // fix@2032-06-01 is both an errata of lib and an as-of release of fix.
+    const errataFirst = [
+      release("lib@2031-01-01"),
+      errata("fix@2031-02-01", "lib"),
+      release("a@2031-06-01", { requires: ["lib", "fix"] }),
+      errata("fix@2032-06-01", "lib"),
+    ];
+    expect(chosen(errataFirst, ["a"])).toEqual([
+      "lib@2031-01-01 requires a@2031-06-01",
+      "fix@2031-02-01 requires a@2031-06-01",
+      "fix@2032-06-01 errata lib@2031-01-01",
+    ]);
+    const order = [
+      release("lib@2031-01-01"),
+      release("z@2032-01-01", { requires: ["lib"] }),
+      release("y@2033-01-01", { requires: ["lib"] }),
+    ];
+    expect(addedBy(order, "y@2033-01-01", "z@2032-01-01")).toEqual([
+      "lib@2031-01-01 requires z@2032-01-01",
     ]);
   });
 
-  const book = release("book@2031-01-01", { entities: [entity("feat.b")] });
-  const core = release("core@2031-02-01", { entities: [referring("feat.a", "feat.b")] });
-
-  it("[RULESET-004] adds no book for a reference that a selected release takes out", () => {
-    const errata = release("errata@2032-01-01", { overrides: [replace("feat.a")] });
-    expect(addedBy([book, core, errata], "core@2031-02-01", "errata@2032-01-01")).toEqual([]);
-    const cut = release("cut@2032-01-01", { overrides: [remove("feat.a")] });
-    expect(addedBy([book, core, cut], "core@2031-02-01", "cut@2032-01-01")).toEqual([]);
-  });
-
-  it("[RULESET-004] reads references only after stage 1 adds nothing", () => {
-    const errata = release("errata@2032-01-01", { overrides: [replace("feat.a")] });
-    const later = release("later@2033-01-01", { supersedes: ["errata@2032-01-01"] });
-    expect(addedBy([book, core, errata, later], "core@2031-02-01", "later@2033-01-01")).toEqual([
-      "errata@2032-01-01 supersedes later@2033-01-01",
-    ]);
-  });
-
-  it("[RULESET-004] reads references only after stage 2 adds nothing", () => {
-    const definer = release("definer@2032-01-01", {
-      entities: [entity("feat.c")],
-      overrides: [replace("feat.a")],
-    });
-    const errata = release("errata@2033-01-01", { overrides: [patch("feat.c", "name", {})] });
-    expect(addedBy([book, core, definer, errata], "core@2031-02-01", "errata@2033-01-01")).toEqual([
-      "definer@2032-01-01 override-target errata@2033-01-01 feat.c",
-    ]);
-  });
-
-  it("[RULESET-004] runs stage 1 again after stage 2 adds a release", () => {
-    // Stage 2 adds mid, and stage 1 what mid supersedes, which defines the reference.
-    expect(
-      addedBy(
-        [
-          release("base@2031-01-01", { entities: [entity("feat.b")] }),
-          release("mid@2032-01-01", {
-            entities: [entity("feat.a")],
-            supersedes: ["base@2031-01-01"],
-          }),
-          release("errata@2033-01-01", {
-            overrides: [patch("feat.a", "name", {})],
-          }),
-          release("faq@2034-01-01", { entities: [referring("feat.c", "feat.b")] }),
-        ],
-        "errata@2033-01-01",
-        "faq@2034-01-01",
-      ),
-    ).toEqual([
-      "base@2031-01-01 supersedes mid@2032-01-01",
-      "mid@2032-01-01 override-target errata@2033-01-01 feat.a",
-    ]);
-  });
-
-  it("[RULESET-004] never withdraws an addition that is no longer needed", () => {
-    // fix, which book supersedes, takes the reference to book out.
+  it("[RULESET-005] resolving chooseReleases output adds nothing", () => {
     const bundles = [
-      core,
-      release("fix@2031-03-01", { overrides: [replace("feat.a")] }),
-      release("book@2031-04-01", {
-        entities: [entity("feat.b")],
-        supersedes: ["fix@2031-03-01"],
-      }),
-      release("errata@2031-05-01", { overrides: [patch("feat.a", "name", {})] }),
+      ...core,
+      release("lib@2031-03-01"),
+      release("book@2031-06-01", { requires: ["lib"] }),
+      errata("fix@2032-06-01", "book"),
+      release("lib@2033-03-01"),
     ];
-    expect(addedBy(bundles, "core@2031-02-01", "errata@2031-05-01")).toEqual([
-      "fix@2031-03-01 supersedes book@2031-04-01",
-      "book@2031-04-01 reference errata@2031-05-01 feat.b feat.a",
-    ]);
-  });
-
-  it("[RULESET-005] breaks ties by needing release, entity id, then referring entity id", () => {
-    const targets = release("book@2031-01-01", { entities: [entity("feat.x"), entity("feat.y")] });
-    const first = release("first@2032-01-01", {
-      entities: [
-        referring("feat.b", "feat.y"),
-        referring("feat.d", "feat.x"),
-        referring("feat.c", "feat.y", "feat.x"),
-      ],
-    });
-    const second = release("second@2033-01-01", { entities: [referring("feat.a", "feat.x")] });
-    expect(addedBy([targets, first, second], "second@2033-01-01", "first@2032-01-01")).toEqual([
-      "book@2031-01-01 reference first@2032-01-01 feat.x feat.c",
-    ]);
-  });
-
-  it("[RULESET-005] breaks ties by referring entity id, not by which was defined first", () => {
-    const bundles = [
-      release("book@2031-01-01", { entities: [entity("feat.x")] }),
-      release("older@2032-01-01", { entities: [referring("feat.b", "feat.x")] }),
-      release("newer@2033-01-01", {
-        entities: [referring("feat.a", "feat.x"), referring("feat.b", "feat.x")],
-      }),
-    ];
-    expect(addedBy(bundles, "older@2032-01-01", "newer@2033-01-01")).toEqual([
-      "book@2031-01-01 reference newer@2033-01-01 feat.x feat.a",
-    ]);
-  });
-
-  it("[RULESET-005] breaks ties by code unit", () => {
-    const book = release("book@2031-01-01", { entities: [entity("feat.x"), entity("feat.Y")] });
-    const entityIds = release("core@2032-01-01", {
-      entities: [referring("feat.a", "feat.x", "feat.Y")],
-    });
-    expect(addedBy([book, entityIds], "core@2032-01-01")).toEqual([
-      "book@2031-01-01 reference core@2032-01-01 feat.Y feat.a",
-    ]);
-    const referrers = release("core@2032-01-01", {
-      entities: [referring("feat.a", "feat.x"), referring("feat.B", "feat.x")],
-    });
-    // The first release contributes to feat.a first, so the fold lists it before feat.B.
-    const first = release("first@2031-06-01", { entities: [entity("feat.a")] });
-    expect(addedBy([book, first, referrers], "first@2031-06-01", "core@2032-01-01")).toEqual([
-      "book@2031-01-01 reference core@2032-01-01 feat.x feat.B",
-    ]);
-  });
-
-  it("[RULESET-004] selects both sources of a cycle", () => {
-    const entities = (from: string, to: string) => [referring(from, to)];
-    const references = [
-      release("a@2031-01-01", { entities: entities("feat.a", "feat.b") }),
-      release("b@2031-01-01", { entities: entities("feat.b", "feat.a") }),
-    ];
-    expect(addedBy(references, "b@2031-01-01")).toEqual([
-      "a@2031-01-01 reference b@2031-01-01 feat.a feat.b",
-    ]);
-    const overrides = [
-      release("a@2031-01-01", { entities: [entity("feat.a")] }),
-      release("b@2031-02-01", { entities: [entity("feat.b")], overrides: [replace("feat.a")] }),
-      release("a@2031-03-01", { overrides: [replace("feat.b")] }),
-    ];
-    const all = ["a@2031-01-01", "b@2031-02-01", "a@2031-03-01"];
-    for (const start of ["b@2031-02-01", "a@2031-03-01"]) {
-      const needed = start === "a@2031-03-01" ? all : all.slice(0, 2);
-      expect(keys(complete(overrides, start))).toEqual(needed);
+    const catalog = createCatalog(bundles);
+    for (const asOf of [undefined, "2032-01-01", "2033-06-01"]) {
+      const { pins } = chooseReleases(catalog, { sourceIds: ["book"], ...(asOf && { asOf }) });
+      expect(resolveRuleset(catalog, pins).selection).toEqual({ pins, added: [] });
     }
   });
 });
 
 describe("chooseReleases", () => {
-  function choose(bundles: JsonObject[], sourceIds: string[], asOf?: string): Selection {
-    const catalog = createCatalog(bundles);
-    const selection = chooseReleases(catalog, { sourceIds, ...(asOf !== undefined && { asOf }) });
-    expect(completeSelection(catalog, selection.pins)).toEqual({
-      pins: selection.pins,
-      added: [],
-    });
-    return selection;
-  }
-
   const core = [
     release("core@2031-01-01", { entities: [entity("feat.a")] }),
     release("core@2032-01-01"),
@@ -625,100 +420,122 @@ describe("chooseReleases", () => {
     },
   );
 
+  it("[RULESET-003] excludeSources naming a rulebook, a named source or a required errata throws SelectionError", () => {
+    const bundles = [
+      release("book@2031-01-01"),
+      errata("e1@2032-01-01", "book"),
+      errata("e2@2033-01-01", "book", { requires: ["e1"] }),
+      errata("e3@2033-06-01", "book"),
+    ];
+    const catalog = createCatalog(bundles);
+    const select = (sourceIds: string[], excludeSources: string[]) => () =>
+      chooseReleases(catalog, { sourceIds, excludeSources });
+    expect(problems(select(["e3"], ["book", "e3", "ghost"]))).toEqual([
+      "excluded source `book` is not an errata or FAQ",
+      "excluded source `e3` is also named",
+      "source `ghost` is not in the catalog",
+    ]);
+    expect(problems(select(["book"], ["e1"]))).toEqual(["excluded source `e1` is needed by `e2`"]);
+    expect(problems(select(["book", "e3"], ["e3", "e1"]))).toEqual([
+      "excluded source `e1` is needed by `e2`",
+      "excluded source `e3` is also named",
+    ]);
+    // An errata of an errata brings the errata it amends.
+    const fixes = createCatalog([...bundles, errata("e4@2034-01-01", "e3")]);
+    expect(
+      problems(() => chooseReleases(fixes, { sourceIds: ["e4"], excludeSources: ["e3"] })),
+    ).toEqual(["excluded source `e3` is needed by `e4`"]);
+    expect(keys(chooseReleases(catalog, { sourceIds: ["book"], excludeSources: ["e2"] }))).toEqual([
+      "book@2031-01-01",
+      "e1@2032-01-01",
+      "e3@2033-06-01",
+    ]);
+    expect(
+      keys(chooseReleases(catalog, { sourceIds: ["book"], excludeSources: ["e1", "e2"] })),
+    ).toEqual(["book@2031-01-01", "e3@2033-06-01"]);
+  });
+
   it("[RULESET-003] adds an added source's other releases up to asOf", () => {
     const bundles = [
-      ...core,
-      release("errata@2031-06-01", { overrides: [patch("feat.a", "name", {})] }),
+      release("lib@2031-01-01"),
+      release("lib@2032-01-01"),
+      release("book@2032-06-01", { requires: ["lib", "ext"] }),
+      release("ext@2032-03-01"),
+      release("lib@2033-01-01"),
+      release("ext@2033-03-01"),
     ];
-    expect(choose(bundles, ["errata"], "2032-06-01").added.map(describeAdded)).toEqual([
-      "core@2031-01-01 override-target errata@2031-06-01 feat.a",
-      "core@2032-01-01 as-of core@2031-01-01",
+    expect(chosen(bundles, ["book"], "2033-01-01")).toEqual([
+      "lib@2031-01-01 requires book@2032-06-01",
+      "lib@2032-01-01 requires book@2032-06-01",
+      "ext@2032-03-01 requires book@2032-06-01",
+      "lib@2033-01-01 as-of lib@2031-01-01",
     ]);
-    expect(choose(bundles, ["errata"]).added.map(describeAdded)).toEqual([
-      "core@2031-01-01 override-target errata@2031-06-01 feat.a",
-      "core@2032-01-01 as-of core@2031-01-01",
-      "core@2033-01-01 as-of core@2031-01-01",
-    ]);
-  });
-
-  it("[RULESET-003] adds the other releases of every added source", () => {
-    const bundles = [
-      ...core,
-      release("book@2031-02-01"),
-      release("book@2032-02-01"),
-      release("errata@2031-06-01", {
-        overrides: [patch("feat.a", "name", {})],
-        supersedes: ["book@2031-02-01"],
-      }),
-    ];
-    expect(choose(bundles, ["errata"], "2032-06-01").added.map(describeAdded)).toEqual([
-      "core@2031-01-01 override-target errata@2031-06-01 feat.a",
-      "book@2031-02-01 supersedes errata@2031-06-01",
-      "core@2032-01-01 as-of core@2031-01-01",
-      "book@2032-02-01 as-of book@2031-02-01",
-    ]);
-  });
-
-  it("[RULESET-003] needs an as-of release by the source's earliest added release", () => {
-    // Completion adds core@2032-01-01 first, then the earlier release.
-    const errata = release("errata@2032-06-01", { supersedes: ["core@2032-01-01"] });
-    expect(choose([...core, errata], ["errata"]).added.map(describeAdded)).toEqual([
-      "core@2031-01-01 earlier-release core@2032-01-01",
-      "core@2032-01-01 supersedes errata@2032-06-01",
-      "core@2033-01-01 as-of core@2031-01-01",
-    ]);
-  });
-
-  it("[RULESET-003] completes what as-of adds", () => {
-    const bundles = [
-      release("core@2031-01-01", { entities: [entity("feat.a")] }),
-      release("book@2031-02-01", { entities: [entity("feat.b")] }),
-      release("core@2031-03-01", { entities: [referring("feat.c", "feat.b")] }),
-      release("book@2031-04-01"),
-      release("errata@2031-05-01", { overrides: [patch("feat.a", "name", {})] }),
-    ];
-    expect(choose(bundles, ["errata"]).added.map(describeAdded)).toEqual([
-      "core@2031-01-01 override-target errata@2031-05-01 feat.a",
-      "book@2031-02-01 reference core@2031-03-01 feat.b feat.c",
-      "core@2031-03-01 as-of core@2031-01-01",
-      "book@2031-04-01 as-of book@2031-02-01",
+    expect(chosen(bundles, ["book"]).slice(-2)).toEqual([
+      "lib@2033-01-01 as-of lib@2031-01-01",
+      "ext@2033-03-01 as-of ext@2032-03-01",
     ]);
   });
 
   it("[RULESET-003] adds a dependency dated after asOf", () => {
     const bundles = [
+      release("a@2031-01-01", { requires: ["late"] }),
       release("late@2032-01-01"),
-      release("core@2031-01-01", { supersedes: ["late@2032-01-01"] }),
-      release("late@2030-01-01"),
       release("late@2033-01-01"),
     ];
-    expect(choose(bundles, ["core"], "2031-01-01").added.map(describeAdded)).toEqual([
-      "late@2030-01-01 earlier-release late@2032-01-01",
-      "late@2032-01-01 supersedes core@2031-01-01",
-    ]);
+    expect(chosen(bundles, ["a"], "2031-01-01")).toEqual(["late@2032-01-01 requires a@2031-01-01"]);
   });
 
   it("[RULESET-004] adds the releases before one that as-of added", () => {
+    // ext@2031-03-01 applies after ext@2031-06-01, because it supersedes it.
     const bundles = [
-      release("ext@2031-01-01", { entities: [entity("feat.x")] }),
-      release("core@2031-02-01", { entities: [referring("feat.a", "feat.x")] }),
+      release("ext@2031-01-01"),
+      release("core@2031-02-01", { requires: ["ext"] }),
       release("ext@2031-06-01"),
-      release("other@2031-07-01", { kind: "SOURCE_KIND_ERRATA", amends: "ext" }),
-      // Applies after ext@2031-06-01, because of what it supersedes.
-      release("ext@2031-03-01", { supersedes: ["other@2031-07-01"] }),
+      release("ext@2031-03-01", { supersedes: ["ext@2031-06-01"] }),
     ];
-    expect(choose(bundles, ["core"], "2031-04-01").added.map(describeAdded)).toEqual([
-      "ext@2031-01-01 reference core@2031-02-01 feat.x feat.a",
+    expect(chosen(bundles, ["core"], "2031-04-01")).toEqual([
+      "ext@2031-01-01 requires core@2031-02-01",
       "ext@2031-06-01 earlier-release ext@2031-03-01",
-      "other@2031-07-01 supersedes ext@2031-03-01",
       "ext@2031-03-01 as-of ext@2031-01-01",
     ]);
     // A named source's own releases are the caller's.
     expect(keys(choose(bundles, ["core", "ext"], "2031-04-01"))).toEqual([
       "ext@2031-01-01",
       "core@2031-02-01",
-      "other@2031-07-01",
       "ext@2031-03-01",
+    ]);
+  });
+});
+
+describe("dependents", () => {
+  const bundles = [
+    release("core@2031-01-01", { core: true }),
+    release("x@2031-02-01"),
+    release("b@2031-03-01", { requires: ["x"] }),
+    release("a@2031-04-01", { requires: ["b", "a", "ghost"] }),
+    errata("e1@2032-01-01", "a"),
+    errata("e2@2032-02-01", "a", { requires: ["e1"] }),
+  ];
+  const catalog = createCatalog(bundles);
+  const plain = (ids: string[]) => Object.fromEntries(dependents(catalog, ids));
+
+  it("[RULESET-012] dependents lists requirers, amenders, errata requiring errata, and everyone for core", () => {
+    expect(plain(["e2", "e1", "x", "b", "a", "core", "a"])).toEqual({
+      a: ["e1", "e2"],
+      b: ["a"],
+      core: ["a", "b", "e1", "e2", "x"],
+      e1: ["e2"],
+      e2: [],
+      x: ["a", "b"],
+    });
+    expect([...dependents(catalog, ["x", "a"]).keys()]).toEqual(["a", "x"]);
+    expect(plain(["x", "a"])).toEqual({ a: [], x: ["a"] });
+    expect(plain([])).toEqual({});
+  });
+
+  it("[RULESET-012] throws a SelectionError for an unknown source", () => {
+    expect(problems(() => dependents(catalog, ["a", "ghost"]))).toEqual([
+      "source `ghost` is not in the catalog",
     ]);
   });
 });

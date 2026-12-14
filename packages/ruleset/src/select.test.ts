@@ -122,7 +122,10 @@ describe("completeSelection stage 1", () => {
 
   it("[RULESET-004] adds a superseded release with a later date, and applies it first", () => {
     const selection = complete(
-      [release("a@2031-01-01", { supersedes: ["b@2031-06-01"] }), release("b@2031-06-01")],
+      [
+        release("a@2031-01-01", { supersedes: ["b@2031-06-01"] }),
+        release("b@2031-06-01", { kind: "SOURCE_KIND_ERRATA", amends: "a" }),
+      ],
       "a@2031-01-01",
     );
     expect(keys(selection)).toEqual(["b@2031-06-01", "a@2031-01-01"]);
@@ -155,7 +158,7 @@ describe("completeSelection stage 1", () => {
           release("a@2031-02-01"),
           // Applies after a@2031-02-01, because it supersedes it.
           release("a@2031-01-01", { supersedes: ["x@2031-03-01"] }),
-          release("x@2031-03-01"),
+          release("x@2031-03-01", { kind: "SOURCE_KIND_ERRATA", amends: "a" }),
           release("b@2032-01-01", { supersedes: ["a@2031-02-01"] }),
         ],
         "b@2032-01-01",
@@ -700,7 +703,7 @@ describe("chooseReleases", () => {
       release("ext@2031-01-01", { entities: [entity("feat.x")] }),
       release("core@2031-02-01", { entities: [referring("feat.a", "feat.x")] }),
       release("ext@2031-06-01"),
-      release("other@2031-07-01"),
+      release("other@2031-07-01", { kind: "SOURCE_KIND_ERRATA", amends: "ext" }),
       // Applies after ext@2031-06-01, because of what it supersedes.
       release("ext@2031-03-01", { supersedes: ["other@2031-07-01"] }),
     ];

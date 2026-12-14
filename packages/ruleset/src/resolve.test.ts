@@ -89,7 +89,10 @@ describe("resolveRuleset", () => {
           entities: [entity("feat.a", { name: "Newest" })],
           supersedes: ["b@2031-06-01"],
         }),
-        release("b@2031-06-01", { entities: [entity("feat.a")] }),
+        release("b@2031-06-01", {
+          ...{ kind: "SOURCE_KIND_ERRATA", amends: "a" },
+          entities: [entity("feat.a")],
+        }),
       ],
       "a@2031-01-01",
     );
@@ -227,7 +230,10 @@ describe("gaps", () => {
         overrides: [replace("feat.a")],
         supersedes: ["b@2032-01-01"],
       }),
-      release("b@2032-01-01", { overrides: [replace("feat.b")] }),
+      release("b@2032-01-01", {
+        ...{ kind: "SOURCE_KIND_ERRATA", amends: "a" },
+        overrides: [replace("feat.b")],
+      }),
     ];
     expect(gaps(bundles, "a@2031-01-01", "b@2032-01-01")).toEqual([
       "override-target b@2032-01-01 feat.b",

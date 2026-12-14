@@ -1,6 +1,6 @@
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { type Override, OverrideOp } from "@goodmustache/sf2e-schema/ts/sf2e/v1/override_pb.js";
-import { compareStrings } from "./order.ts";
+import { compareStrings } from "./strings.ts";
 import { applyPatch, toJsonPath } from "./patch.ts";
 import type {
   CatalogRelease,

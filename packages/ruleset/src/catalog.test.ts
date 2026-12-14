@@ -393,6 +393,63 @@ describe("createCatalog relation facts", () => {
       ]),
     ).toEqual([`${KEY}: supersedes cycle: ${KEY}, other@${DATE}`]);
   });
+
+  it("[RULESET-002] orders releases by source relations", () => {
+    const catalog = createCatalog([
+      bundle({ source: "a", date: DATE, requires: ["b"] }),
+      bundle({ source: "b", date: DATE }),
+      core({ core: true }),
+      bundle({ source: "late", date: "2029-01-01", supersedes: [KEY] }),
+    ]);
+    expect(catalog.releases.map((r) => r.key)).toEqual([
+      "late@2029-01-01",
+      KEY,
+      `b@${DATE}`,
+      `a@${DATE}`,
+    ]);
+  });
+
+  it("[RULESET-002] an order cycle is a relation problem, once for each source", () => {
+    const catalog = createCatalog([
+      core({ core: true, requires: ["a"] }),
+      bundle({ source: "a", date: DATE }),
+      bundle({ source: "b", date: DATE, requires: ["c"] }),
+      bundle({ source: "c", date: DATE, requires: ["b"] }),
+    ]);
+    expect(catalog.releases.map((r) => r.key)).toEqual([
+      `a@${DATE}`,
+      KEY,
+      `b@${DATE}`,
+      `c@${DATE}`,
+    ]);
+    expect(catalog.relationProblems).toEqual([
+      {
+        sourceId: "a",
+        relation: "cycle",
+        message: `release order cycle: a@${DATE}, ${KEY}`,
+      },
+      {
+        sourceId: "b",
+        relation: "cycle",
+        message: "relation cycle: b, c",
+      },
+      {
+        sourceId: "c",
+        relation: "cycle",
+        message: "relation cycle: b, c",
+      },
+      {
+        sourceId: "core",
+        relation: "core",
+        message: "is the core source but declares requires, amends or revises",
+      },
+      {
+        sourceId: "core",
+        relation: "cycle",
+        message: `release order cycle: a@${DATE}, ${KEY}`,
+      },
+    ]);
+  });
 });
 
 describe("bodyMemberOf", () => {

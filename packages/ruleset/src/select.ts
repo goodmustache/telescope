@@ -1,6 +1,6 @@
 import { isReleaseDate } from "./catalog.ts";
 import { type FoldResult, foldReleases } from "./fold.ts";
-import { compareStrings } from "./order.ts";
+import { compareStrings } from "./strings.ts";
 import { entityRefs } from "./refs.ts";
 import {
   type AddedRelease,

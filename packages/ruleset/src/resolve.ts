@@ -1,5 +1,5 @@
 import { foldReleases, type PatchRecord } from "./fold.ts";
-import { compareStrings } from "./order.ts";
+import { compareStrings } from "./strings.ts";
 import { pathsOverlap } from "./patch.ts";
 import { completePins } from "./select.ts";
 import {

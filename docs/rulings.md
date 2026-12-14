@@ -341,3 +341,29 @@ A skill grant is redundant only when the skill is already trained at the granted
 - **Evidence searched:** Starfinder Player Core Errata and FAQ (2026-01-14), searched 2026-12-13: no entry on a skill grant above trained, or on gaining a rank the character already holds.
 - **Implemented in:** BUILD-014; MODEL-038; sf2e-schema `OnRedundant` annotation.
 - **Revisit when:** errata or a FAQ addresses a skill grant above trained, or a book adds a skill grant above trained.
+
+### RULING-026
+
+Sources compose additively; errata, remasters and declared dependencies are the only ways one source changes or needs another.
+
+- **Question:** When several books are selected, how do they combine, and which source's text applies when they overlap?
+- **Official text:** "A core principle of Starfinder is that specific rules override general ones. If two rules conflict, the more specific one takes precedence. If there's still ambiguity, the GM determines which rule to use." (Starfinder Player Core p. 391). "Work with the players to determine which rule options are available. The safest options are the common choices from Galaxy Guide and Player Core." (Starfinder GM Core p. 9). Alien Core p. 5 says it needs Player Core and GM Core. No book or errata says how sources combine or whether newer books replace older ones.
+- **Status:** deviation
+- **Ruling:** Sources are additive. An errata corrects, and a FAQ rules on, the one source it amends; either is added with that source unless the player opts out. A remaster replaces the entities of the source it revises, entity by entity; the original's other content stays. An alternative option sits beside the original. Player Core is always selected. A book's only prerequisite is Player Core unless it declares others, as Alien Core does. Errata require the source they amend. A new character starts with every available source, and the player deselects what the table doesn't use; GM approval (GM Core p. 9) stays at the table. A conflict between unrelated sources is settled by official errata or rulings, applying "Specific Overrides General" by analogy, and is never inferred from release order.
+- **Decided by:** user (2026-12-13)
+- **Evidence searched:** standard sources (searched 2026-12-13): the Player Core Errata and FAQ, the Galaxy Guide Errata and the Winter 2025 Errata post say nothing on how sources combine, on printings, or on precedence; nor do the introductions of Player Core, GM Core, Galaxy Guide, Alien Core, Tech Core and Galactic Ancestries.
+- **Implemented in:** RULESET-001 to RULESET-007, RULESET-012, CHAR-002; sf2e-schema MODEL-024 and MODEL-049; sf2e-data DATA-010, DATA-011, DATA-025, DATA-026 and DATA-027.
+- **Revisit when:** Paizo publishes a Starfinder remaster, or an errata or FAQ says how sources combine.
+
+### RULING-027
+
+Galactic Ancestries' versions of six Player Core feats are separate feats.
+
+- **Question:** Galactic Ancestries reprints six Player Core feats as standardized ancestry feats. Which text applies when both books are selected?
+- **Official text:** "The following feats share names with feats from Starfinder Player Core. They have been directly incorporated into this book as standardized ancestry feats: All Hands on Deck, Distant Telepath, Double Draw, Internal Compartment, Linguistic Prodigy, Unconventional Weaponry." (Starfinder Galactic Ancestries p. 9). The texts differ: Double Draw is a kasatha feat with no prerequisite in Player Core, and needs three or more hands in Galactic Ancestries; Galactic Ancestries' Unconventional Weaponry adds a deity's favored weapon and gun training.
+- **Status:** rules-silent
+- **Ruling:** Each book's version is its own entity with its own id and text. A character can take whichever version their ancestry qualifies for, and both appear when both books are selected. Neither replaces the other, so there is no collision.
+- **Decided by:** user (2026-12-13)
+- **Evidence searched:** standard sources (searched 2026-12-13).
+- **Implemented in:** sf2e-data (ids of the Galactic Ancestries feats); the collision check (DATA) confirms no shared id.
+- **Revisit when:** errata to either book changes one of the six feats.

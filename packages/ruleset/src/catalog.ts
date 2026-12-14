@@ -9,6 +9,7 @@ import { SourceKind, SourceReleaseSchema } from "@goodmustache/sf2e-schema/ts/sf
 import schemaPackage from "@goodmustache/sf2e-schema/package.json" with { type: "json" };
 import { orderReleases, uncheckedPinKey } from "./order.ts";
 import { stringPattern } from "./refs.ts";
+import { sourceFacts } from "./relations.ts";
 import {
   type Catalog,
   CatalogError,
@@ -312,5 +313,13 @@ export function createCatalog(bundles: Iterable<JsonValue>): Catalog {
       else defining.push(release);
     }
   }
-  return { releases, byKey: new Map(releases.map((r) => [r.key, r])), definers };
+  const { sources, coreSourceId, problems: relationProblems } = sourceFacts(order);
+  return {
+    releases,
+    byKey: new Map(releases.map((r) => [r.key, r])),
+    definers,
+    sources,
+    ...(coreSourceId === undefined ? {} : { coreSourceId }),
+    relationProblems,
+  };
 }

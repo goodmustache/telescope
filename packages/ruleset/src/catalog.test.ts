@@ -1,5 +1,6 @@
 import type { JsonObject, JsonValue } from "@bufbuild/protobuf";
 import schemaPackage from "@goodmustache/sf2e-schema/package.json" with { type: "json" };
+import { SourceKind } from "@goodmustache/sf2e-schema/ts/sf2e/v1/source_pb.js";
 import { describe, expect, it } from "vitest";
 import { bodyMemberOf, createCatalog } from "./catalog.ts";
 import { bundle, entity, patch, remove, replace } from "./testing.ts";
@@ -162,15 +163,15 @@ describe("createCatalog bundle checks", () => {
     ]);
   });
 
-  it("[RULESET-001] runs against an installed schema at 0.7.x", () => {
-    expect(schemaPackage.version).toMatch(/^0\.7\.\d+$/);
+  it("[RULESET-001] runs against an installed schema at 0.8.x", () => {
+    expect(schemaPackage.version).toMatch(/^0\.8\.\d+$/);
   });
 
-  it.each(["0.8.0", "1.0.0", "0.1.9"])(
+  it.each(["0.9.0", "1.0.0", "0.1.9"])(
     "[RULESET-001] rejects schemaVersion %j outside 0.2.0 to the installed minor",
     (schemaVersion) => {
       expect(problemsOf([{ ...core(), schemaVersion }])).toEqual([
-        `${KEY}: schemaVersion \`${schemaVersion}\` is not \`0.2.0\` to \`0.7.x\``,
+        `${KEY}: schemaVersion \`${schemaVersion}\` is not \`0.2.0\` to \`0.8.x\``,
       ]);
     },
   );
@@ -200,7 +201,7 @@ describe("createCatalog bundle checks", () => {
     expectProblem([rest], "schemaVersion");
   });
 
-  it.each(["0.2.0", "0.2.17", "0.3.0", "0.4.3", "0.5.0", "0.5.12", "0.6.0", "0.7.0"])(
+  it.each(["0.2.0", "0.2.17", "0.3.0", "0.4.3", "0.5.0", "0.5.12", "0.6.0", "0.7.0", "0.8.0"])(
     "[RULESET-001] accepts schemaVersion %j",
     (schemaVersion) => {
       expect(problemsOf([{ ...core(), schemaVersion }])).toEqual([]);
@@ -309,6 +310,88 @@ describe("createCatalog bundle checks", () => {
       "old@2030-01-01",
       "late@2031-01-01",
     ]);
+  });
+});
+
+describe("createCatalog relation facts", () => {
+  it("[RULESET-001] bundles without relation fields build a catalog with no core source", () => {
+    const catalog = createCatalog([
+      core({ schemaVersion: "0.7.0" }),
+      bundle({ source: "book", date: "2031-01-01", schemaVersion: "0.5.0" }),
+      bundle({ source: "fix", date: "2031-06-01", kind: "SOURCE_KIND_ERRATA" }),
+    ]);
+    expect(catalog.coreSourceId).toBeUndefined();
+    expect("coreSourceId" in catalog).toBe(false);
+    expect(catalog.sources.get("book")).toEqual({
+      kind: SourceKind.RULEBOOK,
+      core: false,
+      requires: [],
+      revises: [],
+    });
+    expect(catalog.sources.get("fix")?.amends).toBeUndefined();
+    expect(catalog.relationProblems).toEqual([
+      { sourceId: "fix", relation: "amends", message: expect.any(String) },
+    ]);
+  });
+
+  it("[RULESET-001] records the core source and sorted relation problems", () => {
+    const catalog = createCatalog([
+      bundle({ source: "z", date: DATE, requires: ["gone"] }),
+      core({ core: true }),
+      bundle({ source: "b", date: DATE, revises: ["b"], requires: ["gone"] }),
+    ]);
+    expect(catalog.coreSourceId).toBe("core");
+    expect(catalog.sources.get("core")?.core).toBe(true);
+    expect(catalog.relationProblems.map((p) => [p.sourceId, p.relation])).toEqual([
+      ["b", "requires"],
+      ["b", "revises"],
+      ["z", "requires"],
+    ]);
+  });
+
+  it("[RULESET-001] differing relation fields across releases are a mismatch problem, not a CatalogError", () => {
+    const catalog = createCatalog([
+      core(),
+      bundle({ source: "a", date: "2030-01-01" }),
+      bundle({ source: "a", date: "2031-01-01", requires: ["core"] }),
+    ]);
+    expect(catalog.sources.get("a")?.requires).toEqual(["core"]);
+    expect(catalog.relationProblems).toEqual([
+      {
+        sourceId: "a",
+        relation: "mismatch",
+        message: expect.stringContaining("a@2030-01-01"),
+      },
+    ]);
+  });
+
+  it("[RULESET-001] a cross-source supersedes outside the allowed set is a problem, not a CatalogError", () => {
+    const catalog = createCatalog([
+      core(),
+      bundle({ source: "late", date: "2031-01-01", supersedes: [KEY] }),
+    ]);
+    expect(catalog.releases.map((r) => r.key)).toEqual([KEY, "late@2031-01-01"]);
+    expect(catalog.relationProblems).toEqual([
+      {
+        sourceId: "late",
+        relation: "supersedes",
+        message: `\`late@2031-01-01\` supersedes \`${KEY}\`, which is neither of the same source nor of an errata or FAQ that amends it`,
+      },
+    ]);
+  });
+
+  it("[RULESET-001] a supersedes cycle still throws CatalogError", () => {
+    const fix = (supersedes: string[]): JsonObject =>
+      bundle({ source: "fix", date: DATE, kind: "SOURCE_KIND_ERRATA", amends: "core", supersedes });
+    expect(problemsOf([core({ supersedes: [`fix@${DATE}`] }), fix([KEY])])).toEqual([
+      `${KEY}: supersedes cycle: ${KEY}, fix@${DATE}`,
+    ]);
+    expect(
+      problemsOf([
+        core({ supersedes: [`other@${DATE}`] }),
+        bundle({ source: "other", date: DATE, supersedes: [KEY] }),
+      ]),
+    ).toEqual([`${KEY}: supersedes cycle: ${KEY}, other@${DATE}`]);
   });
 });
 

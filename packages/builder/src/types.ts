@@ -23,7 +23,8 @@ export type ProblemKind =
   | "duplicate-feat"
   | "unsupported-level"
   | "variant-not-automated"
-  | "data";
+  | "data"
+  | "ruleset";
 
 /** One problem with the build (BUILD-030). Problems sort by choice key, then pick index. */
 export interface BuildProblem {

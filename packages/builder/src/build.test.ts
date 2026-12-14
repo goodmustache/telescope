@@ -1,5 +1,6 @@
 import type { JsonObject } from "@bufbuild/protobuf";
-import type { Choice } from "@telescope/character";
+import { type Choice, readCharacter } from "@telescope/character";
+import { createCatalog, type Gap, resolveRuleset } from "@telescope/ruleset";
 import { describe, expect, it } from "vitest";
 import {
   choose,
@@ -10,9 +11,13 @@ import {
   starterEntities,
   withGeneralSlot,
 } from "../test/fixtures/build.ts";
+import { bundle } from "../../ruleset/src/testing.ts";
 import {
   baseEntities,
   entity,
+  FIXTURE_DATE,
+  FIXTURE_SCHEMA,
+  FIXTURE_SOURCE,
   fixtureBundle,
   fixtureCharacter,
   fixtureRuleset,
@@ -697,5 +702,114 @@ describe("build: fixed grants of one feat", () => {
       const reversed = starter([...starterChoices(), pickX], [...entities].reverse());
       expect(build(reversed.file, reversed.ruleset)).toEqual(b);
     });
+  });
+});
+
+describe("build: source policy problems", () => {
+  const BOOK = "fixture-book";
+  const BOOK_DATE = "2031-01-01";
+
+  it("[BUILD-030] collision and scope gaps don't suppress problems", () => {
+    const entities = starterEntities().map((e) =>
+      e["id"] === "class.fixture"
+        ? { ...e, effects: [...(e["effects"] as JsonObject[]), grantFixed("lost", "feat.nowhere")] }
+        : e,
+    );
+    const { ruleset, file } = starter(starterChoices(), entities);
+    const pin = ruleset.selection.pins[0] ?? { sourceId: "", releaseDate: "" };
+    const withGap = (gap: Gap) => build(file, { ...ruleset, gaps: [gap] }).problems;
+    expect(
+      withGap({
+        kind: "reference",
+        pin,
+        entityId: "feat.nowhere",
+        referrerId: "class.fixture",
+      }).map((p) => p.kind),
+    ).toEqual(["data"]);
+    for (const gap of [
+      { kind: "scope", pin, entityId: "feat.nowhere" },
+      { kind: "collision", pin, entityId: "feat.nowhere", otherPin: pin },
+    ] as const) {
+      const problems = withGap(gap);
+      expect(problems.map((p) => [p.kind, p.entityId])).toEqual([
+        ["ruleset", "feat.nowhere"],
+        ["data", "class.fixture"],
+      ]);
+      expect(problems[1]?.message).toBe(
+        '"class.fixture" grants "feat.nowhere", which is not in the ruleset.',
+      );
+    }
+  });
+
+  it("[BUILD-030] a core entry in selection.added gives a ruleset warning", () => {
+    const catalog = createCatalog([
+      bundle({
+        source: FIXTURE_SOURCE,
+        date: FIXTURE_DATE,
+        schemaVersion: "0.8.0",
+        core: true,
+        entities: starterEntities(),
+      }),
+      bundle({ source: BOOK, date: BOOK_DATE, schemaVersion: "0.8.0" }),
+    ]);
+    const ruleset = resolveRuleset(catalog, [{ sourceId: BOOK, releaseDate: BOOK_DATE }]);
+    expect(ruleset.selection.added.map((a) => a.reason)).toEqual(["core"]);
+    const b = build(fixtureCharacter(ruleset, { choices: starterChoices() }), ruleset);
+    expect(b.problems).toEqual([
+      {
+        kind: "ruleset",
+        severity: "warning",
+        message:
+          'The selection lacked the core source "fixture", which was added to it; update the selection to include it.',
+      },
+    ]);
+  });
+
+  it("[CHAR-009] a format-1 file using reference reads, migrates and builds", () => {
+    const core = `${FIXTURE_SOURCE}@${FIXTURE_DATE}`;
+    const book = `${BOOK}@${BOOK_DATE}`;
+    const catalog = createCatalog([
+      fixtureBundle(starterEntities()),
+      bundle({
+        source: BOOK,
+        date: BOOK_DATE,
+        schemaVersion: FIXTURE_SCHEMA,
+        entities: [entity("feat.observant")],
+      }),
+    ]);
+    const file = readCharacter({
+      telescope: "character",
+      format: 1,
+      id: "00000000-0000-4000-8000-000000000000",
+      name: "Fixture",
+      level: 1,
+      ruleset: {
+        request: { sources: [BOOK] },
+        pins: [core, book],
+        added: [
+          {
+            pin: core,
+            from: book,
+            reason: "reference",
+            entityId: "feat.observant",
+            referrerId: "class.fixture",
+          },
+        ],
+        variants: [],
+      },
+      choices: starterChoices(),
+      history: [],
+    });
+    expect(file.ruleset.added).toEqual([]);
+    const b = build(file, resolveRuleset(catalog, file.ruleset.pins));
+    expect(b.problems).toEqual([
+      {
+        kind: "ruleset",
+        severity: "error",
+        entityId: "feat.observant",
+        message: `"feat.observant" is defined by both "${FIXTURE_SOURCE}" and "${BOOK}"; "${BOOK}"'s definition is ignored.`,
+      },
+    ]);
+    expect(stat(b, "perception").modifiers.map((m) => m.source)).toContain("feat.observant");
   });
 });

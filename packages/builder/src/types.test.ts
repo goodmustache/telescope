@@ -72,6 +72,7 @@ describe("@telescope/builder", () => {
       | "unsupported-level"
       | "variant-not-automated"
       | "data"
+      | "ruleset"
     >();
     expectTypeOf<BuildProblem["severity"]>().toEqualTypeOf<"error" | "warning">();
   });

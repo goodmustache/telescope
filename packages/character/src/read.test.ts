@@ -55,8 +55,9 @@ function passThrough(): { chain: FormatChain; seen: unknown[] } {
 }
 
 describe("readCharacter: marker and format", () => {
-  it("[CHAR-009] has no migration steps for format 1", () => {
-    expect(MIGRATIONS).toEqual([]);
+  it("[CHAR-009] has one migration step, from format 1", () => {
+    expect(MIGRATIONS).toHaveLength(1);
+    expect(CURRENT_FORMAT).toBe(2);
     expect(CURRENT_FORMAT).toBe(MIGRATIONS.length + 1);
   });
 
@@ -274,5 +275,85 @@ describe("readCharacter: migration chain", () => {
       decisions: [{ slot: "background.x/lore", picks: [{ lore: "Spacefaring" }, "feat.y"] }],
       history: [{ key: "background.x/lore@1", before: null, after: [{ lore: "Spacefaring" }] }],
     });
+  });
+});
+
+describe("readCharacter: format 1 to 2", () => {
+  const CORE = "player-core@2025-07-30";
+  const ERRATA = "player-core-errata@2025-10-01";
+  const GUIDE = "galaxy-guide@2025-08-01";
+  const OLD = "player-core@2024-01-01";
+  const ruleset = {
+    request: { sources: ["galaxy-guide", "player-core-errata"], asOf: "2025-12-31" },
+    pins: [OLD, CORE, ERRATA, GUIDE],
+    added: [
+      { pin: CORE, from: ERRATA, reason: "supersedes" },
+      { pin: OLD, from: CORE, reason: "earlier-release", entityId: "feat.x" },
+      { pin: ERRATA, from: GUIDE, reason: "reference", entityId: "feat.x", referrerId: "feat.y" },
+      { pin: GUIDE, from: ERRATA, reason: "as-of" },
+    ],
+    variants: [],
+  };
+  const FORMAT_1 = {
+    telescope: "character",
+    format: 1,
+    id: ID,
+    name: "Kira",
+    level: 1,
+    ruleset,
+    choices: [],
+    history: [
+      {
+        at: "2026-12-11T18:04:05Z",
+        field: "ruleset",
+        before: { request: { pins: [CORE] }, pins: [CORE], variants: [] },
+        after: { request: ruleset.request, pins: ruleset.pins, variants: [] },
+      },
+    ],
+  };
+  const pin = (text: string) => {
+    const [sourceId = "", releaseDate = ""] = text.split("@");
+    return { sourceId, releaseDate };
+  };
+
+  it("[CHAR-009] a format-1 file migrates: retired added entries dropped, pins and request kept", () => {
+    const input = deepFreeze(JSON.parse(JSON.stringify(FORMAT_1)) as JsonObject);
+    const file = readCharacter(input);
+    expect(file.ruleset).toEqual({
+      request: { sources: ["galaxy-guide", "player-core-errata"], asOf: "2025-12-31" },
+      pins: [OLD, CORE, ERRATA, GUIDE].map(pin),
+      added: [
+        { pin: pin(OLD), from: pin(CORE), reason: "earlier-release" },
+        { pin: pin(GUIDE), from: pin(ERRATA), reason: "as-of" },
+      ],
+      variants: [],
+    });
+    expect(file.history).toHaveLength(1);
+    expect(input).toEqual(FORMAT_1);
+  });
+
+  it("[CHAR-009] the step returns a format-2 document and keeps everything else", () => {
+    const [step] = MIGRATIONS;
+    const out = step!.migrate(FORMAT_1);
+    expect(out).toEqual({
+      ...FORMAT_1,
+      format: 2,
+      ruleset: {
+        ...ruleset,
+        added: [
+          { pin: OLD, from: CORE, reason: "earlier-release" },
+          { pin: GUIDE, from: ERRATA, reason: "as-of" },
+        ],
+      },
+    });
+  });
+
+  it("[CHAR-009] a format-1 file is checked by format 1's rules", () => {
+    expect(
+      problemsOf({
+        ...FORMAT_1,
+        ruleset: { ...ruleset, request: { sources: ["player-core"], excludeSources: ["x"] } },
+      }),
+    ).toEqual([{ path: "ruleset.request.excludeSources", message: "is not allowed" }]);
   });
 });

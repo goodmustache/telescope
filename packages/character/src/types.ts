@@ -1,7 +1,7 @@
 import type { Attribute as SchemaAttribute } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 
 /** The character file format this build writes, and the newest it reads (CHAR-009). */
-export const CURRENT_FORMAT = 1;
+export const CURRENT_FORMAT = 2;
 
 /**
  * An attribute, as the `Attribute` enum names it, lowercased and without its prefix.
@@ -39,7 +39,7 @@ export interface ReleasePin {
 
 /** Why completion added a release; `@telescope/ruleset`'s `AddReason`. */
 export type AddReason =
-  "supersedes" | "override-target" | "reference" | "earlier-release" | "as-of";
+  "core" | "requires" | "amend-target" | "errata" | "earlier-release" | "as-of";
 
 /** A release that completion added; structurally `@telescope/ruleset`'s `AddedRelease`. */
 export interface AddedRelease {
@@ -47,15 +47,18 @@ export interface AddedRelease {
   /** The release that needed it. */
   readonly from: ReleasePin;
   readonly reason: AddReason;
-  /** The required entity, for `override-target` and `reference`. */
-  readonly entityId?: string;
-  /** The entity that refers to `entityId`, for `reference`. */
-  readonly referrerId?: string;
 }
 
-/** What the player asked for: sources up to a date, or explicit pins (CHAR-002). */
+/**
+ * What the player asked for (CHAR-002): sources up to a date, less the errata and FAQ sources they opted out of, or
+ * explicit pins.
+ */
 export type RulesetRequest =
-  | { readonly sources: readonly string[]; readonly asOf?: string }
+  | {
+      readonly sources: readonly string[];
+      readonly excludeSources?: readonly string[];
+      readonly asOf?: string;
+    }
   | { readonly pins: readonly ReleasePin[] };
 
 export interface CharacterRuleset {

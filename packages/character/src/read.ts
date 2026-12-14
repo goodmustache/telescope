@@ -1,6 +1,12 @@
 import { quote } from "./text.ts";
-import { type CharacterFile, CharacterFileError, type JsonObject, type Problem } from "./types.ts";
-import { validateV1 } from "./validate.ts";
+import {
+  type CharacterFile,
+  CharacterFileError,
+  type JsonObject,
+  type JsonValue,
+  type Problem,
+} from "./types.ts";
+import { validateV1, validateV2 } from "./validate.ts";
 
 /** One superseded format: its own validator, and the step that takes a valid document of it to the next format. */
 export interface FormatStep {
@@ -15,10 +21,28 @@ export interface FormatChain {
   readonly current: (doc: unknown) => { file?: CharacterFile; problems: Problem[] };
 }
 
-/** The steps from each superseded format; `CURRENT_FORMAT` is `MIGRATIONS.length + 1`. */
-export const MIGRATIONS: readonly FormatStep[] = [];
+/** The reasons format 1 has and format 2 doesn't. */
+const RETIRED_REASONS: readonly JsonValue[] = ["supersedes", "override-target", "reference"];
 
-const CHAIN: FormatChain = { steps: MIGRATIONS, current: validateV1 };
+/**
+ * Format 1 to 2 (CHAR-009): keeps `request` and `pins`, drops the `added` entries whose reason is retired, and drops
+ * the entity ids of the rest. History records hold no `added`, so they stay as they are.
+ *
+ * Modelling choice: format 2 explains an added release only by a source relation, and these reasons name none, so
+ * their pins stay pinned but unexplained; resolution reports any collision they cause (RULING-026)
+ */
+function migrateV1(doc: JsonObject): JsonObject {
+  const ruleset = doc["ruleset"] as JsonObject;
+  const added = (ruleset["added"] as readonly JsonObject[])
+    .filter((a) => !RETIRED_REASONS.includes(a["reason"] ?? null))
+    .map((a) => ({ pin: a["pin"] ?? null, from: a["from"] ?? null, reason: a["reason"] ?? null }));
+  return { ...doc, format: 2, ruleset: { ...ruleset, added } };
+}
+
+/** The steps from each superseded format; `CURRENT_FORMAT` is `MIGRATIONS.length + 1`. */
+export const MIGRATIONS: readonly FormatStep[] = [{ validate: validateV1, migrate: migrateV1 }];
+
+const CHAIN: FormatChain = { steps: MIGRATIONS, current: validateV2 };
 
 function fail(path: string, message: string): never {
   throw new CharacterFileError([{ path, message }]);

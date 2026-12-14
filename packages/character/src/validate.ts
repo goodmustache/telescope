@@ -48,13 +48,14 @@ const UTC_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/;
 const KEY_LEVEL = /^(?:0|[1-9]\d?)$/;
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-const REASONS: readonly AddReason[] = [
-  "supersedes",
-  "override-target",
-  "reference",
-  "earlier-release",
-  "as-of",
-];
+/** The character file formats this build validates (CHAR-009). */
+type Format = 1 | 2;
+
+/** The reasons each format accepts (CHAR-002, CHAR-009). */
+const REASONS: Readonly<Record<Format, readonly string[]>> = {
+  1: ["supersedes", "override-target", "reference", "earlier-release", "as-of"],
+  2: ["core", "requires", "amend-target", "errata", "earlier-release", "as-of"],
+};
 const PICK_KINDS = ["lore", "attribute", "option", "spell"] as const;
 
 const SHAPE = "must be an entity id, {lore}, {attribute}, {option} or {spell, rank}";
@@ -83,6 +84,11 @@ const zero = (n: number): number => n + 0;
 /** Collects problems while one document is checked. */
 class Checker {
   readonly problems: Problem[] = [];
+  readonly format: Format;
+
+  constructor(format: Format) {
+    this.format = format;
+  }
 
   add(path: string, message: string): void {
     this.problems.push({ path, message });
@@ -181,10 +187,39 @@ class Checker {
     return { pins, texts, whole };
   }
 
-  /** The request (CHAR-002); `pins` holds the ruleset's pin texts when they can be checked against. */
-  request(value: unknown, path: string, pins: ReadonlySet<string> | undefined, pinsPath: string) {
+  /** A list of unique non-empty strings, in order (CHAR-002). */
+  sourceList(value: unknown, path: string, nonEmpty: boolean): string[] | undefined {
+    const list = this.list(value, path, nonEmpty);
+    if (list === undefined) return undefined;
+    const sources: string[] = [];
+    const seen = new Set<string>();
+    list.forEach((entry, i) => {
+      if (typeof entry !== "string" || entry === "") {
+        this.add(item(path, i), `must be a non-empty string (got ${quote(entry)})`);
+      } else if (seen.has(entry)) {
+        this.add(item(path, i), `repeats ${quote(entry)}`);
+      } else {
+        seen.add(entry);
+        sources.push(entry);
+      }
+    });
+    return sources;
+  }
+
+  /**
+   * The request (CHAR-002). `pins` holds the ruleset's pin texts and their source ids, when they can be checked
+   * against.
+   */
+  request(
+    value: unknown,
+    path: string,
+    pins:
+      { readonly texts: ReadonlySet<string>; readonly sources: ReadonlySet<string> } | undefined,
+    pinsPath: string,
+  ) {
     const start = this.count;
-    const o = this.object(value, path, ["pins", "sources", "asOf"], []);
+    const sourceKeys = this.format === 1 ? ["asOf"] : ["excludeSources", "asOf"];
+    const o = this.object(value, path, ["pins", "sources", ...sourceKeys], []);
     if (o === undefined) return undefined;
     const hasPins = Object.hasOwn(o, "pins");
     const hasSources = Object.hasOwn(o, "sources");
@@ -192,10 +227,9 @@ class Checker {
       this.add(path, "must have either pins or sources, not both");
       return undefined;
     }
-    if (hasPins && Object.hasOwn(o, "asOf")) {
-      this.add(child(path, "asOf"), "is allowed only with sources");
-      return undefined;
-    }
+    const misplaced = hasPins ? sourceKeys.filter((key) => Object.hasOwn(o, key)) : [];
+    for (const key of misplaced) this.add(child(path, key), "is allowed only with sources");
+    if (misplaced.length > 0) return undefined;
     if (!hasPins && !hasSources) {
       this.add(path, "must have pins or sources");
       return undefined;
@@ -206,7 +240,7 @@ class Checker {
       if (listed !== undefined && pins !== undefined) {
         const list = own(o, "pins") as readonly unknown[];
         list.forEach((entry, i) => {
-          if (parsePin(entry) !== undefined && !pins.has(entry as string)) {
+          if (parsePin(entry) !== undefined && !pins.texts.has(entry as string)) {
             this.add(item(child(path, "pins"), i), `is not in ${pinsPath} (got ${quote(entry)})`);
           }
         });
@@ -214,26 +248,35 @@ class Checker {
       if (listed !== undefined) request = { pins: listed.pins };
     } else {
       const sourcesPath = child(path, "sources");
-      const list = this.list(own(o, "sources"), sourcesPath, true);
-      const sources: string[] = [];
-      const seen = new Set<string>();
-      list?.forEach((entry, i) => {
-        if (typeof entry !== "string" || entry === "") {
-          this.add(item(sourcesPath, i), `must be a non-empty string (got ${quote(entry)})`);
-        } else if (seen.has(entry)) {
-          this.add(item(sourcesPath, i), `repeats ${quote(entry)}`);
-        } else {
-          seen.add(entry);
-          sources.push(entry);
-        }
-      });
+      const sources = this.sourceList(own(o, "sources"), sourcesPath, true) ?? [];
+      let excludeSources: string[] | undefined;
+      if (Object.hasOwn(o, "excludeSources")) {
+        const excludePath = child(path, "excludeSources");
+        const list = own(o, "excludeSources");
+        excludeSources = this.sourceList(list, excludePath, false);
+        (Array.isArray(list) ? list : []).forEach((entry, i) => {
+          if (typeof entry !== "string" || entry === "") return;
+          if (sources.includes(entry)) {
+            this.add(item(excludePath, i), `is also in ${sourcesPath} (got ${quote(entry)})`);
+          } else if (pins?.sources.has(entry) === true) {
+            this.add(
+              item(excludePath, i),
+              `is the source of a pin in ${pinsPath} (got ${quote(entry)})`,
+            );
+          }
+        });
+      }
       let asOf: string | undefined;
       if (Object.hasOwn(o, "asOf")) {
         const v = own(o, "asOf");
         if (typeof v === "string" && RELEASE_DATE.test(v)) asOf = v;
         else this.add(child(path, "asOf"), `must be a date "YYYY-MM-DD" (got ${quote(v)})`);
       }
-      request = asOf === undefined ? { sources } : { sources, asOf };
+      request = {
+        sources,
+        ...(excludeSources === undefined ? {} : { excludeSources }),
+        ...(asOf === undefined ? {} : { asOf }),
+      };
     }
     return this.count === start ? request : undefined;
   }
@@ -259,10 +302,11 @@ class Checker {
   /** An added release, checked on its own (CHAR-002). */
   addedRelease(value: unknown, path: string): AddedRelease | undefined {
     const start = this.count;
+    const entityKeys = this.format === 1 ? ["entityId", "referrerId"] : [];
     const o = this.object(
       value,
       path,
-      ["pin", "from", "reason", "entityId", "referrerId"],
+      ["pin", "from", "reason", ...entityKeys],
       ["pin", "from", "reason"],
     );
     if (o === undefined) return undefined;
@@ -270,29 +314,22 @@ class Checker {
     const from = Object.hasOwn(o, "from")
       ? this.pin(own(o, "from"), child(path, "from"))
       : undefined;
+    const reasons = REASONS[this.format];
     let reason: AddReason | undefined;
     if (Object.hasOwn(o, "reason")) {
       const v = own(o, "reason");
-      if (REASONS.includes(v as AddReason)) reason = v as AddReason;
+      // A format-1 reason is not an `AddReason`, but `validateV1` keeps no file, only problems.
+      if (typeof v === "string" && reasons.includes(v)) reason = v as AddReason;
       else
-        this.add(child(path, "reason"), `must be one of ${REASONS.join(", ")} (got ${quote(v)})`);
+        this.add(child(path, "reason"), `must be one of ${reasons.join(", ")} (got ${quote(v)})`);
     }
-    const entityId = Object.hasOwn(o, "entityId")
-      ? this.entityId(own(o, "entityId"), child(path, "entityId"))
-      : undefined;
-    const referrerId = Object.hasOwn(o, "referrerId")
-      ? this.entityId(own(o, "referrerId"), child(path, "referrerId"))
-      : undefined;
+    for (const key of entityKeys) {
+      if (Object.hasOwn(o, key)) this.entityId(own(o, key), child(path, key));
+    }
     if (this.count !== start || pin === undefined || from === undefined || reason === undefined) {
       return undefined;
     }
-    return {
-      pin,
-      from,
-      reason,
-      ...(entityId === undefined ? {} : { entityId }),
-      ...(referrerId === undefined ? {} : { referrerId }),
-    };
+    return { pin, from, reason };
   }
 
   /** The ruleset (CHAR-002), or a history snapshot of it, which has no `added` (CHAR-007). */
@@ -312,8 +349,12 @@ class Checker {
     const pinsPath = child(path, "pins");
     const listed = Object.hasOwn(o, "pins") ? this.pinList(own(o, "pins"), pinsPath) : undefined;
     const known = listed?.whole === true ? listed.texts : undefined;
+    const pinSet =
+      listed?.whole === true
+        ? { texts: listed.texts, sources: new Set(listed.pins.map((p) => p.sourceId)) }
+        : undefined;
     const request = Object.hasOwn(o, "request")
-      ? this.request(own(o, "request"), child(path, "request"), known, pinsPath)
+      ? this.request(own(o, "request"), child(path, "request"), pinSet, pinsPath)
       : undefined;
     const added: AddedRelease[] = [];
     if (withAdded && Object.hasOwn(o, "added")) {
@@ -675,12 +716,12 @@ function isUtcTime(text: string): boolean {
 }
 
 /**
- * Validates a format-1 document (CHAR-001 to CHAR-007). `problems` is empty exactly when `file` is set; the file's
- * choices are sorted by (level, key) (CHAR-010). Reads only own keys, never throws on JSON-shaped input, never
- * changes its input, and builds the file from allowlisted keys only.
+ * Validates a document of `format` (CHAR-001 to CHAR-007, CHAR-009). `problems` is empty exactly when `file` is set;
+ * the file's choices are sorted by (level, key) (CHAR-010). Reads only own keys, never throws on JSON-shaped input,
+ * never changes its input, and builds the file from allowlisted keys only.
  */
-export function validateV1(doc: unknown): { file?: CharacterFile; problems: Problem[] } {
-  const c = new Checker();
+function validate(doc: unknown, format: Format): { file?: CharacterFile; problems: Problem[] } {
+  const c = new Checker(format);
   const o = c.object(
     doc,
     "",
@@ -692,8 +733,8 @@ export function validateV1(doc: unknown): { file?: CharacterFile; problems: Prob
   if (has("telescope") && own(o, "telescope") !== "character") {
     c.add("telescope", `must be "character" (got ${quote(own(o, "telescope"))})`);
   }
-  if (has("format") && own(o, "format") !== 1) {
-    c.add("format", `must be 1 (got ${quote(own(o, "format"))})`);
+  if (has("format") && own(o, "format") !== format) {
+    c.add("format", `must be ${format} (got ${quote(own(o, "format"))})`);
   }
   let id: string | undefined;
   if (has("id")) {
@@ -720,4 +761,14 @@ export function validateV1(doc: unknown): { file?: CharacterFile; problems: Prob
     return { problems: c.problems };
   }
   return { file: { id, name, level, details, ruleset, choices, history }, problems: [] };
+}
+
+/** Validates a format-1 document (CHAR-009): its problems only, since `readCharacter` migrates it before reading it. */
+export function validateV1(doc: unknown): { problems: Problem[] } {
+  return { problems: validate(doc, 1).problems };
+}
+
+/** Validates a format-2 document, the current format (CHAR-001 to CHAR-007). */
+export function validateV2(doc: unknown): { file?: CharacterFile; problems: Problem[] } {
+  return validate(doc, 2);
 }

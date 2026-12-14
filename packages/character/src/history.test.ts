@@ -143,7 +143,7 @@ describe("recordChanges: fields", () => {
       ruleset: {
         request: { pins: [ERRATA] },
         pins: [ERRATA, CORE],
-        added: [{ pin: CORE, from: ERRATA, reason: "supersedes" }],
+        added: [{ pin: CORE, from: ERRATA, reason: "errata" }],
         variants: ["variant.free-archetype"],
       },
     };

@@ -51,21 +51,20 @@ function requestDocument(request: RulesetRequest): JsonObject {
   if (Object.hasOwn(request, "pins")) {
     return { pins: (request as { readonly pins: readonly ReleasePin[] }).pins.map(pinText) };
   }
-  const { sources, asOf } = request as {
+  const { sources, excludeSources, asOf } = request as {
     readonly sources: readonly string[];
+    readonly excludeSources?: readonly string[];
     readonly asOf?: string;
   };
-  return asOf === undefined ? { sources: [...sources] } : { sources: [...sources], asOf };
+  return {
+    sources: [...sources],
+    ...(excludeSources === undefined ? {} : { excludeSources: [...excludeSources] }),
+    ...(asOf === undefined ? {} : { asOf }),
+  };
 }
 
 function addedDocument(a: AddedRelease): JsonObject {
-  return {
-    pin: pinText(a.pin),
-    from: pinText(a.from),
-    reason: a.reason,
-    ...(a.entityId === undefined ? {} : { entityId: a.entityId }),
-    ...(a.referrerId === undefined ? {} : { referrerId: a.referrerId }),
-  };
+  return { pin: pinText(a.pin), from: pinText(a.from), reason: a.reason };
 }
 
 /** A ruleset as a history record holds it: `request`, `pins`, `variants`. */

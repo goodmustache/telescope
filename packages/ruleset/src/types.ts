@@ -110,14 +110,27 @@ export interface RemovedEntity {
   readonly history: readonly Contribution[];
 }
 
-export interface Gap {
-  readonly kind: "override-target" | "patch-base" | "reference";
+/** A release's problem with an entity. */
+export interface EntityGap {
+  readonly kind: "override-target" | "patch-base" | "reference" | "collision" | "scope";
   readonly pin: ReleasePin;
-  /** The missing or patched entity. */
+  /** The missing, patched, colliding or out-of-scope entity. */
   readonly entityId: string;
   /** The entity that refers to `entityId`. */
   readonly referrerId?: string;
+  /** For a collision, the owner's latest release that defined `entityId`. */
+  readonly otherPin?: ReleasePin;
 }
+
+/** A selected source's `RelationProblem`. */
+export interface RelationGap {
+  readonly kind: "relation";
+  readonly sourceId: string;
+  readonly relation: Relation;
+  readonly message: string;
+}
+
+export type Gap = EntityGap | RelationGap;
 
 export interface Ruleset {
   readonly selection: Selection;

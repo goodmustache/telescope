@@ -156,7 +156,7 @@ function definers({ catalog }: Draft, unmet: readonly Unmet[]): Candidate[] {
 function completeDraft(draft: Draft): Completed {
   for (;;) {
     if (add(draft, releaseCandidates(draft))) continue;
-    const fold = foldReleases(selectedReleases(draft));
+    const fold = foldReleases(selectedReleases(draft), draft.catalog.sources);
     const targets = unmetTargets(fold);
     if (add(draft, definers(draft, targets))) continue;
     const references = unmetReferences(draft, fold);

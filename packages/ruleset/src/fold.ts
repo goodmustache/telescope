@@ -8,6 +8,7 @@ import type {
   ReleasePin,
   RemovedEntity,
   ResolvedEntity,
+  SourceFacts,
 } from "./types.ts";
 
 /** An applied PATCH. */
@@ -26,12 +27,51 @@ export interface MissingTarget {
   readonly targetId: string;
 }
 
+/** A define that does not apply because another source owns the entity. */
+export interface Collision {
+  readonly release: CatalogRelease;
+  readonly entityId: string;
+  /** The owner's latest release that defined the entity. */
+  readonly other: CatalogRelease;
+}
+
+/** A REPLACE, PATCH or REMOVE that does not apply because its target's owner is out of scope. */
+export interface OutOfScope {
+  readonly release: CatalogRelease;
+  readonly targetId: string;
+}
+
 export interface FoldResult {
   readonly entities: Map<string, ResolvedEntity>;
   readonly removed: Map<string, RemovedEntity>;
-  /** In the order the overrides apply, as are `patches`. */
+  /** In the order the overrides apply, as are `patches` and `outOfScope`. */
   readonly missingTargets: MissingTarget[];
   readonly patches: PatchRecord[];
+  /** In the order the defines apply. */
+  readonly collisions: Collision[];
+  readonly outOfScope: OutOfScope[];
+}
+
+/**
+ * Whether `sourceId` revises `ownerId`, directly or transitively. Ids that name
+ * the source itself or no known source are skipped.
+ */
+function revises(
+  sources: ReadonlyMap<string, SourceFacts>,
+  sourceId: string,
+  ownerId: string,
+): boolean {
+  const seen = new Set([sourceId]);
+  const pending = [sourceId];
+  for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+    for (const next of sources.get(id)?.revises ?? []) {
+      if (next === ownerId) return true;
+      if (seen.has(next) || !sources.has(next)) continue;
+      seen.add(next);
+      pending.push(next);
+    }
+  }
+  return false;
 }
 
 function contribution(
@@ -54,18 +94,43 @@ function contribution(
 }
 
 /**
- * Applies `releases`, given in catalog order. Unpatched entities are the
- * catalog's own messages; patched ones are copies. Histories are never changed
- * once built, so records may share them.
+ * Applies `releases`, given in catalog order, with each source's relations
+ * from `sources`. Unpatched entities are the catalog's own messages; patched
+ * ones are copies. Histories are never changed once built, so records may
+ * share them.
+ *
+ * Modelling choice: sources are additive, so a define replaces an entity only
+ * for its owner's source or a source that revises it, and an override reaches
+ * only entities of its own source, the source it amends or a source it
+ * revises; a later printing can't undo a remaster, and an errata of the
+ * original can't rewrite the remaster's entity (RULING-026).
  */
-export function foldReleases(releases: readonly CatalogRelease[]): FoldResult {
+export function foldReleases(
+  releases: readonly CatalogRelease[],
+  sources: ReadonlyMap<string, SourceFacts>,
+): FoldResult {
   const entities = new Map<string, ResolvedEntity>();
   const removed = new Map<string, RemovedEntity>();
   const missingTargets: MissingTarget[] = [];
   const patches: PatchRecord[] = [];
+  const collisions: Collision[] = [];
+  const outOfScope: OutOfScope[] = [];
+  /** Each entity's latest applied define, removed entities included. */
+  const owners = new Map<string, CatalogRelease>();
 
   const define = (release: CatalogRelease, entity: Entity): void => {
     const { id } = entity;
+    const owner = owners.get(id);
+    const { sourceId } = release.pin;
+    if (
+      owner !== undefined &&
+      owner.pin.sourceId !== sourceId &&
+      !revises(sources, sourceId, owner.pin.sourceId)
+    ) {
+      collisions.push({ release, entityId: id, other: owner });
+      return;
+    }
+    owners.set(id, release);
     const earlier = (entities.get(id) ?? removed.get(id))?.history ?? [];
     removed.delete(id);
     const history = [...earlier, contribution(release.pin, "define", entity)];
@@ -77,6 +142,16 @@ export function foldReleases(releases: readonly CatalogRelease[]): FoldResult {
     const target = entities.get(targetId);
     if (target === undefined) {
       if (op !== OverrideOp.REMOVE) missingTargets.push({ release, targetId });
+      return;
+    }
+    const { sourceId } = release.pin;
+    const ownerId = owners.get(targetId)?.pin.sourceId ?? "";
+    const inScope =
+      ownerId === sourceId ||
+      ownerId === sources.get(sourceId)?.amends ||
+      revises(sources, sourceId, ownerId);
+    if (!inScope) {
+      outOfScope.push({ release, targetId });
       return;
     }
     const base = target.history;
@@ -106,5 +181,5 @@ export function foldReleases(releases: readonly CatalogRelease[]): FoldResult {
     const byTarget = (a: Override, b: Override) => compareStrings(a.targetId, b.targetId);
     for (const override of bundle.overrides.toSorted(byTarget)) apply(release, override);
   }
-  return { entities, removed, missingTargets, patches };
+  return { entities, removed, missingTargets, patches, collisions, outOfScope };
 }

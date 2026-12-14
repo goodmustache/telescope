@@ -26,16 +26,18 @@ const FULL: CharacterFile = {
     pronouns: "she/her",
   },
   ruleset: {
-    request: { sources: ["core", "a@b"], asOf: "2025-12-31" },
+    request: {
+      sources: ["core", "a@b"],
+      excludeSources: ["galaxy-guide-errata"],
+      asOf: "2025-12-31",
+    },
     pins: [ERRATA, CORE, AT_SIGN],
     added: [
-      { pin: CORE, from: ERRATA, reason: "supersedes" },
+      { pin: CORE, from: ERRATA, reason: "amend-target" },
       {
         pin: AT_SIGN,
         from: ERRATA,
-        reason: "reference",
-        entityId: "feat.x",
-        referrerId: "feat.y",
+        reason: "requires",
       },
     ],
     variants: ["variant.free-archetype"],
@@ -89,7 +91,11 @@ const FULL: CharacterFile = {
       field: "ruleset",
       before: { request: { pins: [CORE] }, pins: [CORE], variants: [] },
       after: {
-        request: { sources: ["core", "a@b"], asOf: "2025-12-31" },
+        request: {
+          sources: ["core", "a@b"],
+          excludeSources: ["galaxy-guide-errata"],
+          asOf: "2025-12-31",
+        },
         pins: [ERRATA, CORE, AT_SIGN],
         variants: ["variant.free-archetype"],
       },
@@ -113,7 +119,7 @@ describe("toDocument", () => {
   it("[CHAR-010] writes every key in canonical order, pins as text", () => {
     expect(toDocument(FULL)).toEqual({
       telescope: "character",
-      format: 1,
+      format: 2,
       id: FULL.id,
       name: "Kira",
       level: 3,
@@ -125,16 +131,18 @@ describe("toDocument", () => {
         notes: "Owes a favour.\nPaid in full.",
       },
       ruleset: {
-        request: { sources: ["core", "a@b"], asOf: "2025-12-31" },
+        request: {
+          sources: ["core", "a@b"],
+          excludeSources: ["galaxy-guide-errata"],
+          asOf: "2025-12-31",
+        },
         pins: ["core-errata@2025-10-01", "core@2025-07-30", "a@b@2025-11-01"],
         added: [
-          { pin: "core@2025-07-30", from: "core-errata@2025-10-01", reason: "supersedes" },
+          { pin: "core@2025-07-30", from: "core-errata@2025-10-01", reason: "amend-target" },
           {
             pin: "a@b@2025-11-01",
             from: "core-errata@2025-10-01",
-            reason: "reference",
-            entityId: "feat.x",
-            referrerId: "feat.y",
+            reason: "requires",
           },
         ],
         variants: ["variant.free-archetype"],
@@ -192,7 +200,11 @@ describe("toDocument", () => {
             variants: [],
           },
           after: {
-            request: { sources: ["core", "a@b"], asOf: "2025-12-31" },
+            request: {
+              sources: ["core", "a@b"],
+              excludeSources: ["galaxy-guide-errata"],
+              asOf: "2025-12-31",
+            },
             pins: ["core-errata@2025-10-01", "core@2025-07-30", "a@b@2025-11-01"],
             variants: ["variant.free-archetype"],
           },
@@ -206,9 +218,9 @@ describe("toDocument", () => {
       ": telescope,format,id,name,level,details,ruleset,choices,history",
       ".details: player,pronouns,age,appearance,notes",
       ".ruleset: request,pins,added,variants",
-      ".ruleset.request: sources,asOf",
+      ".ruleset.request: sources,excludeSources,asOf",
       ".ruleset.added[0]: pin,from,reason",
-      ".ruleset.added[1]: pin,from,reason,entityId,referrerId",
+      ".ruleset.added[1]: pin,from,reason",
       ".choices[0]: slot,level,picks",
       ".choices[0].picks[0]: attribute",
       ".choices[1]: slot,level,picks",
@@ -233,7 +245,7 @@ describe("toDocument", () => {
       ".history[5].before: request,pins,variants",
       ".history[5].before.request: pins",
       ".history[5].after: request,pins,variants",
-      ".history[5].after.request: sources,asOf",
+      ".history[5].after.request: sources,excludeSources,asOf",
     ]);
   });
 
@@ -265,6 +277,20 @@ describe("toDocument", () => {
       "choices",
     ]);
     expect((doc["ruleset"] as JsonObject)["request"]).toEqual({ sources: ["core"] });
+  });
+
+  it("[CHAR-010] key order sources, excludeSources, asOf", () => {
+    const request = (r: CharacterFile["ruleset"]["request"]): JsonValue =>
+      toDocument({ ...FULL, ruleset: { ...FULL.ruleset, request: r } })["ruleset"] ?? null;
+    const keys = (r: CharacterFile["ruleset"]["request"]): string[] =>
+      Object.keys((request(r) as JsonObject)["request"] as JsonObject);
+    expect(keys({ asOf: "2025-12-31", excludeSources: ["x"], sources: ["core"] })).toEqual([
+      "sources",
+      "excludeSources",
+      "asOf",
+    ]);
+    expect(keys({ excludeSources: [], sources: ["core"] })).toEqual(["sources", "excludeSources"]);
+    expect(keys({ asOf: "2025-12-31", sources: ["core"] })).toEqual(["sources", "asOf"]);
   });
 
   it("[CHAR-010] writes a request of pins as text", () => {
@@ -309,6 +335,9 @@ describe("toDocument", () => {
     expect(ruleset["variants"]).not.toBe(FULL.ruleset.variants);
     expect((ruleset["request"] as JsonObject)["sources"]).not.toBe(
       (FULL.ruleset.request as { sources: readonly string[] }).sources,
+    );
+    expect((ruleset["request"] as JsonObject)["excludeSources"]).not.toBe(
+      (FULL.ruleset.request as { excludeSources: readonly string[] }).excludeSources,
     );
   });
 });

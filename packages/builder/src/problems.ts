@@ -2,7 +2,7 @@
 import type { Effect } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Expr } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
 import type { Predicate } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
-import type { Gap } from "@telescope/ruleset";
+import type { Gap, Selection } from "@telescope/ruleset";
 import { evalExpr } from "./expr.ts";
 import { compareStrings } from "./keys.ts";
 import { dataProblem, show } from "./slots.ts";
@@ -46,22 +46,121 @@ export function sortProblems(problems: readonly BuildProblem[]): BuildProblem[] 
     .map(({ p }) => p);
 }
 
-/** One `data` problem per entity the ruleset reports missing (BUILD-030). */
+/** The gap kinds that mean an entity is missing, so follow-on problems about it are left out (BUILD-030). */
+const MISSING_KINDS: ReadonlySet<Gap["kind"]> = new Set([
+  "override-target",
+  "patch-base",
+  "reference",
+]);
+
+/**
+ * The ids of the entities the ruleset reports missing. Modelling choice: a collided entity is present (its owner's
+ * definition) and a scope gap's target keeps its unchanged form, so problems about either stay reported (RULING-026)
+ */
+export function missingIds(gaps: readonly Gap[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const gap of gaps) {
+    if (gap.kind !== "relation" && MISSING_KINDS.has(gap.kind)) ids.add(gap.entityId);
+  }
+  return ids;
+}
+
+const rulesetProblem = (
+  message: string,
+  severity: "error" | "warning",
+  entityId?: string,
+): BuildProblem => ({
+  kind: "ruleset",
+  severity,
+  ...(entityId === undefined ? {} : { entityId }),
+  message,
+});
+
+/**
+ * One problem per ruleset gap (BUILD-030): a `data` problem per missing entity, and a `ruleset` problem per collision,
+ * scope gap, and relation per source.
+ */
 export function gapProblems(gaps: readonly Gap[]): BuildProblem[] {
   const seen = new Set<string>();
   const out: BuildProblem[] = [];
+  const once = (id: string): boolean => {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  };
   for (const gap of gaps) {
-    if (seen.has(gap.entityId)) continue;
-    seen.add(gap.entityId);
-    const by = gap.referrerId === undefined ? "" : `, which ${show(gap.referrerId)} refers to,`;
-    out.push(
-      dataProblem(
-        gap.entityId,
-        `${show(gap.entityId)}${by} is missing from the ruleset (${show(gap.kind)}).`,
-      ),
-    );
+    switch (gap.kind) {
+      case "override-target":
+      case "patch-base":
+      case "reference": {
+        if (!once(JSON.stringify(["missing", gap.entityId]))) break;
+        const by = gap.referrerId === undefined ? "" : `, which ${show(gap.referrerId)} refers to,`;
+        out.push(
+          dataProblem(
+            gap.entityId,
+            `${show(gap.entityId)}${by} is missing from the ruleset (${show(gap.kind)}).`,
+          ),
+        );
+        break;
+      }
+      case "collision": {
+        // Modelling choice: unrelated sources never replace each other, so the owner's definition stands and the
+        // other is ignored until official errata or a ruling settles it (RULING-026)
+        const owner = gap.otherPin?.sourceId ?? "";
+        const other = gap.pin.sourceId;
+        if (!once(JSON.stringify([gap.kind, gap.entityId, owner, other]))) break;
+        out.push(
+          rulesetProblem(
+            `${show(gap.entityId)} is defined by both ${show(owner)} and ${show(other)}; ${show(other)}'s definition is ignored.`,
+            "error",
+            gap.entityId,
+          ),
+        );
+        break;
+      }
+      case "scope": {
+        // Modelling choice: only an errata, FAQ or remaster changes another source's entities, so an override
+        // outside those sources is not applied (RULING-026)
+        const by = gap.pin.sourceId;
+        if (!once(JSON.stringify([gap.kind, gap.entityId, by]))) break;
+        out.push(
+          rulesetProblem(
+            `${show(by)}'s override of ${show(gap.entityId)} is outside its sources and was not applied.`,
+            "error",
+            gap.entityId,
+          ),
+        );
+        break;
+      }
+      case "relation": {
+        if (!once(JSON.stringify([gap.kind, gap.sourceId, gap.relation]))) break;
+        out.push(
+          rulesetProblem(
+            `Source ${show(gap.sourceId)} has a problem with its ${show(gap.relation)} relation: ${show(gap.message)}.`,
+            "error",
+          ),
+        );
+        break;
+      }
+    }
   }
   return out;
+}
+
+/**
+ * A `ruleset` warning when completion added the core source (BUILD-030). Modelling choice: Player Core is always
+ * selected, so resolution adds it to a file that lacked it, and the player is asked to save it in the selection
+ * (RULING-026)
+ */
+export function selectionProblems(selection: Selection): BuildProblem[] {
+  const core = selection.added.find((a) => a.reason === "core");
+  if (core === undefined) return [];
+  return [
+    rulesetProblem(
+      `The selection lacked the core source ${show(core.pin.sourceId)}, which was added to it; update the selection to include it.`,
+      "warning",
+    ),
+  ];
 }
 
 /** The value expressions of an effect that the sheet evaluates. */

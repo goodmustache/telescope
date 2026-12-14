@@ -23,4 +23,4 @@ export {
   type RulesetRequest,
   type RulesetSnapshot,
 } from "./types.ts";
-export { validateV1 } from "./validate.ts";
+export { validateV1, validateV2 } from "./validate.ts";

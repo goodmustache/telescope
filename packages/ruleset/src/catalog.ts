@@ -7,8 +7,10 @@ import { type Entity, EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/
 import { type Override, OverrideOp } from "@goodmustache/sf2e-schema/ts/sf2e/v1/override_pb.js";
 import { SourceKind, SourceReleaseSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/source_pb.js";
 import schemaPackage from "@goodmustache/sf2e-schema/package.json" with { type: "json" };
-import { orderReleases, uncheckedPinKey } from "./order.ts";
+import { orderReleases, supersedesCycles, uncheckedPinKey } from "./order.ts";
 import { stringPattern } from "./refs.ts";
+import { sourceFacts } from "./relations.ts";
+import { compareStrings } from "./strings.ts";
 import {
   type Catalog,
   CatalogError,
@@ -295,9 +297,19 @@ export function createCatalog(bundles: Iterable<JsonValue>): Catalog {
   // Only a malformed reference could name a release without a release date, and
   // it is reported as malformed.
   const dated = [...named.values()].filter((b) => isReleaseDate(b.release?.releaseDate ?? ""));
-  const { order, problems: cycles } = orderReleases(dated);
-  for (const problem of cycles) problems.push(problem);
+  for (const problem of supersedesCycles(dated)) problems.push(problem);
   if (problems.length > 0) throw new CatalogError(problems);
+
+  const facts = sourceFacts(dated);
+  const { order, problems: orderProblems } = orderReleases(dated, facts);
+  // A source already in a relation cycle gets no second cycle problem.
+  const reported = new Set(facts.problems.map((p) => JSON.stringify([p.sourceId, p.relation])));
+  const relationProblems = [
+    ...facts.problems,
+    ...orderProblems.filter((p) => !reported.has(JSON.stringify([p.sourceId, p.relation]))),
+  ].toSorted(
+    (a, b) => compareStrings(a.sourceId, b.sourceId) || compareStrings(a.relation, b.relation),
+  );
 
   const releases: CatalogRelease[] = [];
   const definers = new Map<string, CatalogRelease[]>();
@@ -312,5 +324,12 @@ export function createCatalog(bundles: Iterable<JsonValue>): Catalog {
       else defining.push(release);
     }
   }
-  return { releases, byKey: new Map(releases.map((r) => [r.key, r])), definers };
+  return {
+    releases,
+    byKey: new Map(releases.map((r) => [r.key, r])),
+    definers,
+    sources: facts.sources,
+    ...(facts.coreSourceId === undefined ? {} : { coreSourceId: facts.coreSourceId }),
+    relationProblems,
+  };
 }

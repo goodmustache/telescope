@@ -18,7 +18,13 @@ import {
   nonMonotonePlacement,
   type Placement,
 } from "./prerequisites.ts";
-import { expressionProblems, gapProblems, sortProblems } from "./problems.ts";
+import {
+  expressionProblems,
+  gapProblems,
+  missingIds,
+  selectionProblems,
+  sortProblems,
+} from "./problems.ts";
 import {
   CHARACTER,
   characterSlotProblems,
@@ -78,8 +84,8 @@ export const build = (file: CharacterFile, ruleset: Ruleset, options: BuildOptio
       message: `The builder builds 1st level only; the character is level ${show(file.level)}, so the sheet is computed at 1st level.`,
     });
   }
-  problems.push(...gapProblems(ruleset.gaps));
-  const gaps = new Set(ruleset.gaps.map((g) => g.entityId));
+  problems.push(...selectionProblems(ruleset.selection), ...gapProblems(ruleset.gaps));
+  const gaps = missingIds(ruleset.gaps);
 
   const progressions = [...entities.values()]
     .filter((e) => e.body.case === "progression")

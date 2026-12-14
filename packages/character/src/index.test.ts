@@ -13,6 +13,7 @@ describe("@telescope/character", () => {
       "toDocument",
       "trimHistory",
       "validateV1",
+      "validateV2",
     ]);
   });
 });

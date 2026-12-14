@@ -1,10 +1,11 @@
 import { foldReleases, type PatchRecord } from "./fold.ts";
-import { compareStrings } from "./order.ts";
+import { compareStrings } from "./strings.ts";
 import { pathsOverlap } from "./patch.ts";
 import { completePins } from "./select.ts";
 import {
   type Catalog,
   type Contribution,
+  type EntityGap,
   type Gap,
   pinKey,
   type ReleasePin,
@@ -21,7 +22,7 @@ const patchKey = ({ release, targetId }: PatchRecord): string =>
 function basesOf(catalog: Catalog): ReadonlyMap<string, readonly Contribution[]> {
   let bases = wholeBases.get(catalog);
   if (bases === undefined) {
-    const { patches } = foldReleases(catalog.releases);
+    const { patches } = foldReleases(catalog.releases, catalog.sources);
     bases = new Map(patches.map((p) => [patchKey(p), p.base]));
     wholeBases.set(catalog, bases);
   }
@@ -59,17 +60,25 @@ export function resolveRuleset(catalog: Catalog, pins: readonly ReleasePin[]): R
   const { selection, fold, unmet } = completePins(catalog, pins);
   const releases = selection.pins.flatMap((pin) => catalog.byKey.get(pinKey(pin)) ?? []);
   const selected = new Set(releases.map((r) => r.key));
-  const gaps = [
+  const entityGaps = [
     ...unmet.map(({ reason, from, ...ids }) => {
-      const gap: Gap = { kind: reason, pin: from.pin, ...ids };
+      const gap: EntityGap = { kind: reason, pin: from.pin, ...ids };
       return { index: from.index, gap };
     }),
     ...fold.patches
       .filter((patch) => !hasWholeBase(patch, catalog, selected))
       .map(({ release, targetId }) => {
-        const gap: Gap = { kind: "patch-base", pin: release.pin, entityId: targetId };
+        const gap: EntityGap = { kind: "patch-base", pin: release.pin, entityId: targetId };
         return { index: release.index, gap };
       }),
+    ...fold.collisions.map(({ release, entityId, other }) => {
+      const gap: EntityGap = { kind: "collision", pin: release.pin, entityId, otherPin: other.pin };
+      return { index: release.index, gap };
+    }),
+    ...fold.outOfScope.map(({ release, targetId }) => {
+      const gap: EntityGap = { kind: "scope", pin: release.pin, entityId: targetId };
+      return { index: release.index, gap };
+    }),
   ].sort(
     (a, b) =>
       a.index - b.index ||
@@ -77,11 +86,19 @@ export function resolveRuleset(catalog: Catalog, pins: readonly ReleasePin[]): R
       compareStrings(a.gap.entityId, b.gap.entityId) ||
       compareStrings(a.gap.referrerId ?? "", b.gap.referrerId ?? ""),
   );
+  // `relationProblems` is sorted by source id. Modelling choice: a relation
+  // mistake concerns only the selections that include its source, and is a gap
+  // rather than an error so that one data mistake never refuses a selection
+  // (RULING-026).
+  const selectedSources = new Set(releases.map((r) => r.pin.sourceId));
+  const relationGaps = catalog.relationProblems
+    .filter(({ sourceId }) => selectedSources.has(sourceId))
+    .map((problem): Gap => ({ kind: "relation", ...problem }));
   return {
     selection,
     releases: releases.map((r) => r.bundle),
     entities: fold.entities,
     removed: fold.removed,
-    gaps: gaps.map(({ gap }) => gap),
+    gaps: [...entityGaps.map(({ gap }) => gap), ...relationGaps],
   };
 }

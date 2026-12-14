@@ -51,7 +51,7 @@ export interface GraphInput {
   readonly variants: readonly Entity[];
   /** The entities whose `attributeBoosts` effects phase A applies. */
   readonly phaseA: ReadonlySet<string>;
-  /** The entity ids the ruleset reports as gaps, already a `data` problem each. */
+  /** The entity ids the ruleset reports missing (`missingIds`), already a `data` problem each. */
   readonly gaps: ReadonlySet<string>;
 }
 

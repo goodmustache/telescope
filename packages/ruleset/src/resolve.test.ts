@@ -1,6 +1,7 @@
 import { type JsonObject, toJson } from "@bufbuild/protobuf";
 import { ReleaseBundleSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/bundle_pb.js";
 import { EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import { SourceKind } from "@goodmustache/sf2e-schema/ts/sf2e/v1/source_pb.js";
 import { describe, expect, it } from "vitest";
 import { createCatalog } from "./catalog.ts";
 import { resolveRuleset } from "./resolve.ts";
@@ -21,6 +22,9 @@ function release(key: string, change: Change = {}): JsonObject {
   return bundle({ source: sourceId, date: releaseDate, ...change });
 }
 
+/** Relation fields of an errata that amends `target`. */
+const amending = (target: string): Change => ({ kind: "SOURCE_KIND_ERRATA", amends: target });
+
 /** An entity that refers to `ids`. */
 const referring = (id: string, ...ids: string[]): JsonObject =>
   entity(id, { effects: ids.map((entityId) => ({ grantEntity: { entityId } })) });
@@ -29,7 +33,12 @@ const resolve = (bundles: JsonObject[], ...pins: string[]): Ruleset =>
   resolveRuleset(createCatalog(bundles), pins.map(pinOf));
 
 const describeGap = (g: Gap) =>
-  [g.kind, pinKey(g.pin), g.entityId, g.referrerId].filter((s) => s !== undefined).join(" ");
+  (g.kind === "relation"
+    ? [g.kind, g.sourceId, g.relation]
+    : [g.kind, pinKey(g.pin), g.entityId, g.referrerId, g.otherPin && pinKey(g.otherPin)]
+  )
+    .filter((s) => s !== undefined)
+    .join(" ");
 
 const gaps = (bundles: JsonObject[], ...pins: string[]) =>
   resolve(bundles, ...pins).gaps.map(describeGap);
@@ -53,7 +62,10 @@ describe("resolveRuleset", () => {
   it("[RULESET-006] completes its pins, then folds them", () => {
     const bundles = [
       release("core@2031-01-01", { entities: [entity("feat.a")] }),
-      release("errata@2032-01-01", { overrides: [patch("feat.a", "name", { name: "New" })] }),
+      release("errata@2032-01-01", {
+        ...amending("core"),
+        overrides: [patch("feat.a", "name", { name: "New" })],
+      }),
       release("unused@2033-01-01"),
     ];
     const catalog = createCatalog(bundles);
@@ -82,26 +94,51 @@ describe("resolveRuleset", () => {
     expect(() => resolve([], "core@2031-01-01")).toThrow(SelectionError);
   });
 
+  it("[RULESET-002] a printing that supersedes an errata of its source applies after it", () => {
+    const bundles = [
+      release("book@2031-01-01", { entities: [entity("feat.a", { name: "Original" })] }),
+      release("book@2032-01-01", {
+        entities: [entity("feat.a", { name: "Reprint" })],
+        supersedes: ["errata@2032-01-01"],
+      }),
+      release("errata@2032-01-01", {
+        ...amending("book"),
+        overrides: [replace("feat.a", { name: "Errata" })],
+      }),
+    ];
+    const pins = ["book@2031-01-01", "book@2032-01-01", "errata@2032-01-01"];
+    const ruleset = resolve(bundles, ...pins);
+    expect(ruleset.releases.map((r) => `${r.release?.sourceId}@${r.release?.releaseDate}`)).toEqual(
+      ["book@2031-01-01", "errata@2032-01-01", "book@2032-01-01"],
+    );
+    expect(ruleset.entities.get("feat.a")?.entity.name).toBe("Reprint");
+    expect(ruleset.gaps).toEqual([]);
+  });
+
   it("[RULESET-002] applies a release after a later-dated one it supersedes", () => {
     const ruleset = resolve(
       [
         release("a@2031-01-01", {
           entities: [entity("feat.a", { name: "Newest" })],
-          supersedes: ["b@2031-06-01"],
+          supersedes: ["a@2031-06-01"],
         }),
-        release("b@2031-06-01", { entities: [entity("feat.a")] }),
+        release("a@2031-06-01", { entities: [entity("feat.a")] }),
       ],
       "a@2031-01-01",
+      "a@2031-06-01",
     );
     expect(ruleset.entities.get("feat.a")?.entity.name).toBe("Newest");
-    expect(ruleset.selection.added.map((a) => pinKey(a.pin))).toEqual(["b@2031-06-01"]);
+    expect(ruleset.releases.map((r) => r.release?.releaseDate)).toEqual([
+      "2031-06-01",
+      "2031-01-01",
+    ]);
   });
 
   it("[RULESET-010] lists removed entities", () => {
     const ruleset = resolve(
       [
         release("core@2031-01-01", { entities: [entity("feat.a")] }),
-        release("errata@2032-01-01", { overrides: [remove("feat.a")] }),
+        release("errata@2032-01-01", { ...amending("core"), overrides: [remove("feat.a")] }),
       ],
       "core@2031-01-01",
       "errata@2032-01-01",
@@ -127,10 +164,13 @@ describe("gaps", () => {
   });
 
   const core = release("core@2031-01-01", { entities: [entity("feat.a")] });
-  const cut = release("cut@2032-01-01", { overrides: [remove("feat.a")] });
+  const cut = release("cut@2032-01-01", { ...amending("core"), overrides: [remove("feat.a")] });
 
   it("[RULESET-006] reports an override whose definer's entity was removed", () => {
-    const errata = release("errata@2033-01-01", { overrides: [patch("feat.a", "name", {})] });
+    const errata = release("errata@2033-01-01", {
+      ...amending("core"),
+      overrides: [patch("feat.a", "name", {})],
+    });
     expect(
       gaps([core, cut, errata], "core@2031-01-01", "cut@2032-01-01", "errata@2033-01-01"),
     ).toEqual(["override-target errata@2033-01-01 feat.a"]);
@@ -182,7 +222,10 @@ describe("gaps", () => {
   it("[RULESET-006] reports a reference on the last release that contributed to its entity", () => {
     const bundles = [
       release("core@2031-01-01", { entities: [referring("feat.a", "feat.x")] }),
-      release("errata@2032-01-01", { overrides: [patch("feat.a", "name", {})] }),
+      release("errata@2032-01-01", {
+        ...amending("core"),
+        overrides: [patch("feat.a", "name", {})],
+      }),
     ];
     expect(gaps(bundles, "core@2031-01-01", "errata@2032-01-01")).toEqual([
       "reference errata@2032-01-01 feat.x feat.a",
@@ -197,8 +240,9 @@ describe("gaps", () => {
     const bundles = [
       // The patched id sorts before every other, and feat.b is defined before feat.a.
       release("core@2031-01-01", { entities: [entity("feat.0"), entity("feat.b")] }),
-      release("reprint@2031-02-01", { entities: [entity("feat.0")] }),
+      release("core@2031-02-01", { entities: [entity("feat.0")] }),
       release("z@2032-01-01", {
+        revises: ["core"],
         entities: [
           referring("feat.b", "feat.y", "feat.x"),
           referring("feat.a", "feat.y"),
@@ -225,12 +269,12 @@ describe("gaps", () => {
     const bundles = [
       release("a@2031-01-01", {
         overrides: [replace("feat.a")],
-        supersedes: ["b@2032-01-01"],
+        supersedes: ["a@2032-01-01"],
       }),
-      release("b@2032-01-01", { overrides: [replace("feat.b")] }),
+      release("a@2032-01-01", { overrides: [replace("feat.b")] }),
     ];
-    expect(gaps(bundles, "a@2031-01-01", "b@2032-01-01")).toEqual([
-      "override-target b@2032-01-01 feat.b",
+    expect(gaps(bundles, "a@2031-01-01", "a@2032-01-01")).toEqual([
+      "override-target a@2032-01-01 feat.b",
       "override-target a@2031-01-01 feat.a",
     ]);
   });
@@ -249,9 +293,124 @@ describe("gaps", () => {
   });
 });
 
+describe("source relation gaps", () => {
+  const amends = (target: string): Change => ({ kind: "SOURCE_KIND_ERRATA", amends: target });
+
+  it("[RULESET-006] reports collision and scope gaps from the fold", () => {
+    const bundles = [
+      release("core@2031-01-01", {
+        entities: [entity("feat.a"), entity("feat.b"), entity("feat.c")],
+      }),
+      release("book@2032-01-01", {
+        entities: [entity("feat.a")],
+        overrides: [patch("feat.b", "name", {}), remove("feat.c")],
+      }),
+    ];
+    const ruleset = resolve(bundles, "core@2031-01-01", "book@2032-01-01");
+    expect(ruleset.gaps).toEqual([
+      {
+        kind: "collision",
+        pin: pinOf("book@2032-01-01"),
+        entityId: "feat.a",
+        otherPin: pinOf("core@2031-01-01"),
+      },
+      { kind: "scope", pin: pinOf("book@2032-01-01"), entityId: "feat.b" },
+      { kind: "scope", pin: pinOf("book@2032-01-01"), entityId: "feat.c" },
+    ]);
+    expect([...ruleset.entities.keys()]).toEqual(["feat.a", "feat.b", "feat.c"]);
+    expect(ruleset.entities.get("feat.a")?.history.map((c) => pinKey(c.pin))).toEqual([
+      "core@2031-01-01",
+    ]);
+  });
+
+  it("[RULESET-006] orders the gaps of one release by kind before entity id", () => {
+    const bundles = [
+      release("core@2031-01-01", { entities: [entity("feat.a"), entity("feat.z")] }),
+      release("book@2032-01-01", {
+        entities: [entity("feat.z")],
+        overrides: [patch("feat.a", "name", {})],
+      }),
+    ];
+    expect(gaps(bundles, "core@2031-01-01", "book@2032-01-01")).toEqual([
+      "collision book@2032-01-01 feat.z core@2031-01-01",
+      "scope book@2032-01-01 feat.a",
+    ]);
+  });
+
+  it("[RULESET-006] relation gaps only for selected sources, after release gaps, by source id", () => {
+    const bundles = [
+      release("core@2031-01-01", { entities: [entity("feat.a")] }),
+      release("e2@2032-01-01", { kind: "SOURCE_KIND_ERRATA", overrides: [replace("feat.z")] }),
+      release("e1@2033-01-01", { kind: "SOURCE_KIND_ERRATA" }),
+      release("x@2034-01-01", { kind: "SOURCE_KIND_ERRATA" }),
+    ];
+    expect(gaps(bundles, "e2@2032-01-01", "e1@2033-01-01", "core@2031-01-01")).toEqual([
+      "override-target e2@2032-01-01 feat.z",
+      "relation e1 amends",
+      "relation e2 amends",
+    ]);
+    const [gap] = resolve(bundles, "e1@2033-01-01").gaps;
+    expect(gap).toEqual({
+      kind: "relation",
+      sourceId: "e1",
+      relation: "amends",
+      message: "is an errata or FAQ that names no source it amends",
+    });
+  });
+
+  it("[RULESET-006] resolveRuleset on bundles without relation fields and without overrides doesn't throw and reports only relation gaps", () => {
+    const bundles = [
+      release("core@2031-01-01", { schemaVersion: "0.7.0", entities: [entity("feat.a")] }),
+      release("core@2032-01-01", {
+        schemaVersion: "0.7.0",
+        entities: [entity("feat.a", { name: "Reprinted" })],
+      }),
+      release("book@2032-06-01", { schemaVersion: "0.5.0", entities: [entity("feat.b")] }),
+      release("errata@2033-01-01", { schemaVersion: "0.5.0", kind: "SOURCE_KIND_ERRATA" }),
+    ];
+    const all = ["core@2031-01-01", "core@2032-01-01", "book@2032-06-01", "errata@2033-01-01"];
+    const ruleset = resolve(bundles, ...all);
+    expect(ruleset.gaps.map(describeGap)).toEqual(["relation errata amends"]);
+    expect(ruleset.selection.added).toEqual([]);
+    expect(ruleset.entities.get("feat.a")?.entity.name).toBe("Reprinted");
+    expect([...ruleset.entities.keys()]).toEqual(["feat.a", "feat.b"]);
+  });
+
+  it("[RULESET-006] an errata without relation fields has no override scope beyond its own source", () => {
+    const bundles = [
+      release("core@2031-01-01", { schemaVersion: "0.7.0", entities: [entity("feat.a")] }),
+      release("errata@2033-01-01", {
+        schemaVersion: "0.5.0",
+        kind: "SOURCE_KIND_ERRATA",
+        overrides: [replace("feat.a", { name: "Corrected" })],
+      }),
+    ];
+    const ruleset = resolve(bundles, "core@2031-01-01", "errata@2033-01-01");
+    expect(ruleset.gaps.map(describeGap)).toEqual([
+      "scope errata@2033-01-01 feat.a",
+      "relation errata amends",
+    ]);
+    expect(ruleset.entities.get("feat.a")?.entity.name).toBe("Sample feat.a");
+  });
+
+  it("[RULESET-006] resolveRuleset with differing facts across releases reports one mismatch gap", () => {
+    const bundles = [
+      release("core@2031-01-01", { entities: [entity("feat.a")] }),
+      release("book@2032-01-01", { requires: ["core"], revises: ["core"] }),
+      release("book@2033-01-01", { requires: [] }),
+      release("errata@2034-01-01", { ...amends("book"), overrides: [replace("feat.a")] }),
+    ];
+    const all = ["core@2031-01-01", "book@2032-01-01", "book@2033-01-01"];
+    expect(gaps(bundles, ...all)).toEqual(["relation book mismatch"]);
+  });
+});
+
 describe("patch-base gaps", () => {
   const core = release("core@2031-01-01", { entities: [entity("feat.a", { feat: { level: 1 } })] });
-  const errata = release("errata@2033-01-01", {
+  /** A release of an errata of core. */
+  const fix = (key: string, change: Change = {}) =>
+    release(key, { ...amending("core"), ...change });
+  const errata = fix("errata@2033-01-01", {
     overrides: [patch("feat.a", "feat.level", { feat: { level: 5 } })],
   });
   /** The gaps of core and errata when the catalog also has `others`. */
@@ -260,37 +419,39 @@ describe("patch-base gaps", () => {
   const GAP = ["patch-base errata@2033-01-01 feat.a"];
 
   it.each([
-    ["reprint", { entities: [entity("feat.a")] }],
-    ["REPLACE", { overrides: [replace("feat.a")] }],
-  ])("[RULESET-006] reports an unselected %s before the patch", (_title, change) => {
-    const other = release("other@2032-01-01", change);
+    ["reprint", "core@2032-01-01", release("core@2032-01-01", { entities: [entity("feat.a")] })],
+    ["REPLACE", "other@2032-01-01", fix("other@2032-01-01", { overrides: [replace("feat.a")] })],
+  ])("[RULESET-006] reports an unselected %s before the patch", (_title, key, other) => {
     expect(gapsWith(other)).toEqual(GAP);
-    const all = ["core@2031-01-01", "other@2032-01-01", "errata@2033-01-01"];
+    const all = ["core@2031-01-01", key, "errata@2033-01-01"];
     expect(gaps([core, errata, other], ...all)).toEqual([]);
     const ruleset = resolve([core, errata, other], "core@2031-01-01", "errata@2033-01-01");
     const { body } = ruleset.entities.get("feat.a")!.entity;
     expect(body.case === "feat" && body.value.level).toBe(5);
   });
 
-  it.each(["core@2032-01-01", "other@2031-01-01"])(
-    "[RULESET-006] reports an unselected reprint in %s, which shares the base's source or date",
-    (key) => {
-      expect(gapsWith(release(key, { entities: [entity("feat.a")] }))).toEqual(GAP);
+  it.each([
+    ["core@2032-01-01", release("core@2032-01-01", { entities: [entity("feat.a")] })],
+    ["other@2031-01-01", fix("other@2031-01-01", { overrides: [replace("feat.a")] })],
+  ])(
+    "[RULESET-006] reports an unselected redefinition in %s, which shares the base's source or date",
+    (_key, other) => {
+      expect(gapsWith(other)).toEqual(GAP);
     },
   );
 
   it("[RULESET-006] reports a base that its own release also replaced", () => {
-    const other = release("other@2032-01-01", {
+    const other = release("core@2032-01-01", {
       entities: [entity("feat.a")],
       overrides: [replace("feat.a")],
     });
     expect(gapsWith(other)).toEqual(GAP);
-    expect(gaps([core, errata, other], "other@2032-01-01", "errata@2033-01-01")).toEqual([]);
+    expect(gaps([core, errata, other], "core@2032-01-01", "errata@2033-01-01")).toEqual([]);
   });
 
   it("[RULESET-006] ignores an unselected reprint after the patch, or before the base", () => {
-    expect(gapsWith(release("other@2034-01-01", { entities: [entity("feat.a")] }))).toEqual([]);
-    expect(gapsWith(release("other@2030-01-01", { entities: [entity("feat.a")] }))).toEqual([]);
+    expect(gapsWith(release("core@2034-01-01", { entities: [entity("feat.a")] }))).toEqual([]);
+    expect(gapsWith(release("core@2030-01-01", { entities: [entity("feat.a")] }))).toEqual([]);
   });
 
   it.each([
@@ -299,17 +460,17 @@ describe("patch-base gaps", () => {
     ["several paths", "name,feat.level,rarity", GAP],
     ["another path", "name,feat.category", []],
   ])("[RULESET-006] decides for an unselected patch of %s", (_title, mask, expected) => {
-    const other = release("other@2032-01-01", { overrides: [patch("feat.a", mask, {})] });
+    const other = fix("other@2032-01-01", { overrides: [patch("feat.a", mask, {})] });
     expect(gapsWith(other)).toEqual(expected);
     const all = ["core@2031-01-01", "other@2032-01-01", "errata@2033-01-01"];
     expect(gaps([core, errata, other], ...all)).toEqual([]);
   });
 
   it("[RULESET-006] checks every path of the patch", () => {
-    const late = release("late@2033-01-01", {
+    const late = fix("late@2033-01-01", {
       overrides: [patch("feat.a", "name,feat.level,rarity", {})],
     });
-    const other = release("other@2032-01-01", { overrides: [patch("feat.a", "feat.level", {})] });
+    const other = fix("other@2032-01-01", { overrides: [patch("feat.a", "feat.level", {})] });
     expect(gaps([core, other, late], "core@2031-01-01", "late@2033-01-01")).toEqual([
       "patch-base late@2033-01-01 feat.a",
     ]);
@@ -317,27 +478,27 @@ describe("patch-base gaps", () => {
 
   it("[RULESET-006] checks every unselected patch between the base and this patch", () => {
     const others = ["name", "feat.level", "rarity"].map((mask, i) =>
-      release(`other@2032-0${i + 1}-01`, { overrides: [patch("feat.a", mask, {})] }),
+      fix(`other@2032-0${i + 1}-01`, { overrides: [patch("feat.a", mask, {})] }),
     );
     expect(gapsWith(...others)).toEqual(GAP);
   });
 
   it("[RULESET-006] counts a patch in a release that completion added", () => {
-    const fix = release("fix@2032-01-01", { overrides: [patch("feat.a", "feat.level", {})] });
-    const late = release("late@2033-01-01", {
+    const fixed = fix("fix@2032-01-01", { overrides: [patch("feat.a", "feat.level", {})] });
+    const late = fix("late@2033-01-01", {
       overrides: [patch("feat.a", "feat.level", {})],
-      supersedes: ["fix@2032-01-01"],
+      requires: ["fix"],
     });
-    expect(gaps([core, fix, late], "core@2031-01-01", "late@2033-01-01")).toEqual([]);
+    expect(gaps([core, fixed, late], "core@2031-01-01", "late@2033-01-01")).toEqual([]);
   });
 
   it("[RULESET-006] compares each patch of a release with its own target's base", () => {
-    const both = release("both@2031-01-01", { entities: [entity("feat.a"), entity("feat.b")] });
-    const reprint = release("other@2032-01-01", { entities: [entity("feat.a")] });
-    const late = release("late@2033-01-01", {
+    const both = release("core@2031-01-01", { entities: [entity("feat.a"), entity("feat.b")] });
+    const reprint = release("core@2032-01-01", { entities: [entity("feat.a")] });
+    const late = fix("late@2033-01-01", {
       overrides: [patch("feat.a", "name", {}), patch("feat.b", "name", {})],
     });
-    expect(gaps([both, reprint, late], "both@2031-01-01", "late@2033-01-01")).toEqual([
+    expect(gaps([both, reprint, late], "core@2031-01-01", "late@2033-01-01")).toEqual([
       "patch-base late@2033-01-01 feat.a",
     ]);
   });
@@ -346,11 +507,11 @@ describe("patch-base gaps", () => {
     const overrides = [patch("feat.a", "name", {})];
     const bundles = [
       core,
-      release("x@2032-01-01", { overrides }),
-      release("y@2032-01-01", { entities: [entity("feat.a")], overrides }),
-      release("x@2033-01-01", { overrides }),
+      fix("x@2032-01-01", { overrides }),
+      release("core@2032-01-01", { entities: [entity("feat.a")], overrides }),
+      fix("x@2033-01-01", { overrides }),
     ];
-    const all = ["core@2031-01-01", "x@2032-01-01", "y@2032-01-01", "x@2033-01-01"];
+    const all = ["core@2031-01-01", "x@2032-01-01", "core@2032-01-01", "x@2033-01-01"];
     expect(gaps(bundles, ...all)).toEqual([]);
   });
 
@@ -361,11 +522,12 @@ describe("patch-base gaps", () => {
       const id = `feat.z@${date}${sep}feat.q`;
       const catalog = createCatalog([
         release("core@2031-01-01", { entities: [entity(id), entity("feat.q")] }),
-        release("more@2031-06-01", { entities: [entity("feat.q")] }),
-        bundle({ source, date, overrides: [patch(id, "name", {})] }),
+        release("core@2031-06-01", { entities: [entity("feat.q")] }),
+        bundle({ source, date, ...amending("core"), overrides: [patch(id, "name", {})] }),
         bundle({
           source: `${source}@${date}${sep}feat.z`,
           date,
+          ...amending("core"),
           overrides: [patch("feat.q", "name", {})],
         }),
       ]);
@@ -383,8 +545,8 @@ describe("patch-base gaps", () => {
       gaps(
         [
           core,
-          release("other@2032-01-01", { overrides: [set("all")] }),
-          release("late@2033-01-01", { overrides: [set("any")] }),
+          fix("other@2032-01-01", { overrides: [set("all")] }),
+          fix("late@2033-01-01", { overrides: [set("any")] }),
         ],
         "core@2031-01-01",
         "late@2033-01-01",
@@ -394,28 +556,28 @@ describe("patch-base gaps", () => {
 
   it("[RULESET-006] ignores unselected overlapping patches outside the base and this patch", () => {
     const overlapping = { overrides: [patch("feat.a", "feat.level", {})] };
-    const first = release("first@2030-01-01", { entities: [entity("feat.a")] });
-    const before = release("other@2030-06-01", overlapping);
-    const after = release("other@2034-01-01", overlapping);
+    const first = release("core@2030-01-01", { entities: [entity("feat.a")] });
+    const before = fix("other@2030-06-01", overlapping);
+    const after = fix("other@2034-01-01", overlapping);
     expect(gapsWith(first, before, after)).toEqual([]);
   });
 
   it("[RULESET-006] reports a patch whose target the whole catalog removes first", () => {
-    const cut = release("cut@2032-01-01", { overrides: [remove("feat.a")] });
+    const cut = fix("cut@2032-01-01", { overrides: [remove("feat.a")] });
     expect(gapsWith(cut)).toEqual(GAP);
   });
 
   it("[RULESET-006] reports a patch whose target the whole catalog removes and redefines", () => {
-    const cut = release("cut@2032-01-01", { overrides: [remove("feat.a")] });
-    const again = release("again@2032-06-01", { entities: [entity("feat.a")] });
+    const cut = fix("cut@2032-01-01", { overrides: [remove("feat.a")] });
+    const again = release("core@2032-06-01", { entities: [entity("feat.a")] });
     expect(gapsWith(cut, again)).toEqual(GAP);
   });
 
   it("[RULESET-006] reports one gap for each patch of a target", () => {
-    const other = release("other@2032-01-01", {
+    const other = fix("other@2032-01-01", {
       overrides: [patch("feat.a", "feat", {})],
     });
-    const late = release("late@2034-01-01", {
+    const late = fix("late@2034-01-01", {
       overrides: [patch("feat.a", "feat.level,feat", {})],
     });
     expect(
@@ -453,7 +615,7 @@ function generate(seed: number) {
   const r = random(seed);
   const sources = ["core", "book", "errata", "faq"].slice(0, 2 + r.below(3));
   const released = sources.flatMap((source) => {
-    const kind = `SOURCE_KIND_${r.pick(KINDS)}`;
+    const kind = `SOURCE_KIND_${source === "core" ? "RULEBOOK" : r.pick(KINDS)}`;
     const months = r.some([1, 2, 3, 4, 5, 6, 7, 8, 9], 0.35);
     return months.map((m) => ({ source, kind, key: `${source}@2031-0${m}-01` }));
   });
@@ -469,9 +631,20 @@ function generate(seed: number) {
     return patch(id, r.pick(MASKS), content(id));
   };
   // Superseding only releases earlier in one shuffled order makes no cycle.
-  const bundles = r.shuffle(released).map(({ kind, key }, i, order) =>
+  const relations = new Map(
+    sources.map((source): [string, Change] => {
+      const others = sources.filter((s) => s !== source);
+      if (source === "core" && r.chance(0.7)) return [source, { core: true }];
+      return [
+        source,
+        { requires: r.some(others, 0.3), ...(r.chance(0.8) && { amends: r.pick(others) }) },
+      ];
+    }),
+  );
+  const bundles = r.shuffle(released).map(({ source, kind, key }, i, order) =>
     release(key, {
       kind,
+      ...relations.get(source),
       supersedes: r.some(order.slice(0, i), 0.12).map((o) => o.key),
       entities: r.shuffle(r.some(IDS, 0.3)).map((id) => entity(id, content(id))),
       overrides: r.shuffle(r.some(IDS, 0.3)).map(override),
@@ -516,11 +689,20 @@ describe("generated catalogs", () => {
         // Idempotent.
         expect(completeSelection(catalog, done), label).toEqual({ pins: done, added: [] });
         expect(resolveRuleset(catalog, done).selection.added, label).toEqual([]);
-        // Closed under supersedes, and in catalog order.
+        // Closed under core, requires and amend targets, and in catalog order.
         const keys = new Set(done.map(pinKey));
-        for (const key of keys) {
-          const superseded = catalog.byKey.get(key)?.bundle.release?.supersedes ?? [];
-          for (const ref of superseded) expect(keys, label).toContain(pinKey(ref));
+        const chosenSources = new Set(done.map((p) => p.sourceId));
+        for (const sourceId of chosenSources) {
+          const facts = catalog.sources.get(sourceId)!;
+          const amending = facts.kind === SourceKind.ERRATA || facts.kind === SourceKind.FAQ;
+          const needed = [
+            ...facts.requires,
+            ...(amending && facts.amends !== undefined ? [facts.amends] : []),
+            ...(catalog.coreSourceId === undefined ? [] : [catalog.coreSourceId]),
+          ];
+          for (const id of needed) {
+            if (catalog.sources.has(id)) expect(chosenSources, label).toContain(id);
+          }
         }
         expect(
           catalog.releases.filter((c) => keys.has(c.key)).map((c) => c.pin),
@@ -528,17 +710,7 @@ describe("generated catalogs", () => {
         ).toEqual(done);
       }
 
-      // A gap has no release left to add.
-      const selected = new Set(selection.pins.map(pinKey));
-      for (const gap of ruleset.gaps) {
-        kinds.add(gap.kind);
-        if (gap.kind === "patch-base") continue;
-        const bound = catalog.byKey.get(pinKey(gap.pin))!.index;
-        const definer = catalog.definers
-          .get(gap.entityId)
-          ?.findLast((d) => (gap.kind === "reference" ? d.index <= bound : d.index < bound));
-        if (definer !== undefined) expect(selected, label).toContain(definer.key);
-      }
+      for (const gap of ruleset.gaps) kinds.add(gap.kind);
 
       // The order of the input does not matter.
       const shuffled = createCatalog(r.shuffle(bundles));
@@ -557,12 +729,20 @@ describe("generated catalogs", () => {
     }
     // The generator reaches every reason and kind of gap.
     expect([...reasons].toSorted()).toEqual([
+      "amend-target",
       "as-of",
+      "core",
       "earlier-release",
-      "override-target",
-      "reference",
-      "supersedes",
+      "errata",
+      "requires",
     ]);
-    expect([...kinds].toSorted()).toEqual(["override-target", "patch-base", "reference"]);
+    expect([...kinds].toSorted()).toEqual([
+      "collision",
+      "override-target",
+      "patch-base",
+      "reference",
+      "relation",
+      "scope",
+    ]);
   });
 });

@@ -6,7 +6,7 @@ import {
   type Problem,
   SINGLE_LINE_DETAILS,
 } from "./types.ts";
-import { validateV1 } from "./validate.ts";
+import { validateV1, validateV2 } from "./validate.ts";
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 type Key = string | number;
@@ -16,21 +16,23 @@ const ID = "3f1c2a4b-5d6e-4f70-8a9b-0c1d2e3f4a5b";
 /** A valid document that uses every optional key and every pick kind. */
 const FULL: { [k: string]: Json } = {
   telescope: "character",
-  format: 1,
+  format: 2,
   id: ID,
   name: "Kira",
   level: 3,
   details: { player: "Sam", pronouns: "she/her", notes: "Owes a favour.\nPaid in full." },
   ruleset: {
-    request: { sources: ["player-core", "player-core-errata"], asOf: "2025-12-31" },
+    request: {
+      sources: ["player-core", "player-core-errata"],
+      excludeSources: ["galaxy-guide-errata"],
+      asOf: "2025-12-31",
+    },
     pins: ["player-core@2025-07-30", "player-core-errata@2025-10-01"],
     added: [
       {
         pin: "player-core@2025-07-30",
         from: "player-core-errata@2025-10-01",
-        reason: "reference",
-        entityId: "feat.x",
-        referrerId: "feat.y",
+        reason: "amend-target",
       },
     ],
     variants: ["variant.free-archetype"],
@@ -90,7 +92,7 @@ const FULL: { [k: string]: Json } = {
 /** The smallest valid document. */
 const MINIMAL: { [k: string]: Json } = {
   telescope: "character",
-  format: 1,
+  format: 2,
   id: ID,
   name: "Kira",
   level: 0,
@@ -145,16 +147,16 @@ const setFull = (path: readonly Key[], value: Json): Json => edit(FULL, path, va
 /** MINIMAL with these choices, at character level 20. */
 const withChoices = (choices: Json[]): Json => edit(set(["level"], 20), ["choices"], choices);
 
-const one = (doc: unknown): Problem[] => validateV1(doc).problems;
+const one = (doc: unknown): Problem[] => validateV2(doc).problems;
 
 function expectOnly(doc: unknown, path: string, message: string): void {
-  const result = validateV1(doc);
+  const result = validateV2(doc);
   expect(result.problems).toEqual([{ path, message }]);
   expect(result.file).toBeUndefined();
 }
 
 function expectValid(doc: unknown): CharacterFile {
-  const result = validateV1(doc);
+  const result = validateV2(doc);
   expect(result.problems).toEqual([]);
   if (result.file === undefined) throw new Error("no file");
   return result.file;
@@ -170,7 +172,7 @@ function deepFreeze<T>(value: T): T {
 
 const LEVELS = "must be an integer from 0 to 20";
 
-describe("validateV1 envelope", () => {
+describe("validateV2 envelope", () => {
   it("[CHAR-001] accepts the minimal and the full document", () => {
     expectValid(MINIMAL);
     expectValid(FULL);
@@ -251,12 +253,13 @@ describe("validateV1 envelope", () => {
 
   it.each([
     [1.5, "1.5"],
-    [2, "2"],
+    [1, "1"],
+    [3, "3"],
     [0, "0"],
     ["1", '"1"'],
     [null, "null"],
   ])("[CHAR-001] format %j", (value, shown) => {
-    expectOnly(set(["format"], value), "format", `must be 1 (got ${shown})`);
+    expectOnly(set(["format"], value), "format", `must be 2 (got ${shown})`);
   });
 
   it.each([
@@ -330,7 +333,7 @@ describe("validateV1 envelope", () => {
   });
 });
 
-describe("validateV1 ruleset", () => {
+describe("validateV2 ruleset", () => {
   const PIN = "player-core@2025-07-30";
   const ERRATA = "player-core-errata@2025-10-01";
   const withPins = (pins: Json[]): Json => edit(FULL, ["ruleset", "pins"], pins);
@@ -338,6 +341,7 @@ describe("validateV1 ruleset", () => {
   it("[CHAR-002] accepts both request forms", () => {
     expect(expectValid(FULL).ruleset.request).toEqual({
       sources: ["player-core", "player-core-errata"],
+      excludeSources: ["galaxy-guide-errata"],
       asOf: "2025-12-31",
     });
     expect(
@@ -358,9 +362,7 @@ describe("validateV1 ruleset", () => {
       {
         pin: { sourceId: "player-core", releaseDate: "2025-07-30" },
         from: { sourceId: "player-core-errata", releaseDate: "2025-10-01" },
-        reason: "reference",
-        entityId: "feat.x",
-        referrerId: "feat.y",
+        reason: "amend-target",
       },
     ]);
     const reversed = expectValid(withPins([ERRATA, PIN]));
@@ -370,12 +372,46 @@ describe("validateV1 ruleset", () => {
     ]);
   });
 
-  it.each(["supersedes", "override-target", "reference", "earlier-release", "as-of"])(
+  it.each(["core", "requires", "amend-target", "errata", "earlier-release", "as-of"])(
     "[CHAR-002] reason %s",
     (reason) => {
       expectValid(setFull(["ruleset", "added", 0, "reason"], reason));
     },
   );
+
+  it.each(["supersedes", "override-target", "reference"])(
+    "[CHAR-002] the format-1 reason %s is rejected",
+    (reason) => {
+      expectOnly(
+        setFull(["ruleset", "added", 0, "reason"], reason),
+        "ruleset.added[0].reason",
+        `must be one of core, requires, amend-target, errata, earlier-release, as-of (got "${reason}")`,
+      );
+    },
+  );
+
+  it("[CHAR-002] excludeSources: unique, non-empty, disjoint from sources and pins", () => {
+    const request = (value: Json): Json => setFull(["ruleset", "request"], value);
+    expect(
+      expectValid(request({ sources: ["player-core"], excludeSources: [] })).ruleset.request,
+    ).toEqual({ sources: ["player-core"], excludeSources: [] });
+    expectOnly(
+      request({ sources: ["player-core"], excludeSources: ["player-core-errata"] }),
+      "ruleset.request.excludeSources[0]",
+      'is the source of a pin in ruleset.pins (got "player-core-errata")',
+    );
+    expect(
+      one(
+        edit(
+          request({ sources: ["player-core"], excludeSources: ["player-core-errata"] }),
+          ["ruleset", "pins", 0],
+          "bad",
+        ),
+      ),
+    ).toEqual([
+      { path: "ruleset.pins[0]", message: 'must be a pin "<source id>@<YYYY-MM-DD>" (got "bad")' },
+    ]);
+  });
 
   it.each([
     ["not an object", ["ruleset"], [], "ruleset", "must be an object (got a list)"],
@@ -461,6 +497,41 @@ describe("validateV1 ruleset", () => {
       "ruleset.request.sources[1]",
       'repeats "player-core"',
     ],
+    [
+      "excludeSources beside pins",
+      ["ruleset", "request"],
+      { pins: [PIN], excludeSources: ["galaxy-guide-errata"] },
+      "ruleset.request.excludeSources",
+      "is allowed only with sources",
+    ],
+    [
+      "excludeSources not a list",
+      ["ruleset", "request", "excludeSources"],
+      "galaxy-guide-errata",
+      "ruleset.request.excludeSources",
+      'must be a list (got "galaxy-guide-errata")',
+    ],
+    [
+      "an empty excluded source",
+      ["ruleset", "request", "excludeSources", 1],
+      "",
+      "ruleset.request.excludeSources[1]",
+      'must be a non-empty string (got "")',
+    ],
+    [
+      "a duplicate excluded source",
+      ["ruleset", "request", "excludeSources", 1],
+      "galaxy-guide-errata",
+      "ruleset.request.excludeSources[1]",
+      'repeats "galaxy-guide-errata"',
+    ],
+    [
+      "an excluded source that is also requested",
+      ["ruleset", "request", "excludeSources", 1],
+      "player-core-errata",
+      "ruleset.request.excludeSources[1]",
+      'is also in ruleset.request.sources (got "player-core-errata")',
+    ],
     ["empty pins", ["ruleset", "pins"], [], "ruleset.pins", "must not be empty"],
     [
       "a malformed pin",
@@ -544,21 +615,21 @@ describe("validateV1 ruleset", () => {
       ["ruleset", "added", 0, "reason"],
       "because",
       "ruleset.added[0].reason",
-      'must be one of supersedes, override-target, reference, earlier-release, as-of (got "because")',
+      'must be one of core, requires, amend-target, errata, earlier-release, as-of (got "because")',
     ],
     [
-      "a bad entityId",
+      "an entityId",
       ["ruleset", "added", 0, "entityId"],
-      "Feat.x",
+      "feat.x",
       "ruleset.added[0].entityId",
-      'must be an entity id (got "Feat.x")',
+      "is not allowed",
     ],
     [
-      "a bad referrerId",
+      "a referrerId",
       ["ruleset", "added", 0, "referrerId"],
-      "feat",
+      "feat.y",
       "ruleset.added[0].referrerId",
-      'must be an entity id (got "feat")',
+      "is not allowed",
     ],
     [
       "variants not a list",
@@ -615,7 +686,7 @@ describe("validateV1 ruleset", () => {
   });
 
   it("[CHAR-002] a duplicate added pin", () => {
-    const entry = { pin: PIN, from: ERRATA, reason: "supersedes" };
+    const entry = { pin: PIN, from: ERRATA, reason: "errata" };
     expectOnly(
       setFull(["ruleset", "added"], [entry, entry]),
       "ruleset.added[1].pin",
@@ -636,21 +707,21 @@ describe("validateV1 ruleset", () => {
   it("[CHAR-002] a malformed added entry gives no membership or repeat problems", () => {
     const bad = { pin: "other@2025-01-01", from: ERRATA, reason: "because" };
     const repeated = { pin: PIN, from: ERRATA, reason: "because" };
-    const first = { pin: PIN, from: ERRATA, reason: "supersedes" };
+    const first = { pin: PIN, from: ERRATA, reason: "errata" };
     expectOnly(
       setFull(["ruleset", "added"], [first, repeated]),
       "ruleset.added[1].reason",
-      'must be one of supersedes, override-target, reference, earlier-release, as-of (got "because")',
+      'must be one of core, requires, amend-target, errata, earlier-release, as-of (got "because")',
     );
     expectOnly(
       setFull(["ruleset", "added"], [bad, first]),
       "ruleset.added[0].reason",
-      'must be one of supersedes, override-target, reference, earlier-release, as-of (got "because")',
+      'must be one of core, requires, amend-target, errata, earlier-release, as-of (got "because")',
     );
   });
 });
 
-describe("validateV1 choices", () => {
+describe("validateV2 choices", () => {
   const choice = (
     slot: string,
     level: number,
@@ -848,7 +919,7 @@ describe("validateV1 choices", () => {
   });
 });
 
-describe("validateV1 picks", () => {
+describe("validateV2 picks", () => {
   const picks = (list: Json): Json => withChoices([{ slot: "character/a", level: 1, picks: list }]);
 
   it("[CHAR-004] accepts each pick kind, in the order given", () => {
@@ -1054,7 +1125,7 @@ describe("validateV1 picks", () => {
   });
 });
 
-describe("validateV1 details", () => {
+describe("validateV2 details", () => {
   const details = (value: Json): Json => set(["details"], value);
   const KEYS = [...SINGLE_LINE_DETAILS, ...MULTI_LINE_DETAILS];
 
@@ -1120,7 +1191,7 @@ describe("validateV1 details", () => {
   });
 });
 
-describe("validateV1 history", () => {
+describe("validateV2 history", () => {
   const rec = (extra: { [k: string]: Json }): { [k: string]: Json } => ({
     at: "2026-12-11T18:04:05Z",
     key: "character/a@1",
@@ -1349,7 +1420,7 @@ describe("validateV1 history", () => {
   });
 });
 
-describe("validateV1 robustness", () => {
+describe("validateV2 robustness", () => {
   it.each([
     [
       "a nested list 10,000 deep in a pick",
@@ -1379,11 +1450,11 @@ describe("validateV1 robustness", () => {
           : { slot: `character/c${i}`, level: 1, via: "character/c0@1", picks: ["feat.x"] },
       ),
     );
-    expect(validateV1(valid).problems).toEqual([]);
+    expect(validateV2(valid).problems).toEqual([]);
     const bad = withChoices(
       Array.from({ length: 100_000 }, (_, i) => ({ slot: `x${i}`, level: 1, picks: ["feat.x"] })),
     );
-    expect(validateV1(bad).problems).toHaveLength(100_000);
+    expect(validateV2(bad).problems).toHaveLength(100_000);
   });
 
   it.each([
@@ -1449,7 +1520,7 @@ describe("validateV1 robustness", () => {
       ],
     ],
   ])("[CHAR-001] reports problems, never throws, on %s", (_, doc, problems) => {
-    expect(validateV1(doc)).toEqual({ problems });
+    expect(validateV2(doc)).toEqual({ problems });
   });
 
   it("[CHAR-001] never changes its input, and its output shares nothing with it", () => {
@@ -1473,7 +1544,7 @@ describe("validateV1 robustness", () => {
   });
 });
 
-describe("validateV1: independent problems", () => {
+describe("validateV2: independent problems", () => {
   it("[CHAR-007] checks a record's before and after when its at is invalid", () => {
     const doc = set(
       ["history"],
@@ -1491,13 +1562,61 @@ describe("validateV1: independent problems", () => {
       set(["ruleset", "pins"], [pin, "bad"]),
       ["ruleset", "added"],
       [
-        { pin, from: pin, reason: "supersedes" },
-        { pin, from: pin, reason: "supersedes" },
+        { pin, from: pin, reason: "errata" },
+        { pin, from: pin, reason: "errata" },
       ],
     );
     expect(one(doc)).toEqual([
       { path: "ruleset.pins[1]", message: 'must be a pin "<source id>@<YYYY-MM-DD>" (got "bad")' },
       { path: "ruleset.added[1].pin", message: `repeats "${pin}"` },
+    ]);
+  });
+});
+
+describe("validateV1", () => {
+  const PIN = "player-core@2025-07-30";
+  const ERRATA = "player-core-errata@2025-10-01";
+  const V1 = edit(
+    edit(edit(FULL, ["format"], 1), ["ruleset", "added", 0, "reason"], "supersedes"),
+    ["ruleset", "request"],
+    { sources: ["player-core", "player-core-errata"], asOf: "2025-12-31" },
+  );
+  const v1 = (path: readonly Key[], value: Json): Json => edit(V1, path, value);
+  const added = (entry: Json): Json => v1(["ruleset", "added"], [entry]);
+
+  it.each(["supersedes", "override-target", "reference", "earlier-release", "as-of"])(
+    "[CHAR-009] format 1 accepts the reason %s",
+    (reason) => {
+      expect(validateV1(added({ pin: PIN, from: ERRATA, reason })).problems).toEqual([]);
+    },
+  );
+
+  it("[CHAR-009] format 1 accepts entity ids and checks them", () => {
+    const entry = { pin: PIN, from: ERRATA, reason: "reference" };
+    expect(
+      validateV1(added({ ...entry, entityId: "feat.x", referrerId: "feat.y" })).problems,
+    ).toEqual([]);
+    expect(
+      validateV1(added({ ...entry, entityId: "Feat.x", referrerId: "feat" })).problems,
+    ).toEqual([
+      { path: "ruleset.added[0].entityId", message: 'must be an entity id (got "Feat.x")' },
+      { path: "ruleset.added[0].referrerId", message: 'must be an entity id (got "feat")' },
+    ]);
+  });
+
+  it("[CHAR-009] format 1 has no excludeSources and none of format 2's new reasons", () => {
+    expect(
+      validateV1(v1(["ruleset", "request", "excludeSources"], ["galaxy-guide-errata"])).problems,
+    ).toEqual([{ path: "ruleset.request.excludeSources", message: "is not allowed" }]);
+    expect(validateV1(added({ pin: PIN, from: ERRATA, reason: "errata" })).problems).toEqual([
+      {
+        path: "ruleset.added[0].reason",
+        message:
+          'must be one of supersedes, override-target, reference, earlier-release, as-of (got "errata")',
+      },
+    ]);
+    expect(validateV1(edit(V1, ["format"], 2)).problems).toEqual([
+      { path: "format", message: "must be 1 (got 2)" },
     ]);
   });
 });

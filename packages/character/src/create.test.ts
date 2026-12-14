@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { toDocument } from "./canonical.ts";
 import { newCharacter } from "./create.ts";
 import { CharacterFileError, type Problem } from "./types.ts";
 
@@ -12,7 +13,7 @@ const INIT: Parameters<typeof newCharacter>[0] = {
   request: { sources: ["core-errata"], asOf: "2025-12-31" },
   selection: {
     pins: [ERRATA, CORE],
-    added: [{ pin: CORE, from: ERRATA, reason: "supersedes" }],
+    added: [{ pin: CORE, from: ERRATA, reason: "errata" }],
   },
   variants: ["variant.free-archetype"],
 };
@@ -37,7 +38,7 @@ describe("newCharacter", () => {
       ruleset: {
         request: { sources: ["core-errata"], asOf: "2025-12-31" },
         pins: [ERRATA, CORE],
-        added: [{ pin: CORE, from: ERRATA, reason: "supersedes" }],
+        added: [{ pin: CORE, from: ERRATA, reason: "errata" }],
         variants: ["variant.free-archetype"],
       },
       choices: [],
@@ -54,5 +55,16 @@ describe("newCharacter", () => {
   it("[CHAR-011] fails an invalid name as readCharacter would", () => {
     const problems = problemsOf({ ...INIT, name: " Kira" });
     expect(problems).toEqual([{ path: "name", message: "must not start or end with whitespace" }]);
+  });
+});
+
+describe("newCharacter format", () => {
+  it("[CHAR-001] new files are format 2", () => {
+    expect(toDocument(newCharacter(INIT))["format"]).toBe(2);
+  });
+
+  it("[CHAR-011] keeps a request's excludeSources", () => {
+    const request = { sources: ["core"], excludeSources: ["core-errata-2"] };
+    expect(newCharacter({ ...INIT, request }).ruleset.request).toEqual(request);
   });
 });

@@ -352,7 +352,7 @@ Sources compose additively; errata, remasters and declared dependencies are the 
 - **Ruling:** Sources are additive. An errata corrects, and a FAQ rules on, the one source it amends; either is added with that source unless the player opts out. A remaster replaces the entities of the source it revises, entity by entity; the original's other content stays. An alternative option sits beside the original. Player Core is always selected. A book's only prerequisite is Player Core unless it declares others, as Alien Core does. Errata require the source they amend. A new character starts with every available source, and the player deselects what the table doesn't use; GM approval (GM Core p. 9) stays at the table. A conflict between unrelated sources is settled by official errata or rulings, applying "Specific Overrides General" by analogy, and is never inferred from release order.
 - **Decided by:** user (2026-12-13)
 - **Evidence searched:** standard sources (searched 2026-12-13): the Player Core Errata and FAQ, the Galaxy Guide Errata and the Winter 2025 Errata post say nothing on how sources combine, on printings, or on precedence; nor do the introductions of Player Core, GM Core, Galaxy Guide, Alien Core, Tech Core and Galactic Ancestries.
-- **Implemented in:** RULESET-001 to RULESET-007, RULESET-012, CHAR-002; sf2e-schema MODEL-024 and MODEL-049; sf2e-data DATA-010, DATA-011, DATA-025, DATA-026 and DATA-027.
+- **Implemented in:** RULESET-001 to RULESET-004, RULESET-006, RULESET-007, RULESET-012, CHAR-002, CHAR-009 and BUILD-030; sf2e-schema MODEL-024 and MODEL-049; sf2e-data DATA-010, DATA-011, DATA-025, DATA-026 and DATA-027.
 - **Revisit when:** Paizo publishes a Starfinder remaster, or an errata or FAQ says how sources combine.
 
 ### RULING-027

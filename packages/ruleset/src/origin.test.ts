@@ -16,7 +16,7 @@ function resolved(...changes: Change[]): ResolvedEntity {
   const catalog = createCatalog(
     changes.map((c, i) => bundle({ source: "core", date: `${2031 + i}-01-01`, ...c })),
   );
-  return foldReleases(catalog.releases).entities.get(ID)!;
+  return foldReleases(catalog.releases, catalog.sources).entities.get(ID)!;
 }
 
 const origin = (entry: ResolvedEntity, path: string): string => {

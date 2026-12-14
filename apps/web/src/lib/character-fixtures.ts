@@ -18,11 +18,8 @@ export const FULL: CharacterFile = {
   },
   ruleset: {
     request: { sources: ["core", "a@b"], asOf: "2025-12-31" },
-    pins: [ERRATA, CORE, AT_SIGN],
-    added: [
-      { pin: CORE, from: ERRATA, reason: "supersedes" },
-      { pin: AT_SIGN, from: ERRATA, reason: "reference", entityId: "feat.x", referrerId: "feat.y" },
-    ],
+    pins: [CORE, ERRATA, AT_SIGN],
+    added: [{ pin: ERRATA, from: CORE, reason: "errata" }],
     variants: ["variant.free-archetype"],
   },
   choices: [
@@ -66,7 +63,7 @@ export const FULL: CharacterFile = {
       before: { request: { pins: [CORE] }, pins: [CORE], variants: [] },
       after: {
         request: { sources: ["core", "a@b"], asOf: "2025-12-31" },
-        pins: [ERRATA, CORE, AT_SIGN],
+        pins: [CORE, ERRATA, AT_SIGN],
         variants: ["variant.free-archetype"],
       },
     },
@@ -75,7 +72,7 @@ export const FULL: CharacterFile = {
 
 /** `FULL` as the writer writes it: block style, quoted where YAML 1.1 or 1.2 would read another value. */
 export const CANONICAL = `telescope: character
-format: 1
+format: 2
 id: 3f1c0a2e-5b6d-4c7e-8f90-a1b2c3d4e5f6
 name: Kira \u00e9\u{1F680}
 level: 3
@@ -94,18 +91,13 @@ ruleset:
       - a@b
     asOf: "2025-12-31"
   pins:
-    - core-errata@2025-10-01
     - core@2025-07-30
+    - core-errata@2025-10-01
     - a@b@2025-11-01
   added:
-    - pin: core@2025-07-30
-      from: core-errata@2025-10-01
-      reason: supersedes
-    - pin: a@b@2025-11-01
-      from: core-errata@2025-10-01
-      reason: reference
-      entityId: feat.x
-      referrerId: feat.y
+    - pin: core-errata@2025-10-01
+      from: core@2025-07-30
+      reason: errata
   variants:
     - variant.free-archetype
 choices:
@@ -173,8 +165,8 @@ history:
           - a@b
         asOf: "2025-12-31"
       pins:
-        - core-errata@2025-10-01
         - core@2025-07-30
+        - core-errata@2025-10-01
         - a@b@2025-11-01
       variants:
         - variant.free-archetype
@@ -190,3 +182,23 @@ export const MINIMAL: CharacterFile = {
   choices: [],
   history: [],
 };
+
+/** `CANONICAL` as format 1 wrote it, with the retired reasons and entity ids. */
+export const FORMAT_1 = CANONICAL.replace("format: 2", "format: 1").replace(
+  `    - pin: core-errata@2025-10-01
+      from: core@2025-07-30
+      reason: errata
+`,
+  `    - pin: core@2025-07-30
+      from: core-errata@2025-10-01
+      reason: supersedes
+    - pin: a@b@2025-11-01
+      from: core-errata@2025-10-01
+      reason: reference
+      entityId: feat.x
+      referrerId: feat.y
+    - pin: core-errata@2025-10-01
+      from: core@2025-07-30
+      reason: earlier-release
+`,
+);

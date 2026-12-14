@@ -8,7 +8,7 @@ import {
   trimHistory,
 } from "@telescope/character";
 import { describe, expect, it } from "vitest";
-import { CANONICAL, FULL, MINIMAL } from "./character-fixtures.ts";
+import { CANONICAL, FORMAT_1, FULL, MINIMAL } from "./character-fixtures.ts";
 import { createCharacterStore, SAVE_BUDGET_BYTES } from "./character-store.ts";
 import { parseCharacterYaml, stringifyCharacterYaml, utf8Length } from "./character-yaml.ts";
 
@@ -321,9 +321,19 @@ describe("character store failures", () => {
     expect(store.save(MINIMAL)).toEqual(error);
   });
 
+  it("[CHAR-009] the store reads a format-1 file", () => {
+    const { memory, store } = setup();
+    memory.setItem(key(FULL.id), FORMAT_1);
+    const added = [
+      { pin: FULL.ruleset.pins[1], from: FULL.ruleset.pins[0], reason: "earlier-release" },
+    ];
+    const expected = { ...FULL, ruleset: { ...FULL.ruleset, added } };
+    expect(store.load(FULL.id)).toEqual({ id: FULL.id, file: expected });
+  });
+
   it("[STORE-005] reports a newer format as a failed entry and never rewrites it", () => {
     const { memory, store } = setup();
-    const newer = CANONICAL.replace("format: 1", "format: 2");
+    const newer = CANONICAL.replace("format: 2", "format: 3");
     memory.setItem(key(FULL.id), newer);
     memory.writes = 0;
     const failed = {
@@ -331,7 +341,7 @@ describe("character store failures", () => {
       problems: [
         {
           path: "format",
-          message: "made by a newer Telescope (format 2); this build reads up to 1",
+          message: "made by a newer Telescope (format 3); this build reads up to 2",
         },
       ],
     };

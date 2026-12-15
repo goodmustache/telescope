@@ -491,6 +491,22 @@ describe("builds", () => {
         }),
     ],
     [
+      "a clone whose committed bun.lock copies the schema's entry per workspace, as the Bun Dependabot runs writes it",
+      () =>
+        clone((dir) => {
+          const lock = join(dir, "bun.lock");
+          const text = readFileSync(lock, "utf8");
+          const copied = text.replace(
+            /^( {4})"@goodmustache\/sf2e-schema": (\[.*\],)$/m,
+            (line, indent: string, entry: string) =>
+              `${line}\n${indent}"@telescope/character/@goodmustache/sf2e-schema": ${entry}\n${indent}"@telescope/ruleset/@goodmustache/sf2e-schema": ${entry}`,
+          );
+          if (copied === text) throw new Error("bun.lock has no one-line @goodmustache/sf2e-schema entry to copy");
+          writeFileSync(lock, copied);
+          git(dir, "commit", "-q", "-am", "copies");
+        }),
+    ],
+    [
       "a clone whose packages/ruleset/package.json pins v9.9.9",
       () =>
         clone((dir) => {

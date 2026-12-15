@@ -451,6 +451,42 @@ describe("assertLocked", () => {
     expect(() => assertLocked(withKey, O)).not.toThrow();
   });
 
+  const NAMED_WS = `{${["builder", "character", "ruleset"].map((w) => `"packages/${w}":{"name":"@t/${w}","dependencies":{"@goodmustache/sf2e-schema":"github:o/r#v0.2.0"}}`).join(",")},"apps/web":{"name":"@t/web"}}`;
+  const ROOT_ENTRY = `"@goodmustache/sf2e-schema":${ENTRY("github:o/r#3833801")}`;
+  const copy = (name: string, entry = ENTRY("github:o/r#3833801")) => `"${name}/@goodmustache/sf2e-schema":${entry}`;
+  const copies = (...entries: string[]) => lock(NAMED_WS, `{${entries.join(",")}}`);
+  const COPY_MESSAGE = (...keys: string[]) =>
+    `bun.lock packages must have one @goodmustache/sf2e-schema entry, keyed @goodmustache/sf2e-schema, and only copies of it keyed <workspace name>/@goodmustache/sf2e-schema; found ${keys.map((k) => escapeForLog(k)).join(", ")}`;
+
+  it("[RELEASE-014] passes identical copies of the entry keyed by a schema workspace's name, as the Bun Dependabot runs writes them", () => {
+    expect(() => assertLocked(copies(ROOT_ENTRY, copy("@t/character"), copy("@t/ruleset")), O)).not.toThrow();
+    expect(() => assertLocked(copies(ROOT_ENTRY, copy("@t/builder")), O)).not.toThrow();
+  });
+
+  it("[RELEASE-014] passes the lock Dependabot wrote for telescope, with copies for @telescope/character and @telescope/ruleset", () => {
+    const real = `["@goodmustache/sf2e-schema@github:goodmustache/sf2e-schema#bfb9e79", { "dependencies": { "@bufbuild/protobuf": "^2.17.0" } }, "goodmustache-sf2e-schema-bfb9e79", "sha512-S/UCuYXpe2dR5sHGXzBVTrWEWx8xDJNc9h+Oge9TgPI86VaLl7qWsLIa4p3JY6K8jT0k6ZhUyVJVfsGWIXGNTQ=="]`;
+    const workspaces = `{${["builder", "character", "ruleset"].map((w) => `"packages/${w}":{"name":"@telescope/${w}","dependencies":{"@goodmustache/sf2e-schema":"github:goodmustache/sf2e-schema#v0.8.0"}}`).join(",")}}`;
+    const text = lock(workspaces, `{"@goodmustache/sf2e-schema":${real},"@telescope/character/@goodmustache/sf2e-schema":${real},"@telescope/ruleset/@goodmustache/sf2e-schema":${real},}`);
+    expect(() => assertLocked(text, { repo: "goodmustache/sf2e-schema", object: `bfb9e79${"0".repeat(33)}` })).not.toThrow();
+  });
+
+  it.each([
+    ["a copy of another object", [ROOT_ENTRY, copy("@t/ruleset", ENTRY("github:o/r#3833802", "o-r-3833802"))], ["@goodmustache/sf2e-schema", "@t/ruleset/@goodmustache/sf2e-schema"]],
+    ["a copy with another cache label", [ROOT_ENTRY, copy("@t/ruleset", ENTRY("github:o/r#3833801", "o-r-3833802"))], ["@goodmustache/sf2e-schema", "@t/ruleset/@goodmustache/sf2e-schema"]],
+    ["a copy with another integrity", [ROOT_ENTRY, copy("@t/ruleset", ENTRY("github:o/r#3833801", "o-r-3833801", "sha512-y"))], ["@goodmustache/sf2e-schema", "@t/ruleset/@goodmustache/sf2e-schema"]],
+    ["a copy keyed by a workspace that doesn't list the schema", [ROOT_ENTRY, copy("@t/web")], ["@goodmustache/sf2e-schema", "@t/web/@goodmustache/sf2e-schema"]],
+    ["a copy keyed by a workspace path", [ROOT_ENTRY, copy("packages/ruleset")], ["@goodmustache/sf2e-schema", "packages/ruleset/@goodmustache/sf2e-schema"]],
+    [
+      "a copy key whose entry names another package",
+      [ROOT_ENTRY, `"@t/ruleset/@goodmustache/sf2e-schema":["evil@github:a/b#1234567",{},"a-b-1234567","sha512-x"]`],
+      ["@goodmustache/sf2e-schema", "@t/ruleset/@goodmustache/sf2e-schema"],
+    ],
+    ["an entry keyed @goodmustache/sf2e-schema that names another package", [`"@goodmustache/sf2e-schema":["evil@github:a/b#1234567",{},"a-b-1234567","sha512-x"]`], ["@goodmustache/sf2e-schema"]],
+    ["copies with no entry keyed @goodmustache/sf2e-schema",[copy("@t/character"), copy("@t/ruleset")], ["@t/character/@goodmustache/sf2e-schema", "@t/ruleset/@goodmustache/sf2e-schema"]],
+  ])("[RELEASE-014] fails for %s (4)", (_name, entries, keys) => {
+    expect(() => assertLocked(copies(...entries), O)).toThrow(new Error(COPY_MESSAGE(...keys)));
+  });
+
   let parseError = "";
   try {
     JSON.parse("{");
@@ -485,10 +521,10 @@ describe("assertLocked", () => {
       "a second entry keyed a/@goodmustache/sf2e-schema (4)",
       lock(RULESET_WS, `{"@goodmustache/sf2e-schema":${ENTRY("github:o/r#3833801")},"a/@goodmustache/sf2e-schema":${ENTRY("github:o/r#3833801")}}`),
       O,
-      `bun.lock packages must have one @goodmustache/sf2e-schema entry, keyed @goodmustache/sf2e-schema; found "@goodmustache/sf2e-schema", "a/@goodmustache/sf2e-schema"`,
+      `bun.lock packages must have one @goodmustache/sf2e-schema entry, keyed @goodmustache/sf2e-schema, and only copies of it keyed <workspace name>/@goodmustache/sf2e-schema; found "@goodmustache/sf2e-schema", "a/@goodmustache/sf2e-schema"`,
     ],
-    ["the one entry under another key (4)", lock(RULESET_WS, `{"x":${ENTRY("github:o/r#3833801")}}`), O, `bun.lock packages must have one @goodmustache/sf2e-schema entry, keyed @goodmustache/sf2e-schema; found ${escapeForLog("x")}`],
-    ["no entry (4)", lock(RULESET_WS, "{}"), O, "bun.lock packages must have one @goodmustache/sf2e-schema entry, keyed @goodmustache/sf2e-schema; found none"],
+    ["the one entry under another key (4)", lock(RULESET_WS, `{"x":${ENTRY("github:o/r#3833801")}}`), O, `bun.lock packages must have one @goodmustache/sf2e-schema entry, keyed @goodmustache/sf2e-schema, and only copies of it keyed <workspace name>/@goodmustache/sf2e-schema; found ${escapeForLog("x")}`],
+    ["no entry (4)", lock(RULESET_WS, "{}"), O, "bun.lock packages must have one @goodmustache/sf2e-schema entry, keyed @goodmustache/sf2e-schema, and only copies of it keyed <workspace name>/@goodmustache/sf2e-schema; found none"],
     ["a registry version (5)", lock(RULESET_WS, `{"@goodmustache/sf2e-schema":${ENTRY("1.0.0")}}`), O, resolves("1.0.0", "which isn't a GitHub object")],
     ["a short name under 7 hex digits (5)", lock(RULESET_WS, `{"@goodmustache/sf2e-schema":${ENTRY("github:o/r#383380")}}`), O, resolves("github:o/r#383380", "which isn't a GitHub object")],
     ["a cache label for another owner (7)", lock(RULESET_WS, `{"@goodmustache/sf2e-schema":${ENTRY("github:o/r#3833801", "x-r-3833801")}}`), O, `bun.lock records @goodmustache/sf2e-schema's cache as ${escapeForLog("x-r-3833801")}, not o-r-3833801`],

@@ -960,7 +960,12 @@ describe("pinned actions and replaced workflows", () => {
     const others = readdirSync(dir).filter((f) => f !== "publish.yml");
     expect(others.filter((f) => !/\.ya?ml$/.test(f))).toEqual([]);
     expect(others).toContain("ci.yml");
-    for (const f of others) expect(grants(loadWorkflow(f) as Parameters<typeof grants>[0]), f).toEqual([]);
+    // codeql.yml's job uploads its results with security-events: write (REPO-014); no other workflow writes.
+    for (const f of others) {
+      expect(grants(loadWorkflow(f) as Parameters<typeof grants>[0]), f).toEqual(
+        f === "codeql.yml" ? ["analyze security-events: write"] : [],
+      );
+    }
   });
 });
 
@@ -1086,7 +1091,8 @@ describe("fork independence [RELEASE-006]", () => {
   const VARIABLE_NAMES = /SF2E_SCHEMA_REPO|SF2E_SCHEMA_VERSION/g;
 
   it("[RELEASE-014] every workflow is checked", () => {
-    expect(workflowFiles.sort()).toEqual(WORKFLOWS.map(([f]) => f).sort());
+    // codeql.yml runs no Bun and has no schema install; REPO-014's tests cover it.
+    expect(workflowFiles.sort()).toEqual([...WORKFLOWS.map(([f]) => f), "codeql.yml"].sort());
   });
 
   it("[RELEASE-014] the vars check matches every spelling", () => {

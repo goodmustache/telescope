@@ -46,7 +46,7 @@ const uses = (job: Job, action: string) =>
 
 describe("workflow hygiene [REPO-004]", () => {
   it("[REPO-004] checks exactly the workflows there are", () => {
-    expect(WORKFLOWS).toEqual(["ci.yml", "publish.yml"]);
+    expect(WORKFLOWS).toEqual(["ci.yml", "codeql.yml", "publish.yml"]);
   });
 
   describe.each(WORKFLOWS)("%s", (file) => {
@@ -102,6 +102,7 @@ describe("workflow hygiene [REPO-004]", () => {
     expect(yamls).toEqual([
       ".github/dependabot.yml",
       ".github/workflows/ci.yml",
+      ".github/workflows/codeql.yml",
       ".github/workflows/publish.yml",
     ]);
   });

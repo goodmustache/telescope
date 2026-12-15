@@ -11,16 +11,18 @@ updates:
     commit-message:
       prefix: deps
     groups:
-      # A dependency joins the first group that matches it. The lint tests name the oxlint and typescript-eslint
-      # versions, and CLAUDE.md the oxlint ones, so their updates come in PRs of their own.
+      # Groups run in file order, and a dependency handled by one is skipped by the later ones. A wildcard group would
+      # never apply: the pattern-less catch-all counts as more specific and takes its dependencies, so groups name
+      # exact packages; a new @typescript-eslint/ or @bufbuild/ dependency joins its group. The lint tests name the
+      # oxlint and typescript-eslint versions, and CLAUDE.md the oxlint ones, so their updates come in PRs of their own.
       oxlint:
         patterns: [oxlint, oxlint-tsgolint]
         update-types: [major, minor, patch]
       typescript-eslint:
-        patterns: ["@typescript-eslint/*"]
+        patterns: ["@typescript-eslint/eslint-plugin", "@typescript-eslint/parser"]
         update-types: [major, minor, patch]
       protobuf-es:
-        patterns: ["@bufbuild/*"]
+        patterns: ["@bufbuild/protobuf"]
         update-types: [minor, patch]
       bun-minor-and-patch:
         update-types: [minor, patch]

@@ -126,12 +126,21 @@ export function assertLocked(lockText, { repo, object }) {
     throw new Error(`bun.lock lists ${SCHEMA} in ${listed.map((w) => escapeForLog(w)).join(", ")}, not ${LOCK_WORKSPACES_TEXT}`);
   }
   const packages = isObject(lock.packages) ? lock.packages : {};
-  const keys = Object.keys(packages).filter((k) => {
-    const value = packages[k];
-    return Array.isArray(value) && typeof value[0] === "string" && value[0].startsWith(`${SCHEMA}@`);
-  });
-  if (keys.length !== 1 || keys[0] !== SCHEMA) {
-    throw new Error(`bun.lock packages must have one ${SCHEMA} entry, keyed ${SCHEMA}; found ${keys.map((k) => escapeForLog(k)).join(", ") || "none"}`);
+  const resolvesSchema = (value) => Array.isArray(value) && typeof value[0] === "string" && value[0].startsWith(`${SCHEMA}@`);
+  // An entry counts by its key as well as its value, so one that a workspace installs the schema from can't name
+  // another package and escape the checks.
+  const keys = Object.keys(packages).filter((k) => k === SCHEMA || k.endsWith(`/${SCHEMA}`) || resolvesSchema(packages[k]));
+  // The Bun that Dependabot runs also writes the entry under `<workspace name>/<schema>` for some of the workspaces
+  // that list it; such a copy passes only when it is identical, so it resolves to the same object.
+  const copyKeys = new Set(
+    LOCK_WORKSPACES.map((ws) => lock.workspaces[ws]?.name).filter((name) => typeof name === "string").map((name) => `${name}/${SCHEMA}`),
+  );
+  const root = JSON.stringify(packages[SCHEMA]);
+  const strays = keys.filter((k) => k !== SCHEMA && (!copyKeys.has(k) || JSON.stringify(packages[k]) !== root));
+  if (!Object.hasOwn(packages, SCHEMA) || !resolvesSchema(packages[SCHEMA]) || strays.length > 0) {
+    throw new Error(
+      `bun.lock packages must have one ${SCHEMA} entry, keyed ${SCHEMA}, and only copies of it keyed <workspace name>/${SCHEMA}; found ${keys.map((k) => escapeForLog(k)).join(", ") || "none"}`,
+    );
   }
   const res = packages[SCHEMA][0].slice(SCHEMA.length + 1);
   const m = LOCKED.exec(res);

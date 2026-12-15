@@ -487,7 +487,7 @@ describe("builds", () => {
           const overrides = { "@goodmustache/sf2e-schema": `github:fork/schema#${"1".repeat(40)}` };
           writeFileSync(pkg, JSON.stringify({ ...JSON.parse(readFileSync(pkg, "utf8")), overrides }, null, 2));
           const lock = join(dir, "bun.lock");
-          writeFileSync(lock, readFileSync(lock, "utf8").replace(/("@goodmustache\/sf2e-schema@github:)[^#"]+#[0-9a-f]+/, "$1fork/schema#1111111").replace(/"goodmustache-sf2e-schema-[0-9a-f]+"/, '"fork-schema-1111111"'));
+          writeFileSync(lock, readFileSync(lock, "utf8").replace(/("@goodmustache\/sf2e-schema@github:)[^#"]+#[0-9a-f]+/g, "$1fork/schema#1111111").replace(/"goodmustache-sf2e-schema-[0-9a-f]+"/g, '"fork-schema-1111111"'));
         }),
     ],
     [
@@ -496,6 +496,8 @@ describe("builds", () => {
         clone((dir) => {
           const lock = join(dir, "bun.lock");
           const text = readFileSync(lock, "utf8");
+          // A lock that already has the copies, as one Dependabot wrote, is used as committed.
+          if (text.includes('"@telescope/character/@goodmustache/sf2e-schema"')) return;
           const copied = text.replace(
             /^( {4})"@goodmustache\/sf2e-schema": (\[.*\],)$/m,
             (line, indent: string, entry: string) =>

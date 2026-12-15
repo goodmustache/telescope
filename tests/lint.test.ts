@@ -149,11 +149,11 @@ describe("Oxlint", () => {
     const dev = pkg.devDependencies;
     expect(dev["oxlint"]).toBe("1.97.0");
     expect(dev["oxlint-tsgolint"]).toBe("7.0.2009");
-    expect(dev["@typescript-eslint/parser"]).toBe("8.74.0");
-    expect(dev["@typescript-eslint/eslint-plugin"]).toBe("8.74.0");
-    expect(dev["eslint"]).toBe("10.15.0");
+    expect(dev["@typescript-eslint/parser"]).toBe("8.75.0");
+    expect(dev["@typescript-eslint/eslint-plugin"]).toBe("8.75.0");
+    expect(dev["eslint"]).toBe("10.16.0");
     expect(dev["eslint-plugin-svelte"]).toBe("3.24.1");
-    expect(dev["globals"]).toBe("17.14.0");
+    expect(dev["globals"]).toBe("17.15.0");
     expect(dev).not.toHaveProperty("@eslint/js");
     expect(dev).not.toHaveProperty("typescript-eslint");
   });

@@ -60,7 +60,7 @@ A fork publishes both channels under its own name with no code change. Its foote
 
 1. Enable Actions and the schedule on the fork. GitHub disables schedules in new forks, and again after 60 days without activity.
 2. Set Pages to "GitHub Actions" (Settings, Pages, Source) before the first run, because the build jobs run `actions/configure-pages`.
-3. Leave immutable releases off, because publishing adds assets to the delta release, prunes old ones (sparing any uploaded in the last 30 minutes) and moves its tag. Rebuilding a semver release also adds an asset to a published release. Immutable releases don't allow any of this.
+3. Leave immutable releases off, because publishing adds assets to the delta release, prunes old ones (sparing any uploaded in the last 50 minutes) and moves its tag. Rebuilding a semver release also adds an asset to a published release. Immutable releases don't allow any of this.
 4. Update the contact in [LEGAL.md](LEGAL.md). This is legal text, and the one intended edit.
 5. After the first publish, once telescope has a semver release, run `publish.yml` by hand with `channel` set to `semver`. A fork inherits a released `version`, and its pushes don't change it, so no push publishes its semver site. The run releases that version if the fork has no `vX.Y.Z` tag for it, and otherwise rebuilds the highest tag, creating that tag's release if the fork has none. Until then the fork's root redirects to `delta/`.
 

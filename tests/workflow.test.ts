@@ -74,8 +74,9 @@ describe("workflow hygiene [REPO-004]", () => {
     });
   });
 
-  it("[REPO-004] lets only pruning continue on error, in any workflow", () => {
-    // Kills continue-on-error on any other job or step, and losing it on the prune, which must not stop the deploy.
+  it("[REPO-004] lets only pruning and the first deploy attempt continue on error, in any workflow", () => {
+    // Kills continue-on-error on any other job or step, losing it on the prune, which must not stop the deploy, and
+    // losing it on the first deploy attempt, whose failure the retry handles.
     const tolerant = WORKFLOWS.flatMap((file) =>
       Object.entries(loadWorkflow(file).jobs).flatMap(([name, job]) => {
         expect(job, `${file}: ${name}`).not.toHaveProperty("continue-on-error");
@@ -84,7 +85,10 @@ describe("workflow hygiene [REPO-004]", () => {
           .map((s) => [name, s.name, s["continue-on-error"]]);
       }),
     );
-    expect(tolerant).toEqual([["publish-delta", "Prune old assets", true]]);
+    expect(tolerant).toEqual([
+      ["publish-delta", "Prune old assets", true],
+      ["deploy", "Deploy", true],
+    ]);
   });
 
   it("[REPO-004] runs ci.yml steps in bash", () => {

@@ -1,0 +1,48 @@
+# Dependabot version updates (REPO-013). Only the root manifest, its workspaces and .github/workflows are read,
+# so the guard-git subtree is never updated here.
+version: 2
+updates:
+  - package-ecosystem: bun
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: deps
+    groups:
+      # A dependency joins the first group that matches it. The lint tests name the oxlint and typescript-eslint
+      # versions, and CLAUDE.md the oxlint ones, so their updates come in PRs of their own.
+      oxlint:
+        patterns: [oxlint, oxlint-tsgolint]
+        update-types: [major, minor, patch]
+      typescript-eslint:
+        patterns: ["@typescript-eslint/*"]
+        update-types: [major, minor, patch]
+      protobuf-es:
+        patterns: ["@bufbuild/*"]
+        update-types: [minor, patch]
+      bun-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Each schema bump is its own change, and all three pins move together (RELEASE-014).
+      - dependency-name: "@goodmustache/sf2e-schema"
+      # The schema's generated code is built for one protobuf-es major, so a major comes with a schema bump.
+      - dependency-name: "@bufbuild/*"
+        update-types: ["version-update:semver-major"]
+      # TypeScript 6 stays below 6.1 for typescript-eslint, and the TypeScript 7 alias is set by hand.
+      - dependency-name: typescript
+      - dependency-name: typescript7
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    groups:
+      # Actions are pinned to a major, so their updates are mostly majors, each its own PR, and each needs the
+      # action references in the workflow tests updated in that PR.
+      actions-minor-and-patch:
+        update-types: [minor, patch]

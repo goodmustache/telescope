@@ -314,7 +314,7 @@ class Walk {
    * `repeatable`, or a second lineage feat. Such a grant is one `data` warning and gives nothing; a pick of either
    * feat is the problem instead (`checkPicks`).
    *
-   * Rules: Starfinder Player Core › Ancestries & Backgrounds › Versatile Heritages › Lineage Feats
+   * Rules: Starfinder Player Core › Ancestries & Backgrounds › Versatile Heritages › Playing a Versatile Heritage › Lineage Feats
    * Modelling choice: a feat without `repeatable` is taken at most once (RULING-013), and of two fixed grants the
    * first in application order applies.
    */

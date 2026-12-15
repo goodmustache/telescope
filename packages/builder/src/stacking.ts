@@ -16,7 +16,7 @@ export interface Candidate {
 /**
  * Gives every candidate its status, in input order.
  *
- * Rules: Starfinder Player Core › Introduction › Key Terms › Bonuses and Penalties
+ * Rules: Starfinder Player Core › Introduction › Playing the Game › Key Terms › Bonuses and Penalties
  * Rules: Starfinder Player Core › Playing the Game › Checks › Step 1: Roll d20 › Bonuses
  * Rules: Starfinder Player Core › Playing the Game › Checks › Step 1: Roll d20 › Penalties
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 9: Calculate Modifiers

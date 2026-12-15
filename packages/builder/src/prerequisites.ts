@@ -101,8 +101,8 @@ export function nonMonotonePlacement(check: PlacementCheck, state: State): Truth
  * Placements are judged in code-unit order, so every result, the order of `dropped` included, is the same whatever
  * the order of `placements`.
  *
- * Rules: Starfinder Player Core › Ancestries & Backgrounds › Human › Human Ancestry Feats › General Training
- * Rules: Starfinder Player Core › Ancestries & Backgrounds › Human › Human Ancestry Feats › Natural Ambition
+ * Rules: Starfinder Player Core › Ancestries & Backgrounds › Human › Human Ancestry Feats › 1st Level › General Training
+ * Rules: Starfinder Player Core › Ancestries & Backgrounds › Human › Human Ancestry Feats › 1st Level › Natural Ambition
  * Modelling choice: monotone checks only lose truth as placements drop, so dropping every failure at once and never
  * re-admitting reaches the greatest fixed point whatever the order; a non-monotone check is read once at the end so
  * nothing oscillates (RULING-007).

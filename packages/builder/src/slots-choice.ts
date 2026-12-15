@@ -131,7 +131,7 @@ function levelOf(e: Entity): number | undefined {
 /**
  * Why a picked feat's level keeps it out of a choice: a picked feat's level is at most the character's (BUILD-017).
  *
- * Rules: Starfinder Player Core › Ancestries & Backgrounds › Backgrounds › Disciple
+ * Rules: Starfinder Player Core › Ancestries & Backgrounds › Ancestry Entries › Ancestry Feats
  * Modelling choice: only a fixed grant skips the level cap, so a feat offered by an explicit list is a pick.
  */
 function featLevelReason(e: Entity, state: State): string | undefined {

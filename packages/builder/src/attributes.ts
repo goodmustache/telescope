@@ -107,11 +107,11 @@ interface Adjustment {
  * `character/alternate-ancestry-boosts` and `character/voluntary-flaws` are optional: the first is complete when
  * empty or full, the second always. `character/free-boosts` and the alternate slot open only with a count above 0.
  *
- * Rules: Starfinder Player Core › Introduction › Character Creation › Attribute Modifier Overview › Attribute Boosts
- * Rules: Starfinder Player Core › Introduction › Character Creation › Attribute Modifier Overview › Attribute Flaws
+ * Rules: Starfinder Player Core › Introduction › Character Creation › Step 7: Record Class Details › Attribute Modifier Overview › Attribute Boosts
+ * Rules: Starfinder Player Core › Introduction › Character Creation › Step 7: Record Class Details › Attribute Modifier Overview › Attribute Flaws
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 6: Finish Attribute Modifiers
- * Rules: Starfinder Player Core › Introduction › Character Creation › Alternate Ancestry Boosts
- * Rules: Starfinder Player Core › Introduction › Character Creation › Optional: Voluntary Flaws
+ * Rules: Starfinder Player Core › Introduction › Character Creation › Step 8: Buy Equipment › Alternate Ancestry Boosts
+ * Rules: Starfinder Player Core › Introduction › Character Creation › Step 10: Finishing Details › Optional: Voluntary Flaws
  * Modelling choice: phase A applies in the order of the creation steps (RULING-014).
  * Modelling choice: alternate ancestry boosts combine with voluntary flaws (RULING-005).
  * Modelling choice: legal picks apply in stored order up to the count, the rest are too many (RULING-016).
@@ -422,7 +422,7 @@ function boostEffects(entity: Entity) {
  * partial attribute would raise it past +4, which level 1 does not allow, so it is `attribute-over-cap` and does
  * not apply. `overCap` holds `<choice key>#<pick index>` of each such picked boost.
  *
- * Rules: Starfinder Player Core › Introduction › Character Creation › Attribute Modifier Overview › Attribute Boosts
+ * Rules: Starfinder Player Core › Introduction › Character Creation › Step 7: Record Class Details › Attribute Modifier Overview › Attribute Boosts
  */
 function applyAdjustments(
   adjustments: readonly Adjustment[],

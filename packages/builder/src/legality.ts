@@ -41,7 +41,7 @@ function lineageTraitOf(state: State): string | undefined {
 /**
  * Whether `entity` is a lineage feat: it carries the progression's lineage trait.
  *
- * Rules: Starfinder Player Core › Ancestries & Backgrounds › Versatile Heritages › Lineage Feats
+ * Rules: Starfinder Player Core › Ancestries & Backgrounds › Versatile Heritages › Playing a Versatile Heritage › Lineage Feats
  */
 export function isLineageFeat(entity: Entity | undefined, state: State): boolean {
   const lineage = lineageTraitOf(state);
@@ -69,7 +69,7 @@ function heldBefore(featId: string, key: string, state: State): boolean {
  * (`prerequisites.ts`), never here. A choice a preset fills applies the preset's picks, and every stored pick is
  * `illegal-pick`.
  *
- * Rules: Starfinder Player Core › Ancestries & Backgrounds › Versatile Heritages › Lineage Feats
+ * Rules: Starfinder Player Core › Ancestries & Backgrounds › Versatile Heritages › Playing a Versatile Heritage › Lineage Feats
  * Modelling choice: a feat without `repeatable` is taken at most once (RULING-013).
  * Modelling choice: excess picks are a problem and legal picks apply in stored order up to the count (RULING-016).
  */

@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: Apache-2.0
+// Tests for docs/specs/repo-hygiene.md: the Dependabot configuration (REPO-013).
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { root, workspaceDirs, workspaceManifest } from "./helpers/repo.ts";
+
+interface Group {
+  patterns?: string[];
+  "exclude-patterns"?: string[];
+  "update-types"?: string[];
+}
+interface Update {
+  "package-ecosystem": string;
+  directory: string;
+  schedule: { interval: string };
+  cooldown?: { "default-days"?: number };
+  "commit-message"?: { prefix?: string };
+  groups?: Record<string, Group>;
+  ignore?: { "dependency-name": string; "update-types"?: string[] }[];
+}
+
+const file = join(root, ".github", "dependabot.yml");
+const config = (existsSync(file) ? parse(readFileSync(file, "utf8")) : { updates: [] }) as {
+  version?: number;
+  updates: Update[];
+};
+const entry = (ecosystem: string): Update | undefined =>
+  config.updates.find((u) => u["package-ecosystem"] === ecosystem);
+
+/** Every dependency name in the root and workspace manifests. */
+const dependencies = new Set(
+  workspaceDirs().flatMap((dir) => {
+    const manifest = JSON.parse(workspaceManifest(dir)) as Record<
+      string,
+      Record<string, string> | undefined
+    >;
+    return ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"].flatMap(
+      (k) => Object.keys(manifest[k] ?? {}),
+    );
+  }),
+);
+/** Whether a Dependabot pattern (`*` matches any run of characters) names a dependency of the repository. */
+const matchesDependency = (pattern: string): boolean => {
+  const [first = "", ...rest] = pattern.split("*");
+  const matches = (name: string): boolean => {
+    if (!name.startsWith(first)) return false;
+    if (rest.length === 0) return name === first;
+    let at = first.length;
+    for (const [i, part] of rest.entries()) {
+      const found = i === rest.length - 1 ? name.length - part.length : name.indexOf(part, at);
+      if (found < at || !name.startsWith(part, found)) return false;
+      at = found + part.length;
+    }
+    return true;
+  };
+  return [...dependencies].some(matches);
+};
+const ALL = ["major", "minor", "patch"];
+
+describe("Dependabot configuration", () => {
+  it("[REPO-013] updates Bun packages and GitHub Actions from the repository root only", () => {
+    expect(config.version).toBe(2);
+    expect(config.updates.map((u) => [u["package-ecosystem"], u.directory])).toEqual([
+      ["bun", "/"],
+      ["github-actions", "/"],
+    ]);
+  });
+
+  it.each(["bun", "github-actions"])(
+    "[REPO-013] %s updates run weekly after a 7-day cooldown",
+    (ecosystem) => {
+      const u = entry(ecosystem);
+      expect(u?.schedule).toEqual({ interval: "weekly" });
+      expect(u?.cooldown).toEqual({ "default-days": 7 });
+    },
+  );
+
+  it("[REPO-013] groups the lint toolchains (majors included) and protobuf-es ahead of the remaining minor and patch updates", () => {
+    // A dependency joins the first group that matches it, so the order matters.
+    expect(Object.keys(entry("bun")?.groups ?? {})).toEqual([
+      "oxlint",
+      "typescript-eslint",
+      "protobuf-es",
+      "bun-minor-and-patch",
+    ]);
+    expect(entry("bun")?.groups).toEqual({
+      oxlint: { patterns: ["oxlint", "oxlint-tsgolint"], "update-types": ALL },
+      "typescript-eslint": { patterns: ["@typescript-eslint/*"], "update-types": ALL },
+      "protobuf-es": { patterns: ["@bufbuild/*"], "update-types": ["minor", "patch"] },
+      "bun-minor-and-patch": { "update-types": ["minor", "patch"] },
+    });
+    expect(entry("github-actions")?.groups).toEqual({
+      "actions-minor-and-patch": { "update-types": ["minor", "patch"] },
+    });
+  });
+
+  it("[REPO-013] never proposes the schema pin, a protobuf-es major or TypeScript", () => {
+    expect(entry("bun")?.ignore).toEqual([
+      { "dependency-name": "@goodmustache/sf2e-schema" },
+      { "dependency-name": "@bufbuild/*", "update-types": ["version-update:semver-major"] },
+      { "dependency-name": "typescript" },
+      { "dependency-name": "typescript7" },
+    ]);
+    expect(entry("github-actions")?.ignore).toBeUndefined();
+  });
+
+  it("[REPO-013] names only dependencies the repository has", () => {
+    const bun = entry("bun");
+    const names = [
+      ...(bun?.ignore ?? []).map((i) => i["dependency-name"]),
+      ...Object.values(bun?.groups ?? {}).flatMap((g) => [
+        ...(g.patterns ?? []),
+        ...(g["exclude-patterns"] ?? []),
+      ]),
+    ];
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => !matchesDependency(n))).toEqual([]);
+  });
+
+  it("[REPO-013] labels Bun updates deps and Actions updates ci in commit messages", () => {
+    expect(entry("bun")?.["commit-message"]).toEqual({ prefix: "deps" });
+    expect(entry("github-actions")?.["commit-message"]).toEqual({ prefix: "ci" });
+  });
+});

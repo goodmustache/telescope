@@ -698,11 +698,17 @@ if (state.lock !== undefined) fs.writeFileSync("bun.lock", state.lock);
   const lightweightPin = (commit = P): GhState => ({ repos: { [SCHEMA]: { refs: { [`tags/${PIN_TAG}`]: { type: "commit", sha: commit } } } } });
   const ACTIONS = { GITHUB_ACTIONS: "true" };
   const COMMITTED = `@github:${SCHEMA}#${LOCKED}"`;
-  /** The committed lockfile with the schema resolved from `repo` at the short name `hex`. */
+  /**
+   * The committed lockfile with the schema resolved from `repo` at the short name `hex`, in its entry and in every
+   * per-workspace copy of it (RELEASE-014 check 4).
+   */
   function lockFor(repo: string, hex: string): string {
-    expect(realLock.split(COMMITTED)).toHaveLength(2);
+    const entries = realLock.split(COMMITTED).length - 1;
+    expect(entries).toBeGreaterThan(0);
     const label = `${repo.replace("/", "-")}-${hex}`.toLowerCase();
-    return realLock.replace(COMMITTED, `@github:${repo}#${hex}"`).replace("goodmustache-sf2e-schema-" + LOCKED, label);
+    const lock = realLock.replaceAll(COMMITTED, `@github:${repo}#${hex}"`).replaceAll(`"goodmustache-sf2e-schema-${LOCKED}"`, JSON.stringify(label));
+    expect(lock.split(`"${label}"`)).toHaveLength(entries + 1);
+    return lock;
   }
 
   /**

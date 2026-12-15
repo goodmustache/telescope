@@ -78,7 +78,7 @@ describe("Dependabot configuration", () => {
   );
 
   it("[REPO-013] groups the lint toolchains (majors included) and protobuf-es ahead of the remaining minor and patch updates", () => {
-    // A dependency joins the first group that matches it, so the order matters.
+    // Groups run in file order, and a later group skips a dependency an earlier one handled, so the order matters.
     expect(Object.keys(entry("bun")?.groups ?? {})).toEqual([
       "oxlint",
       "typescript-eslint",
@@ -87,8 +87,11 @@ describe("Dependabot configuration", () => {
     ]);
     expect(entry("bun")?.groups).toEqual({
       oxlint: { patterns: ["oxlint", "oxlint-tsgolint"], "update-types": ALL },
-      "typescript-eslint": { patterns: ["@typescript-eslint/*"], "update-types": ALL },
-      "protobuf-es": { patterns: ["@bufbuild/*"], "update-types": ["minor", "patch"] },
+      "typescript-eslint": {
+        patterns: ["@typescript-eslint/eslint-plugin", "@typescript-eslint/parser"],
+        "update-types": ALL,
+      },
+      "protobuf-es": { patterns: ["@bufbuild/protobuf"], "update-types": ["minor", "patch"] },
       "bun-minor-and-patch": { "update-types": ["minor", "patch"] },
     });
     expect(entry("github-actions")?.groups).toEqual({
@@ -104,6 +107,25 @@ describe("Dependabot configuration", () => {
       { "dependency-name": "typescript7" },
     ]);
     expect(entry("github-actions")?.ignore).toBeUndefined();
+  });
+
+  it("[REPO-013] groups name exact dependencies, and each toolchain group has all of its family", () => {
+    // The pattern-less catch-all counts as more specific than a wildcard and takes its dependencies, so a wildcard
+    // group would never apply.
+    const groups: Record<string, Group | undefined> = entry("bun")?.groups ?? {};
+    const names = Object.values(groups).flatMap((g) => [
+      ...(g?.patterns ?? []),
+      ...(g?.["exclude-patterns"] ?? []),
+    ]);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((n) => n.includes("*") || ![...dependencies].includes(n))).toEqual([]);
+    const members = (group: string): string[] => [...(groups[group]?.patterns ?? [])].sort();
+    const family = (prefix: string): string[] =>
+      [...dependencies].filter((d) => d.startsWith(prefix)).sort();
+    expect(family("@typescript-eslint/"), "typescript-eslint").toEqual(
+      members("typescript-eslint"),
+    );
+    expect(family("@bufbuild/"), "protobuf-es").toEqual(members("protobuf-es"));
   });
 
   it("[REPO-013] names only dependencies the repository has", () => {

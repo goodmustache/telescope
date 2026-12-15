@@ -6,7 +6,7 @@ export const CURRENT_FORMAT = 2;
 /**
  * An attribute, as the `Attribute` enum names it, lowercased and without its prefix.
  *
- * Rules: Starfinder Player Core › Introduction › Character Creation › The Six Attribute Modifiers
+ * Rules: Starfinder Player Core › Introduction › Character Creation › Step 2: Start Building Attribute Modifiers › The Six Attribute Modifiers
  */
 export type Attribute = Lowercase<Exclude<keyof typeof SchemaAttribute, "UNSPECIFIED">>;
 

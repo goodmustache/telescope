@@ -10,7 +10,7 @@ import type { BuildProblem } from "./types.ts";
  * included), which makes the sheet unreliable. A variant applies generically, like any granted entity: its passive
  * effects and its feat slots.
  *
- * Rules: Starfinder GM Core › Building Games › Variant Rules › Proficiency without Level
+ * Rules: Starfinder GM Core › Building Games › Variant Rules › Proficiency Without Level
  * Rules: Starfinder GM Core › Building Games › Variant Rules › Skill Paragon
  * Modelling choice: a variant the data does not fully automate makes every number unreliable, never silently wrong
  * (RULING-009).

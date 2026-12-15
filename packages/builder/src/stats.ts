@@ -196,8 +196,8 @@ export function derivedDcBase(check: readonly Part[]): Part[] {
  *
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 10: Finishing Details › Class DC
  * Rules: Starfinder Player Core › Playing the Game › Checks › Defenses › Armor Class
- * Rules: Starfinder Player Core › Conditions Appendix › Frightened
- * Rules: Starfinder Player Core › Playing the Game › Checks › Flat Checks
+ * Rules: Starfinder Player Core › Conditions Appendix › List of Conditions › Frightened
+ * Rules: Starfinder Player Core › Playing the Game › Checks › Skill Checks › Flat Checks
  */
 export function reach(
   selector: Selector | undefined,

@@ -275,7 +275,7 @@ export function untrainedSkillDef(
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Class Features › Class Feats
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Class Features › Skill Feats
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Class Features › General Feats
- * Rules: Starfinder Player Core › Archetypes
+ * Rules: Starfinder Player Core › Classes › Archetypes
  */
 function fitsCategory(slotCategory: FeatCategory, category: FeatCategory): boolean {
   switch (slotCategory) {
@@ -293,8 +293,7 @@ function fitsCategory(slotCategory: FeatCategory, category: FeatCategory): boole
  * `classTrait`. An archetype feat needs no class trait; only the slot's other limits apply to it.
  *
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Class Features › Class Feats
- * Rules: Starfinder Player Core › Archetypes › Additional Feats
- * Rules: Starfinder Player Core › Glossary & Index › envoy (trait)
+ * Rules: Starfinder Player Core › Classes › Archetypes › Additional Feats
  */
 function classTraitReason(e: Entity, state: State): string | undefined {
   const cls = rootPick(state, "class");

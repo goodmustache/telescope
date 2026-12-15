@@ -25,7 +25,7 @@ type Obj = { readonly [k: string]: unknown };
 /**
  * The highest character level.
  *
- * Rules: Starfinder Player Core › Introduction › Key Terms › Level
+ * Rules: Starfinder Player Core › Introduction › Playing the Game › Key Terms › Level
  */
 const MAX_LEVEL = 20;
 

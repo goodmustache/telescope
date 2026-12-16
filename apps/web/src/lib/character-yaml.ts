@@ -3,6 +3,7 @@
 import {
   type CharacterFile,
   CharacterFileError,
+  type JsonObject,
   type Problem,
   readCharacter,
   toDocument,
@@ -133,7 +134,11 @@ function stringStyle(value: string): Scalar.Type {
  * with LF line ends and one trailing newline, read the same by YAML 1.1 and 1.2 readers.
  */
 export function stringifyCharacterYaml(file: CharacterFile): string {
-  const doc = new Document(toDocument(file), {
+  return yamlText(toDocument(file));
+}
+
+function yamlText(value: JsonObject): string {
+  const doc = new Document(value, {
     version: "1.2",
     schema: "core",
     compat: "yaml-1.1",
@@ -151,4 +156,26 @@ export function stringifyCharacterYaml(file: CharacterFile): string {
     .replaceAll("\u0085", "\\N")
     .replaceAll("\u2028", "\\L")
     .replaceAll("\u2029", "\\P");
+}
+
+/** The bytes of the `history:` key line that `stringifyCharacterYaml` writes before the records. */
+export const HISTORY_HEADER_BYTES = "history:\n".length;
+
+/**
+ * The UTF-8 bytes each history record takes in `text`, which is `stringifyCharacterYaml` of a file of
+ * `records` history records, one entry per record; `undefined` when the history does not split into
+ * that many blocks. Only an estimate for a caller to confirm: it does not read the record's text.
+ */
+export function historyRecordBytes(text: string, records: number): number[] | undefined {
+  if (records === 0) return [];
+  // `history` is the last key, and no line inside a block scalar starts at the left margin.
+  const header = text.lastIndexOf("\nhistory:\n");
+  if (header < 0) return undefined;
+  const body = text.slice(header + 1 + HISTORY_HEADER_BYTES);
+  // A record starts at a `-` indented two spaces; the lines inside a record are indented more.
+  const starts = [...body.matchAll(/(?:^|\n)(?= {2}- )/g)].map(
+    (m) => m.index + (m[0] === "\n" ? 1 : 0),
+  );
+  if (starts.length !== records) return undefined;
+  return starts.map((start, i) => utf8Length(body.slice(start, starts[i + 1] ?? body.length)));
 }

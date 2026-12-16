@@ -8,9 +8,14 @@ import {
   type Problem,
   readCharacter,
   toDocument,
-  trimHistory,
 } from "@telescope/character";
-import { parseCharacterYaml, stringifyCharacterYaml, utf8Length } from "./character-yaml.ts";
+import {
+  HISTORY_HEADER_BYTES,
+  historyRecordBytes,
+  parseCharacterYaml,
+  stringifyCharacterYaml,
+  utf8Length,
+} from "./character-yaml.ts";
 
 /** The largest text `save` writes, in UTF-8 bytes (896 KiB): below the reader's 1 MiB, and room for several characters in a 5 MiB quota. */
 export const SAVE_BUDGET_BYTES = 917_504;
@@ -85,35 +90,71 @@ function readEntry(id: string, text: string): Entry {
   return { id, file };
 }
 
+/** What a test may replace in `fitToBudget`. */
+export interface FitOptions {
+  budget?: number;
+  recordBytes?: (text: string, records: number) => number[] | undefined;
+}
+
 /**
  * `file` as text within the budget, with the fewest `trimHistory` steps, and the number of records
- * they dropped; `undefined` when it does not fit even with no history. The text's size only falls
- * as saves are dropped, so the steps are found by doubling and then halving rather than one by one.
+ * they dropped; `undefined` when it does not fit even with no history. A step drops the oldest save,
+ * which is a prefix of the history because its times never decrease (CHAR-007).
+ *
+ * The record sizes, read from the whole text (`recordBytes`, an estimate that is never trusted),
+ * give the fewest saves whose text should fit; two more full stringifies confirm it. When they disagree, the steps are found by doubling and
+ * then halving from that pick, which gives the same answer. Exported so a test can replace
+ * `recordBytes` and shrink `budget`; nothing else passes either.
  */
-function fitToBudget(file: CharacterFile): { text: string; trimmed: number } | undefined {
-  const fits = (text: string) => utf8Length(text) <= SAVE_BUDGET_BYTES;
+export function fitToBudget(
+  file: CharacterFile,
+  { budget = SAVE_BUDGET_BYTES, recordBytes = historyRecordBytes }: FitOptions = {},
+): { text: string; trimmed: number } | undefined {
+  const fits = (text: string) => utf8Length(text) <= budget;
   const whole = stringifyCharacterYaml(file);
   if (fits(whole)) return { text: whole, trimmed: 0 };
-  // dropped[k] is the number of records k steps of trimHistory drop. A step drops the oldest save,
-  // which is a prefix of the history because its times never decrease (CHAR-007).
+  // dropped[k] is the number of records k steps of trimHistory drop.
+  const { history } = file;
   const dropped = [0];
-  let last = file;
-  const droppedBy = (steps: number): number => {
-    while (dropped.length <= steps && last.history.length > 0) {
-      last = trimHistory(last);
-      dropped.push(file.history.length - last.history.length);
-    }
-    return dropped[Math.min(steps, dropped.length - 1)]!;
-  };
+  for (let i = 1; i < history.length; i++) {
+    if (history[i]!.at !== history[i - 1]!.at) dropped.push(i);
+  }
+  if (history.length > 0) dropped.push(history.length);
+  const saves = dropped.length - 1;
+  const droppedBy = (steps: number): number => dropped[Math.min(steps, saves)]!;
   const textAfter = (steps: number) =>
-    stringifyCharacterYaml({ ...file, history: file.history.slice(droppedBy(steps)) });
+    stringifyCharacterYaml({ ...file, history: history.slice(droppedBy(steps)) });
+  if (saves === 0) return undefined;
+
+  // The estimated size after k steps is the whole text less the bytes of the records they drop, and
+  // less the `history:` line when none are left.
+  let pick = saves;
+  const bytes = recordBytes(whole, history.length);
+  if (bytes?.length === history.length) {
+    const total = utf8Length(whole);
+    let removed = 0;
+    let at = 0;
+    for (let k = 1; k <= saves; k++) {
+      for (; at < droppedBy(k); at++) removed += bytes[at]!;
+      const size = total - removed - (k === saves ? HISTORY_HEADER_BYTES : 0);
+      if (size <= budget) {
+        pick = k;
+        break;
+      }
+    }
+  }
+  const picked = textAfter(pick);
+  if (fits(picked)) {
+    if (pick === 1 || !fits(textAfter(pick - 1))) return { text: picked, trimmed: droppedBy(pick) };
+  } else if (pick === saves) return undefined;
+
   // `tooBig` steps are known not to fit; double until `enough` steps fit. Past the last save,
   // `droppedBy` stays at the whole history.
   let tooBig = 0;
-  let enough = 1;
-  let text = textAfter(enough);
+  let enough = pick;
+  let text = picked;
   while (!fits(text)) {
-    if (droppedBy(enough) === file.history.length) return undefined;
+    if (droppedBy(enough) === history.length) return undefined;
     tooBig = enough;
     enough *= 2;
     text = textAfter(enough);

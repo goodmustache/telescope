@@ -562,15 +562,26 @@ describe("computeSheet", () => {
           eff({
             id: "n",
             note: {
-              markdown: "Remember this.",
+              text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Remember this." },
               selector: { target: "SELECTOR_TARGET_PERCEPTION" },
             },
           }),
         ),
-        src("feat.c", eff({ id: "n2", note: { markdown: "Sometimes." } }), {
-          truth: "situational",
-        }),
-        src("feat.d", eff({ id: "n3", note: { markdown: "Never." } }), { truth: false }),
+        src(
+          "feat.c",
+          eff({
+            id: "n2",
+            note: { text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Sometimes." } },
+          }),
+          {
+            truth: "situational",
+          },
+        ),
+        src(
+          "feat.d",
+          eff({ id: "n3", note: { text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Never." } } }),
+          { truth: false },
+        ),
         src(
           "feat.e",
           eff({
@@ -601,6 +612,20 @@ describe("computeSheet", () => {
     expect(stat(sheet, "perception").notes).toEqual(["Remember this."]);
     expect(sheet.size).toBe("medium");
     expect(sheet.traits).toEqual(["trait.alpha", "trait.zeta"]);
+  });
+
+  it("[BUILD-026] a note without text is collected as an empty note", () => {
+    const sheet = sheetOf(
+      [
+        src(
+          "feat.a",
+          eff({ id: "n", note: { selector: { target: "SELECTOR_TARGET_PERCEPTION" } } }),
+        ),
+      ],
+      sampleState(),
+    );
+    expect(sheet.notes).toEqual([{ id: "", source: "feat.a", unverified: false }]);
+    expect(stat(sheet, "perception").notes).toEqual([""]);
   });
 
   it("[BUILD-026] languages: fixed ones and the picks of the effect's slot; uncommon picks are unverified", () => {

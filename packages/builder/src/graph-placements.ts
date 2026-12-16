@@ -37,7 +37,7 @@ export function featCheck(
     featId: feat.id,
     ...(predicate === undefined ? {} : { predicate }),
     ancestrySlot,
-    textOnly: predicate === undefined && (body?.prerequisitesText ?? "") !== "",
+    textOnly: predicate === undefined && (body?.prerequisitesText?.markdown ?? "") !== "",
     ignorePrerequisites,
   };
 }

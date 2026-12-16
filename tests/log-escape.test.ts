@@ -60,10 +60,10 @@ const LEGAL_NOTICES = [
   "uses trademarks and/or copyrights owned by Paizo Inc., used under Paizo's Community Use Policy (paizo.com/licenses/communityuse)",
   "We are expressly prohibited from charging you to use or access this content.",
   "is not published, endorsed, or specifically approved by Paizo.",
+  "is an unofficial, free, non-commercial community project. It is not affiliated with Paizo Inc. It does not use Paizo's trade dress, logos, or artwork.",
   "This product is licensed under the ORC License located at the Library of Congress at TX 9-307-067",
   "Reserved Material",
   "Expressly Designated Licensed Material",
-  "is an unofficial, free, non-commercial community project. It is not affiliated with Paizo Inc. It does not use Paizo's trade dress, logos, or artwork.",
   "**Free.** Access to this project is and will remain free of charge",
   "Game mechanics in this repository, whether reproduced, paraphrased or summarized",
 ];
@@ -133,6 +133,12 @@ describe("repo-guard.mjs log escaping [RELEASE-009]", () => {
 
   it("[REPO-002] checks the nine notices the spec names", () => {
     expect(LEGAL_NOTICES).toHaveLength(9);
+  });
+
+  it("[REPO-002] checks them in the order the sibling repositories do", () => {
+    const source = readFileSync(join(root, "scripts/repo-guard.mjs"), "utf8");
+    const list = /const required = (\[[\s\S]*?\n {4}\]);/.exec(source)?.[1];
+    expect(JSON.parse((list ?? "null").replace(/,\n {4}\]$/, "\n]"))).toEqual(LEGAL_NOTICES);
   });
 
   it("[RELEASE-009] [REPO-002] prints every missing legal file escaped", () => {

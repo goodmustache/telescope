@@ -2,6 +2,7 @@ import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig } from "vitest/config";
 import { buildSettings } from "./build-settings.ts";
+import { legalNotices } from "./legal-plugin.ts";
 
 // The base path, the game data URL, the repository behind the issues link and the
 // channel are configured by the build; each is validated before use.
@@ -22,6 +23,7 @@ export default defineConfig({
       paths: { base, relative: false },
       csp: { mode: "hash", directives },
     }),
+    legalNotices(),
   ],
   define: {
     __TELESCOPE_ISSUES_URL__: JSON.stringify(issuesUrl),

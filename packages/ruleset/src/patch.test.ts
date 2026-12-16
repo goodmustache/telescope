@@ -6,6 +6,7 @@ import { applyPatch, pathsOverlap, toJsonPath } from "./patch.ts";
 import { entity, patch } from "./testing.ts";
 
 const ID = "feat.sample";
+const tb = (markdown: string): JsonObject => ({ origin: "TEXT_ORIGIN_ORIGINAL", markdown });
 const term = (value: string): JsonObject => ({ kind: "TERM_KIND_SELF_CONDITION", value });
 const ALL = { items: [{ term: term("condition.a") }] };
 
@@ -27,11 +28,11 @@ describe("applyPatch", () => {
   describe("setting", () => {
     it("[RULESET-008] copies only the masked paths", () => {
       expect(
-        patched(entity(ID, { feat: { level: 1, frequency: "daily" } }), "feat.level", {
+        patched(entity(ID, { feat: { level: 1, frequency: tb("daily") } }), "feat.level", {
           name: "Ignored",
-          feat: { level: 2, frequency: "ignored" },
+          feat: { level: 2, frequency: tb("ignored") },
         }),
-      ).toEqual(entity(ID, { feat: { level: 2, frequency: "daily" } }));
+      ).toEqual(entity(ID, { feat: { level: 2, frequency: tb("daily") } }));
     });
 
     it("[RULESET-008] copies scalars, enums and an explicit zero", () => {
@@ -226,7 +227,7 @@ describe("applyPatch", () => {
       "feat,feat",
     ])("[RULESET-008] overlapping paths give the same result in either order %j", (mask) => {
       const partial = { feat: { level: 2, actionCost: { kind: "ACTION_KIND_ACTIONS" } } };
-      const target = { ...base, feat: { level: 1, frequency: "daily" } };
+      const target = { ...base, feat: { level: 1, frequency: tb("daily") } };
       expect(patched(target, mask, partial)).toEqual({ ...base, ...partial });
     });
 
@@ -264,7 +265,12 @@ describe("applyPatch", () => {
     const { partial, paths } = parsePatch(
       "effects,feat.actionCost,feat.actionCost.actions,feat.prerequisites.term",
       {
-        effects: [{ activation: "ACTIVATION_PASSIVE", note: { markdown: "Original." } }],
+        effects: [
+          {
+            activation: "ACTIVATION_PASSIVE",
+            note: { text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Original." } },
+          },
+        ],
         feat: {
           actionCost: { kind: "ACTION_KIND_ACTIONS", actions: 2 },
           prerequisites: { term: term("condition.b") },

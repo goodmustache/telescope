@@ -15,7 +15,7 @@ describe("checkText", () => {
     ["an emoji ZWJ sequence", "\u{1F469}\u200D\u{1F680}"],
     ["a flag tag sequence", "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"],
     ["Persian text with ZWNJ", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645"],
-    ["inner spaces", "Kira of the Drift"],
+    ["inner spaces", "Kira of the Vale"],
     ["an unassigned code point", "a\u{2FFFD}b"],
   ])("[CHAR-005] accepts %s", (_, text) => {
     expect(checkText(text, NAME)).toBeUndefined();

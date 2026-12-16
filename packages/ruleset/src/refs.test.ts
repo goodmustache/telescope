@@ -36,6 +36,7 @@ function has(name: string): JsonObject {
   return { term: { kind: "TERM_KIND_HAS_ENTITY", value: `feat.${name}` } };
 }
 
+const tb = (markdown: string): JsonObject => ({ origin: "TEXT_ORIGIN_ORIGINAL", markdown });
 const level: JsonObject = { ref: { kind: "REF_KIND_LEVEL" } };
 const ac: JsonObject = { target: "SELECTOR_TARGET_AC" };
 
@@ -172,7 +173,10 @@ describe("entityRefs of a body", () => {
     ],
     subclass: [{ classId: "class.a" }, ["class.a"]],
     classFeature: [{ classId: "class.a", level: 1 }, ["class.a"]],
-    feat: [{ prerequisites: has("a"), prerequisitesText: "feat.b", trigger: "feat.c" }, ["feat.a"]],
+    feat: [
+      { prerequisites: has("a"), prerequisitesText: tb("feat.b"), trigger: tb("feat.c") },
+      ["feat.a"],
+    ],
     skill: [{}, []],
     condition: [{ overrides: ["condition.a", "condition.b"] }, ["condition.a", "condition.b"]],
     trait: [{}, []],
@@ -247,7 +251,7 @@ describe("entityRefs of an effect", () => {
       ["condition.a", "skill.a"],
     ],
     note: [
-      { selector: { target: "SELECTOR_TARGET_SPEED", key: "movement.a" }, markdown: "feat.a" },
+      { selector: { target: "SELECTOR_TARGET_SPEED", key: "movement.a" }, text: tb("feat.a") },
       ["movement.a"],
     ],
     grantEntity: [{ entityId: "feat.a" }, ["feat.a"]],
@@ -437,16 +441,33 @@ describe("entityRefs of a selector", () => {
   ];
 
   it.each(TARGETS)("[RULESET-009] key of %s", (target) => {
-    expect(effectRefs({ note: { selector: { target, key: "x.a" }, markdown: "Sample." } })).toEqual(
-      ENTITY_KEY.includes(target) ? ["x.a"] : [],
-    );
+    expect(
+      effectRefs({
+        note: {
+          selector: { target, key: "x.a" },
+          text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Sample." },
+        },
+      }),
+    ).toEqual(ENTITY_KEY.includes(target) ? ["x.a"] : []);
   });
 
   it.each(ENTITY_KEY)("[RULESET-009] no key of %s", (target) => {
-    expect(effectRefs({ note: { selector: { target }, markdown: "Sample." } })).toEqual([]);
-    expect(effectRefs({ note: { selector: { target, key: "" }, markdown: "Sample." } })).toEqual(
-      [],
-    );
+    expect(
+      effectRefs({
+        note: {
+          selector: { target },
+          text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Sample." },
+        },
+      }),
+    ).toEqual([]);
+    expect(
+      effectRefs({
+        note: {
+          selector: { target, key: "" },
+          text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Sample." },
+        },
+      }),
+    ).toEqual([]);
   });
 });
 

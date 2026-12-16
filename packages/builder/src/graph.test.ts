@@ -872,13 +872,26 @@ describe("unverified", () => {
     const texty = feat(
       "feat.texty",
       "ANCESTRY",
-      { prerequisitesText: "Made-up requirement." },
+      { prerequisitesText: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Made-up requirement." } },
       [modifier("ac", "AC", 1)],
       fixtureTrait,
     );
     const b = run([...starterEntities(), texty], [], [pickIn(ANCESTRY_FEAT, "feat.texty")]);
     expect(b.problems).toEqual([]);
     expect(stat(b, "ac").unverified).toBe(true);
+  });
+
+  it("[BUILD-019] a prerequisitesText with empty markdown is no prerequisite, its modifiers verified", () => {
+    const blank = feat(
+      "feat.blank",
+      "ANCESTRY",
+      { prerequisitesText: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "" } },
+      [modifier("ac", "AC", 1)],
+      fixtureTrait,
+    );
+    const b = run([...starterEntities(), blank], [], [pickIn(ANCESTRY_FEAT, "feat.blank")]);
+    expect(b.problems).toEqual([]);
+    expect(stat(b, "ac").unverified).toBe(false);
   });
 });
 

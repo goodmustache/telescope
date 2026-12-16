@@ -104,9 +104,10 @@ export const computeSheet: (
   for (const s of live) {
     const { kind } = s.effect;
     if (kind.case === "note") {
-      sheetNotes.push(granted(kind.value.markdown, s, undefined));
+      const text = kind.value.text?.markdown ?? "";
+      sheetNotes.push(granted(text, s, undefined));
       for (const id of reach(kind.value.selector, index, speedIds, ownLores(state, s)))
-        add(notes, id, kind.value.markdown);
+        add(notes, id, text);
       continue;
     }
     if (kind.case !== "modifier") continue;

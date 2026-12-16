@@ -9,6 +9,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { HASH_FILES, evaluate, interpolate, loadWorkflow, removeTempDirs, root, runJob, shells, tempDir, type BunCall, type Job, type Need, type State, type Step, type Workflow } from "./helpers/workflow.ts";
 import { committedLock, committedPackageJson, installedSchemaVersion, lockedSchemaObject } from "./helpers/lock.ts";
 import { copyGuardGit } from "./helpers/repo.ts";
+import { cupParagraph } from "./helpers/legal.ts";
 import { CURL_ARGS, curlCalls, DEFAULT_DATA, writeCurlStub } from "./helpers/curl-stub.ts";
 import { lex } from "./helpers/source.ts";
 import { parse } from "yaml";
@@ -158,6 +159,10 @@ describe("publish order [RELEASE-004]", () => {
     const lines = text.split("\n").filter((l) => l.includes("--generate-notes"));
     expect(lines.length).toBeGreaterThan(0);
     for (const l of lines) expect(l).toMatch(/--generate-notes --notes-start-tag "\$PREVIOUS"/);
+  });
+
+  it("[RELEASE-003] publish.yml's CUP_NOTICE equals LEGAL.md's CUP paragraph", () => {
+    expect(workflow.env?.["CUP_NOTICE"]).toBe(cupParagraph(root));
   });
 
   it("[RELEASE-003] the notes come from plan-semver in their own artifact", () => {

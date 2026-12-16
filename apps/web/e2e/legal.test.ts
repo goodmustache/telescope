@@ -32,6 +32,27 @@ for (const { name, path } of PAGES) {
   });
 }
 
+test("[LEGAL-001] with JavaScript off, the page shows the CUP notice verbatim", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
+  try {
+    const page = await context.newPage();
+    await page.goto("./");
+    const notice = page.locator("noscript [data-testid=cup-notice]");
+    await expect(notice).toBeVisible();
+    expect(normalize(await notice.innerText())).toBe(normalize(cupNotice()));
+    const link = page.locator("noscript").getByRole("link", { name: "LEGAL.md" });
+    await expect(link).toHaveAttribute(
+      "href",
+      "https://github.com/goodmustache/telescope/blob/main/LEGAL.md",
+    );
+  } finally {
+    await context.close();
+  }
+});
+
 test("[LEGAL-003] /legal renders the full LEGAL.md content", async ({ page }) => {
   await page.goto("./#/legal");
   const article = page.locator("main article");

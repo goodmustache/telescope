@@ -63,6 +63,9 @@ const LEGAL_NOTICES = [
   "This product is licensed under the ORC License located at the Library of Congress at TX 9-307-067",
   "Reserved Material",
   "Expressly Designated Licensed Material",
+  "is an unofficial, free, non-commercial community project. It is not affiliated with Paizo Inc. It does not use Paizo's trade dress, logos, or artwork.",
+  "**Free.** Access to this project is and will remain free of charge",
+  "Game mechanics in this repository, whether reproduced, paraphrased or summarized",
 ];
 
 describe("repo-guard.mjs log escaping [RELEASE-009]", () => {
@@ -128,8 +131,8 @@ describe("repo-guard.mjs log escaping [RELEASE-009]", () => {
     return dir;
   }
 
-  it("[REPO-002] checks the six notices the spec names", () => {
-    expect(LEGAL_NOTICES).toHaveLength(6);
+  it("[REPO-002] checks the nine notices the spec names", () => {
+    expect(LEGAL_NOTICES).toHaveLength(9);
   });
 
   it("[RELEASE-009] [REPO-002] prints every missing legal file escaped", () => {

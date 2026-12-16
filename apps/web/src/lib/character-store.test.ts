@@ -7,10 +7,15 @@ import {
   toDocument,
   trimHistory,
 } from "@telescope/character";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CANONICAL, FORMAT_1, FULL, MINIMAL } from "./character-fixtures.ts";
-import { createCharacterStore, SAVE_BUDGET_BYTES } from "./character-store.ts";
+import { createCharacterStore, fitToBudget, SAVE_BUDGET_BYTES } from "./character-store.ts";
 import { parseCharacterYaml, stringifyCharacterYaml, utf8Length } from "./character-yaml.ts";
+
+vi.mock("./character-yaml.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./character-yaml.ts")>();
+  return { ...actual, stringifyCharacterYaml: vi.fn(actual.stringifyCharacterYaml) };
+});
 
 /**
  * An in-memory `Storage`. Like the browser's, its items are not own properties, and `key(i)`
@@ -373,4 +378,137 @@ describe("character store failures", () => {
     expect(second.save(b)).toEqual({ trimmed: 0 });
     expect(first.load(MINIMAL.id)).toEqual({ id: MINIMAL.id, file: b });
   });
+});
+
+/** The text and the number of dropped records that `fitToBudget` gives, or `undefined`. */
+type Fit = { text: string; trimmed: number } | undefined;
+
+/**
+ * The reference for `fitToBudget`'s output: `trimHistory` steps found by doubling and then halving,
+ * with a full stringify at every probe, against `budget` bytes.
+ */
+function referenceFit(file: CharacterFile, budget: number): Fit {
+  const fits = (text: string) => utf8Length(text) <= budget;
+  const whole = stringifyCharacterYaml(file);
+  if (fits(whole)) return { text: whole, trimmed: 0 };
+  const dropped = [0];
+  let last = file;
+  const droppedBy = (steps: number): number => {
+    while (dropped.length <= steps && last.history.length > 0) {
+      last = trimHistory(last);
+      dropped.push(file.history.length - last.history.length);
+    }
+    return dropped[Math.min(steps, dropped.length - 1)]!;
+  };
+  const textAfter = (steps: number) =>
+    stringifyCharacterYaml({ ...file, history: file.history.slice(droppedBy(steps)) });
+  let tooBig = 0;
+  let enough = 1;
+  let text = textAfter(enough);
+  while (!fits(text)) {
+    if (droppedBy(enough) === file.history.length) return undefined;
+    tooBig = enough;
+    enough *= 2;
+    text = textAfter(enough);
+  }
+  while (enough - tooBig > 1) {
+    const middle = Math.floor((tooBig + enough) / 2);
+    const candidate = textAfter(middle);
+    if (fits(candidate)) {
+      enough = middle;
+      text = candidate;
+    } else tooBig = middle;
+  }
+  return { text, trimmed: droppedBy(enough) };
+}
+
+/** A history of `saves` saves of `perSave` records each, sharing one time, with values of `width(save)` copies of `char`. */
+function historyOf(
+  saves: number,
+  perSave: number,
+  width: (save: number) => number,
+  char = "x",
+): HistoryRecord[] {
+  const history: HistoryRecord[] = [];
+  for (let i = 0; i < saves; i++) {
+    const at = `2026-01-01T${String(Math.floor(i / 3600)).padStart(2, "0")}:${String(Math.floor(i / 60) % 60).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}Z`;
+    for (let j = 0; j < perSave; j++) {
+      const value = `${char.repeat(width(i))}${i}.${j}`;
+      history.push({ at, field: "name", before: value, after: `${value}!` });
+    }
+  }
+  return history;
+}
+
+describe("character store save trim", () => {
+  // A small budget keeps every history, and so every full stringify, small.
+  const BUDGET = 16_384;
+  const withHistory = (history: HistoryRecord[]): CharacterFile => ({ ...MINIMAL, history });
+  const cases: [string, CharacterFile][] = [
+    ["one save of many records", withHistory(historyOf(1, 90, () => 100))],
+    ["many saves of one record", withHistory(historyOf(70, 1, () => 150))],
+    ["saves of several records", withHistory(historyOf(12, 7, () => 100))],
+    ["multi-byte text", withHistory(historyOf(14, 3, () => 80, "\u{1F600}"))],
+    ["saves of growing size", withHistory(historyOf(80, 2, (i) => 20 + (i % 60)))],
+    ["newer saves much larger", withHistory(historyOf(60, 1, (i) => (i < 55 ? 10 : 1_500)))],
+    ["line breaks and quotes", withHistory(historyOf(30, 2, () => 14, 'a: "b"\n\u2028'))],
+  ];
+  const multiSave = cases.filter(([, file]) => new Set(file.history.map((r) => r.at)).size > 1);
+  const stringifies = vi.mocked(stringifyCharacterYaml);
+
+  it.each(cases)("[STORE-004] gives the reference's text and cut for %s", (_name, file) => {
+    expect(utf8Length(stringifyCharacterYaml(file))).toBeGreaterThan(BUDGET);
+    expect(fitToBudget(file, { budget: BUDGET })).toEqual(referenceFit(file, BUDGET));
+  });
+
+  it.each([
+    ["a history that fits", withHistory(historyOf(5, 2, () => 20))],
+    ["no history", MINIMAL],
+  ])("[STORE-004] keeps %s whole", (_name, file) => {
+    expect(fitToBudget(file, { budget: BUDGET })).toEqual({
+      text: stringifyCharacterYaml(file),
+      trimmed: 0,
+    });
+  });
+
+  it("[STORE-004] refuses a file that is over the budget with no history, as the reference does", () => {
+    const file: CharacterFile = {
+      ...MINIMAL,
+      choices: [
+        { slot: "background.x/lore", level: 1, picks: [{ lore: "\u{1F600}".repeat(5_000) }] },
+      ],
+      history: historyOf(5, 2, () => 20),
+    };
+    expect(referenceFit(file, BUDGET)).toBeUndefined();
+    expect(fitToBudget(file, { budget: BUDGET })).toBeUndefined();
+  });
+
+  it("[STORE-004] stringifies the whole file at most three times when the estimate is right", () => {
+    for (const [, file] of multiSave) {
+      stringifies.mockClear();
+      const fit = fitToBudget(file, { budget: BUDGET });
+      expect(fit!.trimmed).toBeGreaterThan(0);
+      expect(stringifies.mock.calls.length).toBeLessThanOrEqual(3);
+    }
+  });
+
+  const wrong: [string, (text: string, records: number) => number[] | undefined][] = [
+    ["no estimate", () => undefined],
+    ["sizes that fit nothing", (_t, n) => Array<number>(n).fill(0)],
+    ["sizes that fit everything", (_t, n) => Array<number>(n).fill(100_000)],
+    ["one record too few", (_t, n) => Array<number>(n - 1).fill(1_000)],
+  ];
+
+  it.each(wrong)(
+    "[STORE-004] falls back to the search, with the same result, on %s",
+    (_n, sizes) => {
+      for (const [, file] of multiSave) {
+        stringifies.mockClear();
+        const fit = fitToBudget(file, { budget: BUDGET, recordBytes: sizes });
+        // The estimate is not confirmed, so the search probes more than the three of the common path.
+        expect(stringifies.mock.calls.length).toBeGreaterThan(3);
+        expect(fit).toEqual(referenceFit(file, BUDGET));
+      }
+    },
+  );
 });

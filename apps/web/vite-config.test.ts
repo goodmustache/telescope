@@ -89,6 +89,15 @@ describe("vite.config.ts", () => {
     expect(config.build?.license).toEqual({ fileName: "third-party-licenses.md" });
   });
 
+  it("[LEGAL-001] ships LEGAL.md with the build", async () => {
+    const config = await loadConfig({});
+    const resolved: unknown[] = await Promise.all(
+      (config.plugins ?? []).map((p) => Promise.resolve(p)),
+    );
+    const names = (resolved.flat(Infinity) as Plugin[]).map((p) => p?.name);
+    expect(names).toContain("telescope-legal-notices");
+  });
+
   it.each([
     [
       "BASE_PATH",

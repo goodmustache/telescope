@@ -32,9 +32,10 @@ for (const { name, path } of PAGES) {
   });
 }
 
-test("[LEGAL-001] with JavaScript off, the page shows the CUP notice verbatim", async ({
+test("[LEGAL-001] with JavaScript off, the page shows the CUP notice verbatim and links to the shipped LEGAL.md", async ({
   browser,
   baseURL,
+  request,
 }) => {
   const context = await browser.newContext({ javaScriptEnabled: false, baseURL });
   try {
@@ -44,10 +45,12 @@ test("[LEGAL-001] with JavaScript off, the page shows the CUP notice verbatim", 
     await expect(notice).toBeVisible();
     expect(normalize(await notice.innerText())).toBe(normalize(cupNotice()));
     const link = page.locator("noscript").getByRole("link", { name: "LEGAL.md" });
-    await expect(link).toHaveAttribute(
-      "href",
-      "https://github.com/goodmustache/telescope/blob/main/LEGAL.md",
-    );
+    // A plain file beside index.html: the base path, or nothing under the empty base, then the name.
+    const href = `${BASE_PATH}/LEGAL.md`;
+    await expect(link).toHaveAttribute("href", href);
+    const response = await request.get(href);
+    expect(response.status()).toBe(200);
+    expect(await response.text()).toBe(LEGAL_MD);
   } finally {
     await context.close();
   }

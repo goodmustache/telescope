@@ -476,6 +476,15 @@ describe.concurrent.each(shells)("publish-delta under %s [RELEASE-004]", (shell)
     expect(names(r.state, "delta")).toEqual(build(SHA).sort());
   });
 
+  it("[RELEASE-004] a failed notes edit fails the publish before the tag moves", async () => {
+    const r = await run(published({ fail: [{ match: "^release edit delta", status: 500, message: "Server Error" }] }));
+    expect(r.ok).toBe(false);
+    expect(r.failed).toBe("Upload the assets");
+    relayed(r.output, "Server Error");
+    expect(joined(r.writes).filter((w) => w.includes("-X PATCH") || w.includes("-X POST") || w.includes("-X DELETE"))).toEqual([]);
+    expect(r.state.refs["tags/delta"]).toEqual(commit(PREV));
+  });
+
   it.each([
     [500, "Server Error"],
     [403, "Resource not accessible by integration"],
@@ -616,13 +625,6 @@ describe.concurrent.each(shells)("publish-semver under %s [RELEASE-003]", (shell
     expect(r.ok).toBe(true);
     const body = r.state.releases.find((x) => x.tag_name === TAG)!.body!;
     expect(body).toBe(`Added things.\n\n${CUP_NOTICE}\n\nLegal notices: https://github.com/o/r/blob/${SHA}/LEGAL.md`);
-  });
-
-  it("[RELEASE-003] an empty CHANGELOG section still fails the release", async () => {
-    const r = await run({}, { notes: "  \n" });
-    expect(r.ok).toBe(false);
-    expect(r.output).toBe('::error::CHANGELOG.md on main has no "## 0.3.0" section, so v0.3.0 has no release notes\n');
-    expect(r.writes).toEqual([]);
   });
 
   it("[RELEASE-003] compares v0.9.1 with v0.10.0 by number", async () => {

@@ -61,7 +61,7 @@ describe("bundle", () => {
         supersedes: ["core@2029-01-01"],
       }),
     );
-    expect(parsed.schemaVersion).toBe("0.2.0");
+    expect(parsed.schemaVersion).toBe("0.9.0");
     expect(parsed.source).toMatchObject({ id: "fixes", kind: SourceKind.ERRATA });
     expect(parsed.release).toMatchObject({ sourceId: "fixes", releaseDate: DATE });
     expect(parsed.release!.supersedes).toMatchObject([

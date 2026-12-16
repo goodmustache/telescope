@@ -1,4 +1,4 @@
-// Builders for builder test data: invented entities in v0.7 release bundles (made-up names and text,
+// Builders for builder test data: invented entities in v0.9 release bundles (made-up names and text,
 // TEXT_ORIGIN_ORIGINAL), resolved with @telescope/ruleset, and character files pinned to them.
 import type { JsonObject } from "@bufbuild/protobuf";
 import type { CharacterFile, Choice } from "@telescope/character";
@@ -9,7 +9,7 @@ export { entity };
 
 export const FIXTURE_SOURCE = "fixture";
 export const FIXTURE_DATE = "2030-01-01";
-export const FIXTURE_SCHEMA = "0.7.0";
+export const FIXTURE_SCHEMA = "0.9.0";
 
 /** A made-up standard progression: four free boosts, two alternate boosts, an ancestry feat at 1. */
 export const progression = (extra: JsonObject = {}): JsonObject =>
@@ -48,7 +48,7 @@ export function baseEntities(): JsonObject[] {
   ];
 }
 
-/** One v0.7 release bundle of `entities` (default `baseEntities()`). */
+/** One v0.9 release bundle of `entities` (default `baseEntities()`). */
 export function fixtureBundle(entities: readonly JsonObject[] = baseEntities()): JsonObject {
   return bundle({
     source: FIXTURE_SOURCE,

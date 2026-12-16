@@ -21,8 +21,8 @@ import {
 
 /** A `schemaVersion`: `MAJOR.MINOR.PATCH`, numbers without leading zeros except the patch. */
 const SCHEMA_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.\d+$/;
-/** The oldest schema whose bundles this build reads: no wire or JSON format changed since. */
-const OLDEST_SCHEMA = [0, 2] as const;
+/** The oldest schema whose bundles this build reads: the first whose `TextBlock` fields the builder reads. */
+const OLDEST_SCHEMA = [0, 9] as const;
 /** The installed schema's major and minor: the newest whose bundles this build reads. */
 const NEWEST_SCHEMA = installedSchema();
 const SCHEMA_RANGE = `\`${OLDEST_SCHEMA.join(".")}.0\` to \`${NEWEST_SCHEMA.join(".")}.x\``;

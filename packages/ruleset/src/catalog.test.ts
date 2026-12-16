@@ -167,11 +167,11 @@ describe("createCatalog bundle checks", () => {
     expect(schemaPackage.version).toMatch(/^0\.9\.\d+$/);
   });
 
-  it.each(["1.0.0", "0.1.9"])(
-    "[RULESET-001] rejects schemaVersion %j outside 0.2.0 to the installed minor",
+  it.each(["1.0.0", "0.8.0", "0.8.12", "0.2.0", "0.1.9", "0.10.0"])(
+    "[RULESET-001] rejects schemaVersion %j outside 0.9.0 to the installed minor",
     (schemaVersion) => {
       expect(problemsOf([{ ...core(), schemaVersion }])).toEqual([
-        `${KEY}: schemaVersion \`${schemaVersion}\` is not \`0.2.0\` to \`0.9.x\``,
+        `${KEY}: schemaVersion \`${schemaVersion}\` is not \`0.9.0\` to \`0.9.x\``,
       ]);
     },
   );
@@ -201,18 +201,7 @@ describe("createCatalog bundle checks", () => {
     expectProblem([rest], "schemaVersion");
   });
 
-  it.each([
-    "0.2.0",
-    "0.2.17",
-    "0.3.0",
-    "0.4.3",
-    "0.5.0",
-    "0.5.12",
-    "0.6.0",
-    "0.7.0",
-    "0.8.0",
-    "0.9.0",
-  ])("[RULESET-001] accepts schemaVersion %j", (schemaVersion) => {
+  it.each(["0.9.0", "0.9.7"])("[RULESET-001] accepts schemaVersion %j", (schemaVersion) => {
     expect(problemsOf([{ ...core(), schemaVersion }])).toEqual([]);
   });
 
@@ -324,8 +313,8 @@ describe("createCatalog bundle checks", () => {
 describe("createCatalog relation facts", () => {
   it("[RULESET-001] bundles without relation fields build a catalog with no core source", () => {
     const catalog = createCatalog([
-      core({ schemaVersion: "0.7.0" }),
-      bundle({ source: "book", date: "2031-01-01", schemaVersion: "0.5.0" }),
+      core(),
+      bundle({ source: "book", date: "2031-01-01" }),
       bundle({ source: "fix", date: "2031-06-01", kind: "SOURCE_KIND_ERRATA" }),
     ]);
     expect(catalog.coreSourceId).toBeUndefined();

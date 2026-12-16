@@ -746,11 +746,11 @@ describe("build: source policy problems", () => {
       bundle({
         source: FIXTURE_SOURCE,
         date: FIXTURE_DATE,
-        schemaVersion: "0.8.0",
+        schemaVersion: "0.9.0",
         core: true,
         entities: starterEntities(),
       }),
-      bundle({ source: BOOK, date: BOOK_DATE, schemaVersion: "0.8.0" }),
+      bundle({ source: BOOK, date: BOOK_DATE, schemaVersion: "0.9.0" }),
     ]);
     const ruleset = resolveRuleset(catalog, [{ sourceId: BOOK, releaseDate: BOOK_DATE }]);
     expect(ruleset.selection.added.map((a) => a.reason)).toEqual(["core"]);

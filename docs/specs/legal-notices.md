@@ -8,7 +8,7 @@ Telescope uses Paizo's trademarks and game mechanics under the Paizo Community U
 
 ## Requirements
 
-- **[LEGAL-001]** Every page renders a footer containing the CUP notice exactly as written in `LEGAL.md` (with "Telescope" as the project name).
+- **[LEGAL-001]** Every page renders a footer containing the CUP notice exactly as written in `LEGAL.md` (with "Telescope" as the project name). Without JavaScript, the `<noscript>` in `apps/web/src/app.html` carries `LEGAL.md`'s CUP paragraph (kept equal by the e2e test in `apps/web/e2e/legal.test.ts`), then the sentence "This app needs JavaScript. The full notices are in LEGAL.md in the source repository.", where "LEGAL.md" links to `https://github.com/goodmustache/telescope/blob/main/LEGAL.md`. A link is navigation, not a fetch, so the CSP is unaffected.
 - **[LEGAL-002]** The footer states that game mechanics are used under the ORC License, states that Telescope is not affiliated with Paizo Inc., links to the Legal page (`/legal`), and links to the contact address: the configured repository's issues page, `https://github.com/<owner>/<name>/issues` (`https://github.com/goodmustache/telescope/issues` by default).
 - **[LEGAL-003]** The Legal page (`/legal`) renders the full content of `LEGAL.md`, bundled at build time, including the ORC notice, the attribution list, the Reserved Material statement and the Expressly Designated Licensed Material statement. It renders Markdown without injecting raw HTML.
 - **[LEGAL-004]** The repository contains no Paizo artwork or logos: the only image assets are the project's own icons (currently `apps/web/static/favicon.svg`).

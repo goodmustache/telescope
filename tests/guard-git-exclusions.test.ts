@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { rootBunfig } from "./helpers/bunfig.ts";
 import { testEnv } from "./helpers/env.ts";
 import { isSubtree, root, scannedFiles, testFiles } from "./helpers/repo.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
@@ -24,7 +25,6 @@ function repo(files: Record<string, string>): string {
 /** A bracketed requirement ID, built so this file's own text doesn't cite it. */
 const ref = (id: string): string => `[${id}]`;
 
-const lines = (file: string) => readFileSync(join(root, file), "utf8").split("\n");
 
 describe("guard-git/ is skipped by the host [REPO-006]", () => {
   it("[REPO-006] isSubtree names the files under guard-git/ only", () => {
@@ -71,9 +71,10 @@ describe("guard-git/ is skipped by the host [REPO-006]", () => {
     });
   });
 
-  it("[REPO-006] Oxlint, ESLint and Prettier ignore guard-git/", () => {
+  it("[REPO-006] Oxlint, ESLint and bun fmt ignore guard-git/", () => {
     expect(readFileSync(join(root, ".oxlintrc.json"), "utf8")).toContain('"guard-git/",');
-    expect(lines(".prettierignore")).toContain("guard-git/");
+    const fmt = rootBunfig()["fmt"] as { ignorePatterns: string[] };
+    expect(fmt.ignorePatterns).toContain("guard-git/");
     expect(readFileSync(join(root, "eslint.config.js"), "utf8")).toContain('"guard-git/",');
   });
 

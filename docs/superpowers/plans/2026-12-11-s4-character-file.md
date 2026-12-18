@@ -41,7 +41,7 @@
 | CHAR-011 | `newCharacter` (empty selection is an error) |
 | CHAR-012 | `recordChanges` and `trimHistory` |
 | STORE-001 | `parseCharacterYaml`: 1 MiB UTF-8, core schema, unique keys, aliases and tags rejected, `line:column` problems |
-| STORE-002 | `stringifyCharacterYaml`: block style, no wrap, LF, one trailing newline, YAML 1.1/1.2 quoting, `|-` multi-line |
+| STORE-002 | `stringifyCharacterYaml`: block style, no wrap, LF, one trailing newline, YAML 1.1/1.2 quoting, `\|-` multi-line |
 | STORE-003 | Keys `telescope:<channel>:character:<id>`; `list`, `load`, `remove`; id/key mismatch fails |
 | STORE-004 | `save`: validate and sort, `replaceUnreadable`, 896 KiB UTF-8 budget with `trimHistory` |
 | STORE-005 | Errors: lazy `localStorage`, `SecurityError`, quota, downgrade never rewrites, last write wins |

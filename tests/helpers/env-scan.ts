@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { escapeRegExp } from "../../scripts/cli.mjs";
 import { code, sourceFiles } from "./regexp-scan.ts";
 import { callArgs, splitTop, type Arg, type Lexed } from "./source.ts";
-import { initializerStart } from "./scope.ts";
+import { expressionEnd, initializerStart } from "./scope.ts";
 import { isTest, root } from "./repo.ts";
 
 const CALL_NAMES = "spawnSync|execFileSync|execFile|spawn|execSync|exec|fork";
@@ -242,7 +242,7 @@ export function scanFiles(files: string[], base: string = root): string[] {
   return files.flatMap((f) => violations(readFileSync(join(base, f), "utf8")).map((v) => `${f}: ${v}`));
 }
 
-/** One read of a variable of the environment: its name (null when computed) and the code that follows it, on one line. */
+/** One read of a variable of the environment: its name (null when computed) and the code that follows it to the end of its statement, joined onto one line. */
 export interface EnvRead {
   name: string | null;
   after: string;
@@ -259,7 +259,11 @@ export function envReads(source: string): EnvRead[] {
     const rest = lexed.stripped.slice(end).replace(/^\s*(?:\?\.\s*|\.\s*)env/, "");
     const member = /^\s*(?:\?\.\s*|\.\s*)[A-Za-z_$][\w$]*|^\s*(?:\?\.\s*)?\[[^\]]*\]/.exec(rest);
     const after = member === null ? rest : rest.slice(member[0].length);
-    out.push({ name: chain[1] ?? null, after: after.split("\n", 1)[0]!.trim() });
+    const from = lexed.stripped.length - after.length;
+    const stop = expressionEnd(lexed.masked, from);
+    const through = stop > from ? stop + (lexed.masked[stop] === ";" ? 1 : 0) : lexed.stripped.length;
+    const statement = lexed.stripped.slice(from, through).replace(/\s*\n\s*/g, " ").trim();
+    out.push({ name: chain[1] ?? null, after: statement === "" ? after.split("\n", 1)[0]!.trim() : statement });
   }
   return out;
 }

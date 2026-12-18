@@ -43,6 +43,34 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
       'readFileSync(new URL("../bun.lock", import.meta.url));',
     ],
     ["process.cwd()", 'readFileSync(join(process.cwd(), "package.json"));'],
+    [
+      "a root bound to a wrapped initializer",
+      'const repoRoot =\n  join(\n    import.meta.dirname,\n    "..",\n  );\nreadFileSync(join(repoRoot, "package.json"));',
+    ],
+    [
+      "a root bound through a wrapped alias",
+      'const here = join(import.meta.dirname, "..");\nconst r =\n  here;\nreadFileSync(join(r, "bun.lock"));',
+    ],
+    [
+      "a root bound to an expression wrapped after an operator",
+      'const repoRoot =\n  override ??\n  join(import.meta.dirname, "..");\nreadFileSync(join(repoRoot, "package.json"));',
+    ],
+    [
+      "an operator followed by a line comment before the wrap",
+      'const repoRoot =\n  override ?? // fallback\n  join(import.meta.dirname, "..");\nreadFileSync(join(repoRoot, "package.json"));',
+    ],
+    [
+      "an operator followed by a block comment before the wrap",
+      'const repoRoot =\n  override ?? /* fallback */\n  join(import.meta.dirname, "..");\nreadFileSync(join(repoRoot, "package.json"));',
+    ],
+    [
+      "a wrapped reader helper",
+      'import { root } from "./helpers/repo.ts";\nconst read = (p: string) =>\n  readFileSync(\n    join(root, p),\n    "utf8",\n  );\nread("package.json");',
+    ],
+    [
+      "a wrapped reader helper with a body on the next line",
+      'import { root } from "./helpers/repo.ts";\nconst read = (p: string) =>\n  readFileSync(join(root, p), "utf8") +\n  "";\nread("package.json");',
+    ],
     ["a path relative to the working directory", 'readFileSync("package.json", "utf8");'],
     [
       "a copy of the working tree",

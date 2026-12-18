@@ -133,8 +133,9 @@ describe("Footer.svelte", () => {
   const footer = readFileSync(join(import.meta.dirname, "src/lib/Footer.svelte"), "utf8");
 
   it("[LEGAL-002] links to the issues URL the build defines", () => {
-    expect(footer).toContain(
-      '\n    <a href={__TELESCOPE_ISSUES_URL__} rel="noopener noreferrer" target="_blank">\n',
+    const squash = (s: string) => s.replace(/\s+/g, "");
+    expect(squash(footer)).toContain(
+      squash('<a href={__TELESCOPE_ISSUES_URL__} rel="noopener noreferrer" target="_blank">'),
     );
   });
 

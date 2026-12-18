@@ -18,7 +18,10 @@ import tsPlugin from "@typescript-eslint/eslint-plugin";
 import sveltePlugin from "eslint-plugin-svelte";
 import { testEnv } from "./helpers/env.ts";
 import { manifestViolations } from "./helpers/manifest.ts";
+import { formatterConfigProblems } from "./helpers/formatter-config.ts";
 import { isSubtree, root, trackedFiles, workspaceManifest } from "./helpers/repo.ts";
+import { rootBunfig } from "./helpers/bunfig.ts";
+import { packageJsonWithOverride } from "../scripts/upstream.mjs";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 
 afterAll(removeTempDirs);
@@ -139,11 +142,82 @@ function oxlintDir(): string {
 }
 
 describe("Oxlint", () => {
-  it("[REPO-005] lint syncs SvelteKit, runs type-aware Oxlint, ESLint, then Prettier; format fixes in that order", () => {
+  it("[REPO-005] lint syncs SvelteKit, runs type-aware Oxlint, ESLint, then bun fmt --check; format runs bun fmt, the Oxlint and ESLint fixes, then bun fmt again", () => {
     expect(pkg.scripts["lint"]).toBe(
-      "bun --filter @telescope/web prepare && oxlint --type-aware && eslint . && prettier --check .",
+      "bun --filter @telescope/web prepare && oxlint --type-aware && eslint . && bun fmt --check",
     );
-    expect(pkg.scripts["format"]).toBe("prettier --write . && oxlint --fix && eslint . --fix");
+    expect(pkg.scripts["format"]).toBe("bun fmt && oxlint --type-aware --fix && eslint . --fix && bun fmt");
+    expect(pkg.scripts).not.toHaveProperty("fmt");
+  });
+
+  it("[REPO-005] bunfig.toml's [fmt] holds only ignorePatterns, and no oxfmt or Prettier config or dependency exists", () => {
+    const toml = rootBunfig();
+    expect(toml.fmt).toEqual({ ignorePatterns: ["guard-git/", "LEGAL.md"] });
+    const files = trackedFiles().filter((f) => !isSubtree(f));
+    expect(formatterConfigProblems(files, (f) => readFileSync(join(root, f), "utf8"))).toEqual([]);
+  });
+
+  it.each([
+    [".editorconfig"],
+    ["packages/builder/.editorconfig"],
+    [".prettierrc"],
+    ["apps/web/.prettierrc.json"],
+    ["prettier.config.js"],
+    ["packages/x/prettier.config.mjs"],
+    [".prettierignore"],
+    ["apps/web/.prettierignore"],
+    [".oxfmtrc.json"],
+    ["packages/x/.oxfmtrc.jsonc"],
+    ["oxfmt.config.ts"],
+    ["apps/web/oxfmt.config.mts"],
+  ])("[REPO-005] a tracked %s at any depth is reported", (file) => {
+    expect(formatterConfigProblems([file], () => "{}")).toHaveLength(1);
+  });
+
+  it.each([
+    ['{"prettier": {"semi": false}}'],
+    ['{"prettier": "@org/config"}'],
+    ['{"dependencies": {"prettier": "3"}}'],
+    ['{"devDependencies": {"prettier-plugin-svelte": "3"}}'],
+    ['{"peerDependencies": {"@prettier/plugin-xml": "3"}}'],
+    ['{"optionalDependencies": {"oxfmt": "1"}}'],
+  ])("[REPO-005] a package.json with %s is reported", (manifest) => {
+    expect(formatterConfigProblems(["apps/web/package.json"], () => manifest)).toHaveLength(1);
+  });
+
+  it("[REPO-005] a manifest that names no formatter, and a file merely named like a config, are not reported", () => {
+    expect(
+      formatterConfigProblems(["package.json", "docs/prettierrc.md"], () =>
+        '{"devDependencies": {"eslint": "1"}}',
+      ),
+    ).toEqual([]);
+  });
+
+  it("[REPO-005] bun fmt lists no file under guard-git/ and no LEGAL.md, and lists the Svelte markup", () => {
+    const res = spawnSync(process.execPath, ["--no-env-file", "fmt", "--list-files", "."], {
+      cwd: root,
+      encoding: "utf8",
+      env: testEnv({ HOME: process.env["HOME"] }),
+    });
+    expect(res.status, res.stderr).toBe(0);
+    const listed = res.stdout.split("\n").filter((l) => l !== "");
+    expect(listed.filter((f) => f.startsWith("guard-git/") || f === "LEGAL.md")).toEqual([]);
+    expect(listed).toContain("apps/web/src/lib/Footer.svelte");
+  });
+
+  it("[REPO-005] bun fmt --check accepts the package.json that upstream.mjs writes with an overrides entry", () => {
+    const text = packageJsonWithOverride(
+      workspaceManifest("."),
+      "github:o/r#0123456789abcdef0123456789abcdef01234567",
+    );
+    const res = spawnSync(process.execPath, ["--no-env-file", "fmt", "--stdin-filepath=package.json"], {
+      cwd: root,
+      input: text,
+      encoding: "utf8",
+      env: testEnv({ HOME: process.env["HOME"] }),
+    });
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toBe(text);
   });
 
   it("[REPO-005] the lint dependencies are exact and the ESLint presets are gone", () => {
@@ -641,7 +715,6 @@ describe("lint script", () => {
     stub("bun", 'if [ "$*" = "--filter @telescope/web prepare" ]; then exit 3; fi\nexit 0');
     stub("oxlint", `echo ran > "${join(dir, "oxlint-ran")}"`);
     stub("eslint", "exit 0");
-    stub("prettier", "exit 0");
     const res = spawnSync("sh", ["-c", pkg.scripts["lint"]!], {
       cwd: dir,
       encoding: "utf8",

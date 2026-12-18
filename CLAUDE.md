@@ -22,7 +22,7 @@ bun install
 bun run dev             # SvelteKit dev server
 bun run guard           # no PDFs/raw tracked, legal notices present
 bun run spec:check      # spec <-> test traceability
-bun run lint            # type-aware Oxlint (.oxlintrc.json), then ESLint for Svelte, then Prettier check   (bun run format to fix)
+bun run lint            # type-aware Oxlint (.oxlintrc.json), then ESLint for Svelte, then bun fmt --check   (bun run format to fix: bun fmt, the fixers, bun fmt)
 bun run typecheck       # tsrs for engines + tests/, svelte-check for apps/web
 bun run test            # vitest: every package, then repo-level tests/
 bun run release:check   # root package.json version vs. tags and CHANGELOG.md (CI runs it)

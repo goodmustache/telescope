@@ -436,6 +436,10 @@ describe("environment reads outside tests [RELEASE-016]", () => {
       { name: "PATH", after: ";" },
     ]);
     expect(envReads("const k = process.env[key];")).toEqual([{ name: null, after: ";" }]);
+    expect(envReads('const a = process.env.CI ===\n  "true";')).toEqual([{ name: "CI", after: '=== "true";' }]);
+    expect(envReadViolations('const a = process.env.GITHUB_ACTIONS ===\n  "true";', "scripts/upstream.mjs")).toEqual([]);
+    expect(envReadViolations('const a = process.env.GITHUB_ACTIONS === // why\n  "true";', "scripts/upstream.mjs")).toEqual([]);
+    expect(envReadViolations('const a = process.env.GITHUB_ACTIONS === /* why */\n  "true";', "scripts/upstream.mjs")).toEqual([]);
     expect(envReads('// process.env.X\nconst s = "process.env.Y";')).toEqual([]);
   });
 

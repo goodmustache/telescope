@@ -1,5 +1,5 @@
 // Test-only fixtures for the character YAML and store tests. YAML lives in string constants
-// rather than tracked `.yaml` files, which REPO-004 pins and Prettier would reformat.
+// rather than tracked `.yaml` files, which REPO-004 pins and `bun fmt` would reformat.
 import type { CharacterFile } from "@telescope/character";
 
 const CORE = { sourceId: "core", releaseDate: "2025-07-30" };

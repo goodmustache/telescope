@@ -15,7 +15,7 @@ type Manifest = {
 const manifest = (dir: string): Manifest => JSON.parse(workspaceManifest(dir)) as Manifest;
 
 const ROOT_BUNFIG =
-  'env = false\ntelemetry = false\n\n[install]\nlinker = "isolated"\n\n[run]\nbun = true\n';
+  'env = false\ntelemetry = false\n\n[install]\nlinker = "isolated"\n\n[run]\nbun = true\n\n[fmt]\nignorePatterns = ["guard-git/", "LEGAL.md"]\n';
 const WORKSPACE_BUNFIG = "env = false\ntelemetry = false\n\n[run]\nbun = true\n";
 
 const ROOT_SCRIPTS: Record<string, string> = {

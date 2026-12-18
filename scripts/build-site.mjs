@@ -73,7 +73,8 @@ const CURL_OPTIONS = [
 ];
 
 function checkChannelAndCommit(channel, commit) {
-  if (!CHANNELS.has(channel)) throw new Error(`unknown channel ${escapeForLog(String(channel))}`);
+  if (!CHANNELS.has(channel))
+    throw new Error(`unknown channel ${escapeForLog(String(channel))}`);
   if (typeof commit !== "string" || !SHA.test(commit)) {
     throw new Error(
       `commit must be 40 lowercase hex characters, got ${escapeForLog(String(commit))}`,
@@ -84,23 +85,34 @@ function checkChannelAndCommit(channel, commit) {
 /** Checks that `upstreams` names exactly the schema, with the ref the channel builds against. */
 function checkUpstreams(channel, upstreams) {
   const bad = (why) => new Error(`upstreams ${why}`);
-  if (upstreams === null || typeof upstreams !== "object" || Array.isArray(upstreams)) {
+  if (
+    upstreams === null ||
+    typeof upstreams !== "object" ||
+    Array.isArray(upstreams)
+  ) {
     throw bad("must be an object");
   }
   const names = Object.keys(upstreams);
   if (names.length !== 1 || names[0] !== SCHEMA) {
-    throw bad(`must name exactly ${SCHEMA}, got ${escapeForLog(names.join(","))}`);
+    throw bad(
+      `must name exactly ${SCHEMA}, got ${escapeForLog(names.join(","))}`,
+    );
   }
   const { repo, ref, commit, ...extra } = upstreams[SCHEMA] ?? {};
   if (Object.keys(extra).length > 0) throw bad(`${SCHEMA} has unknown fields`);
   if (typeof repo !== "string" || !validRepo(repo)) {
-    throw bad(`${SCHEMA}.repo must be owner/name, got ${escapeForLog(String(repo))}`);
+    throw bad(
+      `${SCHEMA}.repo must be owner/name, got ${escapeForLog(String(repo))}`,
+    );
   }
   if (typeof commit !== "string" || !SHA.test(commit)) {
     throw bad(`${SCHEMA}.commit must be 40 lowercase hex characters`);
   }
   const expected = channel === "delta" ? "delta" : undefined;
-  if (typeof ref !== "string" || (expected ? ref !== expected : !SEMVER_TAG.test(ref))) {
+  if (
+    typeof ref !== "string" ||
+    (expected ? ref !== expected : !SEMVER_TAG.test(ref))
+  ) {
     throw bad(
       `${SCHEMA}.ref must be ${expected ?? "vX.Y.Z"} on ${channel}, got ${escapeForLog(String(ref))}`,
     );
@@ -122,18 +134,29 @@ function checkSemverData(dataBase, env) {
     timeout: 60_000,
     maxBuffer: 1 << 20,
   });
-  if (r.error) throw new Error(`curl ${shown} could not run: ${errorForLog(r.error)}`);
-  if (r.signal) throw new Error(`curl ${shown} was stopped by ${escapeForLog(String(r.signal))}`);
+  if (r.error)
+    throw new Error(`curl ${shown} could not run: ${errorForLog(r.error)}`);
+  if (r.signal)
+    throw new Error(
+      `curl ${shown} was stopped by ${escapeForLog(String(r.signal))}`,
+    );
   // The exit code comes first: curl stops at --max-filesize (exit 56, or 63 from an older curl) after printing the status.
   if (r.status !== 0) {
-    throw new Error(`curl ${shown} failed with exit code ${r.status}: ${escapeForLog(r.stderr)}`);
+    throw new Error(
+      `curl ${shown} failed with exit code ${r.status}: ${escapeForLog(r.stderr)}`,
+    );
   }
   const end = r.stdout.lastIndexOf("\n");
   const status = r.stdout.slice(end + 1);
   if (status !== "200") {
-    throw new Error(`${shown} answered with HTTP status ${escapeForLog(status)}, not 200`);
+    throw new Error(
+      `${shown} answered with HTTP status ${escapeForLog(status)}, not 200`,
+    );
   }
-  const channel = parseJson(end < 0 ? "" : r.stdout.slice(0, end), shown)?.channel;
+  const channel = parseJson(
+    end < 0 ? "" : r.stdout.slice(0, end),
+    shown,
+  )?.channel;
   if (channel !== "semver") {
     const got =
       typeof channel === "string"
@@ -154,7 +177,10 @@ function checkSemverData(dataBase, env) {
 /** True when `path` is `dir` or inside it; a child whose name only starts with `..` is inside. */
 const within = (path, dir) => {
   const rel = relative(dir, path);
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+  return (
+    rel === "" ||
+    (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+  );
 };
 
 /** `path` with its deepest existing ancestor resolved through symbolic links. */
@@ -175,7 +201,10 @@ function realish(path) {
 
 /** True when either path is the other or inside it, lexically or once symbolic links are resolved. */
 const overlaps = (a, b) =>
-  within(a, b) || within(b, a) || within(realish(a), realish(b)) || within(realish(b), realish(a));
+  within(a, b) ||
+  within(b, a) ||
+  within(realish(a), realish(b)) ||
+  within(realish(b), realish(a));
 
 /** Checks that `out` is absent or an empty directory, not a symbolic link, and apart from the build. */
 function checkOut(out, outDir, buildDir) {
@@ -186,9 +215,13 @@ function checkOut(out, outDir, buildDir) {
     if (e.code !== "ENOENT") throw e;
   }
   if (stat?.isSymbolicLink())
-    throw new Error(`--out must not be a symbolic link, got ${escapeForLog(out)}`);
+    throw new Error(
+      `--out must not be a symbolic link, got ${escapeForLog(out)}`,
+    );
   if (stat && (!stat.isDirectory() || readdirSync(outDir).length > 0)) {
-    throw new Error(`--out must be absent or an empty directory, got ${escapeForLog(out)}`);
+    throw new Error(
+      `--out must be absent or an empty directory, got ${escapeForLog(out)}`,
+    );
   }
   if (overlaps(outDir, buildDir)) {
     throw new Error(
@@ -202,9 +235,14 @@ function checkBuild(buildDir) {
   if (!existsSync(join(buildDir, "index.html")))
     throw new Error("apps/web/build has no index.html");
   const linkError = (path) =>
-    new Error(`apps/web/build must not contain a symbolic link, got ${escapeForLog(path)}`);
+    new Error(
+      `apps/web/build must not contain a symbolic link, got ${escapeForLog(path)}`,
+    );
   if (lstatSync(buildDir).isSymbolicLink()) throw linkError(".");
-  for (const entry of readdirSync(buildDir, { recursive: true, withFileTypes: true })) {
+  for (const entry of readdirSync(buildDir, {
+    recursive: true,
+    withFileTypes: true,
+  })) {
     if (entry.isSymbolicLink())
       throw linkError(relative(buildDir, join(entry.parentPath, entry.name)));
   }
@@ -220,7 +258,15 @@ function checkBuild(buildDir) {
  * `bunfig.toml` in the tree; no `.env` file is loaded, and no `BUN_OPTIONS` or `BUN_INSPECT` variable
  * reaches it. Throws before running bun or writing on invalid input or data on another channel.
  */
-export function buildSite({ channel, commit, upstreams, pagesBase, out, root = ".", env }) {
+export function buildSite({
+  channel,
+  commit,
+  upstreams,
+  pagesBase,
+  out,
+  root = ".",
+  env,
+}) {
   checkChannelAndCommit(channel, commit);
   const schema = checkUpstreams(channel, upstreams);
   const rootDir = resolve(root);
@@ -229,21 +275,32 @@ export function buildSite({ channel, commit, upstreams, pagesBase, out, root = "
     "package.json",
   )?.version;
   if (!parseVersion(version)) {
-    throw new Error(`package.json version must be X.Y.Z, got ${escapeForLog(String(version))}`);
+    throw new Error(
+      `package.json version must be X.Y.Z, got ${escapeForLog(String(version))}`,
+    );
   }
-  const siteBase = channel === "delta" ? `${basePath(pagesBase)}/delta` : basePath(pagesBase);
+  const siteBase =
+    channel === "delta" ? `${basePath(pagesBase)}/delta` : basePath(pagesBase);
   parseDataUrl(env.SF2E_DATA_URL);
   issuesUrl(env.GITHUB_REPOSITORY);
   const outDir = resolve(rootDir, out);
   const buildDir = join(rootDir, BUILD);
   checkOut(out, outDir, buildDir);
-  if (channel === "semver") checkSemverData(dataBaseUrl(env.SF2E_DATA_URL, channel), env);
+  if (channel === "semver")
+    checkSemverData(dataBaseUrl(env.SF2E_DATA_URL, channel), env);
 
   // Bun's report goes to stderr, so stdout stays empty. The tree's own tsconfig applies: the build needs it.
   const r = withEmptyBunConfig((configFlag) =>
     spawnSync(
       "bun",
-      ["--no-env-file", configFlag, "--bun", "--filter", "@telescope/web", "build"],
+      [
+        "--no-env-file",
+        configFlag,
+        "--bun",
+        "--filter",
+        "@telescope/web",
+        "build",
+      ],
       {
         cwd: rootDir,
         env: {
@@ -254,18 +311,24 @@ export function buildSite({ channel, commit, upstreams, pagesBase, out, root = "
           BUN_INSTALL: env.BUN_INSTALL,
           SF2E_DATA_URL: env.SF2E_DATA_URL,
           GITHUB_REPOSITORY: env.GITHUB_REPOSITORY,
-          ...(env.DO_NOT_TRACK === undefined ? {} : { DO_NOT_TRACK: env.DO_NOT_TRACK }),
+          ...(env.DO_NOT_TRACK === undefined
+            ? {}
+            : { DO_NOT_TRACK: env.DO_NOT_TRACK }),
         },
         stdio: ["ignore", 2, 2],
       },
     ),
   );
-  if (r.error || r.status !== 0) throw new Error("bun --filter @telescope/web build failed");
+  if (r.error || r.status !== 0)
+    throw new Error("bun --filter @telescope/web build failed");
   checkBuild(buildDir);
 
   cpSync(buildDir, outDir, { recursive: true });
   const site = { channel, version, commit, upstreams: { [SCHEMA]: schema } };
-  writeFileSync(join(outDir, "version.json"), `${JSON.stringify(site, null, 2)}\n`);
+  writeFileSync(
+    join(outDir, "version.json"),
+    `${JSON.stringify(site, null, 2)}\n`,
+  );
 }
 
 function main(args) {
@@ -301,13 +364,15 @@ function main(args) {
 }
 
 try {
-  ({ errorForLog, escapeForLog, parseJson, parseOptions } = await import("./cli.mjs"));
+  ({ errorForLog, escapeForLog, parseJson, parseOptions } =
+    await import("./cli.mjs"));
   ({ withEmptyBunConfig } = await import("./bun-child.mjs"));
   ({ curlEnv, processNetworkEnv } = await import("./network-env.mjs"));
   ({ parseVersion } = await import("./release.mjs"));
   ({ validRepo } = await import("./upstream-request.mjs"));
   ({ basePath } = await import("../apps/web/base-path.ts"));
-  ({ parseDataUrl, parseChannel, dataBaseUrl } = await import("../apps/web/csp.ts"));
+  ({ parseDataUrl, parseChannel, dataBaseUrl } =
+    await import("../apps/web/csp.ts"));
   ({ issuesUrl } = await import("../apps/web/repository.ts"));
   if (import.meta.main) main(process.argv.slice(2));
 } catch (e) {

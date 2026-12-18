@@ -1,4 +1,9 @@
-import { compareChoices, historyDocument, picksDocument, snapshotDocument } from "./canonical.ts";
+import {
+  compareChoices,
+  historyDocument,
+  picksDocument,
+  snapshotDocument,
+} from "./canonical.ts";
 import {
   type CharacterFile,
   CharacterFileError,
@@ -25,7 +30,10 @@ function stamp(at: Date): string | Problem {
     return { path: "", message: "the time of the change is not a valid date" };
   const year = at.getUTCFullYear();
   if (year < 0 || year > 9999) {
-    return { path: "", message: "the time of the change is outside the years 0000 to 9999" };
+    return {
+      path: "",
+      message: "the time of the change is outside the years 0000 to 9999",
+    };
   }
   return `${at.toISOString().slice(0, 19)}Z`;
 }
@@ -44,7 +52,10 @@ export function recordChanges(
 ): CharacterFile {
   const problems: Problem[] = [];
   if (before.id !== after.id) {
-    problems.push({ path: "id", message: "differs from the id of the file before the change" });
+    problems.push({
+      path: "id",
+      message: "differs from the id of the file before the change",
+    });
   }
   if (!same(before.history, after.history, (h) => h.map(historyDocument))) {
     problems.push({
@@ -54,31 +65,46 @@ export function recordChanges(
   }
   const time = stamp(at);
   if (typeof time !== "string") problems.push(time);
-  if (problems.length > 0 || typeof time !== "string") throw new CharacterFileError(problems);
+  if (problems.length > 0 || typeof time !== "string")
+    throw new CharacterFileError(problems);
 
   const last = before.history.at(-1)?.at;
   const when = last !== undefined && time < last ? last : time;
   const records: HistoryRecord[] = [];
-  const old = new Map<string, Choice>(before.choices.map((c) => [choiceKey(c), c]));
+  const old = new Map<string, Choice>(
+    before.choices.map((c) => [choiceKey(c), c]),
+  );
   const kept = new Set<string>();
   for (const c of after.choices.toSorted(compareChoices)) {
     const key = choiceKey(c);
     kept.add(key);
     const previous = old.get(key);
-    if (previous === undefined) records.push({ at: when, key, before: null, after: c.picks });
+    if (previous === undefined)
+      records.push({ at: when, key, before: null, after: c.picks });
     else if (!same(previous.picks, c.picks, picksDocument)) {
       records.push({ at: when, key, before: previous.picks, after: c.picks });
     }
   }
   for (const c of before.choices.toSorted(compareChoices)) {
     const key = choiceKey(c);
-    if (!kept.has(key)) records.push({ at: when, key, before: c.picks, after: null });
+    if (!kept.has(key))
+      records.push({ at: when, key, before: c.picks, after: null });
   }
   if (before.level !== after.level) {
-    records.push({ at: when, field: "level", before: before.level, after: after.level });
+    records.push({
+      at: when,
+      field: "level",
+      before: before.level,
+      after: after.level,
+    });
   }
   if (before.name !== after.name) {
-    records.push({ at: when, field: "name", before: before.name, after: after.name });
+    records.push({
+      at: when,
+      field: "name",
+      before: before.name,
+      after: after.name,
+    });
   }
   const from = snapshot(before.ruleset);
   const to = snapshot(after.ruleset);
@@ -107,5 +133,8 @@ function fields(file: CharacterFile): CharacterFile {
 export function trimHistory(file: CharacterFile): CharacterFile {
   const oldest = file.history[0]?.at;
   if (oldest === undefined) return file;
-  return { ...fields(file), history: file.history.filter((r) => r.at !== oldest) };
+  return {
+    ...fields(file),
+    history: file.history.filter((r) => r.at !== oldest),
+  };
 }

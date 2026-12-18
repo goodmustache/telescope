@@ -2,6 +2,7 @@
 status: implemented
 owner: goodmustache
 ---
+
 # Privacy
 
 Telescope is free and has no tracking. It runs entirely in the browser, talks only to its own origin and the configured game data origin (the origin of the `SF2E_DATA_URL` build input, which serves sf2e-data; `https://goodmustache.github.io` by default), and ships no analytics, telemetry or third-party SDKs. These requirements keep that promise enforceable.

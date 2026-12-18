@@ -16,13 +16,19 @@ const parsed = (opts: BundleOptions): ReleaseBundle =>
 
 const ERRATA = "SOURCE_KIND_ERRATA";
 
-const relationsOf = (problems: readonly RelationProblem[]): [string, string][] =>
-  problems.map((p) => [p.sourceId, p.relation]);
+const relationsOf = (
+  problems: readonly RelationProblem[],
+): [string, string][] => problems.map((p) => [p.sourceId, p.relation]);
 
 describe("sourceFacts", () => {
   it("[RULESET-001] relation facts come from the latest release", () => {
     const releases = [
-      parsed({ source: "a", date: "2025-01-01", requires: ["b"], revises: ["c"] }),
+      parsed({
+        source: "a",
+        date: "2025-01-01",
+        requires: ["b"],
+        revises: ["c"],
+      }),
       parsed({ source: "a", date: "2024-01-01", requires: ["c"] }),
       parsed({ source: "b", date: "2024-01-01" }),
       parsed({ source: "c", date: "2024-01-01", core: true }),
@@ -58,7 +64,12 @@ describe("sourceFacts", () => {
     const { sources, problems } = sourceFacts([
       parsed({ source: "a", date: "2024-01-01" }),
       parsed({ source: "a", date: "2025-01-01", requires: ["b"] }),
-      parsed({ source: "a", date: "2026-01-01", requires: ["b"], revises: ["b"] }),
+      parsed({
+        source: "a",
+        date: "2026-01-01",
+        requires: ["b"],
+        revises: ["b"],
+      }),
       parsed({ source: "b", date: "2024-01-01" }),
     ]);
     expect(relationsOf(problems)).toEqual([["a", "mismatch"]]);
@@ -90,7 +101,12 @@ describe("sourceFacts", () => {
 
   it("[RULESET-001] a core source declaring a relation is a core problem", () => {
     const { coreSourceId, problems } = sourceFacts([
-      parsed({ source: "core", date: "2024-01-01", core: true, requires: ["a"] }),
+      parsed({
+        source: "core",
+        date: "2024-01-01",
+        core: true,
+        requires: ["a"],
+      }),
       parsed({ source: "a", date: "2024-01-01" }),
     ]);
     expect(coreSourceId).toBe("core");
@@ -99,9 +115,19 @@ describe("sourceFacts", () => {
 
   it("[RULESET-001] a relation naming the source itself or an unknown source is a problem", () => {
     const { problems } = sourceFacts([
-      parsed({ source: "a", date: "2024-01-01", requires: ["a"], revises: ["gone"] }),
+      parsed({
+        source: "a",
+        date: "2024-01-01",
+        requires: ["a"],
+        revises: ["gone"],
+      }),
       parsed({ source: "e", date: "2024-01-01", kind: ERRATA, amends: "gone" }),
-      parsed({ source: "f", date: "2024-01-01", kind: "SOURCE_KIND_FAQ", amends: "f" }),
+      parsed({
+        source: "f",
+        date: "2024-01-01",
+        kind: "SOURCE_KIND_FAQ",
+        amends: "f",
+      }),
     ]);
     expect(relationsOf(problems)).toEqual([
       ["a", "requires"],
@@ -181,7 +207,12 @@ describe("allowedSupersedes", () => {
     parsed({ source: "a", date: "2024-01-01" }),
     parsed({ source: "b", date: "2024-01-01" }),
     parsed({ source: "e", date: "2024-01-01", kind: ERRATA, amends: "a" }),
-    parsed({ source: "f", date: "2024-01-01", kind: "SOURCE_KIND_FAQ", amends: "a" }),
+    parsed({
+      source: "f",
+      date: "2024-01-01",
+      kind: "SOURCE_KIND_FAQ",
+      amends: "a",
+    }),
     parsed({ source: "g", date: "2024-01-01", kind: "SOURCE_KIND_GUIDE" }),
   ]);
   const pin = (sourceId: string) => ({ sourceId, releaseDate: "2024-01-01" });
@@ -195,7 +226,10 @@ describe("allowedSupersedes", () => {
     ["a", "g", false],
     ["e", "a", false],
     ["a", "gone", false],
-  ] as const)("[RULESET-001] a release of %s superseding one of %s: %s", (from, to, allowed) => {
-    expect(allowedSupersedes(pin(from), pin(to), sources)).toBe(allowed);
-  });
+  ] as const)(
+    "[RULESET-001] a release of %s superseding one of %s: %s",
+    (from, to, allowed) => {
+      expect(allowedSupersedes(pin(from), pin(to), sources)).toBe(allowed);
+    },
+  );
 });

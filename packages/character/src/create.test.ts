@@ -18,7 +18,9 @@ const INIT: Parameters<typeof newCharacter>[0] = {
   variants: ["variant.free-archetype"],
 };
 
-function problemsOf(init: Parameters<typeof newCharacter>[0]): readonly Problem[] {
+function problemsOf(
+  init: Parameters<typeof newCharacter>[0],
+): readonly Problem[] {
   try {
     newCharacter(init);
   } catch (error) {
@@ -47,14 +49,16 @@ describe("newCharacter", () => {
   });
 
   it("[CHAR-011] fails an empty selection", () => {
-    expect(problemsOf({ ...INIT, selection: { pins: [], added: [] } })).toEqual([
-      { path: "ruleset.pins", message: "the selection has no releases" },
-    ]);
+    expect(problemsOf({ ...INIT, selection: { pins: [], added: [] } })).toEqual(
+      [{ path: "ruleset.pins", message: "the selection has no releases" }],
+    );
   });
 
   it("[CHAR-011] fails an invalid name as readCharacter would", () => {
     const problems = problemsOf({ ...INIT, name: " Kira" });
-    expect(problems).toEqual([{ path: "name", message: "must not start or end with whitespace" }]);
+    expect(problems).toEqual([
+      { path: "name", message: "must not start or end with whitespace" },
+    ]);
   });
 });
 

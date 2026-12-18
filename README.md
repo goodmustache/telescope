@@ -25,7 +25,7 @@ Telescope is an unofficial fan project and is not affiliated with Paizo. See [LE
 ```sh
 bun install
 bun run dev                          # start the app at http://localhost:5173
-bun run lint                         # type-aware Oxlint, ESLint for Svelte, then Prettier (bun run format to fix)
+bun run lint                         # type-aware Oxlint, ESLint for Svelte, then bun fmt --check (bun run format to fix: bun fmt, the fixers, bun fmt)
 bun run typecheck                    # tsrs for the engines, svelte-check for the app
 bun run test                         # unit and repo-level tests (vitest)
 bun run spec:check                   # every implemented requirement has a test
@@ -47,10 +47,10 @@ The repository is a Bun workspace:
 
 Two channels are published, each with a GitHub Release and a place on the Pages site. See [docs/versioning.md](docs/versioning.md) for when each builds and what a version means.
 
-| Channel | URL | Release |
-|---|---|---|
-| semver | <https://goodmustache.github.io/telescope/> (the root) | Tag and release `vX.Y.Z` |
-| delta | <https://goodmustache.github.io/telescope/delta/> | Prerelease and moving tag `delta` |
+| Channel | URL                                                    | Release                           |
+| ------- | ------------------------------------------------------ | --------------------------------- |
+| semver  | <https://goodmustache.github.io/telescope/> (the root) | Tag and release `vX.Y.Z`          |
+| delta   | <https://goodmustache.github.io/telescope/delta/>      | Prerelease and moving tag `delta` |
 
 Each channel's site is a separate build for its own base path. Until a semver release has a site, the root redirects to `delta/`. Each site has a `version.json` (`channel`, `version`, `commit` and `upstreams`, which records the schema repository, ref and commit it was built with). A delta release carries `site-<sha>-<run>-<attempt>.tar.gz` and `version-<sha>-<run>-<attempt>.json` for each build; a semver release carries `site.tar.gz` and `version.json`, and each rebuild of it adds `site-<run>-<attempt>.tar.gz`, the latest of which Pages serves.
 
@@ -66,11 +66,11 @@ A fork publishes both channels under its own name with no code change. Its foote
 
 A fork builds with the schema pinned in `packages/ruleset/package.json` (semver) and the schema's `delta` (delta), and its Content Security Policy allows the default data origin. Builds run the repo guard, type check and tests against the configured schema, so an incompatible schema fails publishing. To change these, set repository variables (Settings, Secrets and variables, Actions, Variables). An empty variable counts as unset.
 
-| Variable | Meaning | Default |
-|---|---|---|
-| `SF2E_SCHEMA_REPO` | The schema repository, `owner/name` | The repository in the `packages/ruleset/package.json` pin |
-| `SF2E_SCHEMA_VERSION` | A schema tag, `vX.Y.Z`; semver builds only, delta ignores it | The tag in the `packages/ruleset/package.json` pin |
-| `SF2E_DATA_URL` | The game data URL: `https://` with a lowercase DNS host name (not an IP address) and no credentials, port, query, fragment or `*`, written in canonical form (as the URL parser prints it, with or without the trailing `/`). Only its origin is used, as the one data origin the Content Security Policy allows. Write an internationalized host in its punycode form (`xn--…`). | `https://goodmustache.github.io/sf2e-data` |
+| Variable              | Meaning                                                                                                                                                                                                                                                                                                                                                                           | Default                                                   |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `SF2E_SCHEMA_REPO`    | The schema repository, `owner/name`                                                                                                                                                                                                                                                                                                                                               | The repository in the `packages/ruleset/package.json` pin |
+| `SF2E_SCHEMA_VERSION` | A schema tag, `vX.Y.Z`; semver builds only, delta ignores it                                                                                                                                                                                                                                                                                                                      | The tag in the `packages/ruleset/package.json` pin        |
+| `SF2E_DATA_URL`       | The game data URL: `https://` with a lowercase DNS host name (not an IP address) and no credentials, port, query, fragment or `*`, written in canonical form (as the URL parser prints it, with or without the trailing `/`). Only its origin is used, as the one data origin the Content Security Policy allows. Write an internationalized host in its punycode form (`xn--…`). | `https://goodmustache.github.io/sf2e-data`                |
 
 Only the schema install steps and the delta plan read the schema variables (the plan reads only `SF2E_SCHEMA_REPO`), and only the publish build steps read `SF2E_DATA_URL`. A fork's own variables never apply to the pull requests it opens here: CI runs those with this repository's settings. A schema repository set in `SF2E_SCHEMA_REPO` must publish its own delta channel (Actions enabled there); semver builds need only its tags. After changing a variable, run `publish.yml` by hand with `channel` set to `delta`, then, once telescope has a semver release, with `channel` set to `semver`: the schedule compares the delta commit of the configured schema repository with the recorded one, so it misses a changed `SF2E_SCHEMA_VERSION`, a changed `SF2E_DATA_URL` and a changed repository whose delta commit is the same.
 

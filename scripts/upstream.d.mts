@@ -12,7 +12,12 @@ export interface Upstream {
  * tag's commit, which is also `object`, whose current complete build must have a version file naming that commit
  * and channel `delta`; the version is that file's. Throws naming the repository when it can't resolve.
  */
-export function resolveUpstream(i: { channel: "delta" | "semver"; repo: string; tag?: string; env: Record<string, string | undefined> }): {
+export function resolveUpstream(i: {
+  channel: "delta" | "semver";
+  repo: string;
+  tag?: string;
+  env: Record<string, string | undefined>;
+}): {
   upstream: Upstream;
   object: string;
   version: string;
@@ -29,14 +34,21 @@ export function packageJsonWithOverride(text: string, spec: string): string;
 export function parseBunLock(text: string): unknown;
 
 /** The `bun.lock` workspace keys of the packages that depend on the schema. */
-export const LOCK_WORKSPACES: readonly ["packages/builder", "packages/character", "packages/ruleset"];
+export const LOCK_WORKSPACES: readonly [
+  "packages/builder",
+  "packages/character",
+  "packages/ruleset",
+];
 
 /**
  * Checks that `bun.lock` lists the schema once in each of `packages/builder`, `packages/character` and `packages/ruleset` and nowhere else, and has one `packages` entry for it that
  * resolves it from `repo` (case-insensitively) at a short name that is a prefix of `object`. Throws at the first of
  * RELEASE-014's eight checks that fails.
  */
-export function assertLocked(lockText: string, expected: { repo: string; object: string }): void;
+export function assertLocked(
+  lockText: string,
+  expected: { repo: string; object: string },
+): void;
 
 /**
  * The arguments of the schema install: `--no-env-file`, `configFile` as `--config=`, `install --linker isolated`, and

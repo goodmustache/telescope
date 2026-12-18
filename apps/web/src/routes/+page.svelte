@@ -1,7 +1,10 @@
 <script lang="ts">
   const modes = [
     { name: "Build", blurb: "Create a character from the sources you choose." },
-    { name: "Play", blurb: "Every value computed, with a breakdown of each bonus." },
+    {
+      name: "Play",
+      blurb: "Every value computed, with a breakdown of each bonus.",
+    },
     { name: "Society", blurb: "Log chronicles and apply boons." },
     { name: "Upgrade", blurb: "Move a character to newer rules releases." },
   ];
@@ -12,12 +15,16 @@
 </svelte:head>
 
 <h1>Telescope</h1>
-<p class="lede">Telescope — a Starfinder Second Edition character companion. Coming soon.</p>
+<p class="lede">
+  Telescope — a Starfinder Second Edition character companion. Coming soon.
+</p>
 
 <ul class="modes">
   {#each modes as mode (mode.name)}
     <li>
-      <button type="button" disabled aria-describedby="soon-{mode.name}">{mode.name}</button>
+      <button type="button" disabled aria-describedby="soon-{mode.name}"
+        >{mode.name}</button
+      >
       <span>{mode.blurb}</span>
       <span class="soon" id="soon-{mode.name}">Coming soon</span>
     </li>

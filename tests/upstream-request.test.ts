@@ -23,37 +23,77 @@ describe("schemaRequest", () => {
     ["unset", {}],
     ["empty", { SF2E_SCHEMA_REPO: "", SF2E_SCHEMA_VERSION: "" }],
   ])("[RELEASE-012] %s variables give the pin", (_name, env) => {
-    expect(schemaRequest({ channel: "delta", env, pin })).toEqual({ repo: pin.repo, tag: undefined, overridden: false });
-    expect(schemaRequest({ channel: "semver", env, pin })).toEqual({ repo: pin.repo, tag: pin.tag, overridden: false });
+    expect(schemaRequest({ channel: "delta", env, pin })).toEqual({
+      repo: pin.repo,
+      tag: undefined,
+      overridden: false,
+    });
+    expect(schemaRequest({ channel: "semver", env, pin })).toEqual({
+      repo: pin.repo,
+      tag: pin.tag,
+      overridden: false,
+    });
   });
 
   it("[RELEASE-012] a fork's repository and a version override the pin", () => {
     const request = schemaRequest({
       channel: "semver",
-      env: { SF2E_SCHEMA_REPO: "acme/sf2e-schema", SF2E_SCHEMA_VERSION: "v0.1.0" },
+      env: {
+        SF2E_SCHEMA_REPO: "acme/sf2e-schema",
+        SF2E_SCHEMA_VERSION: "v0.1.0",
+      },
       pin,
     });
-    expect(request).toEqual({ repo: "acme/sf2e-schema", tag: "v0.1.0", overridden: true });
+    expect(request).toEqual({
+      repo: "acme/sf2e-schema",
+      tag: "v0.1.0",
+      overridden: true,
+    });
   });
 
   it("[RELEASE-012] a version alone overrides the pin", () => {
-    const request = schemaRequest({ channel: "semver", env: { SF2E_SCHEMA_VERSION: "v0.1.0" }, pin });
-    expect(request).toEqual({ repo: pin.repo, tag: "v0.1.0", overridden: true });
+    const request = schemaRequest({
+      channel: "semver",
+      env: { SF2E_SCHEMA_VERSION: "v0.1.0" },
+      pin,
+    });
+    expect(request).toEqual({
+      repo: pin.repo,
+      tag: "v0.1.0",
+      overridden: true,
+    });
   });
 
   it("[RELEASE-012] a repository alone overrides the pin and keeps its tag", () => {
-    const request = schemaRequest({ channel: "semver", env: { SF2E_SCHEMA_REPO: "acme/sf2e-schema" }, pin });
-    expect(request).toEqual({ repo: "acme/sf2e-schema", tag: pin.tag, overridden: true });
+    const request = schemaRequest({
+      channel: "semver",
+      env: { SF2E_SCHEMA_REPO: "acme/sf2e-schema" },
+      pin,
+    });
+    expect(request).toEqual({
+      repo: "acme/sf2e-schema",
+      tag: pin.tag,
+      overridden: true,
+    });
   });
 
   it("[RELEASE-012] delta ignores SF2E_SCHEMA_VERSION and has no tag", () => {
     const request = schemaRequest({
       channel: "delta",
-      env: { SF2E_SCHEMA_VERSION: "v0.1.0", SF2E_SCHEMA_REPO: "acme/sf2e-schema" },
+      env: {
+        SF2E_SCHEMA_VERSION: "v0.1.0",
+        SF2E_SCHEMA_REPO: "acme/sf2e-schema",
+      },
       pin,
     });
     expect(request).toEqual({ repo: "acme/sf2e-schema", overridden: true });
-    expect(schemaRequest({ channel: "delta", env: { SF2E_SCHEMA_VERSION: "bogus" }, pin })).toEqual({
+    expect(
+      schemaRequest({
+        channel: "delta",
+        env: { SF2E_SCHEMA_VERSION: "bogus" },
+        pin,
+      }),
+    ).toEqual({
       repo: pin.repo,
       overridden: false,
     });
@@ -62,7 +102,10 @@ describe("schemaRequest", () => {
   it("[RELEASE-012] the repository compares case-insensitively with the pin", () => {
     const request = schemaRequest({
       channel: "semver",
-      env: { SF2E_SCHEMA_REPO: "GOODMUSTACHE/sf2e-schema", SF2E_SCHEMA_VERSION: pin.tag },
+      env: {
+        SF2E_SCHEMA_REPO: "GOODMUSTACHE/sf2e-schema",
+        SF2E_SCHEMA_VERSION: pin.tag,
+      },
       pin,
     });
     expect(request.overridden).toBe(false);
@@ -93,20 +136,55 @@ describe("schemaRequest", () => {
   });
 
   it.each([
-    ["SF2E_SCHEMA_REPO", "a/b/c", 'SF2E_SCHEMA_REPO must be owner/name, got "a/b/c"'],
-    ["SF2E_SCHEMA_REPO", "../x", 'SF2E_SCHEMA_REPO must be owner/name, got "../x"'],
-    ["SF2E_SCHEMA_REPO", "acme/.", 'SF2E_SCHEMA_REPO must be owner/name, got "acme/."'],
-    ["SF2E_SCHEMA_REPO", "x\n::error::", 'SF2E_SCHEMA_REPO must be owner/name, got "x\\n::error::"'],
-    ["SF2E_SCHEMA_VERSION", "v01.0.0", 'SF2E_SCHEMA_VERSION must be vX.Y.Z, got "v01.0.0"'],
-  ])("[RELEASE-012] rejects %s=%j with its exact escaped message", (name, value, message) => {
-    expect(() => schemaRequest({ channel: "semver", env: { [name]: value }, pin })).toThrow(new Error(message));
-  });
+    [
+      "SF2E_SCHEMA_REPO",
+      "a/b/c",
+      'SF2E_SCHEMA_REPO must be owner/name, got "a/b/c"',
+    ],
+    [
+      "SF2E_SCHEMA_REPO",
+      "../x",
+      'SF2E_SCHEMA_REPO must be owner/name, got "../x"',
+    ],
+    [
+      "SF2E_SCHEMA_REPO",
+      "acme/.",
+      'SF2E_SCHEMA_REPO must be owner/name, got "acme/."',
+    ],
+    [
+      "SF2E_SCHEMA_REPO",
+      "x\n::error::",
+      'SF2E_SCHEMA_REPO must be owner/name, got "x\\n::error::"',
+    ],
+    [
+      "SF2E_SCHEMA_VERSION",
+      "v01.0.0",
+      'SF2E_SCHEMA_VERSION must be vX.Y.Z, got "v01.0.0"',
+    ],
+  ])(
+    "[RELEASE-012] rejects %s=%j with its exact escaped message",
+    (name, value, message) => {
+      expect(() =>
+        schemaRequest({ channel: "semver", env: { [name]: value }, pin }),
+      ).toThrow(new Error(message));
+    },
+  );
 
   it("[RELEASE-012] delta rejects a bad repository but not a bad version", () => {
-    expect(() => schemaRequest({ channel: "delta", env: { SF2E_SCHEMA_REPO: "../x" }, pin })).toThrow(
-      new Error('SF2E_SCHEMA_REPO must be owner/name, got "../x"'),
-    );
-    expect(() => schemaRequest({ channel: "delta", env: { SF2E_SCHEMA_VERSION: "bogus" }, pin })).not.toThrow();
+    expect(() =>
+      schemaRequest({
+        channel: "delta",
+        env: { SF2E_SCHEMA_REPO: "../x" },
+        pin,
+      }),
+    ).toThrow(new Error('SF2E_SCHEMA_REPO must be owner/name, got "../x"'));
+    expect(() =>
+      schemaRequest({
+        channel: "delta",
+        env: { SF2E_SCHEMA_VERSION: "bogus" },
+        pin,
+      }),
+    ).not.toThrow();
   });
 });
 
@@ -145,7 +223,10 @@ describe("readPin", () => {
   const pinRoot = (): string => {
     const dir = mkdtempSync(join(tmpdir(), "telescope-pin-"));
     mkdirSync(join(dir, "packages", "ruleset"), { recursive: true });
-    copyFileSync(join(root, "packages", "ruleset", "package.json"), join(dir, "packages", "ruleset", "package.json"));
+    copyFileSync(
+      join(root, "packages", "ruleset", "package.json"),
+      join(dir, "packages", "ruleset", "package.json"),
+    );
     return dir;
   };
 
@@ -156,12 +237,19 @@ describe("readPin", () => {
   });
 
   it("[RELEASE-012] reads the repository's pin from packages/ruleset/package.json", () => {
-    expect(readPin(pinRoot())).toEqual({ repo: pin.repo, tag: pinnedTag(root) });
+    expect(readPin(pinRoot())).toEqual({
+      repo: pin.repo,
+      tag: pinnedTag(root),
+    });
   });
 });
 
 describe("readPin of a malformed package.json", () => {
-  const ROOT_WITH_PIN = JSON.stringify({ dependencies: { "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.2.0" } });
+  const ROOT_WITH_PIN = JSON.stringify({
+    dependencies: {
+      "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.2.0",
+    },
+  });
   const rootWith = (text: string, rootText = ROOT_WITH_PIN): string => {
     const dir = mkdtempSync(join(tmpdir(), "sf2e-data-pin-"));
     writeFileSync(join(dir, "package.json"), rootText);
@@ -178,15 +266,33 @@ describe("readPin of a malformed package.json", () => {
     } catch (e) {
       parseError = (e as Error).message;
     }
-    expect(() => readPin(rootWith(text))).toThrow(new Error(`packages/ruleset/package.json is not valid JSON: ${escapeForLog(parseError)}`));
+    expect(() => readPin(rootWith(text))).toThrow(
+      new Error(
+        `packages/ruleset/package.json is not valid JSON: ${escapeForLog(parseError)}`,
+      ),
+    );
   });
 
-  it.each(["null", "[]", '"x"', '{"dependencies":null}', '{"dependencies":{"@goodmustache/sf2e-schema":1}}'])("[ARCH-001] a package.json of %s has no pin", (text) => {
-    expect(() => readPin(rootWith(text))).toThrow(new Error("packages/ruleset/package.json has no @goodmustache/sf2e-schema dependency"));
+  it.each([
+    "null",
+    "[]",
+    '"x"',
+    '{"dependencies":null}',
+    '{"dependencies":{"@goodmustache/sf2e-schema":1}}',
+  ])("[ARCH-001] a package.json of %s has no pin", (text) => {
+    expect(() => readPin(rootWith(text))).toThrow(
+      new Error(
+        "packages/ruleset/package.json has no @goodmustache/sf2e-schema dependency",
+      ),
+    );
   });
 
   it("[RELEASE-012] reads packages/ruleset/package.json, not the root's", () => {
-    expect(() => readPin(rootWith('{"dependencies":{}}'))).toThrow(new Error("packages/ruleset/package.json has no @goodmustache/sf2e-schema dependency"));
+    expect(() => readPin(rootWith('{"dependencies":{}}'))).toThrow(
+      new Error(
+        "packages/ruleset/package.json has no @goodmustache/sf2e-schema dependency",
+      ),
+    );
   });
 
   it("[RELEASE-012] a root package.json without the dependency still reads the pin", () => {
@@ -194,9 +300,15 @@ describe("readPin of a malformed package.json", () => {
   });
 
   it("[RELEASE-012] rejects a pin that is not an exact tag, escaped", () => {
-    const text = JSON.stringify({ dependencies: { "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#main" } });
+    const text = JSON.stringify({
+      dependencies: {
+        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#main",
+      },
+    });
     expect(() => readPin(rootWith(text))).toThrow(
-      new Error('the @goodmustache/sf2e-schema pin must be github:<owner>/<name>#vX.Y.Z, got "github:goodmustache/sf2e-schema\\u0023main"'),
+      new Error(
+        'the @goodmustache/sf2e-schema pin must be github:<owner>/<name>#vX.Y.Z, got "github:goodmustache/sf2e-schema\\u0023main"',
+      ),
     );
   });
 });
@@ -213,18 +325,32 @@ describe("parseJsonText", () => {
   });
 
   it("[RELEASE-012] allows trailing commas only when asked, outside strings", () => {
-    expect(parseJsonText('{"a":[1,2,],"b":"x,}",}', "x", { trailingCommas: true })).toEqual({ a: [1, 2], b: "x,}" });
-    expect(() => parseJsonText('{"a":1,}', "x")).toThrow(wording('x is not valid JSON: "', '"', { line: false }));
+    expect(
+      parseJsonText('{"a":[1,2,],"b":"x,}",}', "x", { trailingCommas: true }),
+    ).toEqual({ a: [1, 2], b: "x,}" });
+    expect(() => parseJsonText('{"a":1,}', "x")).toThrow(
+      wording('x is not valid JSON: "', '"', { line: false }),
+    );
   });
 
   it.each([
     ["at the top level", '{"packages":{},"packages":{}}', "packages"],
-    ["in a nested object", '{"workspaces":{"":{"dependencies":{"s":"1","s":"2"}}}}', "s"],
+    [
+      "in a nested object",
+      '{"workspaces":{"":{"dependencies":{"s":"1","s":"2"}}}}',
+      "s",
+    ],
     ["inside an array", '[{"a":1,"b":2,"a":3}]', "a"],
     ["written with an escape", '{"a":1,"\\u0061":2}', "a"],
     ["after a trailing comma", '{"a":[1,],"a":2,}', "a"],
   ])("[RELEASE-012] rejects a key repeated %s", (_name, text, key) => {
-    expect(() => parseJsonText(text, "bun.lock", { trailingCommas: true })).toThrow(new Error(`bun.lock is not valid JSON: duplicate key ${escapeForLog(key)}`));
+    expect(() =>
+      parseJsonText(text, "bun.lock", { trailingCommas: true }),
+    ).toThrow(
+      new Error(
+        `bun.lock is not valid JSON: duplicate key ${escapeForLog(key)}`,
+      ),
+    );
   });
 
   it("[RELEASE-012] quotes a syntax error", () => {
@@ -234,7 +360,11 @@ describe("parseJsonText", () => {
     } catch (e) {
       parseError = (e as Error).message;
     }
-    expect(() => parseJsonText("{", "bun.lock", { trailingCommas: true })).toThrow(new Error(`bun.lock is not valid JSON: ${escapeForLog(parseError)}`));
+    expect(() =>
+      parseJsonText("{", "bun.lock", { trailingCommas: true }),
+    ).toThrow(
+      new Error(`bun.lock is not valid JSON: ${escapeForLog(parseError)}`),
+    );
   });
 });
 
@@ -246,6 +376,10 @@ describe("readPin of a package.json with a repeated key", () => {
       join(dir, "packages", "ruleset", "package.json"),
       '{"dependencies":{"@goodmustache/sf2e-schema":"github:evil/x#v0.2.0"},"dependencies":{"@goodmustache/sf2e-schema":"github:goodmustache/sf2e-schema#v0.2.0"}}',
     );
-    expect(() => readPin(dir)).toThrow(new Error('packages/ruleset/package.json is not valid JSON: duplicate key "dependencies"'));
+    expect(() => readPin(dir)).toThrow(
+      new Error(
+        'packages/ruleset/package.json is not valid JSON: duplicate key "dependencies"',
+      ),
+    );
   });
 });

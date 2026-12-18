@@ -16,7 +16,8 @@ type CspDirectives = NonNullable<NonNullable<Config["csp"]>["directives"]>;
 export const DEFAULT_DATA_URL = "https://goodmustache.github.io/sf2e-data";
 
 /** Lowercase LDH labels with at least one dot: no "*", "_", ";", IPv6 address or trailing dot. */
-const DNS_HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
+const DNS_HOST =
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
 
 /**
  * The origin of the game data URL from `SF2E_DATA_URL` (the default when unset or empty). The value must be an https
@@ -24,7 +25,9 @@ const DNS_HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z
  * `href`, or to its `href` without the one trailing `/`. Any path is dropped. A rejected value is printed through
  * escapeForLog.
  */
-export function parseDataUrl(value: string | undefined): `https://${string}.${string}` {
+export function parseDataUrl(
+  value: string | undefined,
+): `https://${string}.${string}` {
   const input = value === undefined || value === "" ? DEFAULT_DATA_URL : value;
   const reject = () =>
     new Error(
@@ -63,7 +66,9 @@ export type Channel = "delta" | "semver" | "local";
 export function parseChannel(value: string | undefined): Channel {
   if (value === undefined || value === "") return "local";
   if (value === "delta" || value === "semver") return value;
-  throw new Error(`TELESCOPE_CHANNEL must be empty, delta or semver, got ${escapeForLog(value)}`);
+  throw new Error(
+    `TELESCOPE_CHANNEL must be empty, delta or semver, got ${escapeForLog(value)}`,
+  );
 }
 
 /**
@@ -71,9 +76,14 @@ export function parseChannel(value: string | undefined): Channel {
  * kept and every trailing `/` removed, plus `/delta` on `delta` and `local`, where sf2e-data publishes its delta
  * channel. Its origin is the one `parseDataUrl` gives the CSP. A rejected value fails with `parseDataUrl`'s message.
  */
-export function dataBaseUrl(value: string | undefined, channel: Channel): string {
+export function dataBaseUrl(
+  value: string | undefined,
+  channel: Channel,
+): string {
   parseDataUrl(value);
-  const href = new URL(value === undefined || value === "" ? DEFAULT_DATA_URL : value).href;
+  const href = new URL(
+    value === undefined || value === "" ? DEFAULT_DATA_URL : value,
+  ).href;
   let end = href.length;
   while (end > 0 && href[end - 1] === "/") end -= 1;
   const base = href.slice(0, end);
@@ -81,7 +91,9 @@ export function dataBaseUrl(value: string | undefined, channel: Channel): string
 }
 
 /** The app's CSP directives, with `connect-src` allowing only the app's own origin and the game data origin. */
-export function cspDirectives(origin: `https://${string}.${string}`): CspDirectives {
+export function cspDirectives(
+  origin: `https://${string}.${string}`,
+): CspDirectives {
   return {
     "default-src": ["self"],
     "script-src": ["self"],

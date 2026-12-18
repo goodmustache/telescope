@@ -11,14 +11,17 @@ const ID = "feat.a";
 const feat = (level: number, extra: JsonObject = {}): JsonObject =>
   entity(ID, { feat: { level }, ...extra });
 const leveled = (level: number): JsonObject => replace(ID, { feat: { level } });
-const patchLevel = (level: number): JsonObject => patch(ID, "feat.level", { feat: { level } });
+const patchLevel = (level: number): JsonObject =>
+  patch(ID, "feat.level", { feat: { level } });
 
 type Change = Partial<Parameters<typeof bundle>[0]>;
 
 /** A catalog of one source with a release for each change, in January of 2031, 2032, … */
 function catalogOf(...changes: Change[]) {
   return createCatalog(
-    changes.map((c, i) => bundle({ source: "core", date: `${2031 + i}-01-01`, ...c })),
+    changes.map((c, i) =>
+      bundle({ source: "core", date: `${2031 + i}-01-01`, ...c }),
+    ),
   );
 }
 
@@ -27,7 +30,10 @@ function fold(...changes: Change[]): FoldResult {
   return foldReleases(releases, sources);
 }
 
-const pin = (n: number) => ({ sourceId: "core", releaseDate: `${2030 + n}-01-01` });
+const pin = (n: number) => ({
+  sourceId: "core",
+  releaseDate: `${2030 + n}-01-01`,
+});
 
 function level(result: FoldResult, id = ID): number | undefined {
   const body = result.entities.get(id)?.entity.body;
@@ -49,7 +55,10 @@ describe("foldReleases state", () => {
   });
 
   it("[RULESET-007] lets a later release of the owner's source redefine the entity", () => {
-    const result = fold({ entities: [feat(1, { name: "Old" })] }, { entities: [feat(2)] });
+    const result = fold(
+      { entities: [feat(1, { name: "Old" })] },
+      { entities: [feat(2)] },
+    );
     expect(level(result)).toBe(2);
     expect(result.entities.get(ID)?.entity.name).toBe(`Sample ${ID}`);
   });
@@ -64,7 +73,10 @@ describe("foldReleases state", () => {
   });
 
   it("[RULESET-007] takes the target of a REMOVE out", () => {
-    const result = fold({ entities: [feat(1), entity("feat.b")] }, { overrides: [remove(ID)] });
+    const result = fold(
+      { entities: [feat(1), entity("feat.b")] },
+      { overrides: [remove(ID)] },
+    );
     expect([...result.entities.keys()]).toEqual(["feat.b"]);
     expect([...result.removed.keys()]).toEqual([ID]);
   });
@@ -74,7 +86,11 @@ describe("foldReleases state", () => {
     const patched = fold(base, { overrides: [patchLevel(2)] });
     expect(level(patched)).toBe(2);
     expect(patched.entities.get(ID)?.entity.name).toBe("Old");
-    const redefined = fold(base, { overrides: [patchLevel(2)] }, { entities: [feat(3)] });
+    const redefined = fold(
+      base,
+      { overrides: [patchLevel(2)] },
+      { entities: [feat(3)] },
+    );
     expect(level(redefined)).toBe(3);
   });
 
@@ -141,7 +157,9 @@ describe("foldReleases history", () => {
       {
         overrides: [
           {
-            ...patch(ID, "provenance.page,feat.actionCost", { provenance: { page: 9 } }),
+            ...patch(ID, "provenance.page,feat.actionCost", {
+              provenance: { page: 9 },
+            }),
             reason: "Clarified.",
           },
         ],
@@ -160,24 +178,36 @@ describe("foldReleases history", () => {
       },
       { pin: pin(4), op: "patch", paths: ["feat.level"] },
     ]);
-    expect(history.map((c) => c.provenance?.page)).toEqual([7, 0, 9, undefined]);
+    expect(history.map((c) => c.provenance?.page)).toEqual([
+      7,
+      0,
+      9,
+      undefined,
+    ]);
     expect(history.map((c) => c.provenance?.releaseDate)).toEqual([
       "2031-01-01",
       "2032-01-01",
       "",
       undefined,
     ]);
-    expect(history.every((c) => !Object.values(c).includes(undefined))).toBe(true);
+    expect(history.every((c) => !Object.values(c).includes(undefined))).toBe(
+      true,
+    );
   });
 
   it("[RULESET-010] lists a removed entity with its last form and history", () => {
     const result = fold(
       { entities: [feat(1)] },
       { overrides: [patchLevel(2)] },
-      { overrides: [{ ...remove(ID), reason: "Withdrawn.", errataRef: "e-2" }] },
+      {
+        overrides: [{ ...remove(ID), reason: "Withdrawn.", errataRef: "e-2" }],
+      },
     );
     const removed = result.removed.get(ID)!;
-    expect(toJson(EntitySchema, removed.last)).toEqual({ ...feat(2), provenance: pin(1) });
+    expect(toJson(EntitySchema, removed.last)).toEqual({
+      ...feat(2),
+      provenance: pin(1),
+    });
     expect(ops(removed.history)).toEqual([
       ["define", "2031"],
       ["patch", "2032"],
@@ -223,7 +253,9 @@ describe("foldReleases history", () => {
       { overrides: [patch(ID, "feat.actionCost", {})] },
     );
     const { patches } = foldReleases(catalog.releases, catalog.sources);
-    expect(patches.map((p) => [p.release.index, p.targetId, p.paths, ops(p.base)])).toEqual([
+    expect(
+      patches.map((p) => [p.release.index, p.targetId, p.paths, ops(p.base)]),
+    ).toEqual([
       [1, ID, ["feat.level"], [["define", "2031"]]],
       [
         2,
@@ -240,7 +272,9 @@ describe("foldReleases history", () => {
 
 describe("foldReleases purity", () => {
   const changes: Change[] = [
-    { entities: [feat(1, { traits: [{ name: "a" }], provenance: { page: 1 } })] },
+    {
+      entities: [feat(1, { traits: [{ name: "a" }], provenance: { page: 1 } })],
+    },
     {
       overrides: [
         patch(ID, "traits,text", {
@@ -257,7 +291,8 @@ describe("foldReleases purity", () => {
 
   it("[RULESET-011] leaves the catalog as it was", () => {
     const { releases, sources } = catalogOf(...changes);
-    const json = () => releases.map((r) => toJson(ReleaseBundleSchema, r.bundle));
+    const json = () =>
+      releases.map((r) => toJson(ReleaseBundleSchema, r.bundle));
     const before = json();
     const first = foldReleases(releases, sources);
     expect(json()).toEqual(before);
@@ -277,8 +312,13 @@ describe("foldReleases purity", () => {
         return seen;
       };
       const catalogObjects = objects(releases.map((r) => r.bundle));
-      const { entity: patched } = foldReleases(releases, catalog.sources).entities.get(ID)!;
-      expect([...objects(patched)].filter((o) => catalogObjects.has(o))).toEqual([]);
+      const { entity: patched } = foldReleases(
+        releases,
+        catalog.sources,
+      ).entities.get(ID)!;
+      expect(
+        [...objects(patched)].filter((o) => catalogObjects.has(o)),
+      ).toEqual([]);
     },
   );
 });
@@ -297,7 +337,11 @@ function foldAll(...bundles: JsonObject[]) {
   const catalog = createCatalog(bundles);
   const result = foldReleases(catalog.releases, catalog.sources);
   const key = (k: string) => catalog.byKey.get(k)!;
-  const collisions = result.collisions.map((c) => [c.release.key, c.entityId, c.other.key]);
+  const collisions = result.collisions.map((c) => [
+    c.release.key,
+    c.entityId,
+    c.other.key,
+  ]);
   const outOfScope = result.outOfScope.map((o) => [o.release.key, o.targetId]);
   return { catalog, result, key, collisions, outOfScope };
 }
@@ -329,7 +373,10 @@ describe("foldReleases ownership", () => {
     const transitive = foldAll(
       at("a@2031-01-01", { entities: [feat(1)] }),
       at("b@2032-01-01", { revises: ["a"] }),
-      at("c@2033-01-01", { revises: ["c", "missing", "b"], entities: [feat(3)] }),
+      at("c@2033-01-01", {
+        revises: ["c", "missing", "b"],
+        entities: [feat(3)],
+      }),
     );
     expect(level(transitive.result)).toBe(3);
     expect(transitive.collisions).toEqual([]);
@@ -385,9 +432,15 @@ describe("foldReleases ownership", () => {
 
   it("[RULESET-007] override scope: own, amended, revised transitively apply; FAQ then errata both apply; errata of a revised source is a scope gap", () => {
     const base = at("a@2031-01-01", { entities: [feat(1)] });
-    const own = foldAll(base, at("a@2032-01-01", { overrides: [patchLevel(2)] }));
+    const own = foldAll(
+      base,
+      at("a@2032-01-01", { overrides: [patchLevel(2)] }),
+    );
     expect([level(own.result), own.outOfScope]).toEqual([2, []]);
-    const amended = foldAll(base, errata("e@2032-01-01", "a", { overrides: [patchLevel(2)] }));
+    const amended = foldAll(
+      base,
+      errata("e@2032-01-01", "a", { overrides: [patchLevel(2)] }),
+    );
     expect([level(amended.result), amended.outOfScope]).toEqual([2, []]);
     const revised = foldAll(
       base,
@@ -421,20 +474,35 @@ describe("foldReleases ownership", () => {
     );
     expect(level(unrelated.result)).toBe(1);
     expect(unrelated.outOfScope).toEqual([["b@2032-01-01", ID]]);
-    const removal = foldAll(base, at("b@2032-01-01", { overrides: [remove(ID)] }));
-    expect([level(removal.result), removal.outOfScope]).toEqual([1, [["b@2032-01-01", ID]]]);
+    const removal = foldAll(
+      base,
+      at("b@2032-01-01", { overrides: [remove(ID)] }),
+    );
+    expect([level(removal.result), removal.outOfScope]).toEqual([
+      1,
+      [["b@2032-01-01", ID]],
+    ]);
   });
 
   it("[RULESET-010] a revising define continues history, and a colliding define adds nothing to it", () => {
     const base = at("a@2031-01-01", { entities: [feat(1)] });
-    const revised = foldAll(base, at("r@2032-01-01", { revises: ["a"], entities: [feat(2)] }));
-    expect(revised.result.entities.get(ID)?.history.map((c) => [c.op, pinKey(c.pin)])).toEqual([
+    const revised = foldAll(
+      base,
+      at("r@2032-01-01", { revises: ["a"], entities: [feat(2)] }),
+    );
+    expect(
+      revised.result.entities
+        .get(ID)
+        ?.history.map((c) => [c.op, pinKey(c.pin)]),
+    ).toEqual([
       ["define", "a@2031-01-01"],
       ["define", "r@2032-01-01"],
     ]);
     const collided = foldAll(base, at("b@2032-01-01", { entities: [feat(2)] }));
-    expect(collided.result.entities.get(ID)?.history.map((c) => [c.op, pinKey(c.pin)])).toEqual([
-      ["define", "a@2031-01-01"],
-    ]);
+    expect(
+      collided.result.entities
+        .get(ID)
+        ?.history.map((c) => [c.op, pinKey(c.pin)]),
+    ).toEqual([["define", "a@2031-01-01"]]);
   });
 });

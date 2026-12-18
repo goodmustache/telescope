@@ -8,7 +8,9 @@ export const CURRENT_FORMAT = 2;
  *
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 2: Start Building Attribute Modifiers › The Six Attribute Modifiers
  */
-export type Attribute = Lowercase<Exclude<keyof typeof SchemaAttribute, "UNSPECIFIED">>;
+export type Attribute = Lowercase<
+  Exclude<keyof typeof SchemaAttribute, "UNSPECIFIED">
+>;
 
 /** One pick of a choice (CHAR-004). A string pick is an entity id. */
 export type Pick =
@@ -102,7 +104,8 @@ export const MULTI_LINE_DETAILS = [
   "notes",
 ] as const;
 
-export type DetailKey = (typeof SINGLE_LINE_DETAILS)[number] | (typeof MULTI_LINE_DETAILS)[number];
+export type DetailKey =
+  (typeof SINGLE_LINE_DETAILS)[number] | (typeof MULTI_LINE_DETAILS)[number];
 
 export type Details = Readonly<Partial<Record<DetailKey, string>>>;
 
@@ -123,7 +126,12 @@ export type HistoryRecord =
       readonly before: number;
       readonly after: number;
     }
-  | { readonly at: string; readonly field: "name"; readonly before: string; readonly after: string }
+  | {
+      readonly at: string;
+      readonly field: "name";
+      readonly before: string;
+      readonly after: string;
+    }
   | {
       readonly at: string;
       readonly field: "ruleset";
@@ -152,7 +160,12 @@ export interface Problem {
 }
 
 export type JsonValue =
-  null | boolean | number | string | readonly JsonValue[] | { readonly [k: string]: JsonValue };
+  | null
+  | boolean
+  | number
+  | string
+  | readonly JsonValue[]
+  | { readonly [k: string]: JsonValue };
 
 export type JsonObject = { readonly [k: string]: JsonValue };
 
@@ -164,7 +177,8 @@ const MAX_SHOWN = 1000;
 /** Whether the UTF-16 code unit at `i` of `text` is a control character (C0, DEL or C1), U+2028, U+2029 or a lone surrogate. */
 function unsafeAt(text: string, i: number): boolean {
   const c = text.charCodeAt(i);
-  if (c < 0x20 || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029) return true;
+  if (c < 0x20 || (c >= 0x7f && c <= 0x9f) || c === 0x2028 || c === 0x2029)
+    return true;
   if (c >= 0xd800 && c <= 0xdbff) {
     const next = text.charCodeAt(i + 1);
     return !(next >= 0xdc00 && next <= 0xdfff);
@@ -190,7 +204,9 @@ function escapeLine(text: string): string {
 /** One message line per problem, bounded so that building it never throws a RangeError. */
 function messageOf(problems: readonly Problem[]): string {
   const listed = problems.slice(0, MAX_LISTED).map((p) => {
-    const line = escapeLine(p.path === "" ? p.message : `${p.path}: ${p.message}`);
+    const line = escapeLine(
+      p.path === "" ? p.message : `${p.path}: ${p.message}`,
+    );
     if (line.length <= MAX_SHOWN) return line;
     const high = line.charCodeAt(MAX_SHOWN - 1);
     const cut = high >= 0xd800 && high <= 0xdbff ? MAX_SHOWN - 1 : MAX_SHOWN;

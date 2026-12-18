@@ -18,7 +18,15 @@ import tsPlugin from "@typescript-eslint/eslint-plugin";
 import sveltePlugin from "eslint-plugin-svelte";
 import { testEnv } from "./helpers/env.ts";
 import { manifestViolations } from "./helpers/manifest.ts";
-import { isSubtree, root, trackedFiles, workspaceManifest } from "./helpers/repo.ts";
+import { formatterConfigProblems } from "./helpers/formatter-config.ts";
+import {
+  isSubtree,
+  root,
+  trackedFiles,
+  workspaceManifest,
+} from "./helpers/repo.ts";
+import { rootBunfig } from "./helpers/bunfig.ts";
+import { packageJsonWithOverride } from "../scripts/upstream.mjs";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 
 afterAll(removeTempDirs);
@@ -89,7 +97,9 @@ const TS_CHECKED_NOT_IN_OXLINT = ["no-dupe-args", "no-new-symbol", "no-undef"];
 const TS_CHECKED = Object.entries(
   (tsPlugin.configs["flat/eslint-recommended"] as FlatConfig).rules ?? {},
 )
-  .filter(([, setting]) => (Array.isArray(setting) ? setting[0] : setting) === "off")
+  .filter(
+    ([, setting]) => (Array.isArray(setting) ? setting[0] : setting) === "off",
+  )
   .map(([name]) => name)
   .filter((name) => !TS_CHECKED_NOT_IN_OXLINT.includes(name));
 
@@ -100,14 +110,20 @@ const HARNESS = "tests/helpers/workflow.ts";
 const TELESCOPE_ONLY: string[] = [];
 
 const without = (rules: Record<string, unknown>, names: string[]) =>
-  Object.fromEntries(Object.entries(rules).filter(([name]) => !names.includes(name)));
-const tsOverride = (c: Config) => c.overrides.find((o) => o.files.includes("**/*.ts"));
-const levelOf = (setting: unknown) => (Array.isArray(setting) ? setting[0] : setting);
+  Object.fromEntries(
+    Object.entries(rules).filter(([name]) => !names.includes(name)),
+  );
+const tsOverride = (c: Config) =>
+  c.overrides.find((o) => o.files.includes("**/*.ts"));
+const levelOf = (setting: unknown) =>
+  Array.isArray(setting) ? setting[0] : setting;
 /** The levels at which Oxlint fails the run. Everything else (`0`, `1`, `"off"`, `"allow"`, `"warn"`) lets a violation through. */
 const ENFORCING = [2, "error", "deny"];
 const offRules = (rules: Record<string, unknown>): string[] =>
   Object.entries(rules)
-    .filter(([, setting]) => !ENFORCING.includes(levelOf(setting) as string | number))
+    .filter(
+      ([, setting]) => !ENFORCING.includes(levelOf(setting) as string | number),
+    )
     .map(([name]) => name);
 const optionRules = (rules: Record<string, unknown>): string[] =>
   Object.entries(rules)
@@ -115,15 +131,23 @@ const optionRules = (rules: Record<string, unknown>): string[] =>
     .map(([name]) => name);
 
 /** Rules configured with options. Each needs a behavioural test below. */
-const WITH_OPTIONS = ["no-irregular-whitespace", "no-restricted-imports", "no-unused-vars"];
+const WITH_OPTIONS = [
+  "no-irregular-whitespace",
+  "no-restricted-imports",
+  "no-unused-vars",
+];
 
 /** Oxlint through `bun run`, so the third-party `tsrs-lint` launcher (`#!/usr/bin/env node`) gets `bun run`'s node link. */
 function oxlint(cwd: string, args: string[]) {
-  return spawnSync(process.execPath, ["--no-env-file", "run", "--bun", "oxlint", ...args], {
-    cwd,
-    encoding: "utf8",
-    env: testEnv({ HOME: process.env["HOME"] }),
-  });
+  return spawnSync(
+    process.execPath,
+    ["--no-env-file", "run", "--bun", "oxlint", ...args],
+    {
+      cwd,
+      encoding: "utf8",
+      env: testEnv({ HOME: process.env["HOME"] }),
+    },
+  );
 }
 
 /** A directory holding the repository's `.oxlintrc.json`, its `node_modules` and a strict `tsconfig.json`. */
@@ -139,11 +163,101 @@ function oxlintDir(): string {
 }
 
 describe("Oxlint", () => {
-  it("[REPO-005] lint syncs SvelteKit, runs type-aware Oxlint, ESLint, then Prettier; format fixes in that order", () => {
+  it("[REPO-005] lint syncs SvelteKit, runs type-aware Oxlint, ESLint, then bun fmt --check; format runs bun fmt, the Oxlint and ESLint fixes, then bun fmt again", () => {
     expect(pkg.scripts["lint"]).toBe(
-      "bun --filter @telescope/web prepare && oxlint --type-aware && eslint . && prettier --check .",
+      "bun --filter @telescope/web prepare && oxlint --type-aware && eslint . && bun fmt --check",
     );
-    expect(pkg.scripts["format"]).toBe("prettier --write . && oxlint --fix && eslint . --fix");
+    expect(pkg.scripts["format"]).toBe(
+      "bun fmt && oxlint --type-aware --fix && eslint . --fix && bun fmt",
+    );
+    expect(pkg.scripts).not.toHaveProperty("fmt");
+  });
+
+  it("[REPO-005] bunfig.toml's [fmt] holds only ignorePatterns, and no oxfmt or Prettier config or dependency exists", () => {
+    const toml = rootBunfig();
+    expect(toml.fmt).toEqual({ ignorePatterns: ["guard-git/", "LEGAL.md"] });
+    const files = trackedFiles().filter((f) => !isSubtree(f));
+    expect(
+      formatterConfigProblems(files, (f) =>
+        readFileSync(join(root, f), "utf8"),
+      ),
+    ).toEqual([]);
+  });
+
+  it.each([
+    [".editorconfig"],
+    ["packages/builder/.editorconfig"],
+    [".prettierrc"],
+    ["apps/web/.prettierrc.json"],
+    ["prettier.config.js"],
+    ["packages/x/prettier.config.mjs"],
+    [".prettierignore"],
+    ["apps/web/.prettierignore"],
+    [".oxfmtrc.json"],
+    ["packages/x/.oxfmtrc.jsonc"],
+    ["oxfmt.config.ts"],
+    ["apps/web/oxfmt.config.mts"],
+  ])("[REPO-005] a tracked %s at any depth is reported", (file) => {
+    expect(formatterConfigProblems([file], () => "{}")).toHaveLength(1);
+  });
+
+  it.each([
+    ['{"prettier": {"semi": false}}'],
+    ['{"prettier": "@org/config"}'],
+    ['{"dependencies": {"prettier": "3"}}'],
+    ['{"devDependencies": {"prettier-plugin-svelte": "3"}}'],
+    ['{"peerDependencies": {"@prettier/plugin-xml": "3"}}'],
+    ['{"optionalDependencies": {"oxfmt": "1"}}'],
+  ])("[REPO-005] a package.json with %s is reported", (manifest) => {
+    expect(
+      formatterConfigProblems(["apps/web/package.json"], () => manifest),
+    ).toHaveLength(1);
+  });
+
+  it("[REPO-005] a manifest that names no formatter, and a file merely named like a config, are not reported", () => {
+    expect(
+      formatterConfigProblems(
+        ["package.json", "docs/prettierrc.md"],
+        () => '{"devDependencies": {"eslint": "1"}}',
+      ),
+    ).toEqual([]);
+  });
+
+  it("[REPO-005] bun fmt lists no file under guard-git/ and no LEGAL.md, and lists the Svelte markup", () => {
+    const res = spawnSync(
+      process.execPath,
+      ["--no-env-file", "fmt", "--list-files", "."],
+      {
+        cwd: root,
+        encoding: "utf8",
+        env: testEnv({ HOME: process.env["HOME"] }),
+      },
+    );
+    expect(res.status, res.stderr).toBe(0);
+    const listed = res.stdout.split("\n").filter((l) => l !== "");
+    expect(
+      listed.filter((f) => f.startsWith("guard-git/") || f === "LEGAL.md"),
+    ).toEqual([]);
+    expect(listed).toContain("apps/web/src/lib/Footer.svelte");
+  });
+
+  it("[REPO-005] bun fmt --check accepts the package.json that upstream.mjs writes with an overrides entry", () => {
+    const text = packageJsonWithOverride(
+      workspaceManifest("."),
+      "github:o/r#0123456789abcdef0123456789abcdef01234567",
+    );
+    const res = spawnSync(
+      process.execPath,
+      ["--no-env-file", "fmt", "--stdin-filepath=package.json"],
+      {
+        cwd: root,
+        input: text,
+        encoding: "utf8",
+        env: testEnv({ HOME: process.env["HOME"] }),
+      },
+    );
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout).toBe(text);
   });
 
   it("[REPO-005] the lint dependencies are exact and the ESLint presets are gone", () => {
@@ -162,11 +276,15 @@ describe("Oxlint", () => {
 
   it("[REPO-005] no tracked package.json outside guard-git/ names oxlint-tsgolint or typescript other than as an exact 6.x.y", () => {
     const manifests = trackedFiles().filter(
-      (f) => !isSubtree(f) && (f === "package.json" || f.endsWith("/package.json")),
+      (f) =>
+        !isSubtree(f) && (f === "package.json" || f.endsWith("/package.json")),
     );
     expect(manifests).toContain("package.json");
     for (const file of manifests) {
-      const m = JSON.parse(readFileSync(join(root, file), "utf8")) as Record<string, unknown>;
+      const m = JSON.parse(readFileSync(join(root, file), "utf8")) as Record<
+        string,
+        unknown
+      >;
       expect(manifestViolations(m), file).toEqual([]);
     }
   });
@@ -201,7 +319,8 @@ describe("Oxlint", () => {
       { overrides: { "oxlint-tsgolint": { ".": "1.0.0" } } },
       { overrides: { foo: { "oxlint-tsgolint": "6.0.3" } } },
     ];
-    for (const m of bad) expect(manifestViolations(m), JSON.stringify(m)).not.toEqual([]);
+    for (const m of bad)
+      expect(manifestViolations(m), JSON.stringify(m)).not.toEqual([]);
     expect(
       manifestViolations({
         devDependencies: { typescript: "6.0.3", tsrs: "7.1.0-rc.5" },
@@ -220,7 +339,9 @@ describe("Oxlint", () => {
         devDependencies: Record<string, string>;
       };
       expect(m.devDependencies["tsrs"], dir).toBe(rootTsrs);
-      expect(m.scripts["typecheck"], dir).toBe("tsrs --noEmit -p tsconfig.json");
+      expect(m.scripts["typecheck"], dir).toBe(
+        "tsrs --noEmit -p tsconfig.json",
+      );
     }
     expect(pkg.scripts["typecheck"]).toBe(
       "bun run --filter '*' --if-present typecheck && tsrs --noEmit -p tsconfig.json",
@@ -230,7 +351,8 @@ describe("Oxlint", () => {
   it("[REPO-005] the config turns on correctness, the TypeScript plugin and the type-aware rules", () => {
     expect(config.categories["correctness"]).toBe("error");
     expect(config.plugins).toContain("typescript");
-    for (const name of TYPE_AWARE) expect(config.rules[`typescript/${name}`], name).toBe("error");
+    for (const name of TYPE_AWARE)
+      expect(config.rules[`typescript/${name}`], name).toBe("error");
     expect(config.jsPlugins ?? []).toEqual([]);
   });
 
@@ -246,7 +368,9 @@ describe("Oxlint", () => {
   });
 
   it("[REPO-005] the app sources get browser globals and the four build constants", () => {
-    const web = config.overrides.find((o) => o.files.includes("apps/web/src/**"));
+    const web = config.overrides.find((o) =>
+      o.files.includes("apps/web/src/**"),
+    );
     expect(web?.env).toEqual({ browser: true });
     expect(web?.globals).toEqual(BUILD_GLOBALS);
   });
@@ -262,14 +386,18 @@ describe("Oxlint", () => {
   it("[REPO-005] every comment in the config is a whole line", () => {
     for (const line of rawLines) {
       if (wholeLineComment.test(line)) continue;
-      expect(line, "a trailing comment").not.toMatch(/^[^"]*(?:"[^"]*"[^"]*)*\/\//);
+      expect(line, "a trailing comment").not.toMatch(
+        /^[^"]*(?:"[^"]*"[^"]*)*\/\//,
+      );
     }
   });
 
   it("[REPO-005] a rule is turned off only for a guarded file, whose edits need maintainer approval, or the workflow harness's evaluator, with a reason", () => {
     const generated = tsOverride(config);
     expect(generated).toBeDefined();
-    expect(offRules(generated!.rules ?? {}).sort()).toEqual([...TS_CHECKED].sort());
+    expect(offRules(generated!.rules ?? {}).sort()).toEqual(
+      [...TS_CHECKED].sort(),
+    );
     expect(offRules(config.rules)).toEqual([]);
 
     const others = config.overrides.filter((o) => o !== generated);
@@ -277,24 +405,37 @@ describe("Oxlint", () => {
       const off = offRules(override.rules ?? {});
       if (off.length === 0) continue;
       const isProtected = override.files.every((f) => PROTECTED.includes(f));
-      const isHarness = override.files.length === 1 && override.files[0] === HARNESS;
-      expect(isProtected || isHarness, `override for ${override.files.join(", ")}`).toBe(true);
-      if (isHarness) expect(override.rules).toEqual({ "typescript/no-implied-eval": "off" });
+      const isHarness =
+        override.files.length === 1 && override.files[0] === HARNESS;
+      expect(
+        isProtected || isHarness,
+        `override for ${override.files.join(", ")}`,
+      ).toBe(true);
+      if (isHarness)
+        expect(override.rules).toEqual({ "typescript/no-implied-eval": "off" });
       // A `//` line sits directly above the override's opening brace.
       const filesLine = rawLines.findIndex((line) =>
         line.includes(JSON.stringify(override.files[0])),
       );
       expect(filesLine).toBeGreaterThan(1);
-      const open = rawLines.slice(0, filesLine).findLastIndex((line) => line.trim() === "{");
-      expect(rawLines[open - 1], `a reason above ${override.files.join(", ")}`).toMatch(
-        wholeLineComment,
-      );
+      const open = rawLines
+        .slice(0, filesLine)
+        .findLastIndex((line) => line.trim() === "{");
+      expect(
+        rawLines[open - 1],
+        `a reason above ${override.files.join(", ")}`,
+      ).toMatch(wholeLineComment);
     }
-    expect(others.some((o) => o.files.length === 1 && o.files[0] === HARNESS)).toBe(true);
+    expect(
+      others.some((o) => o.files.length === 1 && o.files[0] === HARNESS),
+    ).toBe(true);
   });
 
   it("[REPO-005] a rule has options only when a test pins what they do", () => {
-    const all = [config, base].flatMap((c) => [c.rules, ...c.overrides.map((o) => o.rules ?? {})]);
+    const all = [config, base].flatMap((c) => [
+      c.rules,
+      ...c.overrides.map((o) => o.rules ?? {}),
+    ]);
     const withOptions = [...new Set(all.flatMap(optionRules))].sort();
     expect(withOptions).toEqual(WITH_OPTIONS);
     expect(
@@ -343,7 +484,10 @@ describe("Oxlint", () => {
 
   it("[REPO-005] no-unused-vars flags a value that is only used as a type", () => {
     const dir = oxlintDir();
-    writeFileSync(join(dir, "type-only.ts"), "const x = 1;\nexport type T = typeof x;\n");
+    writeFileSync(
+      join(dir, "type-only.ts"),
+      "const x = 1;\nexport type T = typeof x;\n",
+    );
     const res = oxlint(dir, ["type-only.ts"]);
     expect(res.status, res.stdout + res.stderr).toBe(1);
     expect(res.stdout).toContain("'x' is declared here");
@@ -354,13 +498,16 @@ describe("Oxlint", () => {
     ["a template", "template.ts", "export const t = \x60a" + nbsp + "b\x60;\n"],
     ["a regex", "regex.ts", "export const r = /a" + nbsp + "b/;\n"],
     ["JSX text", "jsx.tsx", "export const j = <p>a" + nbsp + "b</p>;\n"],
-  ])("[REPO-005] no-irregular-whitespace flags a no-break space in %s", (_where, file, source) => {
-    const dir = oxlintDir();
-    writeFileSync(join(dir, file), source);
-    const res = oxlint(dir, [file]);
-    expect(res.status, res.stdout + res.stderr).toBe(1);
-    expect(res.stdout).toContain("no-irregular-whitespace");
-  });
+  ])(
+    "[REPO-005] no-irregular-whitespace flags a no-break space in %s",
+    (_where, file, source) => {
+      const dir = oxlintDir();
+      writeFileSync(join(dir, file), source);
+      const res = oxlint(dir, [file]);
+      expect(res.status, res.stdout + res.stderr).toBe(1);
+      expect(res.stdout).toContain("no-irregular-whitespace");
+    },
+  );
 
   it("[REPO-005] Oxlint doesn't run the TypeScript-only comment, alias and reference rules on JavaScript", () => {
     const dir = oxlintDir();
@@ -405,8 +552,10 @@ describe("Oxlint", () => {
       "no-octal": "Oxlint has no such rule",
       "no-undef": "ESLint runs it on JavaScript and Svelte",
       "no-useless-assignment": "ESLint runs it everywhere",
-      "typescript/no-array-constructor": "Oxlint runs the core rule of that name",
-      "typescript/no-unused-expressions": "Oxlint runs the core rule of that name",
+      "typescript/no-array-constructor":
+        "Oxlint runs the core rule of that name",
+      "typescript/no-unused-expressions":
+        "Oxlint runs the core rule of that name",
       "typescript/no-unused-vars": "Oxlint runs the core rule of that name",
     };
     const core = [...builtinRules]
@@ -421,13 +570,26 @@ describe("Oxlint", () => {
       ),
     ).map((name) => name.replace("@typescript-eslint/", "typescript/"));
     const typeAware = TYPE_AWARE.map((name) => `typescript/${name}`);
-    const expected = [...core, ...ts, ...typeAware].filter((name) => !(name in OXLINT_LACKS));
-    const enforced = Object.keys(config.rules).filter((n) => !offRules(config.rules).includes(n));
+    const expected = [...core, ...ts, ...typeAware].filter(
+      (name) => !(name in OXLINT_LACKS),
+    );
+    const enforced = Object.keys(config.rules).filter(
+      (n) => !offRules(config.rules).includes(n),
+    );
     expect(enforced.sort()).toEqual([...new Set(expected)].sort());
-    expect(tsOverride(config)?.files).toEqual(["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"]);
-    const eslintRecommended = tsPlugin.configs["flat/eslint-recommended"] as FlatConfig;
+    expect(tsOverride(config)?.files).toEqual([
+      "**/*.ts",
+      "**/*.tsx",
+      "**/*.mts",
+      "**/*.cts",
+    ]);
+    const eslintRecommended = tsPlugin.configs[
+      "flat/eslint-recommended"
+    ] as FlatConfig;
     const enabledForTs = Object.entries(eslintRecommended.rules ?? {})
-      .filter(([, setting]) => ENFORCING.includes(levelOf(setting) as string | number))
+      .filter(([, setting]) =>
+        ENFORCING.includes(levelOf(setting) as string | number),
+      )
       .map(([name]) => name)
       .sort();
     expect(enabledForTs).toContain("prefer-const");
@@ -445,7 +607,10 @@ describe("Oxlint", () => {
 
   it("[REPO-005] type-aware Oxlint reports a floating promise", () => {
     const dir = oxlintDir();
-    writeFileSync(join(dir, "floating.ts"), "async function f(): Promise<void> {}\nf();\n");
+    writeFileSync(
+      join(dir, "floating.ts"),
+      "async function f(): Promise<void> {}\nf();\n",
+    );
     const res = oxlint(dir, ["--type-aware", "floating.ts"]);
     expect(res.status, res.stdout + res.stderr).toBe(1);
     expect(res.stdout).toContain("no-floating-promises");
@@ -459,7 +624,10 @@ describe("Oxlint", () => {
       join(src, "svelte-import.ts"),
       'import { mount } from "svelte";\nexport const m = mount;\n',
     );
-    writeFileSync(join(src, "lib-import.ts"), 'import { x } from "#lib/x";\nexport const y = x;\n');
+    writeFileSync(
+      join(src, "lib-import.ts"),
+      'import { x } from "#lib/x";\nexport const y = x;\n',
+    );
     writeFileSync(join(src, "clean.ts"), "export const z = 1;\n");
     for (const file of ["svelte-import.ts", "lib-import.ts"]) {
       const res = oxlint(dir, [join("packages", "fixture", "src", file)]);
@@ -479,9 +647,9 @@ describe("ESLint", () => {
     const globals = calculated.languageOptions?.globals ?? {};
     for (const [name, value] of Object.entries(BUILD_GLOBALS))
       expect(globals[name], name).toBe(value);
-    expect(Object.keys(globals).filter((name) => /^__[A-Z0-9_]+__$/.test(name))).toEqual(
-      Object.keys(BUILD_GLOBALS),
-    );
+    expect(
+      Object.keys(globals).filter((name) => /^__[A-Z0-9_]+__$/.test(name)),
+    ).toEqual(Object.keys(BUILD_GLOBALS));
     expect(Object.hasOwn(globals, "window")).toBe(true);
   });
 
@@ -526,7 +694,9 @@ describe("ESLint", () => {
 
   it("[REPO-005] ESLint runs the Svelte rules, the recommended rules, no-undef and no-useless-assignment on Svelte", async () => {
     const svelte = await rulesOn("apps/web/src/routes/+page.svelte");
-    expect(svelte.filter((r) => r.startsWith("svelte/")).length).toBeGreaterThan(0);
+    expect(
+      svelte.filter((r) => r.startsWith("svelte/")).length,
+    ).toBeGreaterThan(0);
     const recommended = [...builtinRules]
       .filter(([, rule]) => rule.meta?.docs?.recommended)
       .map(([name]) => name);
@@ -548,17 +718,26 @@ describe("ESLint", () => {
       "no-undef",
       "no-useless-assignment",
     ]);
-    expect(svelte.filter((r) => !r.startsWith("svelte/"))).toEqual([...expected].sort());
+    expect(svelte.filter((r) => !r.startsWith("svelte/"))).toEqual(
+      [...expected].sort(),
+    );
 
     const svelteRules = Object.keys(
-      Object.assign({}, ...(sveltePlugin.configs.recommended as FlatConfig[]).map((c) => c.rules)),
+      Object.assign(
+        {},
+        ...(sveltePlugin.configs.recommended as FlatConfig[]).map(
+          (c) => c.rules,
+        ),
+      ),
     )
       .filter((name) => name.startsWith("svelte/"))
       .sort();
     expect(svelteRules.length).toBeGreaterThan(30);
     const ts = await rulesOn("packages/ruleset/src/index.ts");
     expect(ts.filter((r) => r.startsWith("svelte/"))).toEqual(svelteRules);
-    expect(ts.filter((r) => !r.startsWith("svelte/"))).toEqual(["no-useless-assignment"]);
+    expect(ts.filter((r) => !r.startsWith("svelte/"))).toEqual([
+      "no-useless-assignment",
+    ]);
     const js = await rulesOn("scripts/release.mjs");
     expect(js.filter((r) => r.startsWith("svelte/"))).toEqual(svelteRules);
     expect(js.filter((r) => !r.startsWith("svelte/"))).toEqual([
@@ -587,7 +766,9 @@ describe("ESLint", () => {
         name,
       ).toHaveLength(1);
     }
-    expect(await rulesOn("scripts/cli.d.mts")).toContain("no-useless-assignment");
+    expect(await rulesOn("scripts/cli.d.mts")).toContain(
+      "no-useless-assignment",
+    );
   });
 
   it("[REPO-005] every tracked lintable file gets the rules its kind needs", async () => {
@@ -599,13 +780,16 @@ describe("ESLint", () => {
     for (const file of files) {
       const rules = await rulesOn(file);
       expect(rules, file).toContain("no-useless-assignment");
-      if (/\.(js|mjs|cjs|svelte)$/.test(file)) expect(rules, file).toContain("no-undef");
+      if (/\.(js|mjs|cjs|svelte)$/.test(file))
+        expect(rules, file).toContain("no-undef");
       if (file.endsWith(".svelte"))
         expect(rules, file).toContain("@typescript-eslint/no-explicit-any");
       if (/\.d\.(ts|mts|cts)$/.test(file))
         expect(rules, file).toContain("@typescript-eslint/no-unused-vars");
       if (/\.(ts|mts|cts|tsx)$/.test(file)) {
-        const calculated = (await eslint.calculateConfigForFile(join(root, file))) as {
+        const calculated = (await eslint.calculateConfigForFile(
+          join(root, file),
+        )) as {
           languageOptions?: { parser?: { meta?: { name?: string } } };
         };
         expect(calculated.languageOptions?.parser?.meta?.name, file).toBe(
@@ -638,10 +822,12 @@ describe("lint script", () => {
       writeFileSync(join(dir, name), `#!/bin/sh\n${body}\n`);
       chmodSync(join(dir, name), 0o755);
     };
-    stub("bun", 'if [ "$*" = "--filter @telescope/web prepare" ]; then exit 3; fi\nexit 0');
+    stub(
+      "bun",
+      'if [ "$*" = "--filter @telescope/web prepare" ]; then exit 3; fi\nexit 0',
+    );
     stub("oxlint", `echo ran > "${join(dir, "oxlint-ran")}"`);
     stub("eslint", "exit 0");
-    stub("prettier", "exit 0");
     const res = spawnSync("sh", ["-c", pkg.scripts["lint"]!], {
       cwd: dir,
       encoding: "utf8",

@@ -9,11 +9,14 @@ const c = (
   situational = false,
 ): Candidate => ({ value, bonusType, source, effectId, situational });
 
-const statuses = (cands: Candidate[]) => stack(cands).map((l) => [l.value, l.status]);
+const statuses = (cands: Candidate[]) =>
+  stack(cands).map((l) => [l.value, l.status]);
 
 describe("stack", () => {
   it("[BUILD-023] two status bonuses: the +2 applies, the +1 is suppressed", () => {
-    expect(statuses([c(1, "status", "feat.a"), c(2, "status", "feat.b")])).toEqual([
+    expect(
+      statuses([c(1, "status", "feat.a"), c(2, "status", "feat.b")]),
+    ).toEqual([
       [1, "suppressed"],
       [2, "applied"],
     ]);
@@ -21,7 +24,11 @@ describe("stack", () => {
 
   it("[BUILD-023] a status bonus and a status penalty both apply; only the worst penalty does", () => {
     expect(
-      statuses([c(1, "status", "feat.a"), c(-1, "status", "feat.b"), c(-2, "status", "feat.c")]),
+      statuses([
+        c(1, "status", "feat.a"),
+        c(-1, "status", "feat.b"),
+        c(-2, "status", "feat.c"),
+      ]),
     ).toEqual([
       [1, "applied"],
       [-1, "suppressed"],
@@ -30,14 +37,18 @@ describe("stack", () => {
   });
 
   it("[BUILD-023] two untyped penalties add", () => {
-    expect(statuses([c(-1, "untyped", "feat.a"), c(-2, "untyped", "feat.b")])).toEqual([
+    expect(
+      statuses([c(-1, "untyped", "feat.a"), c(-2, "untyped", "feat.b")]),
+    ).toEqual([
       [-1, "applied"],
       [-2, "applied"],
     ]);
   });
 
   it("[BUILD-023] two untyped bonuses add (RULING-004)", () => {
-    expect(statuses([c(1, "untyped", "feat.a"), c(1, "untyped", "feat.b")])).toEqual([
+    expect(
+      statuses([c(1, "untyped", "feat.a"), c(1, "untyped", "feat.b")]),
+    ).toEqual([
       [1, "applied"],
       [1, "applied"],
     ]);
@@ -45,7 +56,11 @@ describe("stack", () => {
 
   it("[BUILD-023] different types add", () => {
     expect(
-      statuses([c(1, "status", "feat.a"), c(1, "circumstance", "feat.a"), c(1, "item", "feat.a")]),
+      statuses([
+        c(1, "status", "feat.a"),
+        c(1, "circumstance", "feat.a"),
+        c(1, "item", "feat.a"),
+      ]),
     ).toEqual([
       [1, "applied"],
       [1, "applied"],
@@ -82,7 +97,13 @@ describe("stack", () => {
 
   it("[BUILD-023] keeps every line's value, type, source and effect", () => {
     expect(stack([c(1, "status", "feat.a", "bless")])).toEqual([
-      { value: 1, bonusType: "status", source: "feat.a", effectId: "bless", status: "applied" },
+      {
+        value: 1,
+        bonusType: "status",
+        source: "feat.a",
+        effectId: "bless",
+        status: "applied",
+      },
     ]);
   });
 });

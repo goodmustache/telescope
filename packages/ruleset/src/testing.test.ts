@@ -14,25 +14,29 @@ describe("entity", () => {
     expect(BODIES).toHaveLength(22);
   });
 
-  it.each(BODIES.map((f) => [f.name.replaceAll("_", "-"), f.localName] as const))(
-    "builds a whole %s",
-    (prefix, member) => {
-      const id = `${prefix}.sample`;
-      const parsed = fromJson(
-        ReleaseBundleSchema,
-        bundle({ source: "core", date: DATE, entities: [entity(id)] }),
-      );
-      const built = parsed.entities[0]!;
-      expect(built.id).toBe(id);
-      expect(built.name).not.toBe("");
-      expect(built.text).toHaveLength(1);
-      expect(built.provenance).toMatchObject({ sourceId: "core", releaseDate: DATE });
-      expect(built.body.case).toBe(member);
-    },
-  );
+  it.each(
+    BODIES.map((f) => [f.name.replaceAll("_", "-"), f.localName] as const),
+  )("builds a whole %s", (prefix, member) => {
+    const id = `${prefix}.sample`;
+    const parsed = fromJson(
+      ReleaseBundleSchema,
+      bundle({ source: "core", date: DATE, entities: [entity(id)] }),
+    );
+    const built = parsed.entities[0]!;
+    expect(built.id).toBe(id);
+    expect(built.name).not.toBe("");
+    expect(built.text).toHaveLength(1);
+    expect(built.provenance).toMatchObject({
+      sourceId: "core",
+      releaseDate: DATE,
+    });
+    expect(built.body.case).toBe(member);
+  });
 
   it("keeps the required body fields next to the given ones", () => {
-    expect(entity("feat.sample", { name: "Sample", feat: { level: 3 } })).toMatchObject({
+    expect(
+      entity("feat.sample", { name: "Sample", feat: { level: 3 } }),
+    ).toMatchObject({
       name: "Sample",
       feat: { category: "FEAT_CATEGORY_GENERAL", level: 3 },
     });
@@ -62,20 +66,33 @@ describe("bundle", () => {
       }),
     );
     expect(parsed.schemaVersion).toBe("0.9.0");
-    expect(parsed.source).toMatchObject({ id: "fixes", kind: SourceKind.ERRATA });
-    expect(parsed.release).toMatchObject({ sourceId: "fixes", releaseDate: DATE });
+    expect(parsed.source).toMatchObject({
+      id: "fixes",
+      kind: SourceKind.ERRATA,
+    });
+    expect(parsed.release).toMatchObject({
+      sourceId: "fixes",
+      releaseDate: DATE,
+    });
     expect(parsed.release!.supersedes).toMatchObject([
       { sourceId: "core", releaseDate: "2029-01-01" },
     ]);
   });
 
   it("declares the schema version it is given", () => {
-    const given = bundle({ source: "core", date: DATE, schemaVersion: "0.5.0" });
+    const given = bundle({
+      source: "core",
+      date: DATE,
+      schemaVersion: "0.5.0",
+    });
     expect(fromJson(ReleaseBundleSchema, given).schemaVersion).toBe("0.5.0");
   });
 
   it("makes a rulebook with no content by default", () => {
-    const parsed = fromJson(ReleaseBundleSchema, bundle({ source: "core", date: DATE }));
+    const parsed = fromJson(
+      ReleaseBundleSchema,
+      bundle({ source: "core", date: DATE }),
+    );
     expect(parsed.source!.kind).toBe(SourceKind.RULEBOOK);
     expect(parsed.entities).toEqual([]);
     expect(parsed.overrides).toEqual([]);
@@ -99,7 +116,10 @@ describe("bundle", () => {
         date: DATE,
         overrides: [
           replace("feat.a", { name: "New A" }),
-          patch("feat.b", "feat.level,name", { name: "New B", feat: { level: 2 } }),
+          patch("feat.b", "feat.level,name", {
+            name: "New B",
+            feat: { level: 2 },
+          }),
           remove("feat.c"),
         ],
       }),
@@ -121,7 +141,10 @@ describe("bundle", () => {
       fieldMask: { paths: ["feat.level", "name"] },
     });
     expect(patched!.entity!.provenance).toBeUndefined();
-    expect(removed).toMatchObject({ targetId: "feat.c", op: OverrideOp.REMOVE });
+    expect(removed).toMatchObject({
+      targetId: "feat.c",
+      op: OverrideOp.REMOVE,
+    });
     expect(removed!.entity).toBeUndefined();
     expect(removed!.fieldMask).toBeUndefined();
   });

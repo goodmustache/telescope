@@ -1,6 +1,12 @@
 import { EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { describe, expect, it } from "vitest";
-import { ATTRIBUTES, ENTITY_ID, RELEASE_DATE, schemaPattern, SLUG } from "./schema.ts";
+import {
+  ATTRIBUTES,
+  ENTITY_ID,
+  RELEASE_DATE,
+  schemaPattern,
+  SLUG,
+} from "./schema.ts";
 import type { Attribute } from "./types.ts";
 
 describe("rules read from sf2e-schema", () => {
@@ -38,6 +44,8 @@ describe("rules read from sf2e-schema", () => {
   });
 
   it("[CHAR-003] a field without a pattern is an error", () => {
-    expect(() => schemaPattern(EntitySchema.field.name)).toThrow("Entity.name has no pattern");
+    expect(() => schemaPattern(EntitySchema.field.name)).toThrow(
+      "Entity.name has no pattern",
+    );
   });
 });

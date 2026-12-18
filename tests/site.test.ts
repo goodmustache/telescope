@@ -40,18 +40,34 @@ afterAll(removeTempDirs);
 type Options = Parameters<typeof buildSite>[0];
 
 const HOSTILE = "h\n::error::x##[error]y";
-const TOO_BIG = "curl: (56) Exceeded the maximum allowed file size (65536) with 65536 bytes\n";
+const TOO_BIG =
+  "curl: (56) Exceeded the maximum allowed file size (65536) with 65536 bytes\n";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const SCHEMA_SHA = "89abcdef0123456789abcdef0123456789abcdef";
 const SEMVER_UPSTREAMS = {
-  "sf2e-schema": { repo: "goodmustache/sf2e-schema", ref: "v0.2.0", commit: SCHEMA_SHA },
+  "sf2e-schema": {
+    repo: "goodmustache/sf2e-schema",
+    ref: "v0.2.0",
+    commit: SCHEMA_SHA,
+  },
 };
 const DELTA_UPSTREAMS = {
-  "sf2e-schema": { repo: "goodmustache/sf2e-schema", ref: "delta", commit: SCHEMA_SHA },
+  "sf2e-schema": {
+    repo: "goodmustache/sf2e-schema",
+    ref: "delta",
+    commit: SCHEMA_SHA,
+  },
 };
 /** The name of a symbolic link the stub build writes under `_app/`. */
 const LINK = "l\n::error::x##[e]y";
-const BUILD = ["--no-env-file", "--config=<f>", "--bun", "--filter", "@telescope/web", "build"];
+const BUILD = [
+  "--no-env-file",
+  "--config=<f>",
+  "--bun",
+  "--filter",
+  "@telescope/web",
+  "build",
+];
 const PATH = testEnv().PATH;
 
 const baseMessage = (value: string) =>
@@ -60,7 +76,8 @@ const dataUrlMessage = (value: string) =>
   `SF2E_DATA_URL must be an https URL with a DNS host name and no credentials, query, fragment, "*" or port, in canonical form, got ${escapeForLog(value)}`;
 const notEmpty = (out: string) =>
   `--out must be absent or an empty directory, got ${escapeForLog(out)}`;
-const isLink = (out: string) => `--out must not be a symbolic link, got ${escapeForLog(out)}`;
+const isLink = (out: string) =>
+  `--out must not be a symbolic link, got ${escapeForLog(out)}`;
 const inBuild = (out: string) =>
   `--out must not be inside apps/web/build or contain it, got ${escapeForLog(out)}`;
 const linkInBuild = (path: string) =>
@@ -123,7 +140,10 @@ interface BunCall {
 }
 
 /** A directory holding the stub `bun` in `mode` and the stub `curl` giving `answer`. */
-function stub(mode = "ok", answer: CurlAnswer = { body: SEMVER_DATA, status: "200" }): string {
+function stub(
+  mode = "ok",
+  answer: CurlAnswer = { body: SEMVER_DATA, status: "200" },
+): string {
   const bin = tempDir("site-bin-");
   writeBunStub(bin, "bun", BUN);
   writeFileSync(join(bin, "mode"), mode);
@@ -143,7 +163,10 @@ function bunCalls(bin: string): BunCall[] {
 /** A repository root with a root `package.json` at `version` and no `apps/`. */
 function fakeRoot(version = "1.2.3"): string {
   const dir = tempDir("site-root-");
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "x", version, type: "module" }));
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ name: "x", version, type: "module" }),
+  );
   return dir;
 }
 
@@ -152,7 +175,8 @@ function tree(dir: string): Record<string, string> {
   const files: Record<string, string> = {};
   for (const p of readdirSync(dir, { recursive: true, withFileTypes: true })) {
     const path = join(p.parentPath, p.name);
-    if (p.isFile()) files[path.slice(dir.length + 1)] = readFileSync(path, "utf8");
+    if (p.isFile())
+      files[path.slice(dir.length + 1)] = readFileSync(path, "utf8");
   }
   return files;
 }
@@ -183,7 +207,8 @@ describe("buildSite [RELEASE-008]", () => {
     "[RELEASE-008] on %s with the pages base %j, builds with BASE_PATH %j",
     (channel, pagesBase, base) => {
       const bin = stub();
-      const upstreams = channel === "delta" ? DELTA_UPSTREAMS : SEMVER_UPSTREAMS;
+      const upstreams =
+        channel === "delta" ? DELTA_UPSTREAMS : SEMVER_UPSTREAMS;
       const o = { ...options(bin), channel, pagesBase, upstreams };
       buildSite(o);
       const calls = bunCalls(bin);
@@ -222,7 +247,11 @@ describe("buildSite [RELEASE-008]", () => {
   it("[RELEASE-008] copies into an existing empty out", () => {
     const o = { ...options(stub()), out: tempDir("site-out-") };
     buildSite(o);
-    expect(Object.keys(tree(o.out)).sort()).toEqual(["_app/app.js", "index.html", "version.json"]);
+    expect(Object.keys(tree(o.out)).sort()).toEqual([
+      "_app/app.js",
+      "index.html",
+      "version.json",
+    ]);
   });
 
   it("[RELEASE-008] passes bun exactly PATH, HOME, BASE_PATH, TELESCOPE_CHANNEL, BUN_INSTALL, SF2E_DATA_URL and GITHUB_REPOSITORY, never another name it is given", () => {
@@ -254,22 +283,28 @@ describe("buildSite [RELEASE-008]", () => {
   it.each([
     ["set", { DO_NOT_TRACK: "1" }, "1"],
     ["unset", {}, undefined],
-  ])("[RELEASE-017] with DO_NOT_TRACK %s, bun gets it only when set", (_name, extra, expected) => {
-    const bin = stub();
-    const o = options(bin);
-    buildSite({ ...o, env: { ...o.env, ...extra } });
-    const env = bunCalls(bin)[0]!.env;
-    expect(env["DO_NOT_TRACK"]).toBe(expected);
-    expect("DO_NOT_TRACK" in env).toBe(expected !== undefined);
-  });
+  ])(
+    "[RELEASE-017] with DO_NOT_TRACK %s, bun gets it only when set",
+    (_name, extra, expected) => {
+      const bin = stub();
+      const o = options(bin);
+      buildSite({ ...o, env: { ...o.env, ...extra } });
+      const env = bunCalls(bin)[0]!.env;
+      expect(env["DO_NOT_TRACK"]).toBe(expected);
+      expect("DO_NOT_TRACK" in env).toBe(expected !== undefined);
+    },
+  );
 
   it.each(["semver", "delta"] as const)(
     "[RELEASE-008] passes bun TELESCOPE_CHANNEL %s",
     (channel) => {
       const bin = stub();
-      const upstreams = channel === "delta" ? DELTA_UPSTREAMS : SEMVER_UPSTREAMS;
+      const upstreams =
+        channel === "delta" ? DELTA_UPSTREAMS : SEMVER_UPSTREAMS;
       buildSite({ ...options(bin), channel, upstreams });
-      expect(bunCalls(bin).map((c) => c.env["TELESCOPE_CHANNEL"])).toEqual([channel]);
+      expect(bunCalls(bin).map((c) => c.env["TELESCOPE_CHANNEL"])).toEqual([
+        channel,
+      ]);
     },
   );
 
@@ -289,7 +324,9 @@ describe("buildSite [RELEASE-008]", () => {
       ...NETWORK_TEST_ENV,
     };
     buildSite({ ...o, env });
-    const only = Object.fromEntries(networkNames("curl").map((n) => [n, NETWORK_TEST_ENV[n]]));
+    const only = Object.fromEntries(
+      networkNames("curl").map((n) => [n, NETWORK_TEST_ENV[n]]),
+    );
     expect(curlCalls(bin)).toEqual([
       {
         argv: [...CURL_ARGS, "https://example.org/data/version.json"],
@@ -321,7 +358,10 @@ describe("buildSite [RELEASE-008]", () => {
     ],
     [
       "a timeout",
-      { stderr: "curl: (28) Operation timed out after 30000 milliseconds\n", exit: 28 },
+      {
+        stderr: "curl: (28) Operation timed out after 30000 milliseconds\n",
+        exit: 28,
+      },
       `curl ${dataUrl} failed with exit code 28: ${escapeForLog("curl: (28) Operation timed out after 30000 milliseconds\n")}`,
     ],
     [
@@ -339,7 +379,11 @@ describe("buildSite [RELEASE-008]", () => {
       { stderr: HOSTILE, exit: 6 },
       `curl ${dataUrl} failed with exit code 6: ${escapeForLog(HOSTILE)}`,
     ],
-    ["a signal", { signal: "SIGKILL" }, `curl ${dataUrl} was stopped by "SIGKILL"`],
+    [
+      "a signal",
+      { signal: "SIGKILL" },
+      `curl ${dataUrl} was stopped by "SIGKILL"`,
+    ],
     [
       "an HTML body",
       { body: "<!doctype html>", status: "200" },
@@ -362,7 +406,10 @@ describe("buildSite [RELEASE-008]", () => {
     ],
     [
       "the delta channel",
-      { body: JSON.stringify({ channel: "delta", version: "0.1.0" }), status: "200" },
+      {
+        body: JSON.stringify({ channel: "delta", version: "0.1.0" }),
+        status: "200",
+      },
       `${dataUrl} must have channel "semver", got "delta"`,
     ],
     [
@@ -375,7 +422,11 @@ describe("buildSite [RELEASE-008]", () => {
       { body: JSON.stringify({ version: "0.1.0" }), status: "200" },
       `${dataUrl} must have channel "semver", got none`,
     ],
-    ["null", { body: "null", status: "200" }, `${dataUrl} must have channel "semver", got none`],
+    [
+      "null",
+      { body: "null", status: "200" },
+      `${dataUrl} must have channel "semver", got none`,
+    ],
     ...(
       [
         ["null", null, "null"],
@@ -421,7 +472,10 @@ describe("buildSite [RELEASE-008]", () => {
 
   it("[RELEASE-008] on semver, accepts a body of exactly the 65,536 bytes curl allows", () => {
     const body = JSON.stringify({ channel: "semver", pad: "" });
-    const exact = JSON.stringify({ channel: "semver", pad: "x".repeat(65536 - body.length) });
+    const exact = JSON.stringify({
+      channel: "semver",
+      pad: "x".repeat(65536 - body.length),
+    });
     expect(Buffer.byteLength(exact)).toBe(65536);
     const bin = stub("ok", { body: exact, status: "200" });
     buildSite(options(bin));
@@ -432,11 +486,16 @@ describe("buildSite [RELEASE-008]", () => {
   it("[RELEASE-008] on semver, fails when curl can't run, before bun runs", () => {
     const bin = stub();
     const empty = tempDir("site-nocurl-");
-    const o = { ...options(bin), env: { PATH: empty, HOME: tempDir("site-home-") } };
+    const o = {
+      ...options(bin),
+      env: { PATH: empty, HOME: tempDir("site-home-") },
+    };
     const r = spawnSync("curl", [], { env: { PATH: empty }, encoding: "utf8" });
     expect(r.error).toBeDefined();
     expect(() => buildSite(o)).toThrow(
-      new Error(`curl ${dataUrl} could not run: ${escapeForLog(r.error!.message)}`),
+      new Error(
+        `curl ${dataUrl} could not run: ${escapeForLog(r.error!.message)}`,
+      ),
     );
     expect(bunCalls(bin)).toEqual([]);
     expect(existsSync(o.out)).toBe(false);
@@ -444,7 +503,11 @@ describe("buildSite [RELEASE-008]", () => {
 
   /** Rows of a name, a change to valid options (and their root), and the exact message. */
   const INVALID: [string, (o: Options) => void, string][] = [
-    ["channel", (o) => void (o.channel = "beta" as "delta"), 'unknown channel "beta"'],
+    [
+      "channel",
+      (o) => void (o.channel = "beta" as "delta"),
+      'unknown channel "beta"',
+    ],
     [
       "hostile channel",
       (o) => void (o.channel = HOSTILE as "delta"),
@@ -477,7 +540,11 @@ describe("buildSite [RELEASE-008]", () => {
     ],
     [
       "a second upstream",
-      (o) => void (o.upstreams = { ...SEMVER_UPSTREAMS, other: SEMVER_UPSTREAMS["sf2e-schema"] }),
+      (o) =>
+        void (o.upstreams = {
+          ...SEMVER_UPSTREAMS,
+          other: SEMVER_UPSTREAMS["sf2e-schema"],
+        }),
       'upstreams must name exactly sf2e-schema, got "sf2e-schema,other"',
     ],
     [
@@ -526,11 +593,23 @@ describe("buildSite [RELEASE-008]", () => {
     ],
     [
       "version with a leading zero",
-      (o) => writeFileSync(join(o.root as string, "package.json"), '{"version":"01.2.3"}'),
+      (o) =>
+        writeFileSync(
+          join(o.root as string, "package.json"),
+          '{"version":"01.2.3"}',
+        ),
       'package.json version must be X.Y.Z, got "01.2.3"',
     ],
-    ["base with a space", (o) => void (o.pagesBase = "/a b"), baseMessage("/a b")],
-    ["base without a slash", (o) => void (o.pagesBase = "telescope"), baseMessage("telescope")],
+    [
+      "base with a space",
+      (o) => void (o.pagesBase = "/a b"),
+      baseMessage("/a b"),
+    ],
+    [
+      "base without a slash",
+      (o) => void (o.pagesBase = "telescope"),
+      baseMessage("telescope"),
+    ],
     [
       "data URL",
       (o) => void (o.env = { ...o.env, SF2E_DATA_URL: "http://example.org" }),
@@ -573,7 +652,10 @@ describe("buildSite [RELEASE-008]", () => {
       "upstreams, version",
       (o) => {
         o.upstreams = {};
-        writeFileSync(join(o.root as string, "package.json"), '{"version":"01.2.3"}');
+        writeFileSync(
+          join(o.root as string, "package.json"),
+          '{"version":"01.2.3"}',
+        );
       },
       'upstreams must name exactly sf2e-schema, got ""',
     ],
@@ -581,7 +663,10 @@ describe("buildSite [RELEASE-008]", () => {
       "version, base",
       (o) => {
         o.pagesBase = "/a b";
-        writeFileSync(join(o.root as string, "package.json"), '{"version":"01.2.3"}');
+        writeFileSync(
+          join(o.root as string, "package.json"),
+          '{"version":"01.2.3"}',
+        );
       },
       'package.json version must be X.Y.Z, got "01.2.3"',
     ],
@@ -667,7 +752,9 @@ describe("buildSite [RELEASE-008]", () => {
       [dangling, isLink(dangling)],
     ];
     for (const [out, message] of rows) {
-      expect(() => buildSite({ ...options(bin), out }), out).toThrow(new Error(message));
+      expect(() => buildSite({ ...options(bin), out }), out).toThrow(
+        new Error(message),
+      );
     }
     expect(curlCalls(bin)).toEqual([]);
     expect(tree(full)).toEqual({ "old.txt": "old" });
@@ -716,7 +803,11 @@ describe("buildSite [RELEASE-008]", () => {
     mkdirSync(real, { recursive: true });
     writeFileSync(join(real, "index.html"), "x");
     const dest =
-      target === "build" ? real : target === "web" ? join(root, "apps", "web") : join(root, "apps");
+      target === "build"
+        ? real
+        : target === "web"
+          ? join(root, "apps", "web")
+          : join(root, "apps");
     const link = join(tempDir("site-link-"), "link");
     symlinkSync(dest, link);
     const out = join(link, ...rest);
@@ -747,7 +838,11 @@ describe("buildSite [RELEASE-008]", () => {
     const o = options(stub());
     const out = join(o.root as string, "apps", "web", "build-site");
     buildSite({ ...o, out });
-    expect(Object.keys(tree(out)).sort()).toEqual(["_app/app.js", "index.html", "version.json"]);
+    expect(Object.keys(tree(out)).sort()).toEqual([
+      "_app/app.js",
+      "index.html",
+      "version.json",
+    ]);
   });
 
   it.each([
@@ -755,17 +850,20 @@ describe("buildSite [RELEASE-008]", () => {
     ["no-index", "apps/web/build has no index.html"],
     ["link", linkInBuild(`_app/${LINK}`)],
     ["root-link", linkInBuild(".")],
-  ])("[RELEASE-008] with a %s build, fails and leaves out untouched", (mode, message) => {
-    const bin = stub(mode);
-    const o = { ...options(bin), out: tempDir("site-out-") };
-    expect(() => buildSite(o)).toThrow(new Error(message));
-    expect(readdirSync(o.out)).toEqual([]);
-    const [call] = bunCalls(bin);
-    expect(call?.exists).toBe(true);
-    expect(existsSync(call?.config as string)).toBe(false);
-    expect(existsSync(dirname(call?.config as string))).toBe(false);
-    expect(bunCalls(bin)).toHaveLength(1);
-  });
+  ])(
+    "[RELEASE-008] with a %s build, fails and leaves out untouched",
+    (mode, message) => {
+      const bin = stub(mode);
+      const o = { ...options(bin), out: tempDir("site-out-") };
+      expect(() => buildSite(o)).toThrow(new Error(message));
+      expect(readdirSync(o.out)).toEqual([]);
+      const [call] = bunCalls(bin);
+      expect(call?.exists).toBe(true);
+      expect(existsSync(call?.config as string)).toBe(false);
+      expect(existsSync(dirname(call?.config as string))).toBe(false);
+      expect(bunCalls(bin)).toHaveLength(1);
+    },
+  );
 });
 
 /** The message `JSON.parse(text)` throws. */
@@ -794,7 +892,13 @@ function run(
   writeFileSync(empty, "");
   return spawnSync(
     process.execPath,
-    ["--no-env-file", `--config=${empty}`, `--tsconfig-override=${empty}`, script, ...args],
+    [
+      "--no-env-file",
+      `--config=${empty}`,
+      `--tsconfig-override=${empty}`,
+      script,
+      ...args,
+    ],
     {
       cwd,
       env: testEnv({
@@ -870,7 +974,9 @@ describe("build-site.mjs [RELEASE-008]", () => {
       bun: bunCalls(bin),
       marker: existsSync(marker) ? readFileSync(marker, "utf8") : "",
       ran: inspect.ran(),
-      planted: [root, join(root, "apps", "web")].filter((d) => existsSync(join(d, "planted"))),
+      planted: [root, join(root, "apps", "web")].filter((d) =>
+        existsSync(join(d, "planted")),
+      ),
     };
   }
 
@@ -881,12 +987,18 @@ describe("build-site.mjs [RELEASE-008]", () => {
    * ran once each, for build-site.mjs's own Bun.
    */
   function expectCleanBuild(b: ReturnType<typeof build>, names: string[]) {
-    expect(b.r).toMatchObject({ status: 0, stdout: "", stderr: "bun output\n" });
+    expect(b.r).toMatchObject({
+      status: 0,
+      stdout: "",
+      stderr: "bun output\n",
+    });
     expect(b.bun).toHaveLength(1);
     const call = b.bun[0]!;
     const f = call.config ?? "";
     expect(call.argv).toEqual(BUILD);
-    expect(call.argv.some((a) => a.startsWith("--tsconfig-override"))).toBe(false);
+    expect(call.argv.some((a) => a.startsWith("--tsconfig-override"))).toBe(
+      false,
+    );
     expect(f.startsWith(sep)).toBe(true);
     expect(f.startsWith(b.root + sep)).toBe(false);
     expect(f.startsWith(realpathSync(b.root) + sep)).toBe(false);
@@ -945,9 +1057,14 @@ describe("build-site.mjs [RELEASE-008]", () => {
     const home = tempDir("site-home-");
     const semverArgs = args(out, upstreamsFile(SEMVER_UPSTREAMS));
     semverArgs[1] = "semver";
-    const r = run(SCRIPT, semverArgs, fakeRoot(), bin, { HOME: home, ...NETWORK_TEST_ENV });
+    const r = run(SCRIPT, semverArgs, fakeRoot(), bin, {
+      HOME: home,
+      ...NETWORK_TEST_ENV,
+    });
     expect(r).toMatchObject({ status: 0, stdout: "", stderr: "bun output\n" });
-    const only = Object.fromEntries(networkNames("curl").map((n) => [n, NETWORK_TEST_ENV[n]]));
+    const only = Object.fromEntries(
+      networkNames("curl").map((n) => [n, NETWORK_TEST_ENV[n]]),
+    );
     expect(only).toMatchObject({
       HTTPS_PROXY: "http://127.0.0.1:9",
       CURL_CA_BUNDLE: "/nonexistent/curl-ca.pem",
@@ -991,7 +1108,11 @@ describe("build-site.mjs [RELEASE-008]", () => {
   it.each([
     [
       "an invalid channel before a missing upstreams file",
-      (out: string) => ["--channel", "beta", ...args(out, "/nowhere/upstreams.json").slice(2)],
+      (out: string) => [
+        "--channel",
+        "beta",
+        ...args(out, "/nowhere/upstreams.json").slice(2),
+      ],
       'unknown channel "beta"',
     ],
     [
@@ -1026,7 +1147,11 @@ describe("build-site.mjs [RELEASE-008]", () => {
     const bin = stub();
     const out = join(tempDir("site-out-"), "site");
     const r = run(SCRIPT, argsOf(out), fakeRoot(), bin);
-    expect(r).toMatchObject({ status: 1, stdout: "", stderr: `build-site: ${message}\n` });
+    expect(r).toMatchObject({
+      status: 1,
+      stdout: "",
+      stderr: `build-site: ${message}\n`,
+    });
     expect(existsSync(out)).toBe(false);
     expect(bunCalls(bin)).toEqual([]);
   });
@@ -1042,7 +1167,11 @@ const SCRIPTS = [
   "release.mjs",
   "upstream-request.mjs",
 ];
-const APP_MODULES = ["apps/web/base-path.ts", "apps/web/csp.ts", "apps/web/repository.ts"];
+const APP_MODULES = [
+  "apps/web/base-path.ts",
+  "apps/web/csp.ts",
+  "apps/web/repository.ts",
+];
 
 /** A copy of `files` (paths relative to the repository) in a directory named NAME, with a root package.json. */
 function copy(files: string[]): string {
@@ -1059,7 +1188,11 @@ function copy(files: string[]): string {
 }
 
 /** The run failed with `build-site: ` and one escaped line, whose message it returns. */
-function oneEscapedLine(r: { status: number | null; stdout: string; stderr: string }): string {
+function oneEscapedLine(r: {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+}): string {
   const prefix = "build-site: ";
   expect(r.status, r.stderr).toBe(1);
   expect(r.stdout).toBe("");
@@ -1069,13 +1202,17 @@ function oneEscapedLine(r: { status: number | null; stdout: string; stderr: stri
   expect(quoted).not.toContain("\n");
   const message = JSON.parse(quoted) as string;
   expect(quoted).toBe(escapeForLog(message));
-  for (const line of r.stderr.split("\n")) expect(line.startsWith("::"), line).toBe(false);
+  for (const line of r.stderr.split("\n"))
+    expect(line.startsWith("::"), line).toBe(false);
   expect(r.stderr).not.toContain("##[");
   return message;
 }
 
 describe("build-site.mjs modules [RELEASE-008] [RELEASE-009]", () => {
-  const scriptFiles = [...SCRIPTS.map((f) => `scripts/${f}`), "guard-git/log.mjs"];
+  const scriptFiles = [
+    ...SCRIPTS.map((f) => `scripts/${f}`),
+    "guard-git/log.mjs",
+  ];
   const cliArgs = (dir: string) => [
     "--channel",
     "semver",
@@ -1092,10 +1229,16 @@ describe("build-site.mjs modules [RELEASE-008] [RELEASE-009]", () => {
   it("[RELEASE-008] imports apps/web/base-path.ts, csp.ts and repository.ts under Bun", () => {
     const dir = copy([...scriptFiles, ...APP_MODULES]);
     const bin = stub();
-    const r = run(join(dir, "scripts", "build-site.mjs"), cliArgs(dir), dir, bin, {
-      SF2E_DATA_URL: "https://example.org",
-      GITHUB_REPOSITORY: "acme/scope",
-    });
+    const r = run(
+      join(dir, "scripts", "build-site.mjs"),
+      cliArgs(dir),
+      dir,
+      bin,
+      {
+        SF2E_DATA_URL: "https://example.org",
+        GITHUB_REPOSITORY: "acme/scope",
+      },
+    );
     expect(r).toMatchObject({ status: 0, stdout: "", stderr: "bun output\n" });
     expect(curlCalls(bin).map((c) => c.argv)).toEqual([
       [...CURL_ARGS, "https://example.org/version.json"],
@@ -1110,12 +1253,17 @@ describe("build-site.mjs modules [RELEASE-008] [RELEASE-009]", () => {
   it.each(APP_MODULES)(
     "[RELEASE-008] without %s, prints the missing module as one escaped line and fails",
     (missing) => {
-      const dir = copy([...scriptFiles, ...APP_MODULES.filter((f) => f !== missing)]);
+      const dir = copy([
+        ...scriptFiles,
+        ...APP_MODULES.filter((f) => f !== missing),
+      ]);
       const bin = stub();
       const message = oneEscapedLine(
         run(join(dir, "scripts", "build-site.mjs"), cliArgs(dir), dir, bin),
       );
-      expect(message).toContain(`Cannot find module '../${missing}' imported from`);
+      expect(message).toContain(
+        `Cannot find module '../${missing}' imported from`,
+      );
       expect(message).toContain(join(NAME, "scripts", "build-site.mjs"));
       expect(bunCalls(bin)).toEqual([]);
       expect(existsSync(join(dir, "_site"))).toBe(false);

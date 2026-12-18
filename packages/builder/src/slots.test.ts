@@ -13,7 +13,10 @@ import type { OpenChoice, Pick } from "./types.ts";
 import { worship } from "./worship.ts";
 
 const PASSIVE = "ACTIVATION_PASSIVE";
-const text = (markdown: string): JsonObject => ({ origin: "TEXT_ORIGIN_ORIGINAL", markdown });
+const text = (markdown: string): JsonObject => ({
+  origin: "TEXT_ORIGIN_ORIGINAL",
+  markdown,
+});
 
 /** The entities most slot tests share: invented skills, ancestries, heritages, deities and a philosophy. */
 function common(): JsonObject[] {
@@ -22,7 +25,9 @@ function common(): JsonObject[] {
     skill("brawn", "ATTRIBUTE_STRENGTH"),
     skill("finesse", "ATTRIBUTE_DEXTERITY"),
     skill("insight", "ATTRIBUTE_WISDOM"),
-    entity("skill.lore", { skill: { attribute: "ATTRIBUTE_INTELLIGENCE", isLoreTemplate: true } }),
+    entity("skill.lore", {
+      skill: { attribute: "ATTRIBUTE_INTELLIGENCE", isLoreTemplate: true },
+    }),
     entity("ancestry.fixture", {
       ancestry: { hp: 8, featTraits: ["fixture"] },
       effects: [
@@ -33,7 +38,12 @@ function common(): JsonObject[] {
             fixed: ["ATTRIBUTE_STRENGTH"],
             chooseOneOf: [
               { attributes: ["ATTRIBUTE_DEXTERITY", "ATTRIBUTE_WISDOM"] },
-              { attributes: ["ATTRIBUTE_CONSTITUTION", "ATTRIBUTE_INTELLIGENCE"] },
+              {
+                attributes: [
+                  "ATTRIBUTE_CONSTITUTION",
+                  "ATTRIBUTE_INTELLIGENCE",
+                ],
+              },
             ],
             freeCount: 1,
             flaws: ["ATTRIBUTE_CHARISMA"],
@@ -42,12 +52,18 @@ function common(): JsonObject[] {
       ],
     }),
     entity("ancestry.other", { ancestry: { hp: 6 } }),
-    entity("heritage.fixture", { heritage: { ancestryId: "ancestry.fixture" } }),
+    entity("heritage.fixture", {
+      heritage: { ancestryId: "ancestry.fixture" },
+    }),
     entity("heritage.other", { heritage: { ancestryId: "ancestry.other" } }),
     entity("heritage.versatile", { heritage: { featTraits: ["versatile"] } }),
     entity("background.fixture", { background: {} }),
     entity("class.fixture", {
-      class: { classTrait: "fixture", hpPerLevel: 10, additionalSkills: { constant: 2 } },
+      class: {
+        classTrait: "fixture",
+        hpPerLevel: 10,
+        additionalSkills: { constant: 2 },
+      },
     }),
     entity("deity.alpha", {
       deity: {
@@ -89,8 +105,10 @@ const state = (input: Partial<StateInput> & { extra?: JsonObject[] } = {}) =>
     entities: [...common(), ...(input.extra ?? []), ...(input.entities ?? [])],
   });
 
-const byKey = (choices: readonly OpenChoice[], key: string): OpenChoice | undefined =>
-  choices.find((c) => c.key === key);
+const byKey = (
+  choices: readonly OpenChoice[],
+  key: string,
+): OpenChoice | undefined => choices.find((c) => c.key === key);
 
 function must<T>(value: T | undefined): T {
   expect(value).toBeDefined();
@@ -147,9 +165,14 @@ describe("root slots", () => {
   });
 
   it("[BUILD-004] a heritage of the picked ancestry or a versatile one is legal; another ancestry's is illegal-pick", () => {
-    const s = state({ picks: { "character/ancestry@1": ["ancestry.fixture"] } });
+    const s = state({
+      picks: { "character/ancestry@1": ["ancestry.fixture"] },
+    });
     const heritage = must(byKey(openCharacterSlots(s), "character/heritage@1"));
-    expect(heritage.options).toEqual(["heritage.fixture", "heritage.versatile"]);
+    expect(heritage.options).toEqual([
+      "heritage.fixture",
+      "heritage.versatile",
+    ]);
     expect(checkPicks(heritage, ["heritage.versatile"], s)).toEqual({
       legal: ["heritage.versatile"],
       problems: [],
@@ -174,16 +197,30 @@ describe("root slots", () => {
 describe("worship, patron deity and divine skill", () => {
   it("[BUILD-005] worship is optional when nothing reads the deity, and takes several deities and philosophies", () => {
     const s = state({
-      picks: { "character/deity@1": ["deity.alpha", "philosophy.calm", "deity.beta"] },
+      picks: {
+        "character/deity@1": ["deity.alpha", "philosophy.calm", "deity.beta"],
+      },
     });
     const deity = must(byKey(openCharacterSlots(s), "character/deity@1"));
-    expect(deity).toMatchObject({ kind: "entity", optional: true, complete: true });
+    expect(deity).toMatchObject({
+      kind: "entity",
+      optional: true,
+      complete: true,
+    });
     expect(deity.count).toBeUndefined();
-    expect(deity.options).toEqual(["deity.alpha", "deity.beta", "deity.gamma", "philosophy.calm"]);
-    expect(checkPicks(deity, ["deity.alpha", "philosophy.calm", "deity.beta"], s).problems).toEqual(
-      [],
-    );
-    expect(must(byKey(openCharacterSlots(state()), "character/deity@1")).complete).toBe(true);
+    expect(deity.options).toEqual([
+      "deity.alpha",
+      "deity.beta",
+      "deity.gamma",
+      "philosophy.calm",
+    ]);
+    expect(
+      checkPicks(deity, ["deity.alpha", "philosophy.calm", "deity.beta"], s)
+        .problems,
+    ).toEqual([]);
+    expect(
+      must(byKey(openCharacterSlots(state()), "character/deity@1")).complete,
+    ).toBe(true);
   });
 
   it("[BUILD-005] a repeated worship entry is illegal-pick", () => {
@@ -211,7 +248,9 @@ describe("worship, patron deity and divine skill", () => {
       granted,
       picks: { "character/deity@1": ["philosophy.calm"] },
     });
-    expect(must(byKey(openCharacterSlots(onlyPhilosophy), "character/deity@1"))).toMatchObject({
+    expect(
+      must(byKey(openCharacterSlots(onlyPhilosophy), "character/deity@1")),
+    ).toMatchObject({
       optional: false,
       complete: false,
     });
@@ -220,15 +259,21 @@ describe("worship, patron deity and divine skill", () => {
       granted,
       picks: { "character/deity@1": ["philosophy.calm", "deity.alpha"] },
     });
-    expect(must(byKey(openCharacterSlots(withDeity), "character/deity@1"))).toMatchObject({
+    expect(
+      must(byKey(openCharacterSlots(withDeity), "character/deity@1")),
+    ).toMatchObject({
       optional: false,
       complete: true,
     });
   });
 
   it("[BUILD-006] with one worshipped deity there is no patron slot and that deity is the patron", () => {
-    const s = state({ picks: { "character/deity@1": ["philosophy.calm", "deity.alpha"] } });
-    expect(byKey(openCharacterSlots(s), "character/patron-deity@1")).toBeUndefined();
+    const s = state({
+      picks: { "character/deity@1": ["philosophy.calm", "deity.alpha"] },
+    });
+    expect(
+      byKey(openCharacterSlots(s), "character/patron-deity@1"),
+    ).toBeUndefined();
     expect(worship(s).patron?.id).toBe("deity.alpha");
   });
 
@@ -241,7 +286,9 @@ describe("worship, patron deity and divine skill", () => {
       "feat.sanctified": { grantor: "character", order: 6 },
     };
     const open = state({ extra: [deityReader, sanctifier], granted, picks });
-    const patron = must(byKey(openCharacterSlots(open), "character/patron-deity@1"));
+    const patron = must(
+      byKey(openCharacterSlots(open), "character/patron-deity@1"),
+    );
     expect(patron).toMatchObject({
       count: 1,
       options: ["deity.alpha", "deity.beta"],
@@ -257,23 +304,24 @@ describe("worship, patron deity and divine skill", () => {
       picks: { ...picks, "character/patron-deity@1": ["deity.alpha"] },
     });
     expect(worship(alpha).patron?.id).toBe("deity.alpha");
-    expect(byKey(openCharacterSlots(alpha), "character/divine-skill@1")).toBeUndefined();
-    expect(openSlotsFor("feat.sanctified", alpha).map((c) => c.options)).toEqual([
-      [{ option: "holy" }],
-    ]);
+    expect(
+      byKey(openCharacterSlots(alpha), "character/divine-skill@1"),
+    ).toBeUndefined();
+    expect(
+      openSlotsFor("feat.sanctified", alpha).map((c) => c.options),
+    ).toEqual([[{ option: "holy" }]]);
 
     const beta = state({
       extra: [deityReader, sanctifier],
       granted,
       picks: { ...picks, "character/patron-deity@1": ["deity.beta"] },
     });
-    expect(must(byKey(openCharacterSlots(beta), "character/divine-skill@1")).options).toEqual([
-      "skill.finesse",
-      "skill.insight",
-    ]);
-    expect(openSlotsFor("feat.sanctified", beta).map((c) => c.options)).toEqual([
-      [{ option: "unholy" }, { option: "none" }],
-    ]);
+    expect(
+      must(byKey(openCharacterSlots(beta), "character/divine-skill@1")).options,
+    ).toEqual(["skill.finesse", "skill.insight"]);
+    expect(openSlotsFor("feat.sanctified", beta).map((c) => c.options)).toEqual(
+      [[{ option: "unholy" }, { option: "none" }]],
+    );
   });
 
   it("[BUILD-005] a fromDeity boost reads the deity, and an effect that does not apply reads nothing", () => {
@@ -284,7 +332,10 @@ describe("worship, patron deity and divine skill", () => {
           {
             id: "boosts",
             activation,
-            attributeBoosts: { chooseOneOf: [{ fromDeity: true }], freeCount: 1 },
+            attributeBoosts: {
+              chooseOneOf: [{ fromDeity: true }],
+              freeCount: 1,
+            },
           },
         ],
       });
@@ -297,14 +348,19 @@ describe("worship, patron deity and divine skill", () => {
         ),
       );
     expect(deity(PASSIVE)).toMatchObject({ optional: false, complete: false });
-    expect(deity("ACTIVATION_TOGGLED")).toMatchObject({ optional: true, complete: true });
+    expect(deity("ACTIVATION_TOGGLED")).toMatchObject({
+      optional: true,
+      complete: true,
+    });
     const hidden = entity("feat.hidden-sanctified", {
       feat: { level: 1, category: "FEAT_CATEGORY_GENERAL" },
       effects: [
         {
           id: "sanctify",
           activation: PASSIVE,
-          when: { term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.absent" } },
+          when: {
+            term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.absent" },
+          },
           grantSanctification: {},
         },
       ],
@@ -313,7 +369,9 @@ describe("worship, patron deity and divine skill", () => {
       extra: [hidden],
       granted: { "feat.hidden-sanctified": { grantor: "character", order: 4 } },
     });
-    expect(must(byKey(openCharacterSlots(s), "character/deity@1")).optional).toBe(true);
+    expect(
+      must(byKey(openCharacterSlots(s), "character/deity@1")).optional,
+    ).toBe(true);
   });
 
   it("[BUILD-026] worship lists every worshipped deity and philosophy in worship order, for the sheet's edicts and anathema", () => {
@@ -324,7 +382,11 @@ describe("worship, patron deity and divine skill", () => {
       },
     });
     const w = worship(s);
-    expect(w.entities.map((e) => e.id)).toEqual(["philosophy.calm", "deity.beta", "deity.alpha"]);
+    expect(w.entities.map((e) => e.id)).toEqual([
+      "philosophy.calm",
+      "deity.beta",
+      "deity.alpha",
+    ]);
     expect(w.patron?.id).toBe("deity.alpha");
     expect(
       w.entities.map((e) =>
@@ -346,7 +408,9 @@ describe("worship, patron deity and divine skill", () => {
       granted,
       picks: { "character/deity@1": ["deity.beta"] },
     });
-    expect(must(byKey(openCharacterSlots(two), "character/divine-skill@1"))).toMatchObject({
+    expect(
+      must(byKey(openCharacterSlots(two), "character/divine-skill@1")),
+    ).toMatchObject({
       kind: "skill",
       count: 1,
       optional: false,
@@ -358,16 +422,24 @@ describe("worship, patron deity and divine skill", () => {
       granted,
       picks: { "character/deity@1": ["deity.alpha"] },
     });
-    expect(byKey(openCharacterSlots(one), "character/divine-skill@1")).toBeUndefined();
+    expect(
+      byKey(openCharacterSlots(one), "character/divine-skill@1"),
+    ).toBeUndefined();
     const unread = state({ picks: { "character/deity@1": ["deity.beta"] } });
-    expect(byKey(openCharacterSlots(unread), "character/divine-skill@1")).toBeUndefined();
+    expect(
+      byKey(openCharacterSlots(unread), "character/divine-skill@1"),
+    ).toBeUndefined();
   });
 });
 
 describe("sanctification", () => {
   const granted = { "feat.sanctified": { grantor: "character", order: 5 } };
   const forDeity = (deity: string) =>
-    state({ extra: [sanctifier], granted, picks: { "character/deity@1": [deity] } });
+    state({
+      extra: [sanctifier],
+      granted,
+      picks: { "character/deity@1": [deity] },
+    });
 
   it("[BUILD-008] MUST_HOLY offers only holy, with no none, and is incomplete until filled", () => {
     expect(openSlotsFor("feat.sanctified", forDeity("deity.alpha"))).toEqual([
@@ -388,15 +460,19 @@ describe("sanctification", () => {
     ]);
     const s = forDeity("deity.alpha");
     const slot = must(openSlotsFor("feat.sanctified", s)[0]);
-    expect(checkPicks(slot, [{ option: "none" }], s).problems.map((p) => p.message)).toEqual([
+    expect(
+      checkPicks(slot, [{ option: "none" }], s).problems.map((p) => p.message),
+    ).toEqual([
       'Pick {"option":"none"} is not legal in slot "feat.sanctified/sanctify": the patron deity does not allow it.',
     ]);
   });
 
   it("[BUILD-008] CAN_UNHOLY offers unholy and none", () => {
-    expect(openSlotsFor("feat.sanctified", forDeity("deity.beta")).map((c) => c.options)).toEqual([
-      [{ option: "unholy" }, { option: "none" }],
-    ]);
+    expect(
+      openSlotsFor("feat.sanctified", forDeity("deity.beta")).map(
+        (c) => c.options,
+      ),
+    ).toEqual([[{ option: "unholy" }, { option: "none" }]]);
   });
 
   it.each([
@@ -422,13 +498,19 @@ describe("sanctification", () => {
   });
 
   it("[BUILD-008] a deity whose sanctification is NONE opens no slot, nor does a character without a deity", () => {
-    expect(openSlotsFor("feat.sanctified", forDeity("deity.gamma"))).toEqual([]);
-    expect(openSlotsFor("feat.sanctified", state({ extra: [sanctifier], granted }))).toEqual([]);
+    expect(openSlotsFor("feat.sanctified", forDeity("deity.gamma"))).toEqual(
+      [],
+    );
+    expect(
+      openSlotsFor("feat.sanctified", state({ extra: [sanctifier], granted })),
+    ).toEqual([]);
   });
 
   it("[BUILD-005] a sanctification grant makes worship required", () => {
     const s = state({ extra: [sanctifier], granted });
-    expect(must(byKey(openCharacterSlots(s), "character/deity@1"))).toMatchObject({
+    expect(
+      must(byKey(openCharacterSlots(s), "character/deity@1")),
+    ).toMatchObject({
       optional: false,
       complete: false,
     });
@@ -437,10 +519,16 @@ describe("sanctification", () => {
 
 describe("attribute slots", () => {
   it("[BUILD-009] phase A owns every boost slot: no attributeBoosts slot and no phase-A character slot opens here", () => {
-    const s = state({ picks: { "character/ancestry@1": ["ancestry.fixture"] } });
+    const s = state({
+      picks: { "character/ancestry@1": ["ancestry.fixture"] },
+    });
     expect(openSlotsFor("ancestry.fixture", s)).toEqual([]);
     const keys = openCharacterSlots(s).map((c) => c.key);
-    for (const name of ["free-boosts", "alternate-ancestry-boosts", "voluntary-flaws"]) {
+    for (const name of [
+      "free-boosts",
+      "alternate-ancestry-boosts",
+      "voluntary-flaws",
+    ]) {
       expect(keys).not.toContain(`character/${name}@1`);
     }
   });
@@ -458,7 +546,9 @@ describe("subclass slot", () => {
           ],
         },
       }),
-      entity("subclass.right", { subclass: { classId: "class.styled", subclassKind: "style" } }),
+      entity("subclass.right", {
+        subclass: { classId: "class.styled", subclassKind: "style" },
+      }),
       entity("subclass.wrong-kind", {
         subclass: { classId: "class.styled", subclassKind: "other" },
       }),
@@ -472,7 +562,9 @@ describe("subclass slot", () => {
       ["class.styled/style@1", undefined, ["subclass.right"]],
     ]);
     expect(
-      checkPicks(must(choices[0]), ["subclass.wrong-kind"], s).problems.map((p) => p.kind),
+      checkPicks(must(choices[0]), ["subclass.wrong-kind"], s).problems.map(
+        (p) => p.kind,
+      ),
     ).toEqual(["illegal-pick"]);
   });
 
@@ -486,7 +578,11 @@ describe("subclass slot", () => {
         {
           id: "pick",
           activation: PASSIVE,
-          choiceSet: { id: "style", count: { constant: 1 }, explicit: { ids: ["skill.brawn"] } },
+          choiceSet: {
+            id: "style",
+            count: { constant: 1 },
+            explicit: { ids: ["skill.brawn"] },
+          },
         },
       ],
     });
@@ -507,10 +603,15 @@ describe("subclass slot", () => {
 
 describe("skill slots", () => {
   const intel = (n: number) =>
-    state({ picks: { "character/class@1": ["class.fixture"] }, attributes: { intelligence: n } });
+    state({
+      picks: { "character/class@1": ["class.fixture"] },
+      attributes: { intelligence: n },
+    });
 
   it("[BUILD-013] additional skills take max(0, N + Int) picks of untrained skills or Lore topics", () => {
-    const choice = must(byKey(openCharacterSlots(intel(1)), "character/additional-skills@1"));
+    const choice = must(
+      byKey(openCharacterSlots(intel(1)), "character/additional-skills@1"),
+    );
     expect(choice).toMatchObject({
       kind: "skill",
       count: 3,
@@ -518,9 +619,15 @@ describe("skill slots", () => {
       freeLore: true,
       complete: false,
     });
-    expect(choice.options).toEqual(["skill.brawn", "skill.finesse", "skill.insight"]);
+    expect(choice.options).toEqual([
+      "skill.brawn",
+      "skill.finesse",
+      "skill.insight",
+    ]);
     expect(
-      must(byKey(openCharacterSlots(intel(-5)), "character/additional-skills@1")),
+      must(
+        byKey(openCharacterSlots(intel(-5)), "character/additional-skills@1"),
+      ),
     ).toMatchObject({ count: 0, complete: true });
   });
 
@@ -532,16 +639,33 @@ describe("skill slots", () => {
         "character/additional-skills@1": ["skill.insight"],
       },
       trainings: [
-        { selector: "skill.brawn", rank: 1, source: "background.fixture", order: 3 },
-        { selector: "lore.mining", rank: 1, source: "background.fixture", order: 3 },
+        {
+          selector: "skill.brawn",
+          rank: 1,
+          source: "background.fixture",
+          order: 3,
+        },
+        {
+          selector: "lore.mining",
+          rank: 1,
+          source: "background.fixture",
+          order: 3,
+        },
         { selector: "skill.insight", rank: 1, source: "character", order: 9 },
       ],
     });
-    const choice = must(byKey(openCharacterSlots(s), "character/additional-skills@1"));
+    const choice = must(
+      byKey(openCharacterSlots(s), "character/additional-skills@1"),
+    );
     expect(choice.options).toEqual(["skill.finesse", "skill.insight"]);
     const r = checkPicks(
       choice,
-      ["skill.insight", "skill.brawn", { lore: "Mining" }, { lore: "Piloting" }],
+      [
+        "skill.insight",
+        "skill.brawn",
+        { lore: "Mining" },
+        { lore: "Piloting" },
+      ],
       s,
     );
     expect(r.legal).toEqual(["skill.insight", { lore: "Piloting" }]);
@@ -570,7 +694,14 @@ describe("skill slots", () => {
   const trained = (
     extra: JsonObject,
     picks: Record<string, Pick[]> = {},
-    trainings = [{ selector: "skill.brawn", rank: 1, source: "ancestry.fixture", order: 1 }],
+    trainings = [
+      {
+        selector: "skill.brawn",
+        rank: 1,
+        source: "ancestry.fixture",
+        order: 1,
+      },
+    ],
   ) =>
     testState({
       entities: [...common(), extra],
@@ -598,7 +729,12 @@ describe("skill slots", () => {
       },
     ]);
     const slot = must(openSlotsFor("background.trainer", s)[0]);
-    expect(checkPicks(slot, ["skill.brawn"], s).problems.map((p) => [p.kind, p.message])).toEqual([
+    expect(
+      checkPicks(slot, ["skill.brawn"], s).problems.map((p) => [
+        p.kind,
+        p.message,
+      ]),
+    ).toEqual([
       [
         "illegal-pick",
         'Pick "skill.brawn" is not legal in slot "background.trainer/train": it is already trained.',
@@ -629,12 +765,29 @@ describe("skill slots", () => {
       granted: { "background.two": { order: 3 } },
       picks: { "background.two/a@1": ["skill.finesse"] },
       trainings: [
-        { selector: "skill.brawn", rank: 1, source: "ancestry.fixture", order: 1 },
-        { selector: "skill.brawn", rank: 1, source: "background.two", order: 3 },
-        { selector: "skill.finesse", rank: 1, source: "background.two", order: 3 },
+        {
+          selector: "skill.brawn",
+          rank: 1,
+          source: "ancestry.fixture",
+          order: 1,
+        },
+        {
+          selector: "skill.brawn",
+          rank: 1,
+          source: "background.two",
+          order: 3,
+        },
+        {
+          selector: "skill.finesse",
+          rank: 1,
+          source: "background.two",
+          order: 3,
+        },
       ],
     });
-    const slot = must(byKey(openSlotsFor("background.two", s), "background.two/a@1"));
+    const slot = must(
+      byKey(openSlotsFor("background.two", s), "background.two/a@1"),
+    );
     expect(slot.options).toEqual(["skill.insight"]);
     expect(slot.complete).toBe(true);
     expect(checkPicks(slot, ["skill.finesse"], s)).toEqual({
@@ -656,19 +809,45 @@ describe("skill slots", () => {
       granted: { "background.two": { order: 3 } },
       picks: { "background.two/a@1": ["skill.insight"] },
       trainings: [
-        { selector: "skill.brawn", rank: 1, source: "ancestry.fixture", order: 1 },
-        { selector: "skill.brawn", rank: 1, source: "background.two", order: 3 },
-        { selector: "skill.finesse", rank: 1, source: "background.two", order: 3 },
-        { selector: "skill.insight", rank: 1, source: "background.two", order: 3 },
+        {
+          selector: "skill.brawn",
+          rank: 1,
+          source: "ancestry.fixture",
+          order: 1,
+        },
+        {
+          selector: "skill.brawn",
+          rank: 1,
+          source: "background.two",
+          order: 3,
+        },
+        {
+          selector: "skill.finesse",
+          rank: 1,
+          source: "background.two",
+          order: 3,
+        },
+        {
+          selector: "skill.insight",
+          rank: 1,
+          source: "background.two",
+          order: 3,
+        },
       ],
     });
-    const mine = must(byKey(openSlotsFor("background.two", own), "background.two/a@1"));
+    const mine = must(
+      byKey(openSlotsFor("background.two", own), "background.two/a@1"),
+    );
     expect(mine.options).toEqual(["skill.insight"]);
     expect(checkPicks(mine, ["skill.insight"], own).problems).toEqual([]);
   });
 
   it("[BUILD-014] a skill grant of the grantor that does not apply leaves its skill open to the replacement", () => {
-    const train = (id: string, key: string, activation: string): JsonObject => ({
+    const train = (
+      id: string,
+      key: string,
+      activation: string,
+    ): JsonObject => ({
       id,
       activation,
       grantProficiency: {
@@ -689,12 +868,29 @@ describe("skill slots", () => {
       granted: { "background.toggled": { order: 3 } },
       picks: { "background.toggled/a@1": ["skill.finesse"] },
       trainings: [
-        { selector: "skill.brawn", rank: 1, source: "ancestry.fixture", order: 1 },
-        { selector: "skill.brawn", rank: 1, source: "background.toggled", order: 3 },
-        { selector: "skill.finesse", rank: 1, source: "background.toggled", order: 3 },
+        {
+          selector: "skill.brawn",
+          rank: 1,
+          source: "ancestry.fixture",
+          order: 1,
+        },
+        {
+          selector: "skill.brawn",
+          rank: 1,
+          source: "background.toggled",
+          order: 3,
+        },
+        {
+          selector: "skill.finesse",
+          rank: 1,
+          source: "background.toggled",
+          order: 3,
+        },
       ],
     });
-    const slot = must(byKey(openSlotsFor("background.toggled", s), "background.toggled/a@1"));
+    const slot = must(
+      byKey(openSlotsFor("background.toggled", s), "background.toggled/a@1"),
+    );
     expect(slot.options).toEqual(["skill.finesse", "skill.insight"]);
     expect(checkPicks(slot, ["skill.finesse"], s)).toEqual({
       legal: ["skill.finesse"],
@@ -709,7 +905,11 @@ describe("skill slots", () => {
         {
           id: "topic",
           activation: PASSIVE,
-          choiceSet: { id: "topic", count: { constant: 1 }, allowLoreTopic: true },
+          choiceSet: {
+            id: "topic",
+            count: { constant: 1 },
+            allowLoreTopic: true,
+          },
         },
         {
           id: "pair",
@@ -738,17 +938,33 @@ describe("skill slots", () => {
       granted: { "background.both": { order: 3 } },
       picks: { "background.both/pair@1": ["skill.brawn", { lore: "Mining" }] },
       trainings: [
-        { selector: "skill.brawn", rank: 1, source: "ancestry.fixture", order: 1 },
-        { selector: "lore.mining", rank: 1, source: "ancestry.fixture", order: 1 },
+        {
+          selector: "skill.brawn",
+          rank: 1,
+          source: "ancestry.fixture",
+          order: 1,
+        },
+        {
+          selector: "lore.mining",
+          rank: 1,
+          source: "ancestry.fixture",
+          order: 1,
+        },
       ],
     });
-    const slot = must(byKey(openSlotsFor("background.both", s), "background.both/train@1"));
+    const slot = must(
+      byKey(openSlotsFor("background.both", s), "background.both/train@1"),
+    );
     expect(slot).toMatchObject({ kind: "skill", count: 2, freeLore: true });
     expect(
-      checkPicks(slot, ["skill.finesse", { lore: "Piloting" }], s).problems.map((p) => p.message),
+      checkPicks(slot, ["skill.finesse", { lore: "Piloting" }], s).problems.map(
+        (p) => p.message,
+      ),
     ).toEqual([]);
     expect(
-      checkPicks(slot, [{ lore: "Piloting" }, "skill.finesse"], s).problems.map((p) => p.message),
+      checkPicks(slot, [{ lore: "Piloting" }, "skill.finesse"], s).problems.map(
+        (p) => p.message,
+      ),
     ).toEqual([
       'Pick {"lore":"Piloting"} is not legal in slot "background.both/train": the slot takes a skill.',
       'Pick "skill.finesse" is not legal in slot "background.both/train": the slot takes a Lore topic.',
@@ -762,7 +978,11 @@ describe("skill slots", () => {
         {
           id: "topic",
           activation: PASSIVE,
-          choiceSet: { id: "topic", count: { constant: 1 }, allowLoreTopic: true },
+          choiceSet: {
+            id: "topic",
+            count: { constant: 1 },
+            allowLoreTopic: true,
+          },
         },
         {
           id: "train",
@@ -779,9 +999,18 @@ describe("skill slots", () => {
       entities: [...common(), lore],
       granted: { "background.lorist": { order: 3 } },
       picks: { "background.lorist/topic@1": [{ lore: "Mining" }] },
-      trainings: [{ selector: "lore.mining", rank: 1, source: "ancestry.fixture", order: 1 }],
+      trainings: [
+        {
+          selector: "lore.mining",
+          rank: 1,
+          source: "ancestry.fixture",
+          order: 1,
+        },
+      ],
     });
-    const slot = must(byKey(openSlotsFor("background.lorist", s), "background.lorist/train@1"));
+    const slot = must(
+      byKey(openSlotsFor("background.lorist", s), "background.lorist/train@1"),
+    );
     expect(slot).toMatchObject({
       kind: "lore",
       count: 1,
@@ -790,7 +1019,11 @@ describe("skill slots", () => {
       optional: false,
       complete: false,
     });
-    const r = checkPicks(slot, ["skill.finesse", { lore: "mining" }, { lore: "Piloting" }], s);
+    const r = checkPicks(
+      slot,
+      ["skill.finesse", { lore: "mining" }, { lore: "Piloting" }],
+      s,
+    );
     expect(r.legal).toEqual([{ lore: "Piloting" }]);
     expect(r.problems.map((p) => p.message)).toEqual([
       'Pick "skill.finesse" is not legal in slot "background.lorist/train": the slot takes a Lore topic.',
@@ -807,9 +1040,13 @@ describe("skill slots", () => {
     expect(openSlotsFor("background.trainer", unset)).toEqual([]);
     // The warning is the entity's, so no instance repeats it.
     expect(entitySlotProblems("background.trainer", unset)).toEqual([]);
-    expect(entitySlotProblems("background.trainer", unset, "character/general-feat-1@1")).toEqual(
-      [],
-    );
+    expect(
+      entitySlotProblems(
+        "background.trainer",
+        unset,
+        "character/general-feat-1@1",
+      ),
+    ).toEqual([]);
     expect(entityDataProblems("background.trainer", unset)).toEqual([
       {
         kind: "data",
@@ -856,7 +1093,8 @@ describe("skill slots", () => {
         kind: "data",
         severity: "error",
         entityId: "background.both",
-        message: 'A choice of "background.both" has no id, so it does not open.',
+        message:
+          'A choice of "background.both" has no id, so it does not open.',
       },
     ]);
     expect(entityDataProblems("background.missing", s)).toEqual([]);
@@ -865,7 +1103,9 @@ describe("skill slots", () => {
 
   it("[BUILD-014] a GRANT_ENTITY grant opens no slot", () => {
     const s = trained(
-      trainer("ON_REDUNDANT_GRANT_ENTITY", { redundantGrant: { entityId: "skill.finesse" } }),
+      trainer("ON_REDUNDANT_GRANT_ENTITY", {
+        redundantGrant: { entityId: "skill.finesse" },
+      }),
     );
     expect(openSlotsFor("background.trainer", s)).toEqual([]);
   });
@@ -894,12 +1134,19 @@ describe("presets", () => {
         {
           id: "pick",
           activation: PASSIVE,
-          choiceSet: { id: "pick", count: { constant: 1 }, filter: { kind: "ENTITY_KIND_SKILL" } },
+          choiceSet: {
+            id: "pick",
+            count: { constant: 1 },
+            filter: { kind: "ENTITY_KIND_SKILL" },
+          },
         },
         {
           id: "grant",
           activation: PASSIVE,
-          grantEntity: { entityId: "feat.assured", presets: [{ choiceId: "skill", ...preset }] },
+          grantEntity: {
+            entityId: "feat.assured",
+            presets: [{ choiceId: "skill", ...preset }],
+          },
         },
       ],
     });
@@ -910,7 +1157,11 @@ describe("presets", () => {
 
   it("[BUILD-016] a GrantEntity preset fills the granted entity's choice, which is complete and takes no stored pick", () => {
     const s = testState({
-      entities: [...common(), assured, granter({ picks: { picks: [{ lore: "Mining" }] } })],
+      entities: [
+        ...common(),
+        assured,
+        granter({ picks: { picks: [{ lore: "Mining" }] } }),
+      ],
       granted,
     });
     const [slot] = openSlotsFor("feat.assured", s);
@@ -949,7 +1200,12 @@ describe("presets", () => {
             onRedundant: "ON_REDUNDANT_GRANT_ENTITY",
             redundantGrant: {
               entityId: "feat.assured",
-              presets: [{ choiceId: "skill", picks: { picks: [{ entityId: "skill.insight" }] } }],
+              presets: [
+                {
+                  choiceId: "skill",
+                  picks: { picks: [{ entityId: "skill.insight" }] },
+                },
+              ],
             },
           },
         },
@@ -961,7 +1217,14 @@ describe("presets", () => {
         "background.redundant": { order: 3 },
         "feat.assured": { grantor: "background.redundant", order: 4 },
       },
-      trainings: [{ selector: "skill.brawn", rank: 1, source: "ancestry.fixture", order: 1 }],
+      trainings: [
+        {
+          selector: "skill.brawn",
+          rank: 1,
+          source: "ancestry.fixture",
+          order: 1,
+        },
+      ],
     });
     expect(openSlotsFor("feat.assured", s)).toMatchObject([
       { key: "feat.assured/skill@1", picks: ["skill.insight"], complete: true },
@@ -984,7 +1247,9 @@ describe("presets", () => {
         granted,
         picks: { "character/deity@1": worshipped },
       });
-    expect(openSlotsFor("feat.assured", deity(["deity.alpha"]))[0]).toMatchObject({
+    expect(
+      openSlotsFor("feat.assured", deity(["deity.alpha"]))[0],
+    ).toMatchObject({
       picks: ["skill.brawn"],
       complete: true,
     });
@@ -1005,13 +1270,19 @@ describe("feat slots", () => {
       traits: [{ name: "other" }],
       feat: { level: 1, category: "FEAT_CATEGORY_ANCESTRY" },
     }),
-    entity("feat.general", { feat: { level: 1, category: "FEAT_CATEGORY_GENERAL" } }),
-    entity("feat.skilled", { feat: { level: 1, category: "FEAT_CATEGORY_SKILL" } }),
+    entity("feat.general", {
+      feat: { level: 1, category: "FEAT_CATEGORY_GENERAL" },
+    }),
+    entity("feat.skilled", {
+      feat: { level: 1, category: "FEAT_CATEGORY_SKILL" },
+    }),
     entity("feat.class", {
       traits: [{ name: "feated" }],
       feat: { level: 1, category: "FEAT_CATEGORY_CLASS" },
     }),
-    entity("feat.class-high", { feat: { level: 2, category: "FEAT_CATEGORY_CLASS" } }),
+    entity("feat.class-high", {
+      feat: { level: 2, category: "FEAT_CATEGORY_CLASS" },
+    }),
   ];
 
   it("[BUILD-015] each level-1 progression feat slot opens character/<category>-feat-<n>, offering in-pool feats", () => {
@@ -1020,7 +1291,9 @@ describe("feat slots", () => {
       .map((c) => c.key)
       .filter((k) => k.includes("-feat-"));
     expect(keys).toEqual(["character/ancestry-feat-1@1"]);
-    expect(must(byKey(openCharacterSlots(s), "character/ancestry-feat-1@1"))).toMatchObject({
+    expect(
+      must(byKey(openCharacterSlots(s), "character/ancestry-feat-1@1")),
+    ).toMatchObject({
       kind: "entity",
       count: 1,
       options: ["feat.own"],
@@ -1049,8 +1322,13 @@ describe("feat slots", () => {
         },
       ],
     });
-    const s = state({ extra: [...feats, cls], picks: { "character/class@1": ["class.feated"] } });
-    expect(openSlotsFor("class.feated", s).map((c) => [c.key, c.options])).toEqual([
+    const s = state({
+      extra: [...feats, cls],
+      picks: { "character/class@1": ["class.feated"] },
+    });
+    expect(
+      openSlotsFor("class.feated", s).map((c) => [c.key, c.options]),
+    ).toEqual([
       ["class.feated/class-feat@1", ["feat.class"]],
       ["class.feated/general-feat@1", ["feat.general", "feat.skilled"]],
     ]);
@@ -1093,17 +1371,31 @@ describe("feat slots", () => {
       feat: { level: 1, category: "FEAT_CATEGORY_CLASS" },
     });
     const s = state({
-      extra: [...feats, cls, archetype, archetypeHigh, foreign, bySlug, near, own],
+      extra: [
+        ...feats,
+        cls,
+        archetype,
+        archetypeHigh,
+        foreign,
+        bySlug,
+        near,
+        own,
+      ],
       picks: { "character/class@1": ["class.alpha"] },
     });
-    const slot = must(byKey(openSlotsFor("class.alpha", s), "class.alpha/class-feat@1"));
+    const slot = must(
+      byKey(openSlotsFor("class.alpha", s), "class.alpha/class-feat@1"),
+    );
     expect(slot.options).toEqual(["feat.archetype", "feat.beta-class"]);
     expect(checkPicks(slot, ["feat.archetype"], s).problems).toEqual([]);
     expect(checkPicks(slot, ["feat.beta-class"], s).problems).toEqual([]);
     expect(
-      ["feat.archetype-high", "feat.foreign-class", "feat.slug-class", "feat.near-class"].map(
-        (id) => checkPicks(slot, [id], s).problems.map((p) => p.message),
-      ),
+      [
+        "feat.archetype-high",
+        "feat.foreign-class",
+        "feat.slug-class",
+        "feat.near-class",
+      ].map((id) => checkPicks(slot, [id], s).problems.map((p) => p.message)),
     ).toEqual([
       [
         'Pick "feat.archetype-high" is not legal in slot "class.alpha/class-feat": its level is above the character\'s.',
@@ -1120,7 +1412,9 @@ describe("feat slots", () => {
     ]);
     const noClass = state({ extra: [...feats, cls, archetype] });
     expect(
-      must(byKey(openSlotsFor("class.alpha", noClass), "class.alpha/class-feat@1")).options,
+      must(
+        byKey(openSlotsFor("class.alpha", noClass), "class.alpha/class-feat@1"),
+      ).options,
     ).toEqual(["feat.archetype"]);
   });
 
@@ -1148,9 +1442,13 @@ describe("feat slots", () => {
       extra: [...feats, cls, archetype, own],
       picks: { "character/class@1": ["class.old"] },
     });
-    const slot = must(byKey(openSlotsFor("class.old", s), "class.old/class-feat@1"));
+    const slot = must(
+      byKey(openSlotsFor("class.old", s), "class.old/class-feat@1"),
+    );
     expect(slot.options).toEqual(["feat.archetype"]);
-    expect(checkPicks(slot, ["feat.old-class"], s).problems.map((p) => p.message)).toEqual([
+    expect(
+      checkPicks(slot, ["feat.old-class"], s).problems.map((p) => p.message),
+    ).toEqual([
       'Pick "feat.old-class" is not legal in slot "class.old/class-feat": the class names no class trait.',
     ]);
   });
@@ -1177,7 +1475,9 @@ describe("choice sets", () => {
                 {
                   id: "twin",
                   label: "Twin",
-                  when: { term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.twin" } },
+                  when: {
+                    term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.twin" },
+                  },
                 },
               ],
             },
@@ -1185,18 +1485,30 @@ describe("choice sets", () => {
         },
       ],
     });
-  const twin = entity("feat.twin", { feat: { level: 1, category: "FEAT_CATEGORY_CLASS" } });
+  const twin = entity("feat.twin", {
+    feat: { level: 1, category: "FEAT_CATEGORY_CLASS" },
+  });
 
   it("[BUILD-016] a budget choice: Reach (2) fills a budget of 2, and a cost-1 pick after it is too-many-picks", () => {
-    const s = state({ extra: [weapon()], granted: { "class-feature.weapon": { order: 4 } } });
+    const s = state({
+      extra: [weapon()],
+      granted: { "class-feature.weapon": { order: 4 } },
+    });
     const slot = must(openSlotsFor("class-feature.weapon", s)[0]);
-    expect(slot).toMatchObject({ kind: "option", budget: 2, optional: false, complete: false });
+    expect(slot).toMatchObject({
+      kind: "option",
+      budget: 2,
+      optional: false,
+      complete: false,
+    });
     expect(slot.count).toBeUndefined();
     expect(checkPicks(slot, [{ option: "reach" }], s)).toEqual({
       legal: [{ option: "reach" }],
       problems: [],
     });
-    expect(checkPicks(slot, [{ option: "reach" }, { option: "keen" }], s).problems).toEqual([
+    expect(
+      checkPicks(slot, [{ option: "reach" }, { option: "keen" }], s).problems,
+    ).toEqual([
       {
         kind: "too-many-picks",
         severity: "error",
@@ -1210,18 +1522,22 @@ describe("choice sets", () => {
       extra: [weapon()],
       picks: { "class-feature.weapon/traits@1": [{ option: "reach" }] },
     });
-    expect(openSlotsFor("class-feature.weapon", filled)[0]).toMatchObject({ complete: true });
+    expect(openSlotsFor("class-feature.weapon", filled)[0]).toMatchObject({
+      complete: true,
+    });
     const half = state({
       extra: [weapon()],
       picks: { "class-feature.weapon/traits@1": [{ option: "keen" }] },
     });
-    expect(openSlotsFor("class-feature.weapon", half)[0]).toMatchObject({ complete: false });
+    expect(openSlotsFor("class-feature.weapon", half)[0]).toMatchObject({
+      complete: false,
+    });
   });
 
   it("[BUILD-016] an optional budget choice is complete with any sum up to the budget", () => {
-    expect(openSlotsFor("class-feature.weapon", state({ extra: [weapon(true)] }))[0]).toMatchObject(
-      { optional: true, complete: true },
-    );
+    expect(
+      openSlotsFor("class-feature.weapon", state({ extra: [weapon(true)] }))[0],
+    ).toMatchObject({ optional: true, complete: true });
   });
 
   it("[BUILD-017] an option's when hides it until a feat later in the order is held, and checkPicks leaves when to the fixed point", () => {
@@ -1230,7 +1546,11 @@ describe("choice sets", () => {
       granted: { "class-feature.weapon": { order: 4 } },
     });
     const slot = must(openSlotsFor("class-feature.weapon", hidden)[0]);
-    expect(slot.options).toEqual([{ option: "reach" }, { option: "keen" }, { option: "heavy" }]);
+    expect(slot.options).toEqual([
+      { option: "reach" },
+      { option: "keen" },
+      { option: "heavy" },
+    ]);
     expect(checkPicks(slot, [{ option: "twin" }], hidden).problems).toEqual([]);
     const shown = state({
       extra: [weapon(), twin],
@@ -1239,7 +1559,9 @@ describe("choice sets", () => {
         "feat.twin": { grantor: "character", order: 9 },
       },
     });
-    expect(must(openSlotsFor("class-feature.weapon", shown)[0]).options).toContainEqual({
+    expect(
+      must(openSlotsFor("class-feature.weapon", shown)[0]).options,
+    ).toContainEqual({
       option: "twin",
     });
   });
@@ -1251,7 +1573,11 @@ describe("choice sets", () => {
         {
           id: "two",
           activation: PASSIVE,
-          choiceSet: { id: "two", count: { constant: 2 }, filter: { kind: "ENTITY_KIND_SKILL" } },
+          choiceSet: {
+            id: "two",
+            count: { constant: 2 },
+            filter: { kind: "ENTITY_KIND_SKILL" },
+          },
         },
         {
           id: "lore",
@@ -1279,12 +1605,16 @@ describe("choice sets", () => {
       loreTopics: ["Mining", "Piloting"],
       options: [{ lore: "Mining" }, { lore: "Piloting" }],
     });
-    expect(checkPicks(must(lore), [{ lore: "piloting" }], s).problems).toEqual([]);
-    expect(checkPicks(must(lore), [{ lore: "Cooking" }], s).problems.map((p) => p.message)).toEqual(
-      [
-        'Pick {"lore":"Cooking"} is not legal in slot "background.chooser/lore": the Lore topic is not offered.',
-      ],
+    expect(checkPicks(must(lore), [{ lore: "piloting" }], s).problems).toEqual(
+      [],
     );
+    expect(
+      checkPicks(must(lore), [{ lore: "Cooking" }], s).problems.map(
+        (p) => p.message,
+      ),
+    ).toEqual([
+      'Pick {"lore":"Cooking"} is not legal in slot "background.chooser/lore": the Lore topic is not offered.',
+    ]);
   });
 
   it("[BUILD-016] a filter matches traits (any or all), rarity, maxLevel, tradition and matchesChoice; explicit keeps data order; an unset count is 1", () => {
@@ -1304,11 +1634,19 @@ describe("choice sets", () => {
     const filters = entity("background.filters", {
       background: {},
       effects: [
-        set("any", { filter: { kind: "ENTITY_KIND_FEAT", traits: ["x", "y"] } }),
-        set("all", {
-          filter: { kind: "ENTITY_KIND_FEAT", traits: ["x", "y"], traitsMatch: "TRAITS_MATCH_ALL" },
+        set("any", {
+          filter: { kind: "ENTITY_KIND_FEAT", traits: ["x", "y"] },
         }),
-        set("rare", { filter: { kind: "ENTITY_KIND_FEAT", rarity: "RARITY_UNCOMMON" } }),
+        set("all", {
+          filter: {
+            kind: "ENTITY_KIND_FEAT",
+            traits: ["x", "y"],
+            traitsMatch: "TRAITS_MATCH_ALL",
+          },
+        }),
+        set("rare", {
+          filter: { kind: "ENTITY_KIND_FEAT", rarity: "RARITY_UNCOMMON" },
+        }),
         set("spell", {
           filter: {
             kind: "ENTITY_KIND_SPELL",
@@ -1316,11 +1654,16 @@ describe("choice sets", () => {
             traditionId: "tradition.arcane",
           },
         }),
-        set("match", { filter: { kind: "ENTITY_KIND_FEAT", matchesChoice: "any" } }),
+        set("match", {
+          filter: { kind: "ENTITY_KIND_FEAT", matchesChoice: "any" },
+        }),
         {
           id: "listed",
           activation: PASSIVE,
-          choiceSet: { id: "listed", explicit: { ids: ["feat.zed", "feat.both"] } },
+          choiceSet: {
+            id: "listed",
+            explicit: { ids: ["feat.zed", "feat.both"] },
+          },
         },
       ],
     });
@@ -1336,7 +1679,13 @@ describe("choice sets", () => {
       ],
       picks: { "background.filters/any@1": ["feat.xonly"] },
     });
-    expect(openSlotsFor("background.filters", s).map((c) => [c.key, c.count, c.options])).toEqual([
+    expect(
+      openSlotsFor("background.filters", s).map((c) => [
+        c.key,
+        c.count,
+        c.options,
+      ]),
+    ).toEqual([
       ["background.filters/any@1", 2, ["feat.both", "feat.xonly"]],
       ["background.filters/all@1", 2, ["feat.both"]],
       ["background.filters/rare@1", 2, ["feat.zed"]],
@@ -1382,8 +1731,11 @@ describe("choice sets", () => {
   });
 
   describe("a count that reads the picks of its own choice", () => {
-    const OWN = 'cannot be computed: "the expression reads the picks of the choice it counts".';
-    const own = (id: string) => ({ ref: { kind: "REF_KIND_CHOICE", choiceId: id } });
+    const OWN =
+      'cannot be computed: "the expression reads the picks of the choice it counts".';
+    const own = (id: string) => ({
+      ref: { kind: "REF_KIND_CHOICE", choiceId: id },
+    });
     const check = (effect: JsonObject, slot: string, what: string) => {
       const e = entity("background.selfref", {
         background: {},
@@ -1398,12 +1750,20 @@ describe("choice sets", () => {
         severity: "error",
         key: `background.selfref/${slot}@1`,
       });
-      expect(must(problem).message).toBe(`The ${what} of slot "background.selfref/${slot}" ${OWN}`);
+      expect(must(problem).message).toBe(
+        `The ${what} of slot "background.selfref/${slot}" ${OWN}`,
+      );
     };
 
     it("[BUILD-027] a choice set's count that reads its own picks is a data problem", () => {
       check(
-        { choiceSet: { id: "pick", count: own("pick"), filter: { kind: "ENTITY_KIND_SKILL" } } },
+        {
+          choiceSet: {
+            id: "pick",
+            count: own("pick"),
+            filter: { kind: "ENTITY_KIND_SKILL" },
+          },
+        },
         "pick",
         "count",
       );
@@ -1411,7 +1771,13 @@ describe("choice sets", () => {
 
     it("[BUILD-027] a choice set's budget that reads its own picks is a data problem", () => {
       check(
-        { choiceSet: { id: "pick", budget: own("pick"), filter: { kind: "ENTITY_KIND_SKILL" } } },
+        {
+          choiceSet: {
+            id: "pick",
+            budget: own("pick"),
+            filter: { kind: "ENTITY_KIND_SKILL" },
+          },
+        },
         "pick",
         "count",
       );
@@ -1432,13 +1798,19 @@ describe("choice sets", () => {
     });
 
     it("[BUILD-027] a grantLanguage choiceCount that reads its own picks is a data problem", () => {
-      check({ grantLanguage: { fixed: [], choiceCount: own("pick") } }, "pick", "count");
+      check(
+        { grantLanguage: { fixed: [], choiceCount: own("pick") } },
+        "pick",
+        "count",
+      );
     });
   });
 
   it("[BUILD-003] a slot of a granted entity carries the via it is given; the key prefixes it", () => {
     const s = state({ extra: [weapon()] });
-    expect(openSlotsFor("class-feature.weapon", s, "character/class-feat-1@1")[0]).toMatchObject({
+    expect(
+      openSlotsFor("class-feature.weapon", s, "character/class-feat-1@1")[0],
+    ).toMatchObject({
       key: "character/class-feat-1@1>class-feature.weapon/traits@1",
       slot: "class-feature.weapon/traits",
       via: "character/class-feat-1@1",

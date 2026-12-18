@@ -20,7 +20,11 @@ const FULL: { [k: string]: Json } = {
   id: ID,
   name: "Kira",
   level: 3,
-  details: { player: "Sam", pronouns: "she/her", notes: "Owes a favour.\nPaid in full." },
+  details: {
+    player: "Sam",
+    pronouns: "she/her",
+    notes: "Owes a favour.\nPaid in full.",
+  },
   ruleset: {
     request: {
       sources: ["player-core", "player-core-errata"],
@@ -44,9 +48,17 @@ const FULL: { [k: string]: Json } = {
       via: "character/skill-feat@2",
       picks: [{ option: "underground" }],
     },
-    { slot: "character/skill-feat", level: 2, picks: ["feat.terrain-expertise"] },
+    {
+      slot: "character/skill-feat",
+      level: 2,
+      picks: ["feat.terrain-expertise"],
+    },
     { slot: "character/ancestry", level: 1, picks: ["ancestry.android"] },
-    { slot: "ancestry.android/free-boost", level: 1, picks: [{ attribute: "strength" }] },
+    {
+      slot: "ancestry.android/free-boost",
+      level: 1,
+      picks: [{ attribute: "strength" }],
+    },
     { slot: "background.x/lore", level: 1, picks: [{ lore: "Spacefaring" }] },
     {
       slot: "class.mystic/repertoire",
@@ -111,8 +123,11 @@ const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 function at(doc: Json, path: readonly Key[]): Json {
   let node = doc;
   for (const key of path) {
-    if (node === null || typeof node !== "object") throw new Error(`no ${String(key)}`);
-    node = Array.isArray(node) ? (node[key as number] as Json) : (node[key as string] as Json);
+    if (node === null || typeof node !== "object")
+      throw new Error(`no ${String(key)}`);
+    node = Array.isArray(node)
+      ? (node[key as number] as Json)
+      : (node[key as string] as Json);
   }
   return node;
 }
@@ -140,12 +155,15 @@ function edit(base: Json, path: readonly Key[], value: Json | undefined): Json {
   return doc;
 }
 
-const set = (path: readonly Key[], value: Json): Json => edit(MINIMAL, path, value);
+const set = (path: readonly Key[], value: Json): Json =>
+  edit(MINIMAL, path, value);
 const drop = (path: readonly Key[]): Json => edit(MINIMAL, path, undefined);
-const setFull = (path: readonly Key[], value: Json): Json => edit(FULL, path, value);
+const setFull = (path: readonly Key[], value: Json): Json =>
+  edit(FULL, path, value);
 
 /** MINIMAL with these choices, at character level 20. */
-const withChoices = (choices: Json[]): Json => edit(set(["level"], 20), ["choices"], choices);
+const withChoices = (choices: Json[]): Json =>
+  edit(set(["level"], 20), ["choices"], choices);
 
 const one = (doc: unknown): Problem[] => validateV2(doc).problems;
 
@@ -164,7 +182,8 @@ function expectValid(doc: unknown): CharacterFile {
 
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === "object") {
-    for (const key of Object.keys(value)) deepFreeze((value as Record<string, unknown>)[key]);
+    for (const key of Object.keys(value))
+      deepFreeze((value as Record<string, unknown>)[key]);
     Object.freeze(value);
   }
   return value;
@@ -186,7 +205,9 @@ describe("validateV2 envelope", () => {
       level: 0,
       details: {},
       ruleset: {
-        request: { pins: [{ sourceId: "player-core", releaseDate: "2025-07-30" }] },
+        request: {
+          pins: [{ sourceId: "player-core", releaseDate: "2025-07-30" }],
+        },
         pins: [{ sourceId: "player-core", releaseDate: "2025-07-30" }],
         added: [],
         variants: [],
@@ -211,7 +232,11 @@ describe("validateV2 envelope", () => {
   it.each([
     ["extra", '{"extra":1}', "extra"],
     ["__proto__", '{"__proto__":{"polluted":true}}', "__proto__"],
-    ["constructor", '{"constructor":{"prototype":{"polluted":true}}}', "constructor"],
+    [
+      "constructor",
+      '{"constructor":{"prototype":{"polluted":true}}}',
+      "constructor",
+    ],
     ["a key with a dot", '{"a.b":1}', '["a.b"]'],
     ["a key with a slash", '{"a/b":1}', '["a/b"]'],
     ["a key with a newline", '{"a\\nb":1}', '["a\\nb"]'],
@@ -248,7 +273,11 @@ describe("validateV2 envelope", () => {
     ["Character", '"Character"'],
     ["character ", '"character "'],
   ])("[CHAR-001] telescope %j", (value, shown) => {
-    expectOnly(set(["telescope"], value), "telescope", `must be "character" (got ${shown})`);
+    expectOnly(
+      set(["telescope"], value),
+      "telescope",
+      `must be "character" (got ${shown})`,
+    );
   });
 
   it.each([
@@ -291,7 +320,9 @@ describe("validateV2 envelope", () => {
   });
 
   it("[CHAR-001] name of 200 code points", () => {
-    expect(expectValid(set(["name"], "\u{1F600}".repeat(200))).name).toBe("\u{1F600}".repeat(200));
+    expect(expectValid(set(["name"], "\u{1F600}".repeat(200))).name).toBe(
+      "\u{1F600}".repeat(200),
+    );
   });
 
   it.each([
@@ -324,7 +355,11 @@ describe("validateV2 envelope", () => {
   });
 
   it("[CHAR-001] collects every problem, not only the first", () => {
-    const doc = edit(edit(set(["level"], 21), ["name"], ""), ["telescope"], "x");
+    const doc = edit(
+      edit(set(["level"], 21), ["name"], ""),
+      ["telescope"],
+      "x",
+    );
     expect(one(doc)).toEqual([
       { path: "telescope", message: 'must be "character" (got "x")' },
       { path: "name", message: "must not be empty" },
@@ -336,7 +371,8 @@ describe("validateV2 envelope", () => {
 describe("validateV2 ruleset", () => {
   const PIN = "player-core@2025-07-30";
   const ERRATA = "player-core-errata@2025-10-01";
-  const withPins = (pins: Json[]): Json => edit(FULL, ["ruleset", "pins"], pins);
+  const withPins = (pins: Json[]): Json =>
+    edit(FULL, ["ruleset", "pins"], pins);
 
   it("[CHAR-002] accepts both request forms", () => {
     expect(expectValid(FULL).ruleset.request).toEqual({
@@ -345,12 +381,14 @@ describe("validateV2 ruleset", () => {
       asOf: "2025-12-31",
     });
     expect(
-      expectValid(setFull(["ruleset", "request"], { sources: ["player-core"] })).ruleset.request,
+      expectValid(setFull(["ruleset", "request"], { sources: ["player-core"] }))
+        .ruleset.request,
     ).toEqual({
       sources: ["player-core"],
     });
     expect(
-      expectValid(setFull(["ruleset", "request"], { pins: [ERRATA] })).ruleset.request,
+      expectValid(setFull(["ruleset", "request"], { pins: [ERRATA] })).ruleset
+        .request,
     ).toEqual({
       pins: [{ sourceId: "player-core-errata", releaseDate: "2025-10-01" }],
     });
@@ -372,12 +410,16 @@ describe("validateV2 ruleset", () => {
     ]);
   });
 
-  it.each(["core", "requires", "amend-target", "errata", "earlier-release", "as-of"])(
-    "[CHAR-002] reason %s",
-    (reason) => {
-      expectValid(setFull(["ruleset", "added", 0, "reason"], reason));
-    },
-  );
+  it.each([
+    "core",
+    "requires",
+    "amend-target",
+    "errata",
+    "earlier-release",
+    "as-of",
+  ])("[CHAR-002] reason %s", (reason) => {
+    expectValid(setFull(["ruleset", "added", 0, "reason"], reason));
+  });
 
   it.each(["supersedes", "override-target", "reference"])(
     "[CHAR-002] the format-1 reason %s is rejected",
@@ -391,35 +433,76 @@ describe("validateV2 ruleset", () => {
   );
 
   it("[CHAR-002] excludeSources: unique, non-empty, disjoint from sources and pins", () => {
-    const request = (value: Json): Json => setFull(["ruleset", "request"], value);
+    const request = (value: Json): Json =>
+      setFull(["ruleset", "request"], value);
     expect(
-      expectValid(request({ sources: ["player-core"], excludeSources: [] })).ruleset.request,
+      expectValid(request({ sources: ["player-core"], excludeSources: [] }))
+        .ruleset.request,
     ).toEqual({ sources: ["player-core"], excludeSources: [] });
     expectOnly(
-      request({ sources: ["player-core"], excludeSources: ["player-core-errata"] }),
+      request({
+        sources: ["player-core"],
+        excludeSources: ["player-core-errata"],
+      }),
       "ruleset.request.excludeSources[0]",
       'is the source of a pin in ruleset.pins (got "player-core-errata")',
     );
     expect(
       one(
         edit(
-          request({ sources: ["player-core"], excludeSources: ["player-core-errata"] }),
+          request({
+            sources: ["player-core"],
+            excludeSources: ["player-core-errata"],
+          }),
           ["ruleset", "pins", 0],
           "bad",
         ),
       ),
     ).toEqual([
-      { path: "ruleset.pins[0]", message: 'must be a pin "<source id>@<YYYY-MM-DD>" (got "bad")' },
+      {
+        path: "ruleset.pins[0]",
+        message: 'must be a pin "<source id>@<YYYY-MM-DD>" (got "bad")',
+      },
     ]);
   });
 
   it.each([
-    ["not an object", ["ruleset"], [], "ruleset", "must be an object (got a list)"],
-    ["no request", ["ruleset", "request"], undefined, "ruleset.request", "is required"],
+    [
+      "not an object",
+      ["ruleset"],
+      [],
+      "ruleset",
+      "must be an object (got a list)",
+    ],
+    [
+      "no request",
+      ["ruleset", "request"],
+      undefined,
+      "ruleset.request",
+      "is required",
+    ],
     ["no pins", ["ruleset", "pins"], undefined, "ruleset.pins", "is required"],
-    ["no added", ["ruleset", "added"], undefined, "ruleset.added", "is required"],
-    ["no variants", ["ruleset", "variants"], undefined, "ruleset.variants", "is required"],
-    ["an unknown key", ["ruleset", "extra"], 1, "ruleset.extra", "is not allowed"],
+    [
+      "no added",
+      ["ruleset", "added"],
+      undefined,
+      "ruleset.added",
+      "is required",
+    ],
+    [
+      "no variants",
+      ["ruleset", "variants"],
+      undefined,
+      "ruleset.variants",
+      "is required",
+    ],
+    [
+      "an unknown key",
+      ["ruleset", "extra"],
+      1,
+      "ruleset.extra",
+      "is not allowed",
+    ],
     [
       "both request forms",
       ["ruleset", "request"],
@@ -532,7 +615,13 @@ describe("validateV2 ruleset", () => {
       "ruleset.request.excludeSources[1]",
       'is also in ruleset.request.sources (got "player-core-errata")',
     ],
-    ["empty pins", ["ruleset", "pins"], [], "ruleset.pins", "must not be empty"],
+    [
+      "empty pins",
+      ["ruleset", "pins"],
+      [],
+      "ruleset.pins",
+      "must not be empty",
+    ],
     [
       "a malformed pin",
       ["ruleset", "pins", 1],
@@ -669,15 +758,24 @@ describe("validateV2 ruleset", () => {
   });
 
   it("[CHAR-002] request pins: empty, malformed, repeated and not in pins", () => {
-    const request = (pins: Json): Json => setFull(["ruleset", "request"], { pins });
+    const request = (pins: Json): Json =>
+      setFull(["ruleset", "request"], { pins });
     expectOnly(request([]), "ruleset.request.pins", "must not be empty");
-    expectOnly(request("x"), "ruleset.request.pins", 'must be a list (got "x")');
+    expectOnly(
+      request("x"),
+      "ruleset.request.pins",
+      'must be a list (got "x")',
+    );
     expectOnly(
       request([PIN, "x@1"]),
       "ruleset.request.pins[1]",
       'must be a pin "<source id>@<YYYY-MM-DD>" (got "x@1")',
     );
-    expectOnly(request([PIN, PIN]), "ruleset.request.pins[1]", `repeats "${PIN}"`);
+    expectOnly(
+      request([PIN, PIN]),
+      "ruleset.request.pins[1]",
+      `repeats "${PIN}"`,
+    );
     expectOnly(
       request([PIN, "other@2025-01-01"]),
       "ruleset.request.pins[1]",
@@ -701,7 +799,11 @@ describe("validateV2 ruleset", () => {
       'must be a pin "<source id>@<YYYY-MM-DD>" (got "bad")',
     );
     expectOnly(withPins([]), "ruleset.pins", "must not be empty");
-    expectOnly(setFull(["ruleset", "pins"], 5), "ruleset.pins", "must be a list (got 5)");
+    expectOnly(
+      setFull(["ruleset", "pins"], 5),
+      "ruleset.pins",
+      "must be a list (got 5)",
+    );
   });
 
   it("[CHAR-002] a malformed added entry gives no membership or repeat problems", () => {
@@ -733,9 +835,12 @@ describe("validateV2 choices", () => {
     ...extra,
   });
 
-  it.each(["character/ancestry", "feat.x/terrain", "a.b.c/d-e"])("[CHAR-003] slot %j", (slot) => {
-    expectValid(withChoices([choice(slot, 1)]));
-  });
+  it.each(["character/ancestry", "feat.x/terrain", "a.b.c/d-e"])(
+    "[CHAR-003] slot %j",
+    (slot) => {
+      expectValid(withChoices([choice(slot, 1)]));
+    },
+  );
 
   it.each([
     "Feat.x/a",
@@ -772,8 +877,13 @@ describe("validateV2 choices", () => {
   });
 
   it("[CHAR-003] choice level 0 and -0", () => {
-    const file = expectValid(withChoices([choice("character/a", 0), choice("character/b", -0)]));
-    expect(file.choices.map((c) => Object.is(c.level, 0))).toEqual([true, true]);
+    const file = expectValid(
+      withChoices([choice("character/a", 0), choice("character/b", -0)]),
+    );
+    expect(file.choices.map((c) => Object.is(c.level, 0))).toEqual([
+      true,
+      true,
+    ]);
   });
 
   it("[CHAR-003] a choice level above the character's level", () => {
@@ -782,7 +892,11 @@ describe("validateV2 choices", () => {
       ["level"],
       3,
     );
-    expectOnly(doc, "choices[1].level", "must be at most the character's level, 3 (got 4)");
+    expectOnly(
+      doc,
+      "choices[1].level",
+      "must be at most the character's level, 3 (got 4)",
+    );
   });
 
   it("[CHAR-003] an invalid character level gives no choice level problems", () => {
@@ -791,12 +905,48 @@ describe("validateV2 choices", () => {
   });
 
   it.each([
-    ["choices not a list", ["choices"], {}, "choices", "must be a list (got an object)"],
-    ["an entry not an object", ["choices", 0], "x", "choices[0]", 'must be an object (got "x")'],
-    ["no slot", ["choices", 0, "slot"], undefined, "choices[0].slot", "is required"],
-    ["no level", ["choices", 0, "level"], undefined, "choices[0].level", "is required"],
-    ["no picks", ["choices", 0, "picks"], undefined, "choices[0].picks", "is required"],
-    ["an unknown key", ["choices", 0, "extra"], 1, "choices[0].extra", "is not allowed"],
+    [
+      "choices not a list",
+      ["choices"],
+      {},
+      "choices",
+      "must be a list (got an object)",
+    ],
+    [
+      "an entry not an object",
+      ["choices", 0],
+      "x",
+      "choices[0]",
+      'must be an object (got "x")',
+    ],
+    [
+      "no slot",
+      ["choices", 0, "slot"],
+      undefined,
+      "choices[0].slot",
+      "is required",
+    ],
+    [
+      "no level",
+      ["choices", 0, "level"],
+      undefined,
+      "choices[0].level",
+      "is required",
+    ],
+    [
+      "no picks",
+      ["choices", 0, "picks"],
+      undefined,
+      "choices[0].picks",
+      "is required",
+    ],
+    [
+      "an unknown key",
+      ["choices", 0, "extra"],
+      1,
+      "choices[0].extra",
+      "is not allowed",
+    ],
     [
       "a via that is not a string",
       ["choices", 0, "via"],
@@ -811,7 +961,10 @@ describe("validateV2 choices", () => {
 
   it("[CHAR-003] a duplicate key", () => {
     expectOnly(
-      withChoices([choice("character/a", 1), choice("character/a", 1, { picks: ["feat.y"] })]),
+      withChoices([
+        choice("character/a", 1),
+        choice("character/a", 1, { picks: ["feat.y"] }),
+      ]),
       "choices[1]",
       'repeats the key "character/a@1"',
     );
@@ -834,8 +987,14 @@ describe("validateV2 choices", () => {
         ]),
       ),
     ).toEqual([
-      { path: "choices[0].via", message: 'must be the key of another entry (got "feat.b/y@1")' },
-      { path: "choices[1].via", message: 'must be the key of another entry (got "feat.a/x@1")' },
+      {
+        path: "choices[0].via",
+        message: 'must be the key of another entry (got "feat.b/y@1")',
+      },
+      {
+        path: "choices[1].via",
+        message: 'must be the key of another entry (got "feat.a/x@1")',
+      },
     ]);
   });
 
@@ -846,7 +1005,10 @@ describe("validateV2 choices", () => {
           via: "character/skill-feat@2",
           picks: [{ option: "underground" }],
         }),
-        choice("feat.x/a", 2, { via: "character/general-feat@2", picks: [{ option: "aquatic" }] }),
+        choice("feat.x/a", 2, {
+          via: "character/general-feat@2",
+          picks: [{ option: "aquatic" }],
+        }),
         choice("character/skill-feat", 2, { picks: ["feat.x"] }),
         choice("character/general-feat", 2, { picks: ["feat.x"] }),
       ]),
@@ -861,7 +1023,10 @@ describe("validateV2 choices", () => {
 
   it("[CHAR-003] a malformed entry that another names by via gives only its own problem", () => {
     expectOnly(
-      withChoices([choice("Feat.x/a", 1), choice("feat.y/b", 1, { via: "Feat.x/a@1" })]),
+      withChoices([
+        choice("Feat.x/a", 1),
+        choice("feat.y/b", 1, { via: "Feat.x/a@1" }),
+      ]),
       "choices[0].slot",
       'must be "<grantor>/<choice id>" with "character" or an entity id and a slug (got "Feat.x/a")',
     );
@@ -880,7 +1045,10 @@ describe("validateV2 choices", () => {
 
   it("[CHAR-003] a duplicate key where one entry is malformed gives only its own problem", () => {
     expectOnly(
-      withChoices([choice("character/a", 1), choice("character/a", 1, { picks: [] })]),
+      withChoices([
+        choice("character/a", 1),
+        choice("character/a", 1, { picks: [] }),
+      ]),
       "choices[1].picks",
       "must not be empty",
     );
@@ -920,7 +1088,8 @@ describe("validateV2 choices", () => {
 });
 
 describe("validateV2 picks", () => {
-  const picks = (list: Json): Json => withChoices([{ slot: "character/a", level: 1, picks: list }]);
+  const picks = (list: Json): Json =>
+    withChoices([{ slot: "character/a", level: 1, picks: list }]);
 
   it("[CHAR-004] accepts each pick kind, in the order given", () => {
     const list = [
@@ -934,37 +1103,67 @@ describe("validateV2 picks", () => {
     expect(expectValid(picks(list)).choices[0]?.picks).toEqual(list);
   });
 
-  it.each(["strength", "dexterity", "constitution", "intelligence", "wisdom", "charisma"])(
-    "[CHAR-004] attribute %s",
-    (attribute) => {
-      expectValid(picks([{ attribute }]));
-    },
-  );
+  it.each([
+    "strength",
+    "dexterity",
+    "constitution",
+    "intelligence",
+    "wisdom",
+    "charisma",
+  ])("[CHAR-004] attribute %s", (attribute) => {
+    expectValid(picks([{ attribute }]));
+  });
 
-  const SHAPE = "must be an entity id, {lore}, {attribute}, {option} or {spell, rank}";
+  const SHAPE =
+    "must be an entity id, {lore}, {attribute}, {option} or {spell, rank}";
 
   it.each([
     ["an empty list", [], "choices[0].picks", "must not be empty"],
-    ["not a list", "feat.x", "choices[0].picks", 'must be a list (got "feat.x")'],
-    ["a bad entity id", ["Feat.x"], "choices[0].picks[0]", `${SHAPE} (got "Feat.x")`],
+    [
+      "not a list",
+      "feat.x",
+      "choices[0].picks",
+      'must be a list (got "feat.x")',
+    ],
+    [
+      "a bad entity id",
+      ["Feat.x"],
+      "choices[0].picks[0]",
+      `${SHAPE} (got "Feat.x")`,
+    ],
     ["a number", [5], "choices[0].picks[0]", `${SHAPE} (got 5)`],
     ["null", [null], "choices[0].picks[0]", `${SHAPE} (got null)`],
     ["a list", [["feat.x"]], "choices[0].picks[0]", `${SHAPE} (got a list)`],
-    ["an empty object", [{}], "choices[0].picks[0]", `${SHAPE} (got an object)`],
+    [
+      "an empty object",
+      [{}],
+      "choices[0].picks[0]",
+      `${SHAPE} (got an object)`,
+    ],
     [
       "a two-key pick",
       [{ lore: "a", option: "b" }],
       "choices[0].picks[0]",
       `${SHAPE} (got an object)`,
     ],
-    ["an unknown kind", [{ feat: "feat.x" }], "choices[0].picks[0]", `${SHAPE} (got an object)`],
+    [
+      "an unknown kind",
+      [{ feat: "feat.x" }],
+      "choices[0].picks[0]",
+      `${SHAPE} (got an object)`,
+    ],
     [
       "a lore pick with an extra key",
       [{ lore: "a", rank: 1 }],
       "choices[0].picks[0].rank",
       "is not allowed",
     ],
-    ["an empty lore topic", [{ lore: "" }], "choices[0].picks[0].lore", "must not be empty"],
+    [
+      "an empty lore topic",
+      [{ lore: "" }],
+      "choices[0].picks[0].lore",
+      "must not be empty",
+    ],
     [
       "a 101-code-point lore topic",
       [{ lore: "\u{1F600}".repeat(101) }],
@@ -983,7 +1182,12 @@ describe("validateV2 picks", () => {
       "choices[0].picks[0].option",
       'must be a slug (got "Under-ground")',
     ],
-    ["a spell without rank", [{ spell: "spell.x" }], "choices[0].picks[0].rank", "is required"],
+    [
+      "a spell without rank",
+      [{ spell: "spell.x" }],
+      "choices[0].picks[0].rank",
+      "is required",
+    ],
     [
       "a bad spell id",
       [{ spell: "spell", rank: 1 }],
@@ -1085,10 +1289,16 @@ describe("validateV2 picks", () => {
     [Number.NaN, "NaN"],
     [Number.POSITIVE_INFINITY, "Infinity"],
   ])("[CHAR-004] rank %s", (rank, shown) => {
-    const doc = picks([{ spell: "spell.x", rank: 1 }]) as { choices: { picks: object[] }[] };
+    const doc = picks([{ spell: "spell.x", rank: 1 }]) as {
+      choices: { picks: object[] }[];
+    };
     const pick = doc.choices[0]?.picks[0];
     if (pick !== undefined) Object.assign(pick, { rank });
-    expectOnly(doc, "choices[0].picks[0].rank", `must be an integer from 1 to 10 (got ${shown})`);
+    expectOnly(
+      doc,
+      "choices[0].picks[0].rank",
+      `must be an integer from 1 to 10 (got ${shown})`,
+    );
   });
 
   it("[CHAR-004] keeps a lore topic as written", () => {
@@ -1130,7 +1340,9 @@ describe("validateV2 details", () => {
   const KEYS = [...SINGLE_LINE_DETAILS, ...MULTI_LINE_DETAILS];
 
   it.each(KEYS)("[CHAR-006] accepts %s", (key) => {
-    expect(expectValid(details({ [key]: "x" })).details).toEqual({ [key]: "x" });
+    expect(expectValid(details({ [key]: "x" })).details).toEqual({
+      [key]: "x",
+    });
   });
 
   it("[CHAR-006] accepts every key at once and an empty object", () => {
@@ -1139,39 +1351,55 @@ describe("validateV2 details", () => {
     expect(expectValid(details({})).details).toEqual({});
   });
 
-  it.each(SINGLE_LINE_DETAILS)("[CHAR-006] %s is single-line, 200 code points", (key) => {
-    expectValid(details({ [key]: "\u{1F600}".repeat(200) }));
-    expectOnly(
-      details({ [key]: "a".repeat(201) }),
-      `details.${key}`,
-      "must be at most 200 code points (got 201)",
-    );
-    expectOnly(
-      details({ [key]: "a\nb" }),
-      `details.${key}`,
-      "must not contain U+000A (a line break)",
-    );
-  });
+  it.each(SINGLE_LINE_DETAILS)(
+    "[CHAR-006] %s is single-line, 200 code points",
+    (key) => {
+      expectValid(details({ [key]: "\u{1F600}".repeat(200) }));
+      expectOnly(
+        details({ [key]: "a".repeat(201) }),
+        `details.${key}`,
+        "must be at most 200 code points (got 201)",
+      );
+      expectOnly(
+        details({ [key]: "a\nb" }),
+        `details.${key}`,
+        "must not contain U+000A (a line break)",
+      );
+    },
+  );
 
-  it.each(MULTI_LINE_DETAILS)("[CHAR-006] %s is multi-line, 5,000 code points", (key) => {
-    expectValid(details({ [key]: `a\n${"\u{1F600}".repeat(4998)}` }));
-    expectOnly(
-      details({ [key]: `a\n${"b".repeat(4999)}` }),
-      `details.${key}`,
-      "must be at most 5000 code points (got 5001)",
-    );
-    expectOnly(
-      details({ [key]: "a\n" }),
-      `details.${key}`,
-      "must not start or end with whitespace",
-    );
-  });
+  it.each(MULTI_LINE_DETAILS)(
+    "[CHAR-006] %s is multi-line, 5,000 code points",
+    (key) => {
+      expectValid(details({ [key]: `a\n${"\u{1F600}".repeat(4998)}` }));
+      expectOnly(
+        details({ [key]: `a\n${"b".repeat(4999)}` }),
+        `details.${key}`,
+        "must be at most 5000 code points (got 5001)",
+      );
+      expectOnly(
+        details({ [key]: "a\n" }),
+        `details.${key}`,
+        "must not start or end with whitespace",
+      );
+    },
+  );
 
   it.each([
     ["an unknown key", { mood: "x" }, "details.mood", "is not allowed"],
     ["a name key", { name: "x" }, "details.name", "is not allowed"],
-    ["age as a number", { age: 25 }, "details.age", "must be a string; quote it (got 25)"],
-    ["age as null", { age: null }, "details.age", "must be a string; quote it (got null)"],
+    [
+      "age as a number",
+      { age: 25 },
+      "details.age",
+      "must be a string; quote it (got 25)",
+    ],
+    [
+      "age as null",
+      { age: null },
+      "details.age",
+      "must be a string; quote it (got null)",
+    ],
     [
       "notes as a boolean",
       { notes: true },
@@ -1209,7 +1437,9 @@ describe("validateV2 history", () => {
       at: "2026-12-20T09:00:00Z",
       field: "ruleset",
       before: {
-        request: { pins: [{ sourceId: "player-core", releaseDate: "2025-07-30" }] },
+        request: {
+          pins: [{ sourceId: "player-core", releaseDate: "2025-07-30" }],
+        },
         pins: [{ sourceId: "player-core", releaseDate: "2025-07-30" }],
         variants: [],
       },
@@ -1308,12 +1538,42 @@ describe("validateV2 history", () => {
   });
 
   it.each([
-    ["not a list", ["history"], {}, "history", "must be a list (got an object)"],
-    ["a record not an object", ["history", 0], "x", "history[0]", 'must be an object (got "x")'],
+    [
+      "not a list",
+      ["history"],
+      {},
+      "history",
+      "must be a list (got an object)",
+    ],
+    [
+      "a record not an object",
+      ["history", 0],
+      "x",
+      "history[0]",
+      'must be an object (got "x")',
+    ],
     ["no at", ["history", 0, "at"], undefined, "history[0].at", "is required"],
-    ["no before", ["history", 0, "before"], undefined, "history[0].before", "is required"],
-    ["no after", ["history", 0, "after"], undefined, "history[0].after", "is required"],
-    ["no key or field", ["history", 0, "key"], undefined, "history[0]", "must have key or field"],
+    [
+      "no before",
+      ["history", 0, "before"],
+      undefined,
+      "history[0].before",
+      "is required",
+    ],
+    [
+      "no after",
+      ["history", 0, "after"],
+      undefined,
+      "history[0].after",
+      "is required",
+    ],
+    [
+      "no key or field",
+      ["history", 0, "key"],
+      undefined,
+      "history[0]",
+      "must have key or field",
+    ],
     [
       "both key and field",
       ["history", 0, "field"],
@@ -1321,7 +1581,13 @@ describe("validateV2 history", () => {
       "history[0]",
       "must have either key or field, not both",
     ],
-    ["an unknown key", ["history", 0, "extra"], 1, "history[0].extra", "is not allowed"],
+    [
+      "an unknown key",
+      ["history", 0, "extra"],
+      1,
+      "history[0].extra",
+      "is not allowed",
+    ],
     [
       "both null",
       ["history", 0, "after"],
@@ -1329,7 +1595,13 @@ describe("validateV2 history", () => {
       "history[0]",
       "must not have both before and after null",
     ],
-    ["an empty after", ["history", 0, "after"], [], "history[0].after", "must not be empty"],
+    [
+      "an empty after",
+      ["history", 0, "after"],
+      [],
+      "history[0].after",
+      "must not be empty",
+    ],
     [
       "a string before",
       ["history", 0, "before"],
@@ -1382,15 +1654,30 @@ describe("validateV2 history", () => {
       "history[0].field",
       "must be level, name or ruleset (got null)",
     ],
-    ["level before null", field("level", null, 2), "history[0].before", `${LEVELS} (got null)`],
-    ["level after 21", field("level", 1, 21), "history[0].after", `${LEVELS} (got 21)`],
+    [
+      "level before null",
+      field("level", null, 2),
+      "history[0].before",
+      `${LEVELS} (got null)`,
+    ],
+    [
+      "level after 21",
+      field("level", 1, 21),
+      "history[0].after",
+      `${LEVELS} (got 21)`,
+    ],
     [
       "name after null",
       field("name", "Kira", null),
       "history[0].after",
       "must be a string (got null)",
     ],
-    ["name before empty", field("name", "", "Kira"), "history[0].before", "must not be empty"],
+    [
+      "name before empty",
+      field("name", "", "Kira"),
+      "history[0].before",
+      "must not be empty",
+    ],
     [
       "ruleset before null",
       field("ruleset", null, SNAPSHOT),
@@ -1405,13 +1692,20 @@ describe("validateV2 history", () => {
     ],
     [
       "ruleset with a request pin not in its pins",
-      field("ruleset", SNAPSHOT, { ...SNAPSHOT, request: { pins: ["other@2025-01-01"] } }),
+      field("ruleset", SNAPSHOT, {
+        ...SNAPSHOT,
+        request: { pins: ["other@2025-01-01"] },
+      }),
       "history[0].after.request.pins[0]",
       'is not in history[0].after.pins (got "other@2025-01-01")',
     ],
     [
       "ruleset without variants",
-      field("ruleset", { request: SNAPSHOT.request, pins: SNAPSHOT.pins }, SNAPSHOT),
+      field(
+        "ruleset",
+        { request: SNAPSHOT.request, pins: SNAPSHOT.pins },
+        SNAPSHOT,
+      ),
       "history[0].before.variants",
       "is required",
     ],
@@ -1447,12 +1741,21 @@ describe("validateV2 robustness", () => {
       Array.from({ length: 100_000 }, (_, i) =>
         i === 0
           ? { slot: "character/c0", level: 1, picks: ["feat.x"] }
-          : { slot: `character/c${i}`, level: 1, via: "character/c0@1", picks: ["feat.x"] },
+          : {
+              slot: `character/c${i}`,
+              level: 1,
+              via: "character/c0@1",
+              picks: ["feat.x"],
+            },
       ),
     );
     expect(validateV2(valid).problems).toEqual([]);
     const bad = withChoices(
-      Array.from({ length: 100_000 }, (_, i) => ({ slot: `x${i}`, level: 1, picks: ["feat.x"] })),
+      Array.from({ length: 100_000 }, (_, i) => ({
+        slot: `x${i}`,
+        level: 1,
+        picks: ["feat.x"],
+      })),
     );
     expect(validateV2(bad).problems).toHaveLength(100_000);
   });
@@ -1461,8 +1764,11 @@ describe("validateV2 robustness", () => {
     ["variants", ["ruleset", "variants"], (i: number) => `variant.v${i}`],
     ["sources", ["ruleset", "request"], undefined],
   ] as const)("[CHAR-002] finishes on 100,000 %s", (_, path, name) => {
-    const list = Array.from({ length: 100_000 }, (_, i) => (name ?? ((n: number) => `s${n}`))(i));
-    const doc = name === undefined ? set(path, { sources: list }) : set(path, list);
+    const list = Array.from({ length: 100_000 }, (_, i) =>
+      (name ?? ((n: number) => `s${n}`))(i),
+    );
+    const doc =
+      name === undefined ? set(path, { sources: list }) : set(path, list);
     expect(one(doc)).toEqual([]);
   });
 
@@ -1478,7 +1784,12 @@ describe("validateV2 robustness", () => {
     ],
     [
       "a ruleset of lists",
-      set(["ruleset"], { request: [], pins: [[]], added: [[]], variants: [[]] }),
+      set(["ruleset"], {
+        request: [],
+        pins: [[]],
+        added: [[]],
+        variants: [[]],
+      }),
       [
         {
           path: "ruleset.pins[0]",
@@ -1500,23 +1811,39 @@ describe("validateV2 robustness", () => {
     [
       "picks of objects",
       withChoices([
-        { slot: "character/a", level: 1, picks: [{ spell: {}, rank: {} }, { lore: [] }] },
+        {
+          slot: "character/a",
+          level: 1,
+          picks: [{ spell: {}, rank: {} }, { lore: [] }],
+        },
       ]),
       [
-        { path: "choices[0].picks[0].spell", message: "must be an entity id (got an object)" },
+        {
+          path: "choices[0].picks[0].spell",
+          message: "must be an entity id (got an object)",
+        },
         {
           path: "choices[0].picks[0].rank",
           message: "must be an integer from 1 to 10 (got an object)",
         },
-        { path: "choices[0].picks[1].lore", message: "must be a string (got a list)" },
+        {
+          path: "choices[0].picks[1].lore",
+          message: "must be a string (got a list)",
+        },
       ],
     ],
     [
       "details of objects",
       set(["details"], { notes: { a: 1 }, age: [] }),
       [
-        { path: "details.age", message: "must be a string; quote it (got a list)" },
-        { path: "details.notes", message: "must be a string; quote it (got an object)" },
+        {
+          path: "details.age",
+          message: "must be a string; quote it (got a list)",
+        },
+        {
+          path: "details.notes",
+          message: "must be a string; quote it (got an object)",
+        },
       ],
     ],
   ])("[CHAR-001] reports problems, never throws, on %s", (_, doc, problems) => {
@@ -1551,7 +1878,10 @@ describe("validateV2: independent problems", () => {
       [{ at: "now", key: "character/ancestry@1", before: 99, after: null }],
     );
     expect(one(doc)).toEqual([
-      { path: "history[0].at", message: 'must be a UTC time "YYYY-MM-DDTHH:MM:SSZ" (got "now")' },
+      {
+        path: "history[0].at",
+        message: 'must be a UTC time "YYYY-MM-DDTHH:MM:SSZ" (got "now")',
+      },
       { path: "history[0].before", message: "must be null or a list (got 99)" },
     ]);
   });
@@ -1567,7 +1897,10 @@ describe("validateV2: independent problems", () => {
       ],
     );
     expect(one(doc)).toEqual([
-      { path: "ruleset.pins[1]", message: 'must be a pin "<source id>@<YYYY-MM-DD>" (got "bad")' },
+      {
+        path: "ruleset.pins[1]",
+        message: 'must be a pin "<source id>@<YYYY-MM-DD>" (got "bad")',
+      },
       { path: "ruleset.added[1].pin", message: `repeats "${pin}"` },
     ]);
   });
@@ -1577,38 +1910,61 @@ describe("validateV1", () => {
   const PIN = "player-core@2025-07-30";
   const ERRATA = "player-core-errata@2025-10-01";
   const V1 = edit(
-    edit(edit(FULL, ["format"], 1), ["ruleset", "added", 0, "reason"], "supersedes"),
+    edit(
+      edit(FULL, ["format"], 1),
+      ["ruleset", "added", 0, "reason"],
+      "supersedes",
+    ),
     ["ruleset", "request"],
     { sources: ["player-core", "player-core-errata"], asOf: "2025-12-31" },
   );
   const v1 = (path: readonly Key[], value: Json): Json => edit(V1, path, value);
   const added = (entry: Json): Json => v1(["ruleset", "added"], [entry]);
 
-  it.each(["supersedes", "override-target", "reference", "earlier-release", "as-of"])(
-    "[CHAR-009] format 1 accepts the reason %s",
-    (reason) => {
-      expect(validateV1(added({ pin: PIN, from: ERRATA, reason })).problems).toEqual([]);
-    },
-  );
+  it.each([
+    "supersedes",
+    "override-target",
+    "reference",
+    "earlier-release",
+    "as-of",
+  ])("[CHAR-009] format 1 accepts the reason %s", (reason) => {
+    expect(
+      validateV1(added({ pin: PIN, from: ERRATA, reason })).problems,
+    ).toEqual([]);
+  });
 
   it("[CHAR-009] format 1 accepts entity ids and checks them", () => {
     const entry = { pin: PIN, from: ERRATA, reason: "reference" };
     expect(
-      validateV1(added({ ...entry, entityId: "feat.x", referrerId: "feat.y" })).problems,
+      validateV1(added({ ...entry, entityId: "feat.x", referrerId: "feat.y" }))
+        .problems,
     ).toEqual([]);
     expect(
-      validateV1(added({ ...entry, entityId: "Feat.x", referrerId: "feat" })).problems,
+      validateV1(added({ ...entry, entityId: "Feat.x", referrerId: "feat" }))
+        .problems,
     ).toEqual([
-      { path: "ruleset.added[0].entityId", message: 'must be an entity id (got "Feat.x")' },
-      { path: "ruleset.added[0].referrerId", message: 'must be an entity id (got "feat")' },
+      {
+        path: "ruleset.added[0].entityId",
+        message: 'must be an entity id (got "Feat.x")',
+      },
+      {
+        path: "ruleset.added[0].referrerId",
+        message: 'must be an entity id (got "feat")',
+      },
     ]);
   });
 
   it("[CHAR-009] format 1 has no excludeSources and none of format 2's new reasons", () => {
     expect(
-      validateV1(v1(["ruleset", "request", "excludeSources"], ["galaxy-guide-errata"])).problems,
-    ).toEqual([{ path: "ruleset.request.excludeSources", message: "is not allowed" }]);
-    expect(validateV1(added({ pin: PIN, from: ERRATA, reason: "errata" })).problems).toEqual([
+      validateV1(
+        v1(["ruleset", "request", "excludeSources"], ["galaxy-guide-errata"]),
+      ).problems,
+    ).toEqual([
+      { path: "ruleset.request.excludeSources", message: "is not allowed" },
+    ]);
+    expect(
+      validateV1(added({ pin: PIN, from: ERRATA, reason: "errata" })).problems,
+    ).toEqual([
       {
         path: "ruleset.added[0].reason",
         message:

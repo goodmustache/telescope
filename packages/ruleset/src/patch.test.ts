@@ -6,8 +6,14 @@ import { applyPatch, pathsOverlap, toJsonPath } from "./patch.ts";
 import { entity, patch } from "./testing.ts";
 
 const ID = "feat.sample";
-const tb = (markdown: string): JsonObject => ({ origin: "TEXT_ORIGIN_ORIGINAL", markdown });
-const term = (value: string): JsonObject => ({ kind: "TERM_KIND_SELF_CONDITION", value });
+const tb = (markdown: string): JsonObject => ({
+  origin: "TEXT_ORIGIN_ORIGINAL",
+  markdown,
+});
+const term = (value: string): JsonObject => ({
+  kind: "TERM_KIND_SELF_CONDITION",
+  value,
+});
 const ALL = { items: [{ term: term("condition.a") }] };
 
 /** Parses a PATCH override the way a bundle does, so paths are snake_case. */
@@ -17,21 +23,37 @@ function parsePatch(fieldMask: string, partial: JsonObject, id = ID) {
 }
 
 /** The JSON of `target` after a patch. */
-function patched(target: JsonObject, fieldMask: string, partial: JsonObject, id = ID): unknown {
+function patched(
+  target: JsonObject,
+  fieldMask: string,
+  partial: JsonObject,
+  id = ID,
+): unknown {
   const p = parsePatch(fieldMask, partial, id);
-  return toJson(EntitySchema, applyPatch(fromJson(EntitySchema, target), p.partial, p.paths));
+  return toJson(
+    EntitySchema,
+    applyPatch(fromJson(EntitySchema, target), p.partial, p.paths),
+  );
 }
 
 describe("applyPatch", () => {
-  const base: JsonObject = { id: ID, name: "Old", traits: [{ name: "a" }, { name: "b" }] };
+  const base: JsonObject = {
+    id: ID,
+    name: "Old",
+    traits: [{ name: "a" }, { name: "b" }],
+  };
 
   describe("setting", () => {
     it("[RULESET-008] copies only the masked paths", () => {
       expect(
-        patched(entity(ID, { feat: { level: 1, frequency: tb("daily") } }), "feat.level", {
-          name: "Ignored",
-          feat: { level: 2, frequency: tb("ignored") },
-        }),
+        patched(
+          entity(ID, { feat: { level: 1, frequency: tb("daily") } }),
+          "feat.level",
+          {
+            name: "Ignored",
+            feat: { level: 2, frequency: tb("ignored") },
+          },
+        ),
       ).toEqual(entity(ID, { feat: { level: 2, frequency: tb("daily") } }));
     });
 
@@ -43,7 +65,12 @@ describe("applyPatch", () => {
           rarity: "RARITY_RARE",
           feat: { level: 0 },
         }),
-      ).toEqual({ ...base, name: "New", rarity: "RARITY_RARE", feat: { level: 0 } });
+      ).toEqual({
+        ...base,
+        name: "New",
+        rarity: "RARITY_RARE",
+        feat: { level: 0 },
+      });
     });
 
     it("[RULESET-008] copies lists wholesale", () => {
@@ -54,13 +81,20 @@ describe("applyPatch", () => {
     });
 
     it("[RULESET-008] copies messages wholesale, even empty ones", () => {
-      const target = { ...base, feat: { actionCost: { kind: "ACTION_KIND_ACTIONS", actions: 1 } } };
+      const target = {
+        ...base,
+        feat: { actionCost: { kind: "ACTION_KIND_ACTIONS", actions: 1 } },
+      };
       const actionCost = { kind: "ACTION_KIND_REACTION" };
-      expect(patched(target, "feat.actionCost", { feat: { actionCost } })).toEqual({
+      expect(
+        patched(target, "feat.actionCost", { feat: { actionCost } }),
+      ).toEqual({
         ...base,
         feat: { actionCost },
       });
-      expect(patched(target, "feat.actionCost", { feat: { actionCost: {} } })).toEqual({
+      expect(
+        patched(target, "feat.actionCost", { feat: { actionCost: {} } }),
+      ).toEqual({
         ...base,
         feat: { actionCost: {} },
       });
@@ -71,19 +105,31 @@ describe("applyPatch", () => {
         patched(
           {
             ...base,
-            feat: { actionCost: { kind: "ACTION_KIND_RANGE", actions: 1, maxActions: 3 } },
+            feat: {
+              actionCost: {
+                kind: "ACTION_KIND_RANGE",
+                actions: 1,
+                maxActions: 3,
+              },
+            },
           },
           "feat.actionCost.actions",
           { feat: { actionCost: { kind: "ACTION_KIND_ACTIONS", actions: 2 } } },
         ),
       ).toEqual({
         ...base,
-        feat: { actionCost: { kind: "ACTION_KIND_RANGE", actions: 2, maxActions: 3 } },
+        feat: {
+          actionCost: { kind: "ACTION_KIND_RANGE", actions: 2, maxActions: 3 },
+        },
       });
     });
 
     it.each([
-      ["parent", { ...base, feat: { level: 1 } }, { level: 1, actionCost: { actions: 2 } }],
+      [
+        "parent",
+        { ...base, feat: { level: 1 } },
+        { level: 1, actionCost: { actions: 2 } },
+      ],
       ["grandparent", base, { actionCost: { actions: 2 } }],
     ])("[RULESET-008] creates a missing %s", (_which, target, feat) => {
       expect(
@@ -108,8 +154,13 @@ describe("applyPatch", () => {
 
   describe("clearing", () => {
     it("[RULESET-008] clears a masked path that the partial does not set", () => {
-      const target = { ...base, feat: { level: 1, actionCost: { actions: 1 } } };
-      expect(patched(target, "name,traits,feat.level,feat.actionCost", {})).toEqual({
+      const target = {
+        ...base,
+        feat: { level: 1, actionCost: { actions: 1 } },
+      };
+      expect(
+        patched(target, "name,traits,feat.level,feat.actionCost", {}),
+      ).toEqual({
         id: ID,
         feat: {},
       });
@@ -117,7 +168,10 @@ describe("applyPatch", () => {
     });
 
     it("[RULESET-008] clears a list that the partial gives as empty", () => {
-      expect(patched(base, "traits", { traits: [] })).toEqual({ id: ID, name: "Old" });
+      expect(patched(base, "traits", { traits: [] })).toEqual({
+        id: ID,
+        name: "Old",
+      });
     });
 
     it.each([{}, { feat: {} }, { feat: { actionCost: {} } }])(
@@ -125,7 +179,11 @@ describe("applyPatch", () => {
       (partial) => {
         expect(patched(base, "feat.actionCost.actions", partial)).toEqual(base);
         expect(
-          patched({ ...base, feat: { level: 1 } }, "feat.actionCost.actions", partial),
+          patched(
+            { ...base, feat: { level: 1 } },
+            "feat.actionCost.actions",
+            partial,
+          ),
         ).toEqual({ ...base, feat: { level: 1 } });
       },
     );
@@ -179,12 +237,22 @@ describe("applyPatch", () => {
     it.each([
       ["the active member", "all", { all: ALL }, {}],
       ["an inactive member", "term", { all: ALL }, { all: ALL }],
-      ["a path below an inactive member", "term.value", { all: ALL }, { all: ALL }],
-      ["a nested inactive member", "not.term", { not: { all: ALL } }, { not: { all: ALL } }],
+      [
+        "a path below an inactive member",
+        "term.value",
+        { all: ALL },
+        { all: ALL },
+      ],
+      [
+        "a nested inactive member",
+        "not.term",
+        { not: { all: ALL } },
+        { not: { all: ALL } },
+      ],
     ])("[RULESET-008] clearing %s", (_title, path, before, after) => {
-      expect(patched(withPrerequisites(before), `feat.prerequisites.${path}`, {})).toEqual(
-        withPrerequisites(after),
-      );
+      expect(
+        patched(withPrerequisites(before), `feat.prerequisites.${path}`, {}),
+      ).toEqual(withPrerequisites(after));
     });
 
     it.each(["all,term", "term,all"])(
@@ -195,14 +263,18 @@ describe("applyPatch", () => {
           .map((m) => `feat.prerequisites.${m}`)
           .join(",");
         expect(
-          patched(withPrerequisites({ all: ALL }), mask, { feat: { prerequisites: B } }),
+          patched(withPrerequisites({ all: ALL }), mask, {
+            feat: { prerequisites: B },
+          }),
         ).toEqual(withPrerequisites(B));
       },
     );
 
     it("[RULESET-008] members of an Expr are oneof siblings", () => {
       const compare = (lhs: JsonObject): JsonObject =>
-        withPrerequisites({ compare: { lhs, op: "COMPARE_OP_GE", rhs: { constant: 1 } } });
+        withPrerequisites({
+          compare: { lhs, op: "COMPARE_OP_GE", rhs: { constant: 1 } },
+        });
       expect(
         patched(
           compare({ constant: 3 }),
@@ -225,11 +297,16 @@ describe("applyPatch", () => {
       "feat,feat.level,feat.actionCost.actions",
       "feat.actionCost.actions,feat.level,feat",
       "feat,feat",
-    ])("[RULESET-008] overlapping paths give the same result in either order %j", (mask) => {
-      const partial = { feat: { level: 2, actionCost: { kind: "ACTION_KIND_ACTIONS" } } };
-      const target = { ...base, feat: { level: 1, frequency: tb("daily") } };
-      expect(patched(target, mask, partial)).toEqual({ ...base, ...partial });
-    });
+    ])(
+      "[RULESET-008] overlapping paths give the same result in either order %j",
+      (mask) => {
+        const partial = {
+          feat: { level: 2, actionCost: { kind: "ACTION_KIND_ACTIONS" } },
+        };
+        const target = { ...base, feat: { level: 1, frequency: tb("daily") } };
+        expect(patched(target, mask, partial)).toEqual({ ...base, ...partial });
+      },
+    );
 
     it("[RULESET-008] clearing a path and then its parent clears the parent", () => {
       const target = { ...base, feat: { level: 1 } };
@@ -239,7 +316,9 @@ describe("applyPatch", () => {
 
     it("[RULESET-008] clearing another body member keeps the body", () => {
       const target = { ...base, feat: { level: 1 } };
-      expect(patched(target, "feat.level,spell", { feat: { level: 2 } })).toEqual({
+      expect(
+        patched(target, "feat.level,spell", { feat: { level: 2 } }),
+      ).toEqual({
         ...base,
         feat: { level: 2 },
       });
@@ -268,7 +347,9 @@ describe("applyPatch", () => {
         effects: [
           {
             activation: "ACTIVATION_PASSIVE",
-            note: { text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Original." } },
+            note: {
+              text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Original." },
+            },
           },
         ],
         feat: {
@@ -277,10 +358,17 @@ describe("applyPatch", () => {
         },
       },
     );
-    const json = () => [toJson(EntitySchema, target), toJson(EntitySchema, partial)];
+    const json = () => [
+      toJson(EntitySchema, target),
+      toJson(EntitySchema, partial),
+    ];
 
     it("[RULESET-011] leaves the target, the partial and the paths as they were", () => {
-      const before = [clone(EntitySchema, target), clone(EntitySchema, partial), [...paths]];
+      const before = [
+        clone(EntitySchema, target),
+        clone(EntitySchema, partial),
+        [...paths],
+      ];
       applyPatch(target, partial, paths);
       expect([target, partial, paths]).toEqual(before);
     });
@@ -334,18 +422,43 @@ describe("pathsOverlap", () => {
     ["an ancestor", "feat", "feat.actionCost.actions", true],
     ["siblings", "feat.level", "feat.category", false],
     ["a common string prefix", "feat.level", "feat.levels", false],
-    ["a common field-name prefix", "feat.prerequisites", "feat.prerequisitesText", false],
+    [
+      "a common field-name prefix",
+      "feat.prerequisites",
+      "feat.prerequisitesText",
+      false,
+    ],
     ["different top-level fields", "name", "feat.level", false],
-    ["oneof members", "feat.prerequisites.all", "feat.prerequisites.term", true],
-    ["below oneof members", "feat.prerequisites.all.items", "feat.prerequisites.term.value", true],
-    ["nested oneof members", "feat.prerequisites.not.all", "feat.prerequisites.not.term", true],
+    [
+      "oneof members",
+      "feat.prerequisites.all",
+      "feat.prerequisites.term",
+      true,
+    ],
+    [
+      "below oneof members",
+      "feat.prerequisites.all.items",
+      "feat.prerequisites.term.value",
+      true,
+    ],
+    [
+      "nested oneof members",
+      "feat.prerequisites.not.all",
+      "feat.prerequisites.not.term",
+      true,
+    ],
     [
       "siblings inside one member",
       "feat.prerequisites.term.kind",
       "feat.prerequisites.term.value",
       false,
     ],
-    ["siblings above a oneof", "feat.prerequisites.all", "feat.actionCost", false],
+    [
+      "siblings above a oneof",
+      "feat.prerequisites.all",
+      "feat.actionCost",
+      false,
+    ],
     [
       "members of different oneofs",
       "feat.prerequisites.compare.lhs.ref",

@@ -19,7 +19,8 @@ updates:
         patterns: [oxlint, tsrs]
         update-types: [major, minor, patch]
       typescript-eslint:
-        patterns: ["@typescript-eslint/eslint-plugin", "@typescript-eslint/parser"]
+        patterns:
+          ["@typescript-eslint/eslint-plugin", "@typescript-eslint/parser"]
         update-types: [major, minor, patch]
       protobuf-es:
         patterns: ["@bufbuild/protobuf"]

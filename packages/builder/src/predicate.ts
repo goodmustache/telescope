@@ -1,12 +1,18 @@
 // Three-valued predicates (BUILD-019, BUILD-020).
-import { EntityKind, ProficiencyRank } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+import {
+  EntityKind,
+  ProficiencyRank,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import {
   CompareOp,
   type Predicate,
   type Term,
   TermKind,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
-import { type Expr, RefKind } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
+import {
+  type Expr,
+  RefKind,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
 import { evalExpr } from "./expr.ts";
 import { ownerChoiceKey, trainingKey } from "./keys.ts";
 import type { Owner, State } from "./state.ts";
@@ -24,12 +30,21 @@ export type Truth = true | false | "situational";
  * as a `data` problem (BUILD-027). An unset predicate, an unknown term kind or an unspecified proficiency rank is
  * situational, so data faults and data from a newer schema minor leave their pick standing, flagged unverified.
  */
-export const evaluate = (p: Predicate, state: State, before: number, owner: Owner): Truth => {
+export const evaluate = (
+  p: Predicate,
+  state: State,
+  before: number,
+  owner: Owner,
+): Truth => {
   switch (p.test.case) {
     case "all":
-      return all(p.test.value.items.map((q) => evaluate(q, state, before, owner)));
+      return all(
+        p.test.value.items.map((q) => evaluate(q, state, before, owner)),
+      );
     case "any":
-      return any(p.test.value.items.map((q) => evaluate(q, state, before, owner)));
+      return any(
+        p.test.value.items.map((q) => evaluate(q, state, before, owner)),
+      );
     case "not":
       return not(evaluate(p.test.value, state, before, owner));
     case "term":
@@ -87,10 +102,17 @@ function compare(lhs: number, op: CompareOp, rhs: number): Truth {
 function bodyCase(kind: EntityKind): string | undefined {
   const name = EntityKind[kind];
   if (name === undefined || kind === EntityKind.UNSPECIFIED) return undefined;
-  return name.toLowerCase().replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+  return name
+    .toLowerCase()
+    .replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 }
 
-function evaluateTerm(term: Term, state: State, before: number, owner: Owner): Truth {
+function evaluateTerm(
+  term: Term,
+  state: State,
+  before: number,
+  owner: Owner,
+): Truth {
   switch (term.kind) {
     case TermKind.HAS_ENTITY: {
       const granted = state.granted.get(term.value);
@@ -112,17 +134,23 @@ function evaluateTerm(term: Term, state: State, before: number, owner: Owner): T
       const wanted = trainingRank(term.rank);
       if (wanted === undefined) return "situational";
       if (wanted === 0) return true;
-      const key = term.selector === undefined ? undefined : trainingKey(term.selector);
+      const key =
+        term.selector === undefined ? undefined : trainingKey(term.selector);
       if (key === undefined) return false;
       return state.trainings.some(
         (t) => t.selector === key && t.order < before && t.rank >= wanted,
       );
     }
     case TermKind.CHOICE_EQUALS:
-      return picksAt(state, owner, term.choiceId).some((pick) => pick === term.value);
+      return picksAt(state, owner, term.choiceId).some(
+        (pick) => pick === term.value,
+      );
     case TermKind.CHOICE_OPTION:
       return picksAt(state, owner, term.choiceId).some(
-        (pick) => typeof pick === "object" && "option" in pick && pick.option === term.value,
+        (pick) =>
+          typeof pick === "object" &&
+          "option" in pick &&
+          pick.option === term.value,
       );
     default:
       // SELF_CONDITION, TOGGLE_ACTIVE, the effect, action, item and target trait terms, weapon group and category,

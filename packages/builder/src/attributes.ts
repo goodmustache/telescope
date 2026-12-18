@@ -2,10 +2,18 @@
 import { Attribute as SchemaAttribute } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { compareStrings } from "./keys.ts";
-import type { Attribute, AttributeValue, BuildProblem, OpenChoice, Part, Pick } from "./types.ts";
+import type {
+  Attribute,
+  AttributeValue,
+  BuildProblem,
+  OpenChoice,
+  Part,
+  Pick,
+} from "./types.ts";
 
 /** The role of an entity whose `attributeBoosts` effects apply in phase A. */
-export type BoostRole = "ancestry" | "heritage" | "background" | "class" | "patron-deity";
+export type BoostRole =
+  "ancestry" | "heritage" | "background" | "class" | "patron-deity";
 
 export interface BoostSource {
   readonly role: BoostRole;
@@ -50,7 +58,12 @@ const ROLE_LABEL: Readonly<Record<BoostRole, string>> = {
 };
 
 /** Phase-A sources apply in this order; the ancestry is first, then the voluntary flaws, then the rest. */
-const ROLE_ORDER: readonly BoostRole[] = ["heritage", "background", "class", "patron-deity"];
+const ROLE_ORDER: readonly BoostRole[] = [
+  "heritage",
+  "background",
+  "class",
+  "patron-deity",
+];
 
 const attributeOf = (a: SchemaAttribute): Attribute | undefined =>
   a === SchemaAttribute.UNSPECIFIED
@@ -58,7 +71,9 @@ const attributeOf = (a: SchemaAttribute): Attribute | undefined =>
     : (SchemaAttribute[a]?.toLowerCase() as Attribute | undefined);
 
 const pickedAttribute = (pick: Pick): Attribute | undefined =>
-  typeof pick === "object" && "attribute" in pick && ATTRIBUTES.includes(pick.attribute)
+  typeof pick === "object" &&
+  "attribute" in pick &&
+  ATTRIBUTES.includes(pick.attribute)
     ? pick.attribute
     : undefined;
 
@@ -131,7 +146,8 @@ export const settleAttributes = (
     patron?.body.case === "deity"
       ? patron.body.value.divineAttributes.flatMap((a) => attributeOf(a) ?? [])
       : [];
-  const storedPicks = (slot: string): readonly Pick[] => input.picks.get(slot) ?? [];
+  const storedPicks = (slot: string): readonly Pick[] =>
+    input.picks.get(slot) ?? [];
 
   const altCount = Math.max(0, input.alternateAncestryFreeBoosts);
   // The alternate boosts replace the ancestry's effect only through legal picks, so one bad pick cascades nowhere.
@@ -148,7 +164,8 @@ export const settleAttributes = (
       : [];
   const alternate = alternateAdjustments.length > 0;
 
-  const entitySources = (role: BoostRole) => input.sources.filter((s) => s.role === role);
+  const entitySources = (role: BoostRole) =>
+    input.sources.filter((s) => s.role === role);
 
   // The ancestry, or the alternate boosts that replace its whole effect.
   const ancestryFlaws = new Set<Attribute>();
@@ -195,23 +212,41 @@ export const settleAttributes = (
   const freeCount = Math.max(0, input.level1FreeBoosts);
   if (freeCount > 0) {
     adjustments.push(
-      ...engineSlot(FREE_BOOSTS, freeCount, ATTRIBUTES, false, "Free boost", "full"),
+      ...engineSlot(
+        FREE_BOOSTS,
+        freeCount,
+        ATTRIBUTES,
+        false,
+        "Free boost",
+        "full",
+      ),
     );
   }
 
   const { values, overCap } = applyAdjustments(adjustments, problems);
   // A boost over the cap does not apply, so its pick neither stands on its choice nor counts towards completing it.
   const choices = pending.map(({ choice, legal, complete }): OpenChoice => {
-    const picks = legal.filter(({ index }) => !overCap.has(`${choice.key}#${index}`));
-    return { ...choice, picks: picks.map(({ pick }) => pick), complete: complete(picks.length) };
+    const picks = legal.filter(
+      ({ index }) => !overCap.has(`${choice.key}#${index}`),
+    );
+    return {
+      ...choice,
+      picks: picks.map(({ pick }) => pick),
+      complete: complete(picks.length),
+    };
   });
   problems.sort(
-    (x, y) => compareStrings(x.key ?? "", y.key ?? "") || (x.pick ?? -1) - (y.pick ?? -1),
+    (x, y) =>
+      compareStrings(x.key ?? "", y.key ?? "") ||
+      (x.pick ?? -1) - (y.pick ?? -1),
   );
   return { values, choices, problems };
 
   /** The adjustments of every `attributeBoosts` effect of one entity, opening each effect's slot. */
-  function entitySourceAdjustments(role: BoostRole, entity: Entity): Adjustment[] {
+  function entitySourceAdjustments(
+    role: BoostRole,
+    entity: Entity,
+  ): Adjustment[] {
     const label = ROLE_LABEL[role];
     const out: Adjustment[] = [];
     const used = new Set<Attribute>();
@@ -239,9 +274,14 @@ export const settleAttributes = (
       }
       const positions: (readonly Attribute[])[] = [
         ...boosts.chooseOneOf.map((c) =>
-          c.fromDeity ? deityAttributes : c.attributes.flatMap((a) => attributeOf(a) ?? []),
+          c.fromDeity
+            ? deityAttributes
+            : c.attributes.flatMap((a) => attributeOf(a) ?? []),
         ),
-        ...Array.from({ length: Math.max(0, boosts.freeCount) }, () => ATTRIBUTES),
+        ...Array.from(
+          { length: Math.max(0, boosts.freeCount) },
+          () => ATTRIBUTES,
+        ),
       ];
       if (positions.length > 0) {
         if (effect.id === "") {
@@ -253,11 +293,20 @@ export const settleAttributes = (
           });
         } else {
           out.push(
-            ...positionalSlot(entity, `${entity.id}/${effect.id}`, positions, fixed, used, label),
+            ...positionalSlot(
+              entity,
+              `${entity.id}/${effect.id}`,
+              positions,
+              fixed,
+              used,
+              label,
+            ),
           );
         }
       }
-      for (const attribute of boosts.flaws.flatMap((a) => attributeOf(a) ?? [])) {
+      for (const attribute of boosts.flaws.flatMap(
+        (a) => attributeOf(a) ?? [],
+      )) {
         out.push({
           attribute,
           flaw: true,
@@ -319,7 +368,13 @@ export const settleAttributes = (
       }
       used.add(attribute);
       legal.push({ pick, index });
-      out.push({ ...where, attribute, flaw: false, label: `${label} boost`, source: entity.id });
+      out.push({
+        ...where,
+        attribute,
+        flaw: false,
+        label: `${label} boost`,
+        source: entity.id,
+      });
     });
     const offered = new Set(positions.flat().filter((a) => !fixed.includes(a)));
     pending.push({
@@ -331,7 +386,9 @@ export const settleAttributes = (
         kind: "attribute",
         count: positions.length,
         optional: false,
-        options: ATTRIBUTES.filter((a) => offered.has(a)).map((attribute) => ({ attribute })),
+        options: ATTRIBUTES.filter((a) => offered.has(a)).map((attribute) => ({
+          attribute,
+        })),
         freeLore: false,
         loreTopics: [],
       },
@@ -402,7 +459,9 @@ export const settleAttributes = (
       },
       legal,
       complete: (n) =>
-        completion === "always" || n === count || (completion === "empty-or-full" && n === 0),
+        completion === "always" ||
+        n === count ||
+        (completion === "empty-or-full" && n === 0),
     });
     return out;
   }
@@ -429,9 +488,10 @@ function applyAdjustments(
   problems: BuildProblem[],
 ): { values: Record<Attribute, AttributeValue>; overCap: Set<string> } {
   const overCap = new Set<string>();
-  const state = new Map<Attribute, { modifier: number; partial: boolean; parts: Part[] }>(
-    ATTRIBUTES.map((a) => [a, { modifier: 0, partial: false, parts: [] }]),
-  );
+  const state = new Map<
+    Attribute,
+    { modifier: number; partial: boolean; parts: Part[] }
+  >(ATTRIBUTES.map((a) => [a, { modifier: 0, partial: false, parts: [] }]));
   for (const adj of adjustments) {
     const value = state.get(adj.attribute);
     if (value === undefined) continue;
@@ -443,9 +503,14 @@ function applyAdjustments(
       value.parts.push({ label: adj.label, value: 1, source: adj.source });
     } else if (!value.partial) {
       value.partial = true;
-      value.parts.push({ label: `${adj.label} (partial)`, value: 0, source: adj.source });
+      value.parts.push({
+        label: `${adj.label} (partial)`,
+        value: 0,
+        source: adj.source,
+      });
     } else {
-      if (adj.key !== undefined && adj.pick !== undefined) overCap.add(`${adj.key}#${adj.pick}`);
+      if (adj.key !== undefined && adj.pick !== undefined)
+        overCap.add(`${adj.key}#${adj.pick}`);
       problems.push({
         kind: "attribute-over-cap",
         severity: "error",

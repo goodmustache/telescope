@@ -24,7 +24,8 @@ export function worship(state: State): { entities: Entity[]; patron?: Entity } {
   }
   const deities = entities.filter((e) => e.body.case === "deity");
   const [only] = deities;
-  if (deities.length === 1 && only !== undefined) return { entities, patron: only };
+  if (deities.length === 1 && only !== undefined)
+    return { entities, patron: only };
   const chosen = state.choicePicks.get(`${CHARACTER}/patron-deity@1`)?.[0];
   const patron = deities.find((d) => d.id === chosen);
   return patron === undefined ? { entities } : { entities, patron };
@@ -47,13 +48,18 @@ const presetReadsDeity = (g: GrantEntity | undefined): boolean =>
  * Which applying effects of the granted instances read the deity (BUILD-005): any read, and a read of the divine
  * skill. Each instance's effects apply on its own state. A `fromDeity` boost counts, although phase A opens its slot.
  */
-export function deityReads(state: State): { deity: boolean; divineSkill: boolean } {
+export function deityReads(state: State): {
+  deity: boolean;
+  divineSkill: boolean;
+} {
   let deity = false;
   let skill = false;
   const owners =
     state.instances === undefined
       ? [...state.granted.values()].map(({ entity, via }) =>
-          via === undefined ? { entityId: entity.id } : { entityId: entity.id, via },
+          via === undefined
+            ? { entityId: entity.id }
+            : { entityId: entity.id, via },
         )
       : [...state.instances.values()].map((i) => i.owner);
   for (const owner of owners) {
@@ -62,7 +68,10 @@ export function deityReads(state: State): { deity: boolean; divineSkill: boolean
       if (!effectApplies(effect, state, owner)) continue;
       const k = effect.kind;
       if (k.case === "grantSanctification") deity = true;
-      if (k.case === "attributeBoosts" && k.value.chooseOneOf.some((c) => c.fromDeity))
+      if (
+        k.case === "attributeBoosts" &&
+        k.value.chooseOneOf.some((c) => c.fromDeity)
+      )
         deity = true;
       if (
         (k.case === "grantProficiency" &&

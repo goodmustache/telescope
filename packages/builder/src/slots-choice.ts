@@ -5,7 +5,10 @@ import type {
   ChoiceSet,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import { TraitsMatch } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
-import { EntityKind, Rarity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+import {
+  EntityKind,
+  Rarity,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
 import { traitName, traitNames } from "./pools.ts";
@@ -41,7 +44,10 @@ export function presetsFor(
 ): Map<string, Preset> {
   const out = new Map<string, Preset>();
   const record = state.grants?.get(
-    instanceKey({ entityId, ...(parentKey === undefined ? {} : { via: parentKey }) }),
+    instanceKey({
+      entityId,
+      ...(parentKey === undefined ? {} : { via: parentKey }),
+    }),
   );
   if (record !== undefined) {
     const effect = state.entities
@@ -61,7 +67,8 @@ export function presetsFor(
   // The walk records every instance a `GrantEntity` gives, so an instance without a record took no grant's presets.
   if (state.grants !== undefined) return out;
   const grantorId = state.granted.get(entityId)?.grantor;
-  const grantor = grantorId === undefined ? undefined : state.entities.get(grantorId);
+  const grantor =
+    grantorId === undefined ? undefined : state.entities.get(grantorId);
   if (grantor === undefined) return out;
   for (const effect of grantor.effects) {
     const k = effect.kind;
@@ -79,7 +86,8 @@ export function presetsFor(
     } else if (grant.source.case === "choiceId") {
       const tail = `${grantor.id}/${grant.source.value}@1`;
       if (parentKey === tail) grantorVia = undefined;
-      else if (parentKey?.endsWith(`>${tail}`)) grantorVia = parentKey.slice(0, -tail.length - 1);
+      else if (parentKey?.endsWith(`>${tail}`))
+        grantorVia = parentKey.slice(0, -tail.length - 1);
       else continue;
     } else {
       continue;
@@ -94,7 +102,11 @@ export function presetsFor(
   return out;
 }
 
-function resolvePreset(preset: ChoicePreset, state: State, grantor: Owner): Preset {
+function resolvePreset(
+  preset: ChoicePreset,
+  state: State,
+  grantor: Owner,
+): Preset {
   const v = preset.value;
   if (v.case === "picks") {
     const picks: Pick[] = [];
@@ -106,7 +118,9 @@ function resolvePreset(preset: ChoicePreset, state: State, grantor: Owner): Pres
     return { picks, complete: true };
   }
   if (v.case === "fromChoice") {
-    const picks = [...(state.choicePicks.get(ownerChoiceKey(grantor, v.value)) ?? [])];
+    const picks = [
+      ...(state.choicePicks.get(ownerChoiceKey(grantor, v.value)) ?? []),
+    ];
     return { picks, complete: picks.length > 0 };
   }
   if (v.case === "deityDivineSkill") {
@@ -150,7 +164,8 @@ function filterAccepts(
   if (filter.kind !== EntityKind.UNSPECIFIED && kindOf(e) !== filter.kind)
     return "it is not of the slot's kind";
   // A Lore is picked by its topic, never as the template skill.
-  if (e.body.case === "skill" && e.body.value.isLoreTemplate) return "a Lore is picked as a topic";
+  if (e.body.case === "skill" && e.body.value.isLoreTemplate)
+    return "a Lore is picked as a topic";
   if (filter.traits.length > 0) {
     const has = traitNames(e);
     const wanted = filter.traits.map(traitName);
@@ -169,11 +184,15 @@ function filterAccepts(
   if (tooHigh !== undefined) return tooHigh;
   if (
     filter.traditionId !== "" &&
-    !(e.body.case === "spell" && e.body.value.traditions.includes(filter.traditionId))
+    !(
+      e.body.case === "spell" &&
+      e.body.value.traditions.includes(filter.traditionId)
+    )
   ) {
     return "it is not of the slot's tradition";
   }
-  if (matched !== undefined && !matched.has(e.id)) return "it is not a pick of the matched choice";
+  if (matched !== undefined && !matched.has(e.id))
+    return "it is not a pick of the matched choice";
   return undefined;
 }
 
@@ -194,7 +213,13 @@ export function choiceSetDef(
       ? evalCount(cs.count, state, owner, 1, cs.id)
       : evalCount(cs.budget, state, owner, 0, cs.id);
   if ("problem" in size) {
-    problems.push(dataProblem(entityId, `The count of slot ${show(slot)} ${size.problem}.`, key));
+    problems.push(
+      dataProblem(
+        entityId,
+        `The count of slot ${show(slot)} ${size.problem}.`,
+        key,
+      ),
+    );
     return undefined;
   }
   const opts = cs.options;
@@ -203,7 +228,11 @@ export function choiceSetDef(
     const r = evalCount(opts.value.maxLevel, state, owner, 0, cs.id);
     if ("problem" in r) {
       problems.push(
-        dataProblem(entityId, `The level bound of slot ${show(slot)} ${r.problem}.`, key),
+        dataProblem(
+          entityId,
+          `The level bound of slot ${show(slot)} ${r.problem}.`,
+          key,
+        ),
       );
       return undefined;
     }
@@ -214,9 +243,11 @@ export function choiceSetDef(
   const matched =
     opts.case === "filter" && opts.value.matchesChoice !== ""
       ? new Set(
-          (state.choicePicks.get(ownerChoiceKey(owner, opts.value.matchesChoice)) ?? []).filter(
-            (p) => typeof p === "string",
-          ),
+          (
+            state.choicePicks.get(
+              ownerChoiceKey(owner, opts.value.matchesChoice),
+            ) ?? []
+          ).filter((p) => typeof p === "string"),
         )
       : undefined;
   const topics = new Set(cs.loreTopics.map(loreTopicKey));
@@ -224,7 +255,8 @@ export function choiceSetDef(
   const acceptEntity = (id: string): string | undefined => {
     const e = state.entities.get(id);
     if (opts.case === "explicit") {
-      if (!opts.value.ids.includes(id) || e === undefined) return "it is not offered";
+      if (!opts.value.ids.includes(id) || e === undefined)
+        return "it is not offered";
       return featLevelReason(e, state);
     }
     if (opts.case === "filter")
@@ -234,12 +266,15 @@ export function choiceSetDef(
     return "the slot does not take an entity";
   };
   const option = (id: string) =>
-    opts.case === "optionList" ? opts.value.options.find((o) => o.id === id) : undefined;
+    opts.case === "optionList"
+      ? opts.value.options.find((o) => o.id === id)
+      : undefined;
 
   let kind: ChoiceKind = "entity";
   if (opts.case === "optionList") kind = "option";
   else if (opts.case === undefined && cs.allowLoreTopic) kind = "lore";
-  else if (opts.case === "filter" && opts.value.kind === EntityKind.SKILL) kind = "skill";
+  else if (opts.case === "filter" && opts.value.kind === EntityKind.SKILL)
+    kind = "skill";
   else if (
     opts.case === "explicit" &&
     opts.value.ids.length > 0 &&
@@ -254,7 +289,9 @@ export function choiceSetDef(
     ...(owner.via === undefined ? {} : { via: owner.via }),
     grantor: entityId,
     kind,
-    ...(cs.budget === undefined ? { count: size.value } : { budget: size.value }),
+    ...(cs.budget === undefined
+      ? { count: size.value }
+      : { budget: size.value }),
     optional: cs.budget !== undefined && cs.optional,
     freeLore: cs.allowLoreTopic && cs.loreTopics.length === 0,
     loreTopics: cs.loreTopics,
@@ -262,7 +299,10 @@ export function choiceSetDef(
     ...(preset === undefined ? {} : { preset }),
     // Modelling choice: an option with no cost (0, the proto default) costs 1, so every pick spends the budget.
     cost: (pick) => {
-      const o = typeof pick === "object" && "option" in pick ? option(pick.option) : undefined;
+      const o =
+        typeof pick === "object" && "option" in pick
+          ? option(pick.option)
+          : undefined;
       return o === undefined || o.cost === 0 ? 1 : o.cost;
     },
     accept: (pick) => {
@@ -274,21 +314,32 @@ export function choiceSetDef(
           : "the Lore topic is not offered";
       }
       if ("option" in pick) {
-        if (opts.case !== "optionList") return "the slot does not take an option";
-        return option(pick.option) === undefined ? "the option is not offered" : undefined;
+        if (opts.case !== "optionList")
+          return "the slot does not take an option";
+        return option(pick.option) === undefined
+          ? "the option is not offered"
+          : undefined;
       }
       return "the slot does not take this kind of pick";
     },
     options: () => {
       const out: Pick[] = [];
       if (opts.case === "explicit")
-        out.push(...opts.value.ids.filter((id) => acceptEntity(id) === undefined));
+        out.push(
+          ...opts.value.ids.filter((id) => acceptEntity(id) === undefined),
+        );
       if (opts.case === "filter") {
         const pool =
           opts.value.kind === EntityKind.UNSPECIFIED
-            ? [...state.entities.values()].toSorted((a, b) => compareStrings(a.id, b.id))
+            ? [...state.entities.values()].toSorted((a, b) =>
+                compareStrings(a.id, b.id),
+              )
             : entitiesOfKind(state, opts.value.kind);
-        out.push(...pool.filter((e) => acceptEntity(e.id) === undefined).map((e) => e.id));
+        out.push(
+          ...pool
+            .filter((e) => acceptEntity(e.id) === undefined)
+            .map((e) => e.id),
+        );
       }
       if (opts.case === "optionList") {
         // Shown while its `when` is not false; the pick itself is judged in the fixed point (BUILD-019; RULING-007).

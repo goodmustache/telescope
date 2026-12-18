@@ -2,6 +2,7 @@
 status: implemented
 owner: goodmustache
 ---
+
 # Character file
 
 `@telescope/character` defines the character file: a portable document of the player's decisions, never derived numbers, which the engine recomputes from those decisions and the pinned ruleset. It validates, migrates and builds plain objects with no I/O; `apps/web` converts them to and from YAML (`storage.md`). The file never stores items or inventory (a later format adds an `inventory` section; `choices` never holds items), per-day or per-use choices (familiar abilities, robot companion customizations, Adaptive Talent), or play state (HP, conditions, charges).

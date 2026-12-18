@@ -8,11 +8,11 @@ sf2e-data already orders and folds (`tools/order.ts`, `tools/state.ts`), but onl
 
 ## Approaches
 
-| Decision | Chosen | Rejected |
-|---|---|---|
-| Selection | Explicit `sourceId@releaseDate` pins; a helper expands sources + as-of date into pins | Saving sources + date, or one release per source: back-filled releases would change saved characters |
-| Gaps | Auto-include the releases a selection depends on | Skip and report; fail |
-| Entity types | protobuf-es messages from sf2e-schema v0.2.0 | Hand-written JSON types (drift); a schema release for JSON types (extra step, no discriminated body) |
+| Decision     | Chosen                                                                                | Rejected                                                                                             |
+| ------------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Selection    | Explicit `sourceId@releaseDate` pins; a helper expands sources + as-of date into pins | Saving sources + date, or one release per source: back-filled releases would change saved characters |
+| Gaps         | Auto-include the releases a selection depends on                                      | Skip and report; fail                                                                                |
+| Entity types | protobuf-es messages from sf2e-schema v0.2.0                                          | Hand-written JSON types (drift); a schema release for JSON types (extra step, no discriminated body) |
 
 ## Goals, non-goals, anti-goals
 
@@ -48,6 +48,7 @@ type Gap = { kind: "override-target" | "patch-base" | "reference"; pin: ReleaseP
 ```
 
 **Catalog.**
+
 - Each bundle goes through strict `fromJson(ReleaseBundleSchema)`. It accepts missing required fields, so the catalog checks every value it relies on.
 - `CatalogError` (a list of problems) covers: a parse failure, a schema version outside `0.2.x`, a missing source, release or entity id, a source kind that is not a defined, specified value, a malformed `releaseDate`, an entity without a body, an id prefix that differs from the entity's body member, two overrides of one target in a release, `release.sourceId` differing from `source.id`, a duplicate `sourceId@releaseDate`, a `supersedes` reference that is malformed or that no bundle names, a `supersedes` cycle, duplicate entity ids within a release, and an invalid override.
 - The override checks cover shape per op, `entity.id == targetId`, and a non-empty mask whose paths exist on `Entity`, never name `id`, and name only the target's body member (known from its id prefix).
@@ -56,6 +57,7 @@ type Gap = { kind: "override-target" | "patch-base" | "reference"; pin: ReleaseP
 **Order** (schema `docs/model.md` "Release order"): topological by `supersedes`, then `releaseDate`, kind rank (rulebook, adventure, scenario, guide, errata, FAQ), then `source.id`, by plain string comparison. A selection closed under `supersedes` keeps the catalog order.
 
 **Completion** runs to a fixpoint in three stages. Each stage runs only when the earlier ones add nothing, and any addition restarts from stage 1, so references are read from a settled fold.
+
 1. Add every release that a selected release supersedes (`supersedes`). For each added release, `as-of` ones included (not the caller's pins, nor the first pins `chooseReleases` makes), add the same source's releases that come earlier in catalog order (`earlier-release`), because releases are deltas.
 2. For a REPLACE or PATCH whose target is not in the state, add the latest release ordered before it that defines that id as an entity (`override-target`). A REMOVE of an absent target is a no-op with no dependency and no gap.
 3. For a reference with no entity in the final state, add the latest release that defines it, ordered at or before the last release that contributed to the referring entity (`reference`, needed by that last release).
@@ -63,6 +65,7 @@ type Gap = { kind: "override-target" | "patch-base" | "reference"; pin: ReleaseP
 Additions are never withdrawn, so completion terminates, and completing a completed selection changes nothing. A run of a stage finds every addition that the selection at its start calls for, and then adds them together. A release that qualifies several ways in one run is recorded once: by reason in the order above, then by `from` in catalog order, then by `entityId` and `referrerId`. Duplicate input pins collapse. Caller pins are exempt from `earlier-release`: leaving out an earlier release is allowed.
 
 Gaps are reported, never thrown:
+
 - `override-target` and `reference`: no release qualifies, or the one that does is already selected (its entity was removed later). A gapped override isn't applied.
 - `patch-base`: the PATCH applies, but to a different base than in the whole catalog. The target's latest define or replace is a different contribution, the PATCH does not apply there because the target is absent, or the catalog has a patch of the target, between that contribution and this PATCH, that overlaps the mask and is not selected. The result may be incomplete, because S2 validated the patch against the full order. Adding the other base automatically would let a back-filled release change saved pins.
 
@@ -73,6 +76,7 @@ An unknown pin or source id, or a malformed `asOf`, throws `SelectionError`.
 **`chooseReleases`** pins every release of the named sources dated on or before `asOf` (default: all). It then repeats two steps until nothing changes: complete, and add every release on or before `asOf` of each source completion added (`as-of`, needed by the earliest release already added from that source), so the user doesn't get an outdated book. A dependency dated after `asOf` is still added. `resolveRuleset` completes its pins too and lists what it added; `resolveRuleset(chooseReleases(…).pins).selection.added` is always empty. S4 must save `added` with the pins if S6 should still explain them after a reload.
 
 **Fold.** Within a release, entities apply in id order, then overrides in `targetId` order.
+
 - A later entity with the same id replaces the earlier one. Its history keeps the earlier contributions, and removal then redefinition keeps one continuous history; redefinition takes the id out of `removed`.
 - REPLACE swaps the entity. REMOVE moves it to `removed`.
 - PATCH clones the target and copies each masked path wholesale, lists included. A masked path that is unset in the partial (an empty list is unset) is cleared, without creating empty parents. It walks `reflect(EntitySchema, …)` by proto field name, because `FieldMask.paths` holds snake_case after `fromJson`.

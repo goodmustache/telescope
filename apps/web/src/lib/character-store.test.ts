@@ -9,12 +9,23 @@ import {
 } from "@telescope/character";
 import { describe, expect, it, vi } from "vitest";
 import { CANONICAL, FORMAT_1, FULL, MINIMAL } from "./character-fixtures.ts";
-import { createCharacterStore, fitToBudget, SAVE_BUDGET_BYTES } from "./character-store.ts";
-import { parseCharacterYaml, stringifyCharacterYaml, utf8Length } from "./character-yaml.ts";
+import {
+  createCharacterStore,
+  fitToBudget,
+  SAVE_BUDGET_BYTES,
+} from "./character-store.ts";
+import {
+  parseCharacterYaml,
+  stringifyCharacterYaml,
+  utf8Length,
+} from "./character-yaml.ts";
 
 vi.mock("./character-yaml.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./character-yaml.ts")>();
-  return { ...actual, stringifyCharacterYaml: vi.fn(actual.stringifyCharacterYaml) };
+  return {
+    ...actual,
+    stringifyCharacterYaml: vi.fn(actual.stringifyCharacterYaml),
+  };
 });
 
 /**
@@ -56,7 +67,8 @@ function setup(channel = "delta") {
   return { memory, store };
 }
 
-const key = (id: string, channel = "delta") => `telescope:${channel}:character:${id}`;
+const key = (id: string, channel = "delta") =>
+  `telescope:${channel}:character:${id}`;
 
 /** The problems `run` throws as a `CharacterFileError`. */
 function problemsOf(run: () => unknown): readonly Problem[] {
@@ -80,7 +92,9 @@ describe("character store keys", () => {
     const memory = new MemoryStorage();
     const store = createCharacterStore({ storage: () => memory });
     expect(store.save(MINIMAL)).toEqual({ trimmed: 0 });
-    expect([...memory.items.keys()]).toEqual([key(MINIMAL.id, __TELESCOPE_CHANNEL__)]);
+    expect([...memory.items.keys()]).toEqual([
+      key(MINIMAL.id, __TELESCOPE_CHANNEL__),
+    ]);
   });
 
   it("[STORE-003] lists its own channel's entries, sorted by id, and ignores every other key", () => {
@@ -169,7 +183,9 @@ describe("character store keys", () => {
 describe("character store save", () => {
   it("[STORE-004] validates and sorts before it writes", () => {
     const { memory, store } = setup();
-    expect(store.save({ ...FULL, choices: [...FULL.choices].reverse() })).toEqual({ trimmed: 0 });
+    expect(
+      store.save({ ...FULL, choices: [...FULL.choices].reverse() }),
+    ).toEqual({ trimmed: 0 });
     expect(memory.items.get(key(FULL.id))).toBe(CANONICAL);
   });
 
@@ -196,23 +212,29 @@ describe("character store save", () => {
   it.each([
     ["a YAML error", "name: [\n"],
     ["another file's id", CANONICAL],
-  ])("[STORE-004] replaces an entry with %s only when told to", (_name, stored) => {
-    const { memory, store } = setup();
-    memory.setItem(key(MINIMAL.id), stored);
-    memory.writes = 0;
-    expect(store.save(MINIMAL)).toEqual({
-      error: `the stored character "${MINIMAL.id}" cannot be read; it is kept unless replaceUnreadable is set`,
-    });
-    expect(memory.items.get(key(MINIMAL.id))).toBe(stored);
-    expect(memory.writes).toBe(0);
-    expect(store.save(MINIMAL, { replaceUnreadable: true })).toEqual({ trimmed: 0 });
-    expect(store.load(MINIMAL.id)).toEqual({ id: MINIMAL.id, file: MINIMAL });
-  });
+  ])(
+    "[STORE-004] replaces an entry with %s only when told to",
+    (_name, stored) => {
+      const { memory, store } = setup();
+      memory.setItem(key(MINIMAL.id), stored);
+      memory.writes = 0;
+      expect(store.save(MINIMAL)).toEqual({
+        error: `the stored character "${MINIMAL.id}" cannot be read; it is kept unless replaceUnreadable is set`,
+      });
+      expect(memory.items.get(key(MINIMAL.id))).toBe(stored);
+      expect(memory.writes).toBe(0);
+      expect(store.save(MINIMAL, { replaceUnreadable: true })).toEqual({
+        trimmed: 0,
+      });
+      expect(store.load(MINIMAL.id)).toEqual({ id: MINIMAL.id, file: MINIMAL });
+    },
+  );
 
   it("[STORE-004] drops the oldest whole saves until the text fits the budget", () => {
     expect(SAVE_BUDGET_BYTES).toBe(917_504);
     // Saves of two records each, sharing a time, with values of 400 UTF-8 bytes.
-    const long = (n: number) => `${"\u00e9".repeat(196)}${String(n).padStart(4, "0")}`;
+    const long = (n: number) =>
+      `${"\u00e9".repeat(196)}${String(n).padStart(4, "0")}`;
     const history: HistoryRecord[] = [];
     for (let i = 0; history.length < 2_400; i++) {
       const at = `2026-01-01T${String(Math.floor(i / 3600)).padStart(2, "0")}:${String(Math.floor(i / 60) % 60).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}Z`;
@@ -222,7 +244,9 @@ describe("character store save", () => {
       );
     }
     const file: CharacterFile = { ...MINIMAL, history };
-    expect(utf8Length(stringifyCharacterYaml(file))).toBeGreaterThan(SAVE_BUDGET_BYTES);
+    expect(utf8Length(stringifyCharacterYaml(file))).toBeGreaterThan(
+      SAVE_BUDGET_BYTES,
+    );
 
     const { memory, store } = setup();
     const result = store.save(file);
@@ -233,11 +257,19 @@ describe("character store save", () => {
 
     const text = memory.items.get(key(MINIMAL.id))!;
     expect(utf8Length(text)).toBeLessThanOrEqual(SAVE_BUDGET_BYTES);
-    expect(parseCharacterYaml(text)).toEqual({ ...file, history: history.slice(trimmed) });
+    expect(parseCharacterYaml(text)).toEqual({
+      ...file,
+      history: history.slice(trimmed),
+    });
     // One save fewer dropped would not have fitted.
     const oneMore = { ...file, history: history.slice(trimmed - 2) };
-    expect(trimHistory(oneMore)).toEqual({ ...file, history: history.slice(trimmed) });
-    expect(utf8Length(stringifyCharacterYaml(oneMore))).toBeGreaterThan(SAVE_BUDGET_BYTES);
+    expect(trimHistory(oneMore)).toEqual({
+      ...file,
+      history: history.slice(trimmed),
+    });
+    expect(utf8Length(stringifyCharacterYaml(oneMore))).toBeGreaterThan(
+      SAVE_BUDGET_BYTES,
+    );
   });
 
   it("[STORE-004] refuses a file over the budget with no history, and writes nothing", () => {
@@ -251,14 +283,18 @@ describe("character store save", () => {
     };
     const { memory, store } = setup();
     expect(store.save(file)).toEqual({
-      error: "the character is larger than 896 KiB (917,504 bytes of UTF-8) even with no history",
+      error:
+        "the character is larger than 896 KiB (917,504 bytes of UTF-8) even with no history",
     });
     expect(memory.writes).toBe(0);
   });
 });
 
 describe("character store failures", () => {
-  const SECURITY = new DOMException("The operation is insecure.", "SecurityError");
+  const SECURITY = new DOMException(
+    "The operation is insecure.",
+    "SecurityError",
+  );
 
   it("[STORE-005] reads storage only when a method first needs it", () => {
     let calls = 0;
@@ -298,7 +334,8 @@ describe("character store failures", () => {
       },
     });
     expect(store.list()).toEqual({
-      error: 'browser storage failed: "ReferenceError: localStorage is not defined"',
+      error:
+        'browser storage failed: "ReferenceError: localStorage is not defined"',
     });
   });
 
@@ -311,7 +348,8 @@ describe("character store failures", () => {
     const { memory, store } = setup();
     memory.failSet = thrown;
     expect(store.save(MINIMAL)).toEqual({
-      error: "browser storage is full; export or remove characters to make room",
+      error:
+        "browser storage is full; export or remove characters to make room",
     });
   });
 
@@ -330,7 +368,11 @@ describe("character store failures", () => {
     const { memory, store } = setup();
     memory.setItem(key(FULL.id), FORMAT_1);
     const added = [
-      { pin: FULL.ruleset.pins[1], from: FULL.ruleset.pins[0], reason: "earlier-release" },
+      {
+        pin: FULL.ruleset.pins[1],
+        from: FULL.ruleset.pins[0],
+        reason: "earlier-release",
+      },
     ];
     const expected = { ...FULL, ruleset: { ...FULL.ruleset, added } };
     expect(store.load(FULL.id)).toEqual({ id: FULL.id, file: expected });
@@ -346,7 +388,8 @@ describe("character store failures", () => {
       problems: [
         {
           path: "format",
-          message: "made by a newer Telescope (format 3); this build reads up to 2",
+          message:
+            "made by a newer Telescope (format 3); this build reads up to 2",
         },
       ],
     };
@@ -367,12 +410,16 @@ describe("character store failures", () => {
     const a: CharacterFile = {
       ...MINIMAL,
       name: "A",
-      history: [{ at: "2026-01-01T00:00:00Z", field: "name", before: "Ro", after: "A" }],
+      history: [
+        { at: "2026-01-01T00:00:00Z", field: "name", before: "Ro", after: "A" },
+      ],
     };
     const b: CharacterFile = {
       ...MINIMAL,
       name: "B",
-      history: [{ at: "2026-01-02T00:00:00Z", field: "name", before: "Ro", after: "B" }],
+      history: [
+        { at: "2026-01-02T00:00:00Z", field: "name", before: "Ro", after: "B" },
+      ],
     };
     expect(first.save(a)).toEqual({ trimmed: 0 });
     expect(second.save(b)).toEqual({ trimmed: 0 });
@@ -401,7 +448,10 @@ function referenceFit(file: CharacterFile, budget: number): Fit {
     return dropped[Math.min(steps, dropped.length - 1)]!;
   };
   const textAfter = (steps: number) =>
-    stringifyCharacterYaml({ ...file, history: file.history.slice(droppedBy(steps)) });
+    stringifyCharacterYaml({
+      ...file,
+      history: file.history.slice(droppedBy(steps)),
+    });
   let tooBig = 0;
   let enough = 1;
   let text = textAfter(enough);
@@ -443,23 +493,42 @@ function historyOf(
 describe("character store save trim", () => {
   // A small budget keeps every history, and so every full stringify, small.
   const BUDGET = 16_384;
-  const withHistory = (history: HistoryRecord[]): CharacterFile => ({ ...MINIMAL, history });
+  const withHistory = (history: HistoryRecord[]): CharacterFile => ({
+    ...MINIMAL,
+    history,
+  });
   const cases: [string, CharacterFile][] = [
     ["one save of many records", withHistory(historyOf(1, 90, () => 100))],
     ["many saves of one record", withHistory(historyOf(70, 1, () => 150))],
     ["saves of several records", withHistory(historyOf(12, 7, () => 100))],
     ["multi-byte text", withHistory(historyOf(14, 3, () => 80, "\u{1F600}"))],
-    ["saves of growing size", withHistory(historyOf(80, 2, (i) => 20 + (i % 60)))],
-    ["newer saves much larger", withHistory(historyOf(60, 1, (i) => (i < 55 ? 10 : 1_500)))],
-    ["line breaks and quotes", withHistory(historyOf(30, 2, () => 14, 'a: "b"\n\u2028'))],
+    [
+      "saves of growing size",
+      withHistory(historyOf(80, 2, (i) => 20 + (i % 60))),
+    ],
+    [
+      "newer saves much larger",
+      withHistory(historyOf(60, 1, (i) => (i < 55 ? 10 : 1_500))),
+    ],
+    [
+      "line breaks and quotes",
+      withHistory(historyOf(30, 2, () => 14, 'a: "b"\n\u2028')),
+    ],
   ];
-  const multiSave = cases.filter(([, file]) => new Set(file.history.map((r) => r.at)).size > 1);
+  const multiSave = cases.filter(
+    ([, file]) => new Set(file.history.map((r) => r.at)).size > 1,
+  );
   const stringifies = vi.mocked(stringifyCharacterYaml);
 
-  it.each(cases)("[STORE-004] gives the reference's text and cut for %s", (_name, file) => {
-    expect(utf8Length(stringifyCharacterYaml(file))).toBeGreaterThan(BUDGET);
-    expect(fitToBudget(file, { budget: BUDGET })).toEqual(referenceFit(file, BUDGET));
-  });
+  it.each(cases)(
+    "[STORE-004] gives the reference's text and cut for %s",
+    (_name, file) => {
+      expect(utf8Length(stringifyCharacterYaml(file))).toBeGreaterThan(BUDGET);
+      expect(fitToBudget(file, { budget: BUDGET })).toEqual(
+        referenceFit(file, BUDGET),
+      );
+    },
+  );
 
   it.each([
     ["a history that fits", withHistory(historyOf(5, 2, () => 20))],
@@ -475,7 +544,11 @@ describe("character store save trim", () => {
     const file: CharacterFile = {
       ...MINIMAL,
       choices: [
-        { slot: "background.x/lore", level: 1, picks: [{ lore: "\u{1F600}".repeat(5_000) }] },
+        {
+          slot: "background.x/lore",
+          level: 1,
+          picks: [{ lore: "\u{1F600}".repeat(5_000) }],
+        },
       ],
       history: historyOf(5, 2, () => 20),
     };
@@ -492,7 +565,10 @@ describe("character store save trim", () => {
     }
   });
 
-  const wrong: [string, (text: string, records: number) => number[] | undefined][] = [
+  const wrong: [
+    string,
+    (text: string, records: number) => number[] | undefined,
+  ][] = [
     ["no estimate", () => undefined],
     ["sizes that fit nothing", (_t, n) => Array<number>(n).fill(0)],
     ["sizes that fit everything", (_t, n) => Array<number>(n).fill(100_000)],

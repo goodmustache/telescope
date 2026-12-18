@@ -38,7 +38,11 @@ const FILES = [
   "scripts/setup-claude.sh",
 ];
 
-function git(cwd: string, args: string[], extra: Record<string, string | undefined> = {}) {
+function git(
+  cwd: string,
+  args: string[],
+  extra: Record<string, string | undefined> = {},
+) {
   return spawnSync("git", args, { cwd, env: testEnv(extra), encoding: "utf8" });
 }
 
@@ -91,12 +95,24 @@ function commitAdding(dir: string, file: string): string {
   expect(
     git(
       dir,
-      ["update-index", "--add", "--cacheinfo", `100644,${hashed.stdout.trim()},${file}`],
+      [
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        `100644,${hashed.stdout.trim()},${file}`,
+      ],
       env,
     ).status,
   ).toBe(0);
   const tree = git(dir, ["write-tree"], env).stdout.trim();
-  const commit = git(dir, ["commit-tree", tree, "-p", "HEAD", "-m", `add ${file}`]);
+  const commit = git(dir, [
+    "commit-tree",
+    tree,
+    "-p",
+    "HEAD",
+    "-m",
+    `add ${file}`,
+  ]);
   expect(commit.status, commit.stderr).toBe(0);
   return commit.stdout.trim();
 }
@@ -112,18 +128,28 @@ function claudeHook(dir: string, command: string) {
 
 describe("the host runs guard-git from the subtree", () => {
   it("[REPO-003] [REPO-007] [REPO-008] [REPO-009] [REPO-011] settings, setup and the host scripts name guard-git/", () => {
-    expect(PRE_TOOL_USE).toContain('"${CLAUDE_PROJECT_DIR}/guard-git/guard-git.mjs"');
+    expect(PRE_TOOL_USE).toContain(
+      '"${CLAUDE_PROJECT_DIR}/guard-git/guard-git.mjs"',
+    );
     expect(PRE_TOOL_USE).not.toContain(".claude/hooks/guard-git.mjs");
     expect(settings.permissions.ask).toContain("Edit(guard-git/**)");
-    expect(read("scripts/setup-claude.sh")).toContain("config core.hooksPath guard-git/githooks");
-    expect(read("scripts/repo-guard.mjs")).toContain('import("../guard-git/forbidden.mjs")');
+    expect(read("scripts/setup-claude.sh")).toContain(
+      "config core.hooksPath guard-git/githooks",
+    );
+    expect(read("scripts/repo-guard.mjs")).toContain(
+      'import("../guard-git/forbidden.mjs")',
+    );
     expect(read("scripts/cli.mjs")).toContain('from "../guard-git/log.mjs"');
-    expect(read("scripts/cli.d.mts")).toContain('from "../guard-git/log.d.mts"');
+    expect(read("scripts/cli.d.mts")).toContain(
+      'from "../guard-git/log.d.mts"',
+    );
   });
 
   it("[REPO-003] a commit that stages a PDF or a raw/ path is refused, and so are the commands that would get around the hooks", () => {
     const dir = hostRepo();
-    expect(git(dir, ["config", "--get", "core.hooksPath"]).stdout).toBe("guard-git/githooks\n");
+    expect(git(dir, ["config", "--get", "core.hooksPath"]).stdout).toBe(
+      "guard-git/githooks\n",
+    );
     writeFileSync(join(dir, "x.pdf"), "%PDF\n");
     expect(git(dir, ["add", "-f", "x.pdf"]).status).toBe(0);
     const commit = git(dir, ["commit", "-m", "pdf"]);

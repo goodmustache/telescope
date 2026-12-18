@@ -11,13 +11,19 @@ import type { RelationProblem } from "./types.ts";
 
 type BundleOptions = Parameters<typeof bundle>[0];
 
-const release = (source: string, date: string, extra: Partial<BundleOptions> = {}): ReleaseBundle =>
+const release = (
+  source: string,
+  date: string,
+  extra: Partial<BundleOptions> = {},
+): ReleaseBundle =>
   fromJson(ReleaseBundleSchema, bundle({ source, date, ...extra }));
 
-const keyOf = (b: ReleaseBundle): string => `${b.release?.sourceId}@${b.release?.releaseDate}`;
+const keyOf = (b: ReleaseBundle): string =>
+  `${b.release?.sourceId}@${b.release?.releaseDate}`;
 
 /** Orders `bundles` by the facts they declare. */
-const orderOf = (bundles: readonly ReleaseBundle[]) => orderReleases(bundles, sourceFacts(bundles));
+const orderOf = (bundles: readonly ReleaseBundle[]) =>
+  orderReleases(bundles, sourceFacts(bundles));
 
 /** Every rotation of `items`, each also reversed. */
 function shuffles<T>(items: readonly T[]): T[][] {
@@ -50,11 +56,20 @@ describe("orderReleases order", () => {
   });
 
   it("[RULESET-002] orders the kinds of one date", () => {
-    const kinds = ["RULEBOOK", "ADVENTURE", "SCENARIO", "GUIDE", "ERRATA", "FAQ"];
+    const kinds = [
+      "RULEBOOK",
+      "ADVENTURE",
+      "SCENARIO",
+      "GUIDE",
+      "ERRATA",
+      "FAQ",
+    ];
     expectOrder(
       // Source ids run the other way, so only the kind gives this order.
       kinds.map((kind, i) =>
-        release(`source-${9 - i}`, "2030-01-01", { kind: `SOURCE_KIND_${kind}` }),
+        release(`source-${9 - i}`, "2030-01-01", {
+          kind: `SOURCE_KIND_${kind}`,
+        }),
       ),
     );
   });
@@ -102,7 +117,10 @@ describe("orderReleases order", () => {
 
   it("[RULESET-002] applies a same-date rulebook after the FAQ it supersedes", () => {
     expectOrder([
-      release("answers", "2030-01-01", { kind: "SOURCE_KIND_FAQ", amends: "core" }),
+      release("answers", "2030-01-01", {
+        kind: "SOURCE_KIND_FAQ",
+        amends: "core",
+      }),
       release("core", "2030-01-01", { supersedes: ["answers@2030-01-01"] }),
     ]);
   });
@@ -140,7 +158,10 @@ describe("orderReleases order", () => {
 
   it("[RULESET-002] on a same date, supersedes wins over a relation edge", () => {
     expectOrder([
-      release("fix", "2030-01-01", { kind: "SOURCE_KIND_ERRATA", amends: "book" }),
+      release("fix", "2030-01-01", {
+        kind: "SOURCE_KIND_ERRATA",
+        amends: "book",
+      }),
       release("book", "2030-01-01", { supersedes: ["fix@2030-01-01"] }),
       release("other", "2030-01-02", { requires: ["book"] }),
     ]);
@@ -217,12 +238,22 @@ describe("orderReleases problems", () => {
     const input = [
       release("x", "2030-01-01", { requires: ["y"] }),
       release("y", "2030-01-01", { supersedes: ["z@2030-01-01"] }),
-      release("z", "2030-01-01", { kind: "SOURCE_KIND_ERRATA", amends: "y", requires: ["x"] }),
+      release("z", "2030-01-01", {
+        kind: "SOURCE_KIND_ERRATA",
+        amends: "y",
+        requires: ["x"],
+      }),
     ];
     for (const shuffled of shuffles(input)) {
       const { order, problems } = orderOf(shuffled);
-      expect(order.map(keyOf)).toEqual(["x@2030-01-01", "z@2030-01-01", "y@2030-01-01"]);
-      expect(problems).toEqual(cycle("x@2030-01-01, y@2030-01-01, z@2030-01-01", "x", "y", "z"));
+      expect(order.map(keyOf)).toEqual([
+        "x@2030-01-01",
+        "z@2030-01-01",
+        "y@2030-01-01",
+      ]);
+      expect(problems).toEqual(
+        cycle("x@2030-01-01, y@2030-01-01, z@2030-01-01", "x", "y", "z"),
+      );
     }
   });
 });
@@ -238,10 +269,14 @@ describe("supersedesCycles", () => {
   it("[RULESET-001] reports each cycle once, without the releases around it", () => {
     const problems = supersedesCycles([
       release("before", "2029-01-01"),
-      release("a", "2030-01-01", { supersedes: ["b@2030-01-01", "before@2029-01-01"] }),
+      release("a", "2030-01-01", {
+        supersedes: ["b@2030-01-01", "before@2029-01-01"],
+      }),
       release("b", "2030-01-01", { supersedes: ["c@2030-01-01"] }),
       release("c", "2030-01-01", { supersedes: ["a@2030-01-01"] }),
-      release("x", "2031-01-01", { supersedes: ["y@2031-01-01", "a@2030-01-01"] }),
+      release("x", "2031-01-01", {
+        supersedes: ["y@2031-01-01", "a@2030-01-01"],
+      }),
       release("y", "2031-01-01", { supersedes: ["x@2031-01-01"] }),
       release("after", "2032-01-01", { supersedes: ["x@2031-01-01"] }),
     ]);
@@ -267,8 +302,12 @@ describe("supersedesCycles", () => {
   it("[RULESET-001] finds cycle members that are listed after one already found", () => {
     const problems = supersedesCycles([
       release("a", "2030-01-01", { supersedes: ["b@2030-01-01"] }),
-      release("b", "2030-01-01", { supersedes: ["a@2030-01-01", "c@2030-01-01"] }),
-      release("c", "2030-01-01", { supersedes: ["b@2030-01-01", "d@2030-01-01"] }),
+      release("b", "2030-01-01", {
+        supersedes: ["a@2030-01-01", "c@2030-01-01"],
+      }),
+      release("c", "2030-01-01", {
+        supersedes: ["b@2030-01-01", "d@2030-01-01"],
+      }),
       release("d", "2030-01-01", { supersedes: ["a@2030-01-01"] }),
     ]);
     expect(problems).toEqual([

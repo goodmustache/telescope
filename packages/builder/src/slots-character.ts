@@ -1,6 +1,9 @@
 // The `character/*` slots the engine opens with the grant graph (BUILD-004 to BUILD-015). Phase A's three slots are
 // `settleAttributes`' (attributes.ts).
-import { EntityKind, FeatCategory } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+import {
+  EntityKind,
+  FeatCategory,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { compareStrings } from "./keys.ts";
 import {
@@ -31,7 +34,8 @@ function rootDef(
   const judge = (pick: Pick): string | undefined => {
     if (typeof pick !== "string") return "the slot takes an entity";
     const e = state.entities.get(pick);
-    if (e === undefined || kindOf(e) !== kind) return "it is not of the slot's kind";
+    if (e === undefined || kindOf(e) !== kind)
+      return "it is not of the slot's kind";
     return accept(e);
   };
   return {
@@ -53,8 +57,16 @@ function rootDef(
   };
 }
 
-function characterBase(name: string): { key: string; slot: string; grantor: string } {
-  return { key: `${CHARACTER}/${name}@1`, slot: `${CHARACTER}/${name}`, grantor: CHARACTER };
+function characterBase(name: string): {
+  key: string;
+  slot: string;
+  grantor: string;
+} {
+  return {
+    key: `${CHARACTER}/${name}@1`,
+    slot: `${CHARACTER}/${name}`,
+    grantor: CHARACTER,
+  };
 }
 
 function characterDefs(state: State, problems: BuildProblem[]): SlotDef[] {
@@ -96,7 +108,10 @@ function characterDefs(state: State, problems: BuildProblem[]): SlotDef[] {
     distinctAcrossInstances: false,
     cost: () => 1,
     options: () =>
-      [...entitiesOfKind(state, EntityKind.DEITY), ...entitiesOfKind(state, EntityKind.PHILOSOPHY)]
+      [
+        ...entitiesOfKind(state, EntityKind.DEITY),
+        ...entitiesOfKind(state, EntityKind.PHILOSOPHY),
+      ]
         .map((e) => e.id)
         .toSorted(compareStrings),
     accept: (pick) => {
@@ -107,7 +122,10 @@ function characterDefs(state: State, problems: BuildProblem[]): SlotDef[] {
     },
     complete: (picks) =>
       !reads.deity ||
-      picks.some((p) => typeof p === "string" && state.entities.get(p)?.body.case === "deity"),
+      picks.some(
+        (p) =>
+          typeof p === "string" && state.entities.get(p)?.body.case === "deity",
+      ),
   });
   // Modelling choice: with several worshipped deities, the character names the patron every deity read uses
   // (RULING-024).
@@ -124,7 +142,9 @@ function characterDefs(state: State, problems: BuildProblem[]): SlotDef[] {
       cost: () => 1,
       options: () => ids,
       accept: (pick) =>
-        typeof pick === "string" && ids.includes(pick) ? undefined : "it is not a worshipped deity",
+        typeof pick === "string" && ids.includes(pick)
+          ? undefined
+          : "it is not a worshipped deity",
     });
   }
   // Modelling choice: a deity that lists two divine skills leaves the pick to the character (RULING-023).
@@ -152,13 +172,21 @@ function characterDefs(state: State, problems: BuildProblem[]): SlotDef[] {
   }
 
   const progression = progressionOf(state);
-  const prog = progression?.body.case === "progression" ? progression.body.value : undefined;
+  const prog =
+    progression?.body.case === "progression"
+      ? progression.body.value
+      : undefined;
 
   // Rules: Starfinder Player Core › Classes › Reading Class Entries › Initial Proficiencies
   // Modelling choice: the additional skills are any untrained skills or Lore topics (RULING-006).
   const cls = rootPick(state, "class");
   if (cls?.body.case === "class") {
-    const n = evalCount(cls.body.value.additionalSkills, state, { entityId: cls.id }, 0);
+    const n = evalCount(
+      cls.body.value.additionalSkills,
+      state,
+      { entityId: cls.id },
+      0,
+    );
     if ("problem" in n) {
       problems.push(
         dataProblem(
@@ -194,7 +222,10 @@ function characterDefs(state: State, problems: BuildProblem[]): SlotDef[] {
 }
 
 /** Every `character/*` slot on `state`, and the data problems found on the way. */
-export function characterSlots(state: State): { defs: SlotDef[]; problems: BuildProblem[] } {
+export function characterSlots(state: State): {
+  defs: SlotDef[];
+  problems: BuildProblem[];
+} {
   const problems: BuildProblem[] = [];
   return { defs: characterDefs(state, problems), problems };
 }

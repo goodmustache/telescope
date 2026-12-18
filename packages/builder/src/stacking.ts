@@ -41,7 +41,9 @@ export function stack(candidates: readonly Candidate[]): ModifierLine[] {
     status: cand.situational
       ? "situational"
       : cand.bonusType === "untyped" ||
-          best.get(`${cand.bonusType}:${cand.value < 0 ? "penalty" : "bonus"}`) === cand
+          best.get(
+            `${cand.bonusType}:${cand.value < 0 ? "penalty" : "bonus"}`,
+          ) === cand
         ? "applied"
         : "suppressed",
   }));
@@ -51,5 +53,7 @@ export function stack(candidates: readonly Candidate[]): ModifierLine[] {
 function beats(a: Candidate, b: Candidate): boolean {
   if (a.value !== b.value) return Math.abs(a.value) > Math.abs(b.value);
   const bySource = compareStrings(a.source, b.source);
-  return bySource !== 0 ? bySource < 0 : compareStrings(a.effectId, b.effectId) < 0;
+  return bySource !== 0
+    ? bySource < 0
+    : compareStrings(a.effectId, b.effectId) < 0;
 }

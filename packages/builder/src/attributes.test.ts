@@ -29,12 +29,19 @@ const pick = (attribute: Attribute): Pick => ({ attribute });
 
 /** An ancestry with a Strength and a Dexterity boost, a free boost and a Wisdom flaw. */
 const ANCESTRY = source("ancestry", "ancestry.fixture", [
-  boosts("boosts", { fixed: [A("strength"), A("dexterity")], freeCount: 1, flaws: [A("wisdom")] }),
+  boosts("boosts", {
+    fixed: [A("strength"), A("dexterity")],
+    freeCount: 1,
+    flaws: [A("wisdom")],
+  }),
 ]);
 const fixedBoost = (role: BoostRole, id: string, attribute: string) =>
   source(role, id, [boosts("boosts", { fixed: [A(attribute)] })]);
 
-function settle(sources: readonly BoostSource[], picks: Record<string, readonly Pick[]> = {}) {
+function settle(
+  sources: readonly BoostSource[],
+  picks: Record<string, readonly Pick[]> = {},
+) {
   const input: AttributeInput = {
     sources,
     level1FreeBoosts: 4,
@@ -62,7 +69,9 @@ describe("phase A attributes", () => {
     const r = settle([]);
     expect(modifiers(r.values)).toEqual(ZERO);
     expect(r.problems).toEqual([]);
-    expect(r.choices.map((c) => [c.key, c.count, c.optional, c.complete])).toEqual([
+    expect(
+      r.choices.map((c) => [c.key, c.count, c.optional, c.complete]),
+    ).toEqual([
       ["character/alternate-ancestry-boosts@1", 2, true, true],
       ["character/voluntary-flaws@1", 6, true, true],
       ["character/free-boosts@1", 4, false, false],
@@ -71,9 +80,12 @@ describe("phase A attributes", () => {
 
   it("[BUILD-009] four free boosts go to four different attributes", () => {
     const r = settle([], {
-      "character/free-boosts": ["strength", "dexterity", "constitution", "intelligence"].map((a) =>
-        pick(a as Attribute),
-      ),
+      "character/free-boosts": [
+        "strength",
+        "dexterity",
+        "constitution",
+        "intelligence",
+      ].map((a) => pick(a as Attribute)),
     });
     expect(modifiers(r.values)).toEqual({
       ...ZERO,
@@ -106,13 +118,17 @@ describe("phase A attributes", () => {
       ["too-many-picks", "character/free-boosts@1", 5],
     ]);
     expect(choice(r, "character/free-boosts")?.picks).toEqual(
-      ["strength", "dexterity", "constitution", "wisdom"].map((a) => pick(a as Attribute)),
+      ["strength", "dexterity", "constitution", "wisdom"].map((a) =>
+        pick(a as Attribute),
+      ),
     );
     expect(r.values.charisma.modifier).toBe(0);
   });
 
   it("[BUILD-009] the ancestry's free pick cannot go to an attribute the ancestry already boosts", () => {
-    const r = settle([ANCESTRY], { "ancestry.fixture/boosts": [pick("strength")] });
+    const r = settle([ANCESTRY], {
+      "ancestry.fixture/boosts": [pick("strength")],
+    });
     expect(r.problems).toEqual([
       {
         kind: "illegal-pick",
@@ -160,9 +176,12 @@ describe("phase A attributes", () => {
   });
 
   it("[BUILD-018] a flaw and a boost to one attribute from different sources net 0", () => {
-    const r = settle([ANCESTRY, fixedBoost("background", "background.fixture", "wisdom")], {
-      "ancestry.fixture/boosts": [pick("constitution")],
-    });
+    const r = settle(
+      [ANCESTRY, fixedBoost("background", "background.fixture", "wisdom")],
+      {
+        "ancestry.fixture/boosts": [pick("constitution")],
+      },
+    );
     expect(r.values.wisdom).toEqual({
       modifier: 0,
       partial: false,
@@ -177,11 +196,23 @@ describe("phase A attributes", () => {
   it("[BUILD-010] alternate boosts drop the ancestry's whole effect, and its slot picks are orphaned", () => {
     const r = settle([ANCESTRY], {
       "ancestry.fixture/boosts": [pick("constitution")],
-      "character/alternate-ancestry-boosts": [pick("intelligence"), pick("charisma")],
+      "character/alternate-ancestry-boosts": [
+        pick("intelligence"),
+        pick("charisma"),
+      ],
     });
-    expect(modifiers(r.values)).toEqual({ ...ZERO, intelligence: 1, charisma: 1 });
+    expect(modifiers(r.values)).toEqual({
+      ...ZERO,
+      intelligence: 1,
+      charisma: 1,
+    });
     expect(r.problems.map((p) => [p.kind, p.key, p.pick, p.entityId])).toEqual([
-      ["orphaned-pick", "ancestry.fixture/boosts@1", undefined, "ancestry.fixture"],
+      [
+        "orphaned-pick",
+        "ancestry.fixture/boosts@1",
+        undefined,
+        "ancestry.fixture",
+      ],
     ]);
     expect(choice(r, "ancestry.fixture/boosts")).toBeUndefined();
     expect(choice(r, "character/alternate-ancestry-boosts")).toMatchObject({
@@ -230,8 +261,12 @@ describe("phase A attributes", () => {
   });
 
   it("[BUILD-010] one alternate boost of two leaves the slot incomplete", () => {
-    const r = settle([ANCESTRY], { "character/alternate-ancestry-boosts": [pick("intelligence")] });
-    expect(choice(r, "character/alternate-ancestry-boosts")?.complete).toBe(false);
+    const r = settle([ANCESTRY], {
+      "character/alternate-ancestry-boosts": [pick("intelligence")],
+    });
+    expect(choice(r, "character/alternate-ancestry-boosts")?.complete).toBe(
+      false,
+    );
     expect(r.values.strength.modifier).toBe(0);
   });
 
@@ -244,12 +279,17 @@ describe("phase A attributes", () => {
     ]);
     expect(r.values.wisdom.modifier).toBe(-1);
     expect(r.values.charisma.modifier).toBe(-1);
-    expect(choice(r, "character/voluntary-flaws")?.options).not.toContainEqual(pick("wisdom"));
+    expect(choice(r, "character/voluntary-flaws")?.options).not.toContainEqual(
+      pick("wisdom"),
+    );
   });
 
   it("[BUILD-011] alternate boosts and voluntary flaws combine; the dropped ancestry flaw does not count", () => {
     const r = settle([ANCESTRY], {
-      "character/alternate-ancestry-boosts": [pick("intelligence"), pick("charisma")],
+      "character/alternate-ancestry-boosts": [
+        pick("intelligence"),
+        pick("charisma"),
+      ],
       "character/voluntary-flaws": [pick("wisdom"), pick("strength")],
     });
     expect(r.problems).toEqual([]);
@@ -269,12 +309,21 @@ describe("phase A attributes", () => {
       fixedBoost("background", "background.fixture", "strength"),
       fixedBoost("class", "class.fixture", "strength"),
     ];
-    const partial = settle([...sources, fixedBoost("patron-deity", "deity.fixture", "strength")]);
-    expect(partial.values.strength).toMatchObject({ modifier: 4, partial: true });
-    expect(partial.problems).toEqual([]);
-    const over = settle([...sources, fixedBoost("patron-deity", "deity.fixture", "strength")], {
-      "character/free-boosts": [pick("strength")],
+    const partial = settle([
+      ...sources,
+      fixedBoost("patron-deity", "deity.fixture", "strength"),
+    ]);
+    expect(partial.values.strength).toMatchObject({
+      modifier: 4,
+      partial: true,
     });
+    expect(partial.problems).toEqual([]);
+    const over = settle(
+      [...sources, fixedBoost("patron-deity", "deity.fixture", "strength")],
+      {
+        "character/free-boosts": [pick("strength")],
+      },
+    );
     expect(over.values.strength).toMatchObject({ modifier: 4, partial: true });
     expect(over.problems).toEqual([
       {
@@ -290,8 +339,8 @@ describe("phase A attributes", () => {
 
   it("[BUILD-018] a boost over the cap neither stands on its choice nor completes it", () => {
     const r = settle(
-      ["ancestry", "heritage", "background", "class", "patron-deity"].map((role) =>
-        fixedBoost(role as BoostRole, `${role}.fixture`, "strength"),
+      ["ancestry", "heritage", "background", "class", "patron-deity"].map(
+        (role) => fixedBoost(role as BoostRole, `${role}.fixture`, "strength"),
       ),
       {
         "character/free-boosts": [
@@ -318,7 +367,9 @@ describe("phase A attributes", () => {
     const deity = source("patron-deity", "deity.fixture", [], {
       deity: { divineAttributes: [A("wisdom"), A("charisma")] },
     });
-    const r = settle([background, deity], { "background.fixture/boosts": [pick("charisma")] });
+    const r = settle([background, deity], {
+      "background.fixture/boosts": [pick("charisma")],
+    });
     expect(choice(r, "background.fixture/boosts")).toMatchObject({
       options: [pick("wisdom"), pick("charisma")],
       picks: [pick("charisma")],
@@ -328,7 +379,9 @@ describe("phase A attributes", () => {
     const strength = settle([background, deity], {
       "background.fixture/boosts": [pick("strength")],
     });
-    expect(strength.problems.map((p) => [p.kind, p.pick])).toEqual([["illegal-pick", 0]]);
+    expect(strength.problems.map((p) => [p.kind, p.pick])).toEqual([
+      ["illegal-pick", 0],
+    ]);
   });
 
   it("[BUILD-009] without a patron deity a fromDeity choice stays open with no options", () => {
@@ -336,7 +389,10 @@ describe("phase A attributes", () => {
       boosts("boosts", { chooseOneOf: [{ fromDeity: true }] }),
     ]);
     const r = settle([background]);
-    expect(choice(r, "background.fixture/boosts")).toMatchObject({ options: [], complete: false });
+    expect(choice(r, "background.fixture/boosts")).toMatchObject({
+      options: [],
+      complete: false,
+    });
     expect(r.problems).toEqual([]);
   });
 
@@ -368,10 +424,17 @@ describe("phase A attributes", () => {
       "class.fixture",
     ]);
     expect(r.values.charisma.parts).toEqual([
-      { label: "Voluntary flaw", value: -1, source: "character/voluntary-flaws" },
+      {
+        label: "Voluntary flaw",
+        value: -1,
+        source: "character/voluntary-flaws",
+      },
       { label: "Free boost", value: 1, source: "character/free-boosts" },
     ]);
-    expect(r.values.wisdom.parts.map((p) => p.label)).toEqual(["Ancestry flaw", "Free boost"]);
+    expect(r.values.wisdom.parts.map((p) => p.label)).toEqual([
+      "Ancestry flaw",
+      "Free boost",
+    ]);
     expect(r.values.intelligence.parts.map((p) => p.label)).toEqual([
       "Patron deity boost",
       "Free boost",
@@ -399,7 +462,9 @@ describe("phase A attributes", () => {
       ["data", "background.fixture", undefined],
     ]);
     expect(r.values.wisdom.modifier).toBe(1);
-    expect(r.choices.some((c) => c.grantor === "background.fixture")).toBe(false);
+    expect(r.choices.some((c) => c.grantor === "background.fixture")).toBe(
+      false,
+    );
   });
 
   it("[BUILD-009] a fixed boost listed twice by one entity is one data problem and applies once", () => {
@@ -422,6 +487,8 @@ describe("phase A attributes", () => {
 
   it("[BUILD-009] a non-attribute pick is illegal", () => {
     const r = settle([], { "character/free-boosts": ["skill.brawn"] });
-    expect(r.problems.map((p) => [p.kind, p.pick])).toEqual([["illegal-pick", 0]]);
+    expect(r.problems.map((p) => [p.kind, p.pick])).toEqual([
+      ["illegal-pick", 0],
+    ]);
   });
 });

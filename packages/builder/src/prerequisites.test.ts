@@ -1,5 +1,8 @@
 import { fromJson, type JsonObject } from "@bufbuild/protobuf";
-import { type Entity, EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import {
+  type Entity,
+  EntitySchema,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { PredicateSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
 import { describe, expect, it } from "vitest";
 import { entity } from "../test/fixtures/index.ts";
@@ -37,8 +40,14 @@ interface Spec {
   readonly poolTraits?: readonly string[];
 }
 
-const has = (id: string): JsonObject => ({ term: { kind: "TERM_KIND_HAS_ENTITY", value: id } });
-const feat = (id: string, extra: Partial<Spec> = {}): Spec => ({ id, kind: "feat", ...extra });
+const has = (id: string): JsonObject => ({
+  term: { kind: "TERM_KIND_HAS_ENTITY", value: id },
+});
+const feat = (id: string, extra: Partial<Spec> = {}): Spec => ({
+  id,
+  kind: "feat",
+  ...extra,
+});
 const BASE_POOL = ["fixture"];
 
 function world(specs: Readonly<Record<Placement, Spec>>) {
@@ -54,7 +63,10 @@ function world(specs: Readonly<Record<Placement, Spec>>) {
       .map((p) => {
         const s = spec(p);
         const traits = (s.traits ?? []).map((name) => ({ name }));
-        return [s.id, fromJson(EntitySchema, entity(s.id, { traits }))] as const;
+        return [
+          s.id,
+          fromJson(EntitySchema, entity(s.id, { traits })),
+        ] as const;
       }),
   );
   let runs = 0;
@@ -72,12 +84,19 @@ function world(specs: Readonly<Record<Placement, Spec>>) {
       const s = spec(p);
       if (s.kind === "feat") {
         const e = entities.get(s.id);
-        if (e !== undefined) granted.set(s.id, { entity: e, order: granted.size });
+        if (e !== undefined)
+          granted.set(s.id, { entity: e, order: granted.size });
       } else if (s.choice !== undefined) {
-        choicePicks.set(s.choice, [...(choicePicks.get(s.choice) ?? []), { option: s.id }]);
+        choicePicks.set(s.choice, [
+          ...(choicePicks.get(s.choice) ?? []),
+          { option: s.id },
+        ]);
       }
       for (const id of s.grants ?? []) {
-        granted.set(id, { entity: fromJson(EntitySchema, entity(id)), order: granted.size });
+        granted.set(id, {
+          entity: fromJson(EntitySchema, entity(id)),
+          order: granted.size,
+        });
       }
       for (const t of s.poolTraits ?? []) featPoolTraits.add(t);
     }
@@ -105,7 +124,9 @@ function world(specs: Readonly<Record<Placement, Spec>>) {
     const s = spec(p);
     return placements.filter((q) => {
       const o = spec(q);
-      return s.kind === "feat" ? o.kind === "feat" && o.id === s.id : o.choice === s.choice;
+      return s.kind === "feat"
+        ? o.kind === "feat" && o.id === s.id
+        : o.choice === s.choice;
     });
   };
 
@@ -119,14 +140,18 @@ function world(specs: Readonly<Record<Placement, Spec>>) {
       owner,
       reason: s.kind === "feat" ? "prerequisite" : "when",
       ...(s.kind === "feat" ? { featId: s.id } : {}),
-      ...(s.check === undefined ? {} : { predicate: fromJson(PredicateSchema, s.check) }),
+      ...(s.check === undefined
+        ? {}
+        : { predicate: fromJson(PredicateSchema, s.check) }),
       ancestrySlot: s.ancestrySlot ?? false,
       textOnly: s.textOnly ?? false,
       ignorePrerequisites: s.ignorePrerequisites ?? false,
     };
   };
   const inPool = (featId: string, state: State): boolean =>
-    (state.entities.get(featId)?.traits ?? []).some((t) => state.featPoolTraits.has(t.name));
+    (state.entities.get(featId)?.traits ?? []).some((t) =>
+      state.featPoolTraits.has(t.name),
+    );
 
   return {
     placements,
@@ -142,7 +167,8 @@ function world(specs: Readonly<Record<Placement, Spec>>) {
   };
 }
 
-const slot = (name: string, n = 1): string => pickPlacement(`character/${name}@1`, n - 1);
+const slot = (name: string, n = 1): string =>
+  pickPlacement(`character/${name}@1`, n - 1);
 const ANC = slot("ancestry-feat-1");
 const GEN = slot("general-feat-1");
 const SKL = slot("skill-feat-1");
@@ -207,7 +233,12 @@ describe("prerequisite fixed point [BUILD-019]", () => {
           all: {
             items: [
               has("feat.c"),
-              { term: { kind: "TERM_KIND_SELF_CONDITION", value: "condition.x" } },
+              {
+                term: {
+                  kind: "TERM_KIND_SELF_CONDITION",
+                  value: "condition.x",
+                },
+              },
             ],
           },
         },
@@ -228,7 +259,10 @@ describe("prerequisite fixed point [BUILD-019]", () => {
 
   it("[BUILD-019] an ignorePrerequisites grant skips the check", () => {
     const r = world({
-      [GEN]: feat("feat.a", { check: has("feat.x"), ignorePrerequisites: true }),
+      [GEN]: feat("feat.a", {
+        check: has("feat.x"),
+        ignorePrerequisites: true,
+      }),
     }).solve();
     expect([...r.kept]).toEqual([GEN]);
     expect(r.dropped.size).toBe(0);
@@ -249,7 +283,11 @@ describe("prerequisite fixed point [BUILD-019]", () => {
 
   it("[BUILD-019] a feat failing both the pool and its prerequisite drops with `pool`", () => {
     const r = world({
-      [ANC]: feat("feat.p", { ancestrySlot: true, traits: ["other"], check: has("feat.x") }),
+      [ANC]: feat("feat.p", {
+        ancestrySlot: true,
+        traits: ["other"],
+        check: has("feat.x"),
+      }),
     }).solve();
     expect([...r.dropped]).toEqual([[ANC, "pool"]]);
   });
@@ -272,14 +310,18 @@ describe("prerequisite fixed point [BUILD-019]", () => {
     const second = grantedPlacement(GEN2, "bonus", 0);
     expect(first).toBe("character/general-feat-1@1#0/bonus#0");
     expect(second).not.toBe(first);
-    expect(grantedPlacement("class.fixture", "bonus", 1)).toBe("class.fixture/bonus#1");
+    expect(grantedPlacement("class.fixture", "bonus", 1)).toBe(
+      "class.fixture/bonus#1",
+    );
     const r = world({
       [GEN]: feat("feat.r"),
       [GEN2]: feat("feat.r"),
       [first]: feat("feat.q", { grantor: GEN }),
       [second]: feat("feat.q", { grantor: GEN2 }),
     }).solve();
-    expect([...r.kept].toSorted()).toEqual([GEN, GEN2, first, second].toSorted());
+    expect([...r.kept].toSorted()).toEqual(
+      [GEN, GEN2, first, second].toSorted(),
+    );
   });
 
   it("[BUILD-017] a repeatable feat in an ancestry slot (out of pool) and a general slot keeps the general one", () => {
@@ -366,7 +408,12 @@ describe("prerequisite fixed point [BUILD-019]", () => {
     const pick = pickPlacement(choice, 0);
     const r = world({
       [GEN]: feat("feat.c"),
-      [pick]: { id: "twin", kind: "option", choice, check: { not: has("feat.c") } },
+      [pick]: {
+        id: "twin",
+        kind: "option",
+        choice,
+        check: { not: has("feat.c") },
+      },
     }).solve();
     expect(r.kept.has(pick)).toBe(true);
     expect([...r.failedOnce]).toEqual([pick]);
@@ -430,11 +477,16 @@ describe("prerequisite fixed point [BUILD-019]", () => {
   it("[BUILD-019] the fixed point itself stays fast on a 200-feat chain", () => {
     // A constant-time `run`: the state's granted view reads the kept set directly, so the time measured is the
     // fixed point's own. The bound guards against a complexity regression, not a speed target.
-    const placements = Array.from({ length: 200 }, (_, i) => slot("general-feat", i + 1));
+    const placements = Array.from({ length: 200 }, (_, i) =>
+      slot("general-feat", i + 1),
+    );
     const featOf = (p: Placement) => `feat.f${placements.indexOf(p)}`;
     const placementOf = new Map(placements.map((p, i) => [`feat.f${i}`, p]));
     const prerequisite = (i: number) =>
-      fromJson(PredicateSchema, has(i === 0 ? "feat.missing" : `feat.f${i - 1}`));
+      fromJson(
+        PredicateSchema,
+        has(i === 0 ? "feat.missing" : `feat.f${i - 1}`),
+      );
     const checks = new Map(
       placements.map((p, i): [Placement, PlacementCheck] => [
         p,
@@ -466,7 +518,9 @@ describe("prerequisite fixed point [BUILD-019]", () => {
       (p) => [p],
       (p, state) => {
         const check = checks.get(p);
-        return check === undefined ? true : keepPlacement(check, state, () => true);
+        return check === undefined
+          ? true
+          : keepPlacement(check, state, () => true);
       },
       () => true,
     );

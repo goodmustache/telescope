@@ -81,7 +81,10 @@ export interface State {
    * redundant against the trainings before it (BUILD-014). Without it, the entity's first instance in `granted`
    * stands for every instance.
    */
-  readonly instances?: ReadonlyMap<string, { readonly owner: Owner; readonly order: number }>;
+  readonly instances?: ReadonlyMap<
+    string,
+    { readonly owner: Owner; readonly order: number }
+  >;
   /**
    * The skills each skill grant found already trained, at its rank or better, when it applied, by the grant's choice
    * key (`ownerChoiceKey(owner, effect id)`); an empty list when none was. A grant that follows a grant of its own
@@ -98,10 +101,12 @@ export interface InstanceGrant {
 }
 
 /** The key of one instance in `State.grants`: its `via` and entity id. */
-export const instanceKey = (owner: Owner): string => `${owner.via ?? ""}\u0000${owner.entityId}`;
+export const instanceKey = (owner: Owner): string =>
+  `${owner.via ?? ""}\u0000${owner.entityId}`;
 
 /** The application-order index of instance `owner`; past every index when it is not granted. */
 export const instanceOrder = (state: State, owner: Owner): number =>
   (state.instances === undefined
     ? state.granted.get(owner.entityId)?.order
-    : state.instances.get(instanceKey(owner))?.order) ?? Number.POSITIVE_INFINITY;
+    : state.instances.get(instanceKey(owner))?.order) ??
+  Number.POSITIVE_INFINITY;

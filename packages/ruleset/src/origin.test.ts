@@ -7,14 +7,18 @@ import { bundle, entity, patch, remove, replace } from "./testing.ts";
 import type { ResolvedEntity } from "./types.ts";
 
 const ID = "feat.a";
-const has = (value: string): JsonObject => ({ term: { kind: "TERM_KIND_HAS_ENTITY", value } });
+const has = (value: string): JsonObject => ({
+  term: { kind: "TERM_KIND_HAS_ENTITY", value },
+});
 
 type Change = Partial<Parameters<typeof bundle>[0]>;
 
 /** `ID` resolved from one release for each change, in January of 2031, 2032, … */
 function resolved(...changes: Change[]): ResolvedEntity {
   const catalog = createCatalog(
-    changes.map((c, i) => bundle({ source: "core", date: `${2031 + i}-01-01`, ...c })),
+    changes.map((c, i) =>
+      bundle({ source: "core", date: `${2031 + i}-01-01`, ...c }),
+    ),
   );
   return foldReleases(catalog.releases, catalog.sources).entities.get(ID)!;
 }
@@ -34,18 +38,42 @@ describe("valueOrigin", () => {
   it("[RULESET-010] gives the newest define or replace for unpatched paths", () => {
     expect(origin(resolved(defined), "feat.level")).toBe("define 2031");
     expect(origin(resolved(defined), "id")).toBe("define 2031");
-    expect(origin(resolved(defined, defined), "feat.level")).toBe("define 2032");
-    expect(origin(resolved(defined, { overrides: [replace(ID)] }), "name")).toBe("replace 2032");
+    expect(origin(resolved(defined, defined), "feat.level")).toBe(
+      "define 2032",
+    );
+    expect(
+      origin(resolved(defined, { overrides: [replace(ID)] }), "name"),
+    ).toBe("replace 2032");
     expect(origin(patched("feat.level"), "name")).toBe("define 2031");
   });
 
   it.each([
     ["an equal path", "feat.level", "feat.level", "patch"],
-    ["a path inside the patched one", "feat.actionCost", "feat.actionCost.actions", "patch"],
-    ["a path containing the patched one", "feat.actionCost.actions", "feat", "patch"],
+    [
+      "a path inside the patched one",
+      "feat.actionCost",
+      "feat.actionCost.actions",
+      "patch",
+    ],
+    [
+      "a path containing the patched one",
+      "feat.actionCost.actions",
+      "feat",
+      "patch",
+    ],
     ["a sibling", "feat.level", "feat.category", "define"],
-    ["a common string prefix", "feat.prerequisites", "feat.prerequisitesText", "define"],
-    ["another oneof member", "feat.prerequisites.term", "feat.prerequisites.all", "patch"],
+    [
+      "a common string prefix",
+      "feat.prerequisites",
+      "feat.prerequisitesText",
+      "define",
+    ],
+    [
+      "another oneof member",
+      "feat.prerequisites.term",
+      "feat.prerequisites.all",
+      "patch",
+    ],
     [
       "below another oneof member",
       "feat.prerequisites.term.value",
@@ -53,15 +81,28 @@ describe("valueOrigin", () => {
       "patch",
     ],
     ["any path of the mask", "name,feat.level,rarity", "feat.level", "patch"],
-    ["a multi-word path", "feat.actionCost.maxActions", "feat.actionCost.maxActions", "patch"],
+    [
+      "a multi-word path",
+      "feat.actionCost.maxActions",
+      "feat.actionCost.maxActions",
+      "patch",
+    ],
   ])("[RULESET-010] decides for %s", (_title, mask, path, op) => {
-    expect(origin(patched(mask), path)).toBe(op === "patch" ? "patch 2032" : "define 2031");
+    expect(origin(patched(mask), path)).toBe(
+      op === "patch" ? "patch 2032" : "define 2031",
+    );
   });
 
   it("[RULESET-010] gives the newest of several patches", () => {
     const entry = resolved(
       defined,
-      { overrides: [patch(ID, "feat.prerequisites", { feat: { prerequisites: has("feat.b") } })] },
+      {
+        overrides: [
+          patch(ID, "feat.prerequisites", {
+            feat: { prerequisites: has("feat.b") },
+          }),
+        ],
+      },
       { overrides: [patch(ID, "feat.prerequisites.all", {})] },
       { overrides: [patch(ID, "name", { name: "New" })] },
     );

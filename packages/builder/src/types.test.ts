@@ -41,7 +41,9 @@ describe("@telescope/builder", () => {
     expectTypeOf<Pick>().toEqualTypeOf<character.Pick>();
     expectTypeOf<Attribute>().toEqualTypeOf<character.Attribute>();
     expectTypeOf<OpenChoice["picks"][number]>().toEqualTypeOf<character.Pick>();
-    expectTypeOf<keyof Sheet["attributes"]>().toEqualTypeOf<character.Attribute>();
+    expectTypeOf<
+      keyof Sheet["attributes"]
+    >().toEqualTypeOf<character.Attribute>();
   });
 
   it("[BUILD-001] a Build holds choices, problems and a sheet", () => {
@@ -53,7 +55,9 @@ describe("@telescope/builder", () => {
     expectTypeOf<Sheet["stats"]>().toEqualTypeOf<ReadonlyMap<string, Stat>>();
     expectTypeOf<Stat["base"]>().toEqualTypeOf<readonly Part[]>();
     expectTypeOf<Stat["modifiers"]>().toEqualTypeOf<readonly ModifierLine[]>();
-    expectTypeOf<Sheet["attributes"][Attribute]>().toEqualTypeOf<AttributeValue>();
+    expectTypeOf<
+      Sheet["attributes"][Attribute]
+    >().toEqualTypeOf<AttributeValue>();
     expectTypeOf<Sheet["languages"]>().toEqualTypeOf<readonly Granted[]>();
     expectTypeOf<Sheet["worship"]>().toEqualTypeOf<readonly Worshipped[]>();
     expectTypeOf<ModifierLine["status"]>().toEqualTypeOf<Status>();
@@ -74,7 +78,9 @@ describe("@telescope/builder", () => {
       | "data"
       | "ruleset"
     >();
-    expectTypeOf<BuildProblem["severity"]>().toEqualTypeOf<"error" | "warning">();
+    expectTypeOf<BuildProblem["severity"]>().toEqualTypeOf<
+      "error" | "warning"
+    >();
   });
 
   it("[BUILD-001] choice kinds and equipment states", () => {
@@ -94,7 +100,9 @@ describe("test fixtures", () => {
     expect(resolved.releases.map((r) => r.schemaVersion)).toEqual(["0.9.0"]);
     expect(resolved.entities.has("progression.fixture")).toBe(true);
     const file = fixtureCharacter(resolved, {
-      choices: [{ slot: "character/ancestry", level: 1, picks: ["ancestry.fixture"] }],
+      choices: [
+        { slot: "character/ancestry", level: 1, picks: ["ancestry.fixture"] },
+      ],
     });
     expect(file.level).toBe(1);
     expect(file.ruleset.pins).toEqual(resolved.selection.pins);

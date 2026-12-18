@@ -17,8 +17,10 @@ export const MAX_FILE_BYTES = 1_048_576;
 const FORBIDDEN: Partial<Record<CST.TokenType, (source: string) => string>> = {
   alias: (source) =>
     `aliases are not allowed (${JSON.stringify(source)}); write the value out in full`,
-  anchor: (source) => `anchors are not allowed (${JSON.stringify(source)}); remove the anchor`,
-  tag: (source) => `explicit tags are not allowed (${JSON.stringify(source)}); remove the tag`,
+  anchor: (source) =>
+    `anchors are not allowed (${JSON.stringify(source)}); remove the anchor`,
+  tag: (source) =>
+    `explicit tags are not allowed (${JSON.stringify(source)}); remove the tag`,
 };
 
 /**
@@ -30,7 +32,12 @@ function forbiddenTokens(text: string): { at: number; message: string }[] {
   const found: { at: number; message: string }[] = [];
   let at = 0;
   for (const token of new Lexer().lex(text)) {
-    if (token === CST.DOCUMENT || token === CST.FLOW_END || token === CST.SCALAR) continue;
+    if (
+      token === CST.DOCUMENT ||
+      token === CST.FLOW_END ||
+      token === CST.SCALAR
+    )
+      continue;
     const type = CST.tokenType(token);
     const message = type === null ? undefined : FORBIDDEN[type];
     if (message !== undefined) found.push({ at, message: message(token) });
@@ -48,7 +55,8 @@ function positions(text: string): (at: number) => string {
   const starts = [0];
   for (let i = 0; i < text.length; i++) {
     const unit = text.charCodeAt(i);
-    if (unit === 0x0a || (unit === 0x0d && text.charCodeAt(i + 1) !== 0x0a)) starts.push(i + 1);
+    if (unit === 0x0a || (unit === 0x0d && text.charCodeAt(i + 1) !== 0x0a))
+      starts.push(i + 1);
   }
   return (at) => {
     let lo = 0;
@@ -72,7 +80,11 @@ export function utf8Length(text: string): number {
     const unit = text.charCodeAt(i);
     if (unit < 0x80) bytes += 1;
     else if (unit < 0x800) bytes += 2;
-    else if (unit >= 0xd800 && unit <= 0xdbff && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
+    else if (
+      unit >= 0xd800 &&
+      unit <= 0xdbff &&
+      (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00
+    ) {
       bytes += 4;
       i++;
     } else bytes += 3;
@@ -88,7 +100,10 @@ export function utf8Length(text: string): number {
 export function parseCharacterYaml(text: string): CharacterFile {
   if (utf8Length(text) > MAX_FILE_BYTES) {
     throw new CharacterFileError([
-      { path: "", message: "the file is larger than 1 MiB (1,048,576 bytes of UTF-8)" },
+      {
+        path: "",
+        message: "the file is larger than 1 MiB (1,048,576 bytes of UTF-8)",
+      },
     ]);
   }
   const doc = parseDocument(text, {
@@ -106,13 +121,19 @@ export function parseCharacterYaml(text: string): CharacterFile {
   for (const e of [...doc.errors, ...doc.warnings]) {
     // Every explicit tag is already reported, resolved or not.
     if (e.code === "TAG_RESOLVE_FAILED") continue;
-    found.push({ at: e.pos[0], message: `invalid YAML: ${JSON.stringify(String(e.message))}` });
+    found.push({
+      at: e.pos[0],
+      message: `invalid YAML: ${JSON.stringify(String(e.message))}`,
+    });
   }
   if (found.length > 0) {
     const position = positions(text);
     found.sort((a, b) => a.at - b.at);
     throw new CharacterFileError(
-      found.map(({ at, message }): Problem => ({ path: position(at), message })),
+      found.map(({ at, message }): Problem => ({
+        path: position(at),
+        message,
+      })),
     );
   }
   return readCharacter(doc.toJS({ maxAliasCount: 0 }));
@@ -166,7 +187,10 @@ export const HISTORY_HEADER_BYTES = "history:\n".length;
  * `records` history records, one entry per record; `undefined` when the history does not split into
  * that many blocks. Only an estimate for a caller to confirm: it does not read the record's text.
  */
-export function historyRecordBytes(text: string, records: number): number[] | undefined {
+export function historyRecordBytes(
+  text: string,
+  records: number,
+): number[] | undefined {
   if (records === 0) return [];
   // `history` is the last key, and no line inside a block scalar starts at the left margin.
   const header = text.lastIndexOf("\nhistory:\n");
@@ -177,5 +201,7 @@ export function historyRecordBytes(text: string, records: number): number[] | un
     (m) => m.index + (m[0] === "\n" ? 1 : 0),
   );
   if (starts.length !== records) return undefined;
-  return starts.map((start, i) => utf8Length(body.slice(start, starts[i + 1] ?? body.length)));
+  return starts.map((start, i) =>
+    utf8Length(body.slice(start, starts[i + 1] ?? body.length)),
+  );
 }

@@ -19,18 +19,26 @@ type CodeqlWorkflow = Omit<Workflow, "jobs" | "on"> & {
 
 const FILE = join(root, ".github", "workflows", "codeql.yml");
 const text = existsSync(FILE) ? readFileSync(FILE, "utf8") : "";
-const workflow = (existsSync(FILE) ? loadWorkflow("codeql.yml") : {}) as CodeqlWorkflow;
+const workflow = (
+  existsSync(FILE) ? loadWorkflow("codeql.yml") : {}
+) as CodeqlWorkflow;
 const job = workflow.jobs?.["analyze"];
 
 describe("CodeQL workflow [REPO-014]", () => {
   it("[REPO-014] runs on pushes to main, on every pull request and weekly", () => {
     expect(workflow.name).toBe("CodeQL");
-    expect(Object.keys(workflow.on ?? {})).toEqual(["push", "pull_request", "schedule"]);
+    expect(Object.keys(workflow.on ?? {})).toEqual([
+      "push",
+      "pull_request",
+      "schedule",
+    ]);
     expect(workflow.on?.["push"]).toEqual({ branches: ["main"] });
     expect(workflow.on?.["pull_request"]).toBeNull();
     const schedule = workflow.on?.["schedule"] as { cron: string }[];
     expect(schedule).toHaveLength(1);
-    expect(schedule[0]?.cron).toMatch(/^([0-9]|[1-5][0-9]) ([0-9]|1[0-9]|2[0-3]) \* \* [0-6]$/);
+    expect(schedule[0]?.cron).toMatch(
+      /^([0-9]|[1-5][0-9]) ([0-9]|1[0-9]|2[0-3]) \* \* [0-6]$/,
+    );
   });
 
   it("[REPO-014] reads contents at workflow level and sets DO_NOT_TRACK", () => {
@@ -72,7 +80,13 @@ describe("CodeQL workflow [REPO-014]", () => {
   });
 
   it("[REPO-014] has no other workflow or job keys, so no condition, environment or error tolerance", () => {
-    expect(Object.keys(workflow).sort()).toEqual(["env", "jobs", "name", "on", "permissions"]);
+    expect(Object.keys(workflow).sort()).toEqual([
+      "env",
+      "jobs",
+      "name",
+      "on",
+      "permissions",
+    ]);
     expect(Object.keys(job ?? {}).sort()).toEqual([
       "name",
       "permissions",

@@ -9,7 +9,10 @@ export type { Attribute, CharacterFile, Pick, Ruleset };
 export type EquipState = "worn" | "held" | "carried" | "invested" | "wielded";
 
 export interface BuildOptions {
-  readonly equipment?: readonly { readonly entityId: string; readonly state: EquipState }[];
+  readonly equipment?: readonly {
+    readonly entityId: string;
+    readonly state: EquipState;
+  }[];
 }
 
 export type ProblemKind =

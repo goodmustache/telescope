@@ -7,4 +7,8 @@ export const DEFAULT_REMOTE: string;
  * proxy and CA variables git reads (when set) from `env`, `GIT_NO_REPLACE_OBJECTS=1` and `GIT_TERMINAL_PROMPT=0`. Throws when git
  * fails.
  */
-export function checkDrift(cwd: string, remote: string, env: NodeJS.ProcessEnv): string | undefined;
+export function checkDrift(
+  cwd: string,
+  remote: string,
+  env: NodeJS.ProcessEnv,
+): string | undefined;

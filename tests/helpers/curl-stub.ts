@@ -44,7 +44,10 @@ export interface CurlCall {
 }
 
 /** The data's `version.json` on its semver channel, which the stub `curl` serves by default. */
-export const SEMVER_DATA = JSON.stringify({ channel: "semver", version: "0.1.0" });
+export const SEMVER_DATA = JSON.stringify({
+  channel: "semver",
+  version: "0.1.0",
+});
 
 /** The arguments build-site.mjs gives `curl` before the URL. */
 export const CURL_ARGS = [
@@ -62,7 +65,8 @@ export const CURL_ARGS = [
 ];
 
 /** The `version.json` URL of the default data site, which build-site.mjs checks when `SF2E_DATA_URL` is unset or empty. */
-export const DEFAULT_DATA = "https://goodmustache.github.io/sf2e-data/version.json";
+export const DEFAULT_DATA =
+  "https://goodmustache.github.io/sf2e-data/version.json";
 
 /** Writes the stub `curl` into `dir`, giving `answer` to every call. */
 export function writeCurlStub(

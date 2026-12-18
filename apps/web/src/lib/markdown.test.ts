@@ -3,7 +3,9 @@ import { inlineText, parseInline, parseMarkdown } from "./markdown.ts";
 
 describe("parseMarkdown", () => {
   it("parses headings, paragraphs and lists", () => {
-    const blocks = parseMarkdown("# Title\n\nLine one\nline two.\n\n- a\n- **b**\n");
+    const blocks = parseMarkdown(
+      "# Title\n\nLine one\nline two.\n\n- a\n- **b**\n",
+    );
     expect(blocks.map((b) => b.type)).toEqual(["heading", "paragraph", "list"]);
     expect(blocks[1]).toEqual({
       type: "paragraph",
@@ -21,9 +23,9 @@ describe("parseMarkdown", () => {
         children: [{ type: "text", text: "https://example.com/x" }],
       },
     ]);
-    expect(inlineText(parseInline("see `A.md` in [repo](https://example.com)"))).toBe(
-      "see A.md in repo",
-    );
+    expect(
+      inlineText(parseInline("see `A.md` in [repo](https://example.com)")),
+    ).toBe("see A.md in repo");
   });
 
   it("never produces links to non-http(s) targets", () => {

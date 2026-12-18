@@ -19,10 +19,10 @@ A failed release isn't retried, and a later push that keeps the version prints a
 
 ## Channels
 
-| Channel | Published when | Release | Pages |
-|---|---|---|---|
-| delta | Every push to `main`, a manual run, and every 6 hours only if something changed or the published build is missing or incomplete | Prerelease and moving tag `delta` | `<pages base>/delta/`: <https://goodmustache.github.io/telescope/delta/> |
-| semver | A push that changes `version` (a version below the highest merged release tag fails unless it is already released, which releases nothing), or a manual run | Tag and release `vX.Y.Z` | The root, `<pages base>/`: <https://goodmustache.github.io/telescope/> |
+| Channel | Published when                                                                                                                                              | Release                           | Pages                                                                    |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------ |
+| delta   | Every push to `main`, a manual run, and every 6 hours only if something changed or the published build is missing or incomplete                             | Prerelease and moving tag `delta` | `<pages base>/delta/`: <https://goodmustache.github.io/telescope/delta/> |
+| semver  | A push that changes `version` (a version below the highest merged release tag fails unless it is already released, which releases nothing), or a manual run | Tag and release `vX.Y.Z`          | The root, `<pages base>/`: <https://goodmustache.github.io/telescope/>   |
 
 Each channel's site is built for its own base path: the Pages base for semver, the Pages base plus `/delta` for delta. The Pages base comes from `actions/configure-pages` (`/telescope` for goodmustache's site).
 
@@ -48,10 +48,10 @@ Changing the Pages URL (a custom domain or a repository rename) leaves both publ
 
 ## What each part of the version means
 
-| Bump | When | Examples |
-|---|---|---|
-| **MAJOR** | A change that breaks saved state or shared links | A character file that the new version can't read, a route that moves |
-| **MINOR** | Features, or a schema pin change | A new screen or calculation, `@goodmustache/sf2e-schema` moving to a new tag |
-| **PATCH** | Fixes | Correcting a calculation or a layout bug |
+| Bump      | When                                             | Examples                                                                     |
+| --------- | ------------------------------------------------ | ---------------------------------------------------------------------------- |
+| **MAJOR** | A change that breaks saved state or shared links | A character file that the new version can't read, a route that moves         |
+| **MINOR** | Features, or a schema pin change                 | A new screen or calculation, `@goodmustache/sf2e-schema` moving to a new tag |
+| **PATCH** | Fixes                                            | Correcting a calculation or a layout bug                                     |
 
 While the version is `0.x`, a MINOR release may break compatibility. From `1.0.0` the rules above are strict.

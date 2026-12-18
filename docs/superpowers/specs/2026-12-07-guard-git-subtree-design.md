@@ -9,15 +9,18 @@ guard-git is the Claude Code hook that stops a Bash command from committing a so
 The goal is one copy, in `goodmustache/guard-git`, added to each repository with `git subtree`. A fix is made and tested once, tagged, and pulled into each host.
 
 **Goals**
+
 - One copy of guard-git, its githooks, the forbidden-path rule and the log helpers they need.
 - Each host runs that copy, with no local copy left, and CI fails if the host's copy is edited.
 - The guard-git repository has its own spec, tests and CI.
 
 **Non-goals**
+
 - Sharing the rest of `scripts/repo-guard.mjs` (the legal-notice checks), `scripts/cli.mjs`'s other helpers, `setup-claude.sh` or the Stop hook. They stay per host.
 - Changing what guard-git blocks. Refusing more env and export forms is #19, and tightening the tests is #20. Both come after the seed.
 
 **Anti-goals**
+
 - A host that silently runs a stale or locally edited guard.
 - A guard that a pull request can weaken. CI's per-commit gate must still run the base commit's rule.
 - Release scripts that break because the subtree is missing or broken in a way they don't need.
@@ -32,7 +35,7 @@ The maintainer chose 2, and chose one copy of the log helpers (`cli.mjs` re-expo
 
 ## Layout
 
-The subtree is added at the fixed prefix **`guard-git/`** at the host's top level. Code inside it refers to its own files by paths relative to itself (`./log.mjs`), and to host files by the fixed host contract below. The prefix is top level, not under `.claude/`, because the githooks serve every git user. *(Designer's call.)*
+The subtree is added at the fixed prefix **`guard-git/`** at the host's top level. Code inside it refers to its own files by paths relative to itself (`./log.mjs`), and to host files by the fixed host contract below. The prefix is top level, not under `.claude/`, because the githooks serve every git user. _(Designer's call.)_
 
 ```
 guard-git/                      the subtree (repo root of goodmustache/guard-git)
@@ -52,6 +55,7 @@ guard-git/                      the subtree (repo root of goodmustache/guard-git
 ## Host contract
 
 The host provides, and guard-git relies on:
+
 - `scripts/repo-guard.mjs`, accepting `--staged` and `--commits <rev-args>` as REPO-003 has them now. The githooks run it.
 - `scripts/cli.mjs`, which re-exports `escapeForLog` and `errorForLog` from `../guard-git/log.mjs` and keeps its other helpers.
 - `scripts/setup-claude.sh`, which sets `core.hooksPath` to `guard-git/githooks`.
@@ -68,22 +72,23 @@ The host's `scripts/repo-guard.mjs` imports `forbidden` from `../guard-git/forbi
 ## Self-protection
 
 guard-git's protected set changes from `.githooks`, `scripts/repo-guard.mjs` and `scripts/cli.mjs` to:
+
 - **GUARDED:** `guard-git/`, `scripts/repo-guard.mjs` and `scripts/cli.mjs`. A commit-making git command is blocked while any of them differs from `HEAD`, with the same checks as today: hashes, type and executable bit, assume-unchanged, skip-worktree.
 - **Required `core.hooksPath`:** `guard-git/githooks`. `HEAD` must hold `guard-git/githooks/pre-commit` and `guard-git/githooks/reference-transaction` with mode 100755.
 - **Names that count as naming the hooks** (`NAMES_HOOKS`/`HOOK_NAMES`): add `guard-git` and drop `.githooks`. `.git`, `gitconfig`, `git/config`, `repo-guard` and `cli.mjs` stay.
-- **`git subtree`** joins the commands that make commits or move a branch, since it runs `commit-tree` and `merge`. *(Designer's call.)*
+- **`git subtree`** joins the commands that make commits or move a branch, since it runs `commit-tree` and `merge`. _(Designer's call.)_
 - **`.claude/settings.json`** asks before Claude edits `guard-git/`, in place of `.claude/hooks/guard-git.mjs` and `.githooks/`.
 
 ## Spec
 
 **Requirement IDs.**
 
-| Where | Change |
-|---|---|
-| goodmustache/guard-git | `GUARD-NNN` (new) |
-| telescope | REPO-001 (CI gate), REPO-003 and RELEASE-009 (changed) |
-| sf2e-schema | SCHEMA-006 (CI gate), SCHEMA-007 (hooks) and RELEASE-009 (changed) |
-| sf2e-data | DATA-006 and DATA-021 (CI gate), DATA-022 (hooks) and RELEASE-009 (changed) |
+| Where                  | Change                                                                      |
+| ---------------------- | --------------------------------------------------------------------------- |
+| goodmustache/guard-git | `GUARD-NNN` (new)                                                           |
+| telescope              | REPO-001 (CI gate), REPO-003 and RELEASE-009 (changed)                      |
+| sf2e-schema            | SCHEMA-006 (CI gate), SCHEMA-007 (hooks) and RELEASE-009 (changed)          |
+| sf2e-data              | DATA-006 and DATA-021 (CI gate), DATA-022 (hooks) and RELEASE-009 (changed) |
 
 The builder confirms which ID holds which half when it writes the host specs.
 
@@ -95,13 +100,13 @@ The builder confirms which ID holds which half when it writes the host specs.
 
 The gate runs the base commit's repo-guard over every commit a push or pull request brings. Today it extracts `scripts/repo-guard.mjs` and `scripts/cli.mjs` from the base with `git archive`. It must now also extract `guard-git/forbidden.mjs` and `guard-git/log.mjs`, which repo-guard and cli.mjs import.
 
-For the adoption pull request, the base has no `guard-git/`. `git archive` then fails, and the gate falls back to the checked-out copy with its existing notice. That is the current behaviour for a base without `--commits`, and it is acceptable once, because the adoption pull request adds no data. *(Designer's call.)*
+For the adoption pull request, the base has no `guard-git/`. `git archive` then fails, and the gate falls back to the checked-out copy with its existing notice. That is the current behaviour for a base without `--commits`, and it is acceptable once, because the adoption pull request adds no data. _(Designer's call.)_
 
 ## Tests and CI
 
 - **guard-git repo:** Bun 1.4.5 with the No node step, `DO_NOT_TRACK: "1"` at workflow level, and `bunfig.toml` with `telemetry = false`. CI runs `bun install --frozen-lockfile`, type-aware Oxlint, typecheck (`tsc` from TypeScript 7), vitest, and a spec check of GUARD-NNN. All of telescope's guard-git tests at seed time pass there.
 - **Fake hosts:** tests that need a host create one in a temp repo, with `guard-git/` copied in, a minimal `scripts/repo-guard.mjs` and a `scripts/cli.mjs` re-export.
-- **No dogfooding:** the guard-git repo doesn't run its own githooks, because they need a host repo-guard. *(Designer's call.)*
+- **No dogfooding:** the guard-git repo doesn't run its own githooks, because they need a host repo-guard. _(Designer's call.)_
 - **Host smoke test, per repo:**
   - settings.json's PreToolUse entry and `setup-claude.sh` name the subtree paths;
   - repo-guard and cli.mjs import from `guard-git/`;

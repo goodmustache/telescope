@@ -12,7 +12,9 @@ export function issuesUrl(repository: string | undefined): string {
   try {
     checkRepository(repo);
   } catch {
-    throw new Error(`GITHUB_REPOSITORY must be owner/name, got ${escapeForLog(repository)}`);
+    throw new Error(
+      `GITHUB_REPOSITORY must be owner/name, got ${escapeForLog(repository)}`,
+    );
   }
   return `https://github.com/${repo}/issues`;
 }

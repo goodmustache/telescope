@@ -22,7 +22,8 @@ const VARIANT_RANK = 5;
 const OTHER_RANK = 6;
 
 /** The rank of a progression feat slot of `category` (the lowercased `FeatCategory` name). */
-export const categoryRank = (category: string): number => CATEGORY_RANK.get(category) ?? OTHER_RANK;
+export const categoryRank = (category: string): number =>
+  CATEGORY_RANK.get(category) ?? OTHER_RANK;
 
 /** The rank of a feat slot an entity opens: variant- or background-granted, else its category's. */
 export function slotRank(inst: Instance, category: FeatCategory): number {
@@ -38,5 +39,7 @@ export function slotRank(inst: Instance, category: FeatCategory): number {
  *
  * Modelling choice: within a rank, slots apply in choice-key order (RULING-014).
  */
-export const featStageOrder = (items: readonly FeatStageItem[]): FeatStageItem[] =>
+export const featStageOrder = (
+  items: readonly FeatStageItem[],
+): FeatStageItem[] =>
   items.toSorted((a, b) => a.rank - b.rank || compareStrings(a.key, b.key));

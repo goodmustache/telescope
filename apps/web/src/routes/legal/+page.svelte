@@ -12,7 +12,8 @@
   <!-- A file the build emits beside index.html: rel="external" keeps the hash router from handling it. -->
   <p>
     Telescope includes open-source software; see its
-    <a href={__TELESCOPE_LICENSES_URL__} rel="external">third-party licences</a>.
+    <a href={__TELESCOPE_LICENSES_URL__} rel="external">third-party licences</a
+    >.
   </p>
 </article>
 

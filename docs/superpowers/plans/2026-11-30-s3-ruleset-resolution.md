@@ -21,11 +21,11 @@
 
 ## Review Focus
 
-1. **A release that supersedes a later-dated release** still applies after it, and completion adds it. *(Tasks 2, 6)*
-2. **An entity removed, then redefined, then patched:** one history, not in `removed`. *(Task 5)*
-3. **An override in the bundle that defines its target:** applies, and needs nothing added. *(Task 5)*
-4. **An empty pin list or a catalog of no bundles** resolves to an empty ruleset; an empty `sourceIds` gives an empty selection. *(Task 6)*
-5. **A reference or override cycle across two sources** (each needs the other) terminates with both selected. *(Task 6)*
+1. **A release that supersedes a later-dated release** still applies after it, and completion adds it. _(Tasks 2, 6)_
+2. **An entity removed, then redefined, then patched:** one history, not in `removed`. _(Task 5)_
+3. **An override in the bundle that defines its target:** applies, and needs nothing added. _(Task 5)_
+4. **An empty pin list or a catalog of no bundles** resolves to an empty ruleset; an empty `sourceIds` gives an empty selection. _(Task 6)_
+5. **A reference or override cycle across two sources** (each needs the other) terminates with both selected. _(Task 6)_
 
 ---
 
@@ -38,21 +38,37 @@
 ```ts
 // types.ts: ReleasePin, AddedRelease, AddReason, Selection, Contribution, ResolvedEntity,
 // RemovedEntity, Gap, Ruleset exactly as in the design's API block, with readonly fields and arrays, plus:
-interface CatalogRelease { readonly pin: ReleasePin; readonly key: string; readonly index: number; // catalog order
-                           readonly bundle: ReleaseBundle }
-interface Catalog { readonly releases: readonly CatalogRelease[];              // catalog order
-                    readonly byKey: ReadonlyMap<string, CatalogRelease>;
-                    readonly definers: ReadonlyMap<string, readonly CatalogRelease[]> } // entity id -> catalog order
-function pinKey(pin: ReleasePin): string                                        // `${sourceId}@${releaseDate}`
-class CatalogError extends Error { readonly problems: readonly string[] }
-class SelectionError extends Error { readonly problems: readonly string[] }
+interface CatalogRelease {
+  readonly pin: ReleasePin;
+  readonly key: string;
+  readonly index: number; // catalog order
+  readonly bundle: ReleaseBundle;
+}
+interface Catalog {
+  readonly releases: readonly CatalogRelease[]; // catalog order
+  readonly byKey: ReadonlyMap<string, CatalogRelease>;
+  readonly definers: ReadonlyMap<string, readonly CatalogRelease[]>;
+} // entity id -> catalog order
+function pinKey(pin: ReleasePin): string; // `${sourceId}@${releaseDate}`
+class CatalogError extends Error {
+  readonly problems: readonly string[];
+}
+class SelectionError extends Error {
+  readonly problems: readonly string[];
+}
 // testing.ts (test support; not exported from index.ts)
-function entity(id: string, extra?: JsonObject): JsonObject   // whole, body from the id prefix, provenance filled by bundle()
-function bundle(opts: { source: string; date: string; kind?: string; supersedes?: string[]; // "src@date"
-                        entities?: JsonObject[]; overrides?: JsonObject[] }): JsonObject
-function replace(id: string, extra?: JsonObject): JsonObject
-function patch(id: string, fieldMask: string, partial: JsonObject): JsonObject
-function remove(id: string): JsonObject
+function entity(id: string, extra?: JsonObject): JsonObject; // whole, body from the id prefix, provenance filled by bundle()
+function bundle(opts: {
+  source: string;
+  date: string;
+  kind?: string;
+  supersedes?: string[]; // "src@date"
+  entities?: JsonObject[];
+  overrides?: JsonObject[];
+}): JsonObject;
+function replace(id: string, extra?: JsonObject): JsonObject;
+function patch(id: string, fieldMask: string, partial: JsonObject): JsonObject;
+function remove(id: string): JsonObject;
 ```
 
 - [ ] Write failing `[ARCH-001]` tests: each engine's `dependencies` keys are within the two allowed names and the schema spec is an exact `#vX.Y.Z` tag; a helper check rejects a manifest with another dependency (`left-pad`) and one with a branch ref (`#main`).
@@ -100,12 +116,20 @@ function remove(id: string): JsonObject
 **Interfaces:** Consumes Tasks 1–3. Produces:
 
 ```ts
-interface PatchRecord { release: CatalogRelease; targetId: string; paths: readonly string[]; base: readonly Contribution[] }
-interface FoldResult { entities: Map<string, ResolvedEntity>; removed: Map<string, RemovedEntity>;
-                       missingTargets: { release: CatalogRelease; targetId: string }[];  // REPLACE and PATCH only
-                       patches: PatchRecord[] }                                         // base: history before the patch
-function foldReleases(releases: readonly CatalogRelease[]): FoldResult                  // in catalog order
-function valueOrigin(entry: ResolvedEntity, path: string): Contribution
+interface PatchRecord {
+  release: CatalogRelease;
+  targetId: string;
+  paths: readonly string[];
+  base: readonly Contribution[];
+}
+interface FoldResult {
+  entities: Map<string, ResolvedEntity>;
+  removed: Map<string, RemovedEntity>;
+  missingTargets: { release: CatalogRelease; targetId: string }[]; // REPLACE and PATCH only
+  patches: PatchRecord[];
+} // base: history before the patch
+function foldReleases(releases: readonly CatalogRelease[]): FoldResult; // in catalog order
+function valueOrigin(entry: ResolvedEntity, path: string): Contribution;
 ```
 
 - [ ] `[RULESET-007]` tests: redefinition, REPLACE, REMOVE, PATCH then redefinition, entity and override in one bundle, override order by target id, missing targets recorded and not applied, REMOVE of an absent target records nothing.

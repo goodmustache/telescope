@@ -2,6 +2,7 @@
 status: implemented
 owner: goodmustache
 ---
+
 # Ruleset resolution
 
 `@telescope/ruleset` turns published sf2e-data `ReleaseBundle`s and a selection of releases into one resolved ruleset: every entity in its final form, with the history of releases that built it. It is pure TypeScript with no I/O. The release order and override semantics are those of sf2e-schema's `docs/model.md`; this package adds resolving a subset of the published releases under a source policy: sources are additive, and only errata, remasters and declared dependencies let one source change or need another.

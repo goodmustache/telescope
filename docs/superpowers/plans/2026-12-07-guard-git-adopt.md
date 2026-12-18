@@ -5,6 +5,7 @@
 **Goal:** telescope (#18), sf2e-schema (#22) and sf2e-data (#23) each run guard-git `v0.1.0` from a `guard-git/` subtree, with their own copies removed, and one pull request per host.
 
 **Architecture:** Three host tracks run in parallel, one worktree each. Within a track, the commits come in a fixed order, so that no Claude commit ever needs a hook that HEAD no longer has:
+
 1. The maintainer's signed `subtree add`.
 2. Claude's commit of everything outside the protected files.
 3. The maintainer's hand commit of the switch, from a patch Claude prepares and verifies.
@@ -36,6 +37,7 @@
   - the commit is reachable from a `v*` tag.
 
   Remote: the `--remote <url>` argument, default `https://github.com/goodmustache/guard-git`. CI runs it in its own step.
+
 - **Exclusions:** each host excludes `guard-git/` from:
   - Oxlint (`ignorePatterns`) and `tsc` (outside `include`, except through `scripts/cli.d.mts`);
   - Prettier, where the host runs it;
@@ -43,13 +45,14 @@
   - the host scans: regexp, env, log-escape, working-copy, source, and telescope's lint population.
 - **Spec IDs:**
 
-  | Host | IDs |
-  |---|---|
-  | telescope | REPO-001 (the gate), REPO-003, RELEASE-009 |
-  | sf2e-schema | SCHEMA-006, SCHEMA-007, RELEASE-009 |
-  | sf2e-data | DATA-006, DATA-021, DATA-022, RELEASE-009 |
+  | Host        | IDs                                        |
+  | ----------- | ------------------------------------------ |
+  | telescope   | REPO-001 (the gate), REPO-003, RELEASE-009 |
+  | sf2e-schema | SCHEMA-006, SCHEMA-007, RELEASE-009        |
+  | sf2e-data   | DATA-006, DATA-021, DATA-022, RELEASE-009  |
 
   Each host's hooks requirement says the hooks are guard-git at the tag the last subtree squash names, and links guard-git's `docs/spec.md`. The drift check gets a new ID in each host's hooks spec file.
+
 - **Commits:**
   - Claude: `git commit --no-gpg-sign` with "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>", after `bun scripts/repo-guard.mjs`.
   - Claude never commits `.claude/settings.json`, `.claude/hooks/`, `.githooks/`, `scripts/repo-guard.mjs`, `scripts/cli.mjs` or `scripts/cli.d.mts`.
@@ -76,6 +79,7 @@
    - an unreachable remote → non-zero.
 
    Each is a test against a local `file://` upstream in a temp dir.
+
 4. **A PDF commit is still refused end to end.** The Task 3 smoke test, in a temp clone with `setup-claude.sh` run:
    - pre-commit refuses a staged `x.pdf`;
    - `guard-git/guard-git.mjs` blocks `git add x.pdf` and `git commit -n`.
@@ -122,6 +126,7 @@ Each task runs once per host, in `<host>/.worktrees/guard-git-subtree`, branch `
 ### Task 3: The switch patch (Claude prepares, the maintainer commits)
 
 **Files:**
+
 - **Protected:** `.claude/settings.json`, `scripts/setup-claude.sh`, `scripts/repo-guard.mjs`, `scripts/cli.mjs`, `scripts/cli.d.mts`.
 - **Deleted:** `.githooks/`, `.claude/hooks/guard-git.mjs`.
 - **Tests:**
@@ -135,6 +140,7 @@ Each task runs once per host, in `<host>/.worktrees/guard-git-subtree`, branch `
   - repo-guard imports `../guard-git/forbidden.mjs`, and cli.mjs re-exports from `../guard-git/log.mjs`.
 
   It fails.
+
 - [ ] **Step 2: Make the edits** in the working tree. Delete the old copies, then update the tests that named them.
 - [ ] **Step 3: Verify.** Run all of Task 2's Step 1 commands, plus telescope's e2e. All pass.
 - [ ] **Step 4: Save and unstage.**

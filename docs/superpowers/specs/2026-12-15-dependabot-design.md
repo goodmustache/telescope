@@ -12,12 +12,12 @@ Each repository gets `.github/dependabot.yml` with two entries, `bun` and `githu
 
 Bun updates are grouped. A dependency joins the first group that matches it:
 
-| Group | Patterns | Update types | Why |
-|---|---|---|---|
-| `oxlint` | `oxlint`, `oxlint-tsgolint` | major, minor, patch | The lint tests and CLAUDE.md name both versions, and the pair moves together. |
-| `typescript-eslint` (T only) | `@typescript-eslint/*` | major, minor, patch | The lint tests name its version. |
-| `protobuf-es` | `@bufbuild/*` | minor, patch (S: major too) | protobuf-es expects its packages at one version. S generates the code, and a protoc-gen-es bump needs `bun run generate` committed (SCHEMA-004); in T and D a major comes with a schema bump, whose generated code is built for one protobuf-es major. |
-| `bun-minor-and-patch` | (all) | minor, patch | Everything else. In D it excludes `pdfjs-dist`, whose version decides the corpus (EXTRACT-025). |
+| Group                        | Patterns                    | Update types                | Why                                                                                                                                                                                                                                                    |
+| ---------------------------- | --------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `oxlint`                     | `oxlint`, `oxlint-tsgolint` | major, minor, patch         | The lint tests and CLAUDE.md name both versions, and the pair moves together.                                                                                                                                                                          |
+| `typescript-eslint` (T only) | `@typescript-eslint/*`      | major, minor, patch         | The lint tests name its version.                                                                                                                                                                                                                       |
+| `protobuf-es`                | `@bufbuild/*`               | minor, patch (S: major too) | protobuf-es expects its packages at one version. S generates the code, and a protoc-gen-es bump needs `bun run generate` committed (SCHEMA-004); in T and D a major comes with a schema bump, whose generated code is built for one protobuf-es major. |
+| `bun-minor-and-patch`        | (all)                       | minor, patch                | Everything else. In D it excludes `pdfjs-dist`, whose version decides the corpus (EXTRACT-025).                                                                                                                                                        |
 
 Actions updates group minor and patch. Any update in no group, including every other major, comes as its own PR. The actions are pinned to `@vN`, so their PRs are nearly always majors; the workflow tests name each action's major, so such a PR needs its tests edited.
 

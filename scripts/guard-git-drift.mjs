@@ -44,7 +44,8 @@ function git(args, cwd, env) {
     },
     encoding: "utf8",
   });
-  if (r.error) throw new Error(`git ${args[0]} failed: ${escapeForLog(r.error.message)}`);
+  if (r.error)
+    throw new Error(`git ${args[0]} failed: ${escapeForLog(r.error.message)}`);
   return r;
 }
 
@@ -52,14 +53,22 @@ function git(args, cwd, env) {
 function gitOut(args, cwd, env) {
   const r = git(args, cwd, env);
   if (r.status !== 0)
-    throw new Error(`git ${args[0]} failed (exit ${r.status}): ${escapeForLog(r.stderr.trim())}`);
+    throw new Error(
+      `git ${args[0]} failed (exit ${r.status}): ${escapeForLog(r.stderr.trim())}`,
+    );
   return r.stdout.trim();
 }
 
 /** The problem with `guard-git/` in the repository at `cwd` against `remote`, or undefined when there is none. Throws when git fails. */
 export function checkDrift(cwd, remote, env) {
   const message = gitOut(
-    ["log", "-1", "--format=%B", "--extended-regexp", "--grep=^git-subtree-dir: guard-git$"],
+    [
+      "log",
+      "-1",
+      "--format=%B",
+      "--extended-regexp",
+      "--grep=^git-subtree-dir: guard-git$",
+    ],
     cwd,
     env,
   );
@@ -72,7 +81,14 @@ export function checkDrift(cwd, remote, env) {
   try {
     gitOut(["init", "-q", "--bare"], scratch, env);
     gitOut(
-      ["fetch", "-q", "--no-write-fetch-head", "--no-tags", remote, "+refs/tags/v*:refs/tags/v*"],
+      [
+        "fetch",
+        "-q",
+        "--no-write-fetch-head",
+        "--no-tags",
+        remote,
+        "+refs/tags/v*:refs/tags/v*",
+      ],
       scratch,
       env,
     );
@@ -93,10 +109,14 @@ export function checkDrift(cwd, remote, env) {
 
 function main(args) {
   const opts = parseOptions(args, { optional: ["--remote"] });
-  const problem = checkDrift(process.cwd(), opts["--remote"] ?? DEFAULT_REMOTE, {
-    PATH: process.env.PATH,
-    ...processNetworkEnv(),
-  });
+  const problem = checkDrift(
+    process.cwd(),
+    opts["--remote"] ?? DEFAULT_REMOTE,
+    {
+      PATH: process.env.PATH,
+      ...processNetworkEnv(),
+    },
+  );
   if (problem !== undefined) {
     console.error(`guard-git-drift: ${problem}`);
     process.exit(1);

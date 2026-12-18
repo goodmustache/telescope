@@ -22,7 +22,8 @@ export const SAVE_BUDGET_BYTES = 917_504;
 
 /** A stored character: its file, or the problems that stopped it reading. */
 export type Entry =
-  { id: string; file: CharacterFile } | { id: string; problems: readonly Problem[] };
+  | { id: string; file: CharacterFile }
+  | { id: string; problems: readonly Problem[] };
 
 export interface CharacterStore {
   /** Every entry of the store's channel, sorted by id. */
@@ -43,7 +44,8 @@ function storageError(e: unknown): string {
     name?: unknown;
     code?: unknown;
   };
-  if (name === "SecurityError") return "browser storage is blocked (SecurityError)";
+  if (name === "SecurityError")
+    return "browser storage is blocked (SecurityError)";
   // Browsers name the quota error differently: the standard name, Firefox's, and the legacy codes.
   if (
     name === "QuotaExceededError" ||
@@ -108,7 +110,10 @@ export interface FitOptions {
  */
 export function fitToBudget(
   file: CharacterFile,
-  { budget = SAVE_BUDGET_BYTES, recordBytes = historyRecordBytes }: FitOptions = {},
+  {
+    budget = SAVE_BUDGET_BYTES,
+    recordBytes = historyRecordBytes,
+  }: FitOptions = {},
 ): { text: string; trimmed: number } | undefined {
   const fits = (text: string) => utf8Length(text) <= budget;
   const whole = stringifyCharacterYaml(file);
@@ -123,7 +128,10 @@ export function fitToBudget(
   const saves = dropped.length - 1;
   const droppedBy = (steps: number): number => dropped[Math.min(steps, saves)]!;
   const textAfter = (steps: number) =>
-    stringifyCharacterYaml({ ...file, history: history.slice(droppedBy(steps)) });
+    stringifyCharacterYaml({
+      ...file,
+      history: history.slice(droppedBy(steps)),
+    });
   if (saves === 0) return undefined;
 
   // The estimated size after k steps is the whole text less the bytes of the records they drop, and
@@ -145,7 +153,8 @@ export function fitToBudget(
   }
   const picked = textAfter(pick);
   if (fits(picked)) {
-    if (pick === 1 || !fits(textAfter(pick - 1))) return { text: picked, trimmed: droppedBy(pick) };
+    if (pick === 1 || !fits(textAfter(pick - 1)))
+      return { text: picked, trimmed: droppedBy(pick) };
   } else if (pick === saves) return undefined;
 
   // `tooBig` steps are known not to fit; double until `enough` steps fit. Past the last save,
@@ -190,7 +199,8 @@ export function createCharacterStore(
         const ids: string[] = [];
         for (let i = 0; i < s.length; i++) {
           const k = s.key(i);
-          if (k !== null && k.startsWith(prefix)) ids.push(k.slice(prefix.length));
+          if (k !== null && k.startsWith(prefix))
+            ids.push(k.slice(prefix.length));
         }
         const entries: Entry[] = [];
         for (const id of ids.sort(compareStrings)) {
@@ -230,7 +240,11 @@ export function createCharacterStore(
         const s = storage();
         const key = prefix + file.id;
         const stored = s.getItem(key);
-        if (!replaceUnreadable && stored !== null && "problems" in readEntry(file.id, stored)) {
+        if (
+          !replaceUnreadable &&
+          stored !== null &&
+          "problems" in readEntry(file.id, stored)
+        ) {
           return {
             error: `the stored character ${JSON.stringify(file.id)} cannot be read; it is kept unless replaceUnreadable is set`,
           };

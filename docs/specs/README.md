@@ -2,11 +2,11 @@
 
 This folder describes how the system behaves **today**. Its files are the source of truth for behavior, and every feature and bug fix keeps them current. `docs/superpowers/**` are dated cycle records, not current behaviour; `docs/specs` wins on conflict.
 
-| Kind | Where | Describes |
-|---|---|---|
-| Living spec | `docs/specs/<capability>.md` | Current behavior, written as numbered requirements |
-| Design doc | `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` | A proposed **change** (Superpowers brainstorming output) |
-| Plan | `docs/superpowers/plans/YYYY-MM-DD-<feature>.md` | The implementation steps for a change (Superpowers writing-plans output) |
+| Kind        | Where                                                 | Describes                                                                |
+| ----------- | ----------------------------------------------------- | ------------------------------------------------------------------------ |
+| Living spec | `docs/specs/<capability>.md`                          | Current behavior, written as numbered requirements                       |
+| Design doc  | `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` | A proposed **change** (Superpowers brainstorming output)                 |
+| Plan        | `docs/superpowers/plans/YYYY-MM-DD-<feature>.md`      | The implementation steps for a change (Superpowers writing-plans output) |
 
 ## File format
 
@@ -15,6 +15,7 @@ This folder describes how the system behaves **today**. Its files are the source
 status: draft | implemented
 owner: <github handle or team>
 ---
+
 # <Capability name>
 
 <One paragraph: what this capability is and why it exists.>
@@ -42,6 +43,7 @@ owner: <github handle or team>
 ### Bug fixes
 
 Classify the bug before you fix it:
+
 - **Spec missing.** Add the requirement it reveals.
 - **Spec wrong.** Correct the requirement and note the change in the PR.
 - **Code violates spec.** No spec change is needed.

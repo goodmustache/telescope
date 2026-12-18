@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // What the flags of the schema install do on the real Bun (RELEASE-013). No network: the project has no dependencies.
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
@@ -26,8 +34,19 @@ it("[RELEASE-013] Bun's install with upstream.mjs's flags reads neither a plante
   const web = join(project, "apps", "web");
   mkdirSync(web, { recursive: true });
   const postinstall = `printf '%s' "\${PLANTED-unset}" > env.out`;
-  writeFileSync(join(project, "package.json"), JSON.stringify({ name: "probe", private: true, workspaces: ["apps/web"], scripts: { postinstall } }));
-  writeFileSync(join(web, "package.json"), JSON.stringify({ name: "web", private: true, scripts: { postinstall } }));
+  writeFileSync(
+    join(project, "package.json"),
+    JSON.stringify({
+      name: "probe",
+      private: true,
+      workspaces: ["apps/web"],
+      scripts: { postinstall },
+    }),
+  );
+  writeFileSync(
+    join(web, "package.json"),
+    JSON.stringify({ name: "web", private: true, scripts: { postinstall } }),
+  );
   plantBunConfig(project, "tsconfig.json");
   writeFileSync(join(web, ".env"), "PLANTED=yes\n");
   // An install setting `bun install` acts on: a dry run skips the postinstall, so env.out would be missing if the planted
@@ -35,7 +54,11 @@ it("[RELEASE-013] Bun's install with upstream.mjs's flags reads neither a plante
   appendFileSync(join(project, "bunfig.toml"), "\n[install]\ndryRun = true\n");
   const [noEnvFile, ...rest] = bunInstallArgs(false, empty);
   expect(noEnvFile).toBe("--no-env-file");
-  const r = spawnSync(process.execPath, ["--no-env-file", ...rest], { cwd: project, encoding: "utf8", env: testEnv({ HOME: home }) });
+  const r = spawnSync(process.execPath, ["--no-env-file", ...rest], {
+    cwd: project,
+    encoding: "utf8",
+    env: testEnv({ HOME: home }),
+  });
   expect(r.status, r.stderr).toBe(0);
   expect(readFileSync(join(project, "env.out"), "utf8")).toBe("unset");
   expect(readFileSync(join(web, "env.out"), "utf8")).toBe("unset");

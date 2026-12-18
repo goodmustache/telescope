@@ -2,7 +2,9 @@
 // Environments for the child processes of tests, built from scratch by variable name (RELEASE-015).
 
 /** `PATH`, and no user git configuration: no signing, hooks or templates. Add what a test needs through `extra`. */
-export function testEnv(extra: Record<string, string | undefined> = {}): Record<string, string | undefined> {
+export function testEnv(
+  extra: Record<string, string | undefined> = {},
+): Record<string, string | undefined> {
   const doNotTrack = process.env["DO_NOT_TRACK"];
   return {
     PATH: process.env["PATH"],
@@ -38,7 +40,14 @@ export const NETWORK_TEST_ENV: Record<string, string> = {
   SECRET: "s",
 };
 
-const PROXY = ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"];
+const PROXY = [
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "no_proxy",
+];
 
 /**
  * The names of `NETWORK_TEST_ENV` that `tool`'s child gets, as RELEASE-017 lists them, written out apart from
@@ -49,7 +58,13 @@ export function networkNames(tool: "gh" | "git" | "bun" | "curl"): string[] {
     gh: ["SSL_CERT_FILE", "SSL_CERT_DIR", "GH_HOST", "GH_ENTERPRISE_TOKEN"],
     git: ["ALL_PROXY", "all_proxy", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH"],
     bun: ["SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"],
-    curl: ["ALL_PROXY", "all_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE"],
+    curl: [
+      "ALL_PROXY",
+      "all_proxy",
+      "SSL_CERT_FILE",
+      "SSL_CERT_DIR",
+      "CURL_CA_BUNDLE",
+    ],
   };
   return [...PROXY, ...own[tool]];
 }

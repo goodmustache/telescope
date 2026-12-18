@@ -1,11 +1,25 @@
-import { create, type DescField, fromJson, type JsonValue } from "@bufbuild/protobuf";
+import {
+  create,
+  type DescField,
+  fromJson,
+  type JsonValue,
+} from "@bufbuild/protobuf";
 import {
   type ReleaseBundle,
   ReleaseBundleSchema,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/bundle_pb.js";
-import { type Entity, EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
-import { type Override, OverrideOp } from "@goodmustache/sf2e-schema/ts/sf2e/v1/override_pb.js";
-import { SourceKind, SourceReleaseSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/source_pb.js";
+import {
+  type Entity,
+  EntitySchema,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import {
+  type Override,
+  OverrideOp,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/override_pb.js";
+import {
+  SourceKind,
+  SourceReleaseSchema,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/source_pb.js";
 import schemaPackage from "@goodmustache/sf2e-schema/package.json" with { type: "json" };
 import { orderReleases, supersedesCycles, uncheckedPinKey } from "./order.ts";
 import { stringPattern } from "./refs.ts";
@@ -30,7 +44,9 @@ const SCHEMA_RANGE = `\`${OLDEST_SCHEMA.join(".")}.0\` to \`${NEWEST_SCHEMA.join
 function installedSchema(): readonly [number, number] {
   const installed = majorMinor(schemaPackage.version);
   if (installed === undefined)
-    throw new Error("@goodmustache/sf2e-schema has no MAJOR.MINOR.PATCH version");
+    throw new Error(
+      "@goodmustache/sf2e-schema has no MAJOR.MINOR.PATCH version",
+    );
   return installed;
 }
 
@@ -40,8 +56,10 @@ function majorMinor(version: string): readonly [number, number] | undefined {
 }
 
 /** Whether `[major, minor]` `a` comes before `b`. */
-const before = (a: readonly [number, number], b: readonly [number, number]): boolean =>
-  a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+const before = (
+  a: readonly [number, number],
+  b: readonly [number, number],
+): boolean => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
 
 /** Whether this build reads bundles that declare `version`. */
 function isSupportedSchema(version: string): boolean {
@@ -68,12 +86,15 @@ export const BODY_FIELDS: readonly DescField[] = EntitySchema.fields.filter(
 );
 
 /** The id prefix of entities whose body is `member`. */
-const prefixOf = (member: DescField): string => member.name.replaceAll("_", "-");
+const prefixOf = (member: DescField): string =>
+  member.name.replaceAll("_", "-");
 
 /** The body member that an entity id's prefix names. */
 export function bodyMemberOf(id: string): DescField | undefined {
   const dot = id.indexOf(".");
-  return dot < 0 ? undefined : BODY_FIELDS.find((f) => prefixOf(f) === id.slice(0, dot));
+  return dot < 0
+    ? undefined
+    : BODY_FIELDS.find((f) => prefixOf(f) === id.slice(0, dot));
 }
 
 /** `"class_feature.level"` as it is written in JSON, `"classFeature.level"`. */
@@ -82,15 +103,21 @@ function jsonPath(path: string): string {
 }
 
 /** The value of the first of `keys` that `json` holds as a non-empty string. */
-function stringMember(json: JsonValue | undefined, keys: readonly string[]): string | undefined {
-  if (typeof json !== "object" || json === null || Array.isArray(json)) return undefined;
-  return keys.map((k) => json[k]).find((v) => typeof v === "string" && v !== "") as
-    string | undefined;
+function stringMember(
+  json: JsonValue | undefined,
+  keys: readonly string[],
+): string | undefined {
+  if (typeof json !== "object" || json === null || Array.isArray(json))
+    return undefined;
+  return keys
+    .map((k) => json[k])
+    .find((v) => typeof v === "string" && v !== "") as string | undefined;
 }
 
 /** The pin that unparsed bundle JSON names, as far as it can be read. */
 function pinOfJson(json: JsonValue): ReleasePin {
-  const isObject = typeof json === "object" && json !== null && !Array.isArray(json);
+  const isObject =
+    typeof json === "object" && json !== null && !Array.isArray(json);
   const release = isObject ? json["release"] : undefined;
   return {
     sourceId: stringMember(release, ["sourceId", "source_id"]) ?? "",
@@ -117,7 +144,10 @@ function sourceProblems(bundle: ReleaseBundle): string[] {
   } else {
     if (source.id === "") problems.push("no source.id");
     // Enums are open: `fromJson` accepts numbers the schema does not name.
-    if (source.kind === SourceKind.UNSPECIFIED || SourceKind[source.kind] === undefined) {
+    if (
+      source.kind === SourceKind.UNSPECIFIED ||
+      SourceKind[source.kind] === undefined
+    ) {
       problems.push(`source.kind ${source.kind} is not a source kind`);
     }
   }
@@ -126,8 +156,14 @@ function sourceProblems(bundle: ReleaseBundle): string[] {
   } else {
     if (release.sourceId === "") {
       problems.push("no release.sourceId");
-    } else if (source !== undefined && source.id !== "" && source.id !== release.sourceId) {
-      problems.push(`release.sourceId \`${release.sourceId}\` is not source.id \`${source.id}\``);
+    } else if (
+      source !== undefined &&
+      source.id !== "" &&
+      source.id !== release.sourceId
+    ) {
+      problems.push(
+        `release.sourceId \`${release.sourceId}\` is not source.id \`${source.id}\``,
+      );
     }
     if (!isReleaseDate(release.releaseDate)) {
       problems.push(`releaseDate \`${release.releaseDate}\` is not YYYY-MM-DD`);
@@ -156,7 +192,11 @@ function pathProblem(path: string, targetId: string): string | undefined {
   const [head = "", ...rest] = path.split(".");
   if (head === "id") return "names the id";
   let field = EntitySchema.fields.find((f) => f.name === head);
-  if (field?.oneof?.name === "body" && targetId !== "" && field !== bodyMemberOf(targetId)) {
+  if (
+    field?.oneof?.name === "body" &&
+    targetId !== "" &&
+    field !== bodyMemberOf(targetId)
+  ) {
     return "names a body member that is not the target's";
   }
   for (const segment of rest) {
@@ -184,19 +224,24 @@ function overrideProblems(override: Override): string[] {
     problems.push(`${opName} must carry an entity`);
   } else {
     if (targetId !== "" && entity.id !== targetId) {
-      problems.push(`has entity.id \`${entity.id}\`, which is not its targetId`);
+      problems.push(
+        `has entity.id \`${entity.id}\`, which is not its targetId`,
+      );
     }
-    const body = op === OverrideOp.REPLACE ? bodyProblem(entity, targetId) : undefined;
+    const body =
+      op === OverrideOp.REPLACE ? bodyProblem(entity, targetId) : undefined;
     if (body !== undefined) problems.push(`entity ${body}`);
   }
   if (op !== OverrideOp.PATCH) {
-    if (fieldMask !== undefined) problems.push(`${opName} must not carry a fieldMask`);
+    if (fieldMask !== undefined)
+      problems.push(`${opName} must not carry a fieldMask`);
   } else if (fieldMask === undefined || fieldMask.paths.length === 0) {
     problems.push("PATCH must carry a non-empty fieldMask");
   } else {
     for (const path of fieldMask.paths) {
       const problem = pathProblem(path, targetId);
-      if (problem !== undefined) problems.push(`fieldMask path \`${jsonPath(path)}\` ${problem}`);
+      if (problem !== undefined)
+        problems.push(`fieldMask path \`${jsonPath(path)}\` ${problem}`);
     }
   }
   return problems;
@@ -207,10 +252,13 @@ function overridesProblems(overrides: readonly Override[]): string[] {
   const seen = new Set<string>();
   for (const [i, override] of overrides.entries()) {
     const { targetId } = override;
-    const name = targetId === "" ? `override #${i + 1}` : `override of \`${targetId}\``;
-    if (targetId !== "" && seen.has(targetId)) problems.push(`${name} is repeated`);
+    const name =
+      targetId === "" ? `override #${i + 1}` : `override of \`${targetId}\``;
+    if (targetId !== "" && seen.has(targetId))
+      problems.push(`${name} is repeated`);
     seen.add(targetId);
-    for (const problem of overrideProblems(override)) problems.push(`${name} ${problem}`);
+    for (const problem of overrideProblems(override))
+      problems.push(`${name} ${problem}`);
   }
   return problems;
 }
@@ -224,7 +272,10 @@ function supersedesProblems(
   named: ReadonlyMap<string, ReleaseBundle>,
 ): string[] {
   const supersedes = new Map(
-    (bundle.release?.supersedes ?? []).map((pin) => [uncheckedPinKey(pin), pin]),
+    (bundle.release?.supersedes ?? []).map((pin) => [
+      uncheckedPinKey(pin),
+      pin,
+    ]),
   );
   const problems: string[] = [];
   for (const [key, pin] of supersedes) {
@@ -241,7 +292,9 @@ function supersedesProblems(
 }
 
 /** Parses bundle JSON, or says why it does not parse. */
-function parse(json: JsonValue): { bundle: ReleaseBundle } | { problem: string } {
+function parse(
+  json: JsonValue,
+): { bundle: ReleaseBundle } | { problem: string } {
   try {
     return { bundle: fromJson(ReleaseBundleSchema, json) };
   } catch (error) {
@@ -292,23 +345,32 @@ export function createCatalog(bundles: Iterable<JsonValue>): Catalog {
   }
 
   for (const { label, bundle } of labelled) {
-    for (const problem of supersedesProblems(bundle, named)) problems.push(`${label}: ${problem}`);
+    for (const problem of supersedesProblems(bundle, named))
+      problems.push(`${label}: ${problem}`);
   }
   // Only a malformed reference could name a release without a release date, and
   // it is reported as malformed.
-  const dated = [...named.values()].filter((b) => isReleaseDate(b.release?.releaseDate ?? ""));
+  const dated = [...named.values()].filter((b) =>
+    isReleaseDate(b.release?.releaseDate ?? ""),
+  );
   for (const problem of supersedesCycles(dated)) problems.push(problem);
   if (problems.length > 0) throw new CatalogError(problems);
 
   const facts = sourceFacts(dated);
   const { order, problems: orderProblems } = orderReleases(dated, facts);
   // A source already in a relation cycle gets no second cycle problem.
-  const reported = new Set(facts.problems.map((p) => JSON.stringify([p.sourceId, p.relation])));
+  const reported = new Set(
+    facts.problems.map((p) => JSON.stringify([p.sourceId, p.relation])),
+  );
   const relationProblems = [
     ...facts.problems,
-    ...orderProblems.filter((p) => !reported.has(JSON.stringify([p.sourceId, p.relation]))),
+    ...orderProblems.filter(
+      (p) => !reported.has(JSON.stringify([p.sourceId, p.relation])),
+    ),
   ].toSorted(
-    (a, b) => compareStrings(a.sourceId, b.sourceId) || compareStrings(a.relation, b.relation),
+    (a, b) =>
+      compareStrings(a.sourceId, b.sourceId) ||
+      compareStrings(a.relation, b.relation),
   );
 
   const releases: CatalogRelease[] = [];
@@ -316,7 +378,12 @@ export function createCatalog(bundles: Iterable<JsonValue>): Catalog {
   for (const bundle of order) {
     const { sourceId = "", releaseDate = "" } = bundle.release ?? {};
     const pin: ReleasePin = { sourceId, releaseDate };
-    const release: CatalogRelease = { pin, key: pinKey(pin), index: releases.length, bundle };
+    const release: CatalogRelease = {
+      pin,
+      key: pinKey(pin),
+      index: releases.length,
+      bundle,
+    };
     releases.push(release);
     for (const { id } of bundle.entities) {
       const defining = definers.get(id);
@@ -329,7 +396,9 @@ export function createCatalog(bundles: Iterable<JsonValue>): Catalog {
     byKey: new Map(releases.map((r) => [r.key, r])),
     definers,
     sources: facts.sources,
-    ...(facts.coreSourceId === undefined ? {} : { coreSourceId: facts.coreSourceId }),
+    ...(facts.coreSourceId === undefined
+      ? {}
+      : { coreSourceId: facts.coreSourceId }),
     relationProblems,
   };
 }

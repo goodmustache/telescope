@@ -32,7 +32,9 @@ export function entity(id: string, extra: JsonObject = {}): JsonObject {
   const built: JsonObject = {
     id,
     name: `Sample ${id}`,
-    text: [{ origin: "TEXT_ORIGIN_ORIGINAL", markdown: `Sample text for ${id}.` }],
+    text: [
+      { origin: "TEXT_ORIGIN_ORIGINAL", markdown: `Sample text for ${id}.` },
+    ],
     rarity: "RARITY_COMMON",
     automation: "AUTOMATION_NONE",
     ...extra,
@@ -43,7 +45,9 @@ export function entity(id: string, extra: JsonObject = {}): JsonObject {
     [...BODY_PREFIXES].find(([, p]) => p === prefix)?.[0];
   if (member !== undefined) {
     const given = extra[member] ?? {};
-    built[member] = isObject(given) ? { ...REQUIRED_BODY_FIELDS[member], ...given } : given;
+    built[member] = isObject(given)
+      ? { ...REQUIRED_BODY_FIELDS[member], ...given }
+      : given;
   }
   return built;
 }
@@ -54,8 +58,17 @@ export function replace(id: string, extra: JsonObject = {}): JsonObject {
 }
 
 /** A PATCH override. `fieldMask` is comma-separated lowerCamelCase paths. */
-export function patch(id: string, fieldMask: string, partial: JsonObject): JsonObject {
-  return { targetId: id, op: "OVERRIDE_OP_PATCH", entity: { id, ...partial }, fieldMask };
+export function patch(
+  id: string,
+  fieldMask: string,
+  partial: JsonObject,
+): JsonObject {
+  return {
+    targetId: id,
+    op: "OVERRIDE_OP_PATCH",
+    entity: { id, ...partial },
+    fieldMask,
+  };
 }
 
 /** A REMOVE override. */
@@ -84,7 +97,12 @@ export function bundle(opts: {
   entities?: JsonObject[];
   overrides?: JsonObject[];
 }): JsonObject {
-  const { source, date, kind = "SOURCE_KIND_RULEBOOK", schemaVersion = "0.9.0" } = opts;
+  const {
+    source,
+    date,
+    kind = "SOURCE_KIND_RULEBOOK",
+    schemaVersion = "0.9.0",
+  } = opts;
   const relations: JsonObject = {};
   for (const field of ["core", "requires", "amends", "revises"] as const) {
     const value = opts[field];
@@ -93,7 +111,10 @@ export function bundle(opts: {
   const withProvenance = (e: JsonObject): JsonObject => {
     const given = e["provenance"] ?? {};
     if (!isObject(given)) return e;
-    return { ...e, provenance: { sourceId: source, releaseDate: date, ...given } };
+    return {
+      ...e,
+      provenance: { sourceId: source, releaseDate: date, ...given },
+    };
   };
   return {
     schemaVersion,

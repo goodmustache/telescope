@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Tests for docs/specs/release.md (RELEASE-005, RELEASE-009, RELEASE-017).
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -25,22 +35,34 @@ afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
-const rel = (tag: string, assets: (string | { name: string; state: string })[], over: Partial<Release> = {}): Release => ({
+const rel = (
+  tag: string,
+  assets: (string | { name: string; state: string })[],
+  over: Partial<Release> = {},
+): Release => ({
   tag_name: tag,
   draft: false,
   prerelease: false,
-  assets: assets.map((a) => (typeof a === "string" ? { name: a, state: "uploaded" } : a)),
+  assets: assets.map((a) =>
+    typeof a === "string" ? { name: a, state: "uploaded" } : a,
+  ),
   ...over,
 });
-const semver = (v: string, over: Partial<Release> = {}) => rel(`v${v}`, ["site.tar.gz", "version.json"], over);
+const semver = (v: string, over: Partial<Release> = {}) =>
+  rel(`v${v}`, ["site.tar.gz", "version.json"], over);
 const buildNames = (sha: string, run = 1, attempt = 1) => [
   `site-${sha}-${run}-${attempt}.tar.gz`,
   `version-${sha}-${run}-${attempt}.json`,
 ];
-const delta = (sha: string, over: Partial<Release> = {}, run = 1, attempt = 1) =>
-  rel("delta", buildNames(sha, run, attempt), { prerelease: true, ...over });
+const delta = (
+  sha: string,
+  over: Partial<Release> = {},
+  run = 1,
+  attempt = 1,
+) => rel("delta", buildNames(sha, run, attempt), { prerelease: true, ...over });
 const DSITE = `site-${A}-1-1.tar.gz`;
-const NO_SITE = "no site to publish: no semver release with a site and no delta site";
+const NO_SITE =
+  "no site to publish: no semver release with a site and no delta site";
 /** The root page when the root falls back to delta (design §7). */
 const REDIRECT = [
   "<!doctype html>",
@@ -94,38 +116,84 @@ describe("chooseSites [RELEASE-005]", () => {
     ["a number", 7],
     ["null", null],
     ["an array", ["v1.0.0"]],
-  ])("[RELEASE-009] throws on a published release whose tag_name is %s, as the workflow's jq does", (_n, tag) => {
-    const bad = { ...semver("1.0.0"), tag_name: tag as unknown as string };
-    expect(() => chooseSites({ releases: [bad, delta(A)], deltaCommit: A })).toThrow(new Error(`a release's tag_name must be a string, got ${escapeForLog(String(tag))}`));
-  });
+  ])(
+    "[RELEASE-009] throws on a published release whose tag_name is %s, as the workflow's jq does",
+    (_n, tag) => {
+      const bad = { ...semver("1.0.0"), tag_name: tag as unknown as string };
+      expect(() =>
+        chooseSites({ releases: [bad, delta(A)], deltaCommit: A }),
+      ).toThrow(
+        new Error(
+          `a release's tag_name must be a string, got ${escapeForLog(String(tag))}`,
+        ),
+      );
+    },
+  );
 
   it("[RELEASE-009] skips the tag_name of a draft or prerelease", () => {
-    const draft = { ...semver("2.0.0", { draft: true }), tag_name: 7 as unknown as string };
-    const pre = { ...semver("3.0.0", { prerelease: true }), tag_name: null as unknown as string };
-    expect(chooseSites({ releases: [draft, pre, semver("1.0.0")], deltaCommit: undefined }).root).toEqual({ tag: "v1.0.0", asset: "site.tar.gz" });
+    const draft = {
+      ...semver("2.0.0", { draft: true }),
+      tag_name: 7 as unknown as string,
+    };
+    const pre = {
+      ...semver("3.0.0", { prerelease: true }),
+      tag_name: null as unknown as string,
+    };
+    expect(
+      chooseSites({
+        releases: [draft, pre, semver("1.0.0")],
+        deltaCommit: undefined,
+      }).root,
+    ).toEqual({ tag: "v1.0.0", asset: "site.tar.gz" });
   });
 
   it.each([
     ["a number", 7],
     ["null", null],
-  ])("[RELEASE-009] throws on an uploaded asset whose name is %s, as the workflow's jq does", (_n, name) => {
-    const bad = { ...semver("1.0.0"), assets: [{ name: name as unknown as string, state: "uploaded" }] };
-    expect(() => chooseSites({ releases: [bad], deltaCommit: undefined })).toThrow(new Error(`an asset name must be a string, got ${escapeForLog(String(name))}`));
-  });
+  ])(
+    "[RELEASE-009] throws on an uploaded asset whose name is %s, as the workflow's jq does",
+    (_n, name) => {
+      const bad = {
+        ...semver("1.0.0"),
+        assets: [{ name: name as unknown as string, state: "uploaded" }],
+      };
+      expect(() =>
+        chooseSites({ releases: [bad], deltaCommit: undefined }),
+      ).toThrow(
+        new Error(
+          `an asset name must be a string, got ${escapeForLog(String(name))}`,
+        ),
+      );
+    },
+  );
 
   it("[RELEASE-009] throws on an asset that is not an object", () => {
-    const bad = { ...semver("1.0.0"), assets: [null as unknown as { name: string; state: string }] };
-    expect(() => chooseSites({ releases: [bad], deltaCommit: undefined })).toThrow(new Error('an asset must be an object, got "null"'));
+    const bad = {
+      ...semver("1.0.0"),
+      assets: [null as unknown as { name: string; state: string }],
+    };
+    expect(() =>
+      chooseSites({ releases: [bad], deltaCommit: undefined }),
+    ).toThrow(new Error('an asset must be an object, got "null"'));
   });
 
-  it.each(["v1.0.0\n::error::x", "x\nv1.0.0", "vnext", "v1.0"])("ignores a release tagged %j", (tag) => {
-    const bad = rel(tag, ["site.tar.gz"]);
-    expect(() => chooseSites({ releases: [bad], deltaCommit: undefined })).toThrow(/no site/);
-    expect(chooseSites({ releases: [bad, delta(A)], deltaCommit: A }).root).toEqual({ tag: "delta", asset: DSITE });
-  });
+  it.each(["v1.0.0\n::error::x", "x\nv1.0.0", "vnext", "v1.0"])(
+    "ignores a release tagged %j",
+    (tag) => {
+      const bad = rel(tag, ["site.tar.gz"]);
+      expect(() =>
+        chooseSites({ releases: [bad], deltaCommit: undefined }),
+      ).toThrow(/no site/);
+      expect(
+        chooseSites({ releases: [bad, delta(A)], deltaCommit: A }).root,
+      ).toEqual({ tag: "delta", asset: DSITE });
+    },
+  );
 
   it("uses semver at the root and delta at /delta/", () => {
-    expect(chooseSites({ releases: [delta(A), semver("1.0.0")], deltaCommit: A })).toEqual({
+    expect(
+      chooseSites({ releases: [delta(A), semver("1.0.0")], deltaCommit: A }),
+    ).toEqual({
       root: { tag: "v1.0.0", asset: "site.tar.gz" },
       delta: { tag: "delta", asset: DSITE },
     });
@@ -133,74 +201,142 @@ describe("chooseSites [RELEASE-005]", () => {
 
   it("with delta only, the root is delta too", () => {
     const site = { tag: "delta", asset: DSITE };
-    expect(chooseSites({ releases: [delta(A)], deltaCommit: A })).toEqual({ root: site, delta: site });
+    expect(chooseSites({ releases: [delta(A)], deltaCommit: A })).toEqual({
+      root: site,
+      delta: site,
+    });
   });
 
   it("with semver only there is no delta", () => {
-    expect(chooseSites({ releases: [semver("1.0.0")] })).toEqual({ root: { tag: "v1.0.0", asset: "site.tar.gz" } });
+    expect(chooseSites({ releases: [semver("1.0.0")] })).toEqual({
+      root: { tag: "v1.0.0", asset: "site.tar.gz" },
+    });
   });
 
   it("a semver rebuild's site beats site.tar.gz", () => {
     const r = rel("v1.0.0", ["site.tar.gz", "site-100-1.tar.gz"]);
-    expect(chooseSites({ releases: [r] }).root).toEqual({ tag: "v1.0.0", asset: "site-100-1.tar.gz" });
+    expect(chooseSites({ releases: [r] }).root).toEqual({
+      tag: "v1.0.0",
+      asset: "site-100-1.tar.gz",
+    });
   });
 
   it("uses the highest rebuilt site, comparing the run and attempt numerically", () => {
-    const pick = (...names: string[]) => chooseSites({ releases: [rel("v1.0.0", ["site.tar.gz", ...names])] }).root.asset;
-    expect(pick("site-9-1.tar.gz", "site-10-1.tar.gz")).toBe("site-10-1.tar.gz");
-    expect(pick("site-9-9.tar.gz", "site-9-10.tar.gz", "site-8-99.tar.gz")).toBe("site-9-10.tar.gz");
-    expect(pick("site-3000000000-1.tar.gz", "site-2999999999-7.tar.gz")).toBe("site-3000000000-1.tar.gz");
+    const pick = (...names: string[]) =>
+      chooseSites({ releases: [rel("v1.0.0", ["site.tar.gz", ...names])] }).root
+        .asset;
+    expect(pick("site-9-1.tar.gz", "site-10-1.tar.gz")).toBe(
+      "site-10-1.tar.gz",
+    );
+    expect(
+      pick("site-9-9.tar.gz", "site-9-10.tar.gz", "site-8-99.tar.gz"),
+    ).toBe("site-9-10.tar.gz");
+    expect(pick("site-3000000000-1.tar.gz", "site-2999999999-7.tar.gz")).toBe(
+      "site-3000000000-1.tar.gz",
+    );
   });
 
   it("a release with only a rebuilt site has a site", () => {
     const releases = [rel("v1.1.0", ["site-5-1.tar.gz"]), semver("1.0.0")];
-    expect(chooseSites({ releases }).root).toEqual({ tag: "v1.1.0", asset: "site-5-1.tar.gz" });
+    expect(chooseSites({ releases }).root).toEqual({
+      tag: "v1.1.0",
+      asset: "site-5-1.tar.gz",
+    });
   });
 
   it("ignores a rebuilt site's malformed or delta-style names", () => {
-    const names = ["site-05-1.tar.gz", "site-5.tar.gz", `site-${A}-5-1.tar.gz`, "site-5-1.tar.gz.sig", "site-5-1.json"];
-    expect(() => chooseSites({ releases: [rel("v1.0.0", names)] })).toThrow(new Error(NO_SITE));
-    expect(chooseSites({ releases: [rel("v1.0.0", ["site.tar.gz", ...names])] }).root.asset).toBe("site.tar.gz");
+    const names = [
+      "site-05-1.tar.gz",
+      "site-5.tar.gz",
+      `site-${A}-5-1.tar.gz`,
+      "site-5-1.tar.gz.sig",
+      "site-5-1.json",
+    ];
+    expect(() => chooseSites({ releases: [rel("v1.0.0", names)] })).toThrow(
+      new Error(NO_SITE),
+    );
+    expect(
+      chooseSites({ releases: [rel("v1.0.0", ["site.tar.gz", ...names])] }).root
+        .asset,
+    ).toBe("site.tar.gz");
   });
 
   it("ignores assets that are not uploaded", () => {
     const pending = (name: string) => ({ name, state: "starter" });
     const r = rel("v1.0.0", ["site.tar.gz", pending("site-9-1.tar.gz")]);
     expect(chooseSites({ releases: [r] }).root.asset).toBe("site.tar.gz");
-    expect(() => chooseSites({ releases: [rel("v1.0.0", [pending("site.tar.gz")])] })).toThrow(/no site/);
-    const unfinished = { ...delta(A), assets: delta(A).assets.map((a) => ({ ...a, state: "starter" })) };
-    expect(() => chooseSites({ releases: [unfinished], deltaCommit: A })).toThrow(/no site/);
+    expect(() =>
+      chooseSites({ releases: [rel("v1.0.0", [pending("site.tar.gz")])] }),
+    ).toThrow(/no site/);
+    const unfinished = {
+      ...delta(A),
+      assets: delta(A).assets.map((a) => ({ ...a, state: "starter" })),
+    };
+    expect(() =>
+      chooseSites({ releases: [unfinished], deltaCommit: A }),
+    ).toThrow(/no site/);
   });
 
   it("delta's site is the current build's, by run then attempt", () => {
-    const d = rel("delta", [...buildNames(A, 9, 1), ...buildNames(A, 10, 1), ...buildNames(B, 99, 1)], { prerelease: true });
-    expect(chooseSites({ releases: [d], deltaCommit: A }).delta).toEqual({ tag: "delta", asset: `site-${A}-10-1.tar.gz` });
+    const d = rel(
+      "delta",
+      [
+        ...buildNames(A, 9, 1),
+        ...buildNames(A, 10, 1),
+        ...buildNames(B, 99, 1),
+      ],
+      { prerelease: true },
+    );
+    expect(chooseSites({ releases: [d], deltaCommit: A }).delta).toEqual({
+      tag: "delta",
+      asset: `site-${A}-10-1.tar.gz`,
+    });
   });
 
   it("delta falls back to the older complete build when the newer one lacks a file", () => {
-    const d = rel("delta", [...buildNames(A, 9, 1), ...buildNames(A, 10, 1).slice(0, 1)], { prerelease: true });
-    expect(chooseSites({ releases: [d], deltaCommit: A }).delta?.asset).toBe(`site-${A}-9-1.tar.gz`);
+    const d = rel(
+      "delta",
+      [...buildNames(A, 9, 1), ...buildNames(A, 10, 1).slice(0, 1)],
+      { prerelease: true },
+    );
+    expect(chooseSites({ releases: [d], deltaCommit: A }).delta?.asset).toBe(
+      `site-${A}-9-1.tar.gz`,
+    );
   });
 
   it.each([
     ["site", 1],
     ["version", 0],
-  ] as const)("a delta build whose %s is missing has no delta site", (_what, keep) => {
-    const names = [buildNames(A)[keep] as string];
-    const d = rel("delta", names, { prerelease: true });
-    expect(chooseSites({ releases: [d, semver("1.0.0")], deltaCommit: A }).delta).toBeUndefined();
-    expect(() => chooseSites({ releases: [d], deltaCommit: A })).toThrow(new Error(NO_SITE));
-  });
+  ] as const)(
+    "a delta build whose %s is missing has no delta site",
+    (_what, keep) => {
+      const names = [buildNames(A)[keep] as string];
+      const d = rel("delta", names, { prerelease: true });
+      expect(
+        chooseSites({ releases: [d, semver("1.0.0")], deltaCommit: A }).delta,
+      ).toBeUndefined();
+      expect(() => chooseSites({ releases: [d], deltaCommit: A })).toThrow(
+        new Error(NO_SITE),
+      );
+    },
+  );
 
   it("a complete delta build has a delta site", () => {
     const [site, version] = buildNames(A) as [string, string];
     const complete = rel("delta", [site, version], { prerelease: true });
-    expect(chooseSites({ releases: [complete, semver("1.0.0")], deltaCommit: A }).delta).toEqual({ tag: "delta", asset: DSITE });
+    expect(
+      chooseSites({ releases: [complete, semver("1.0.0")], deltaCommit: A })
+        .delta,
+    ).toEqual({ tag: "delta", asset: DSITE });
   });
 
   it("ignores old-style delta names", () => {
-    const d = rel("delta", [`site-${A}.tar.gz`, `version-${A}.json`], { prerelease: true });
-    expect(() => chooseSites({ releases: [d], deltaCommit: A })).toThrow(/no site/);
+    const d = rel("delta", [`site-${A}.tar.gz`, `version-${A}.json`], {
+      prerelease: true,
+    });
+    expect(() => chooseSites({ releases: [d], deltaCommit: A })).toThrow(
+      /no site/,
+    );
   });
 
   it("falls back past a newer release without site.tar.gz", () => {
@@ -228,44 +364,77 @@ describe("chooseSites [RELEASE-005]", () => {
   it('[RELEASE-005] counts only a draft or prerelease of true, as the workflow\'s jq does, so "false" is neither', () => {
     const notTrue = "false" as unknown as boolean;
     // Kills `!r.draft` (truthiness) in either filter and in the delta lookup.
-    expect(chooseSites({ releases: [semver("2.0.0", { draft: notTrue }), semver("1.0.0")] }).root.tag).toBe("v2.0.0");
-    expect(chooseSites({ releases: [semver("2.0.0", { prerelease: notTrue }), semver("1.0.0")] }).root.tag).toBe("v2.0.0");
-    expect(chooseSites({ releases: [delta(A, { draft: notTrue })], deltaCommit: A }).delta).toEqual({ tag: "delta", asset: DSITE });
+    expect(
+      chooseSites({
+        releases: [semver("2.0.0", { draft: notTrue }), semver("1.0.0")],
+      }).root.tag,
+    ).toBe("v2.0.0");
+    expect(
+      chooseSites({
+        releases: [semver("2.0.0", { prerelease: notTrue }), semver("1.0.0")],
+      }).root.tag,
+    ).toBe("v2.0.0");
+    expect(
+      chooseSites({ releases: [delta(A, { draft: notTrue })], deltaCommit: A })
+        .delta,
+    ).toEqual({ tag: "delta", asset: DSITE });
   });
 
   it.each([["draft"], ["prerelease"]] as const)(
-    "[RELEASE-005] a %s of \"false\" is not skipped before the tag_name check",
+    '[RELEASE-005] a %s of "false" is not skipped before the tag_name check',
     (field) => {
       const notTrue = "false" as unknown as boolean;
-      const bad = { ...semver("1.0.0", { [field]: notTrue }), tag_name: 7 as unknown as string };
-      expect(() => chooseSites({ releases: [bad, delta(A)], deltaCommit: A })).toThrow(new Error('a release\'s tag_name must be a string, got "7"'));
+      const bad = {
+        ...semver("1.0.0", { [field]: notTrue }),
+        tag_name: 7 as unknown as string,
+      };
+      expect(() =>
+        chooseSites({ releases: [bad, delta(A)], deltaCommit: A }),
+      ).toThrow(new Error('a release\'s tag_name must be a string, got "7"'));
     },
   );
 
   it("finds the highest among 150 releases", () => {
-    const releases = Array.from({ length: 150 }, (_, i) => semver(`0.${i}.0`)).reverse();
+    const releases = Array.from({ length: 150 }, (_, i) =>
+      semver(`0.${i}.0`),
+    ).reverse();
     expect(chooseSites({ releases }).root.tag).toBe("v0.149.0");
   });
 
   it("ignores a delta release whose assets are for another commit", () => {
-    expect(chooseSites({ releases: [delta(B), semver("1.0.0")], deltaCommit: A }).delta).toBeUndefined();
-    expect(() => chooseSites({ releases: [delta(B)], deltaCommit: A })).toThrow(new Error(NO_SITE));
+    expect(
+      chooseSites({ releases: [delta(B), semver("1.0.0")], deltaCommit: A })
+        .delta,
+    ).toBeUndefined();
+    expect(() => chooseSites({ releases: [delta(B)], deltaCommit: A })).toThrow(
+      new Error(NO_SITE),
+    );
   });
 
   it("ignores a draft delta release and a delta without a tag commit", () => {
-    expect(() => chooseSites({ releases: [delta(A, { draft: true })], deltaCommit: A })).toThrow(new Error(NO_SITE));
-    expect(() => chooseSites({ releases: [delta(A)] })).toThrow(new Error(NO_SITE));
+    expect(() =>
+      chooseSites({ releases: [delta(A, { draft: true })], deltaCommit: A }),
+    ).toThrow(new Error(NO_SITE));
+    expect(() => chooseSites({ releases: [delta(A)] })).toThrow(
+      new Error(NO_SITE),
+    );
   });
 
   it("throws when neither site exists", () => {
-    expect(() => chooseSites({ releases: [], deltaCommit: A })).toThrow(/no site/);
+    expect(() => chooseSites({ releases: [], deltaCommit: A })).toThrow(
+      /no site/,
+    );
   });
 });
 
 describe("pages.mjs [RELEASE-005]", () => {
   /** A tar.gz whose root is a site containing `files` (path -> content). */
   /** An archive of `files`, whose entries are named `entries` when given, else `./<path>`. */
-  function archive(name: string, files: Record<string, string>, entries: string[] = ["."]) {
+  function archive(
+    name: string,
+    files: Record<string, string>,
+    entries: string[] = ["."],
+  ) {
     const src = tmp("src-");
     for (const [p, c] of Object.entries(files)) {
       mkdirSync(join(src, p, ".."), { recursive: true });
@@ -273,7 +442,9 @@ describe("pages.mjs [RELEASE-005]", () => {
     }
     const dir = tmp("assets-");
     const file = join(dir, name);
-    const r = spawnSync("tar", ["-czf", file, "-C", src, ...entries], { env: testEnv() });
+    const r = spawnSync("tar", ["-czf", file, "-C", src, ...entries], {
+      env: testEnv(),
+    });
     expect(r.status).toBe(0);
     return file;
   }
@@ -287,11 +458,17 @@ describe("pages.mjs [RELEASE-005]", () => {
     noise?: string;
   }
 
-  function run(s: Setup, args: string[], env: Record<string, string | undefined> = {}) {
+  function run(
+    s: Setup,
+    args: string[],
+    env: Record<string, string | undefined> = {},
+  ) {
     const dir = tmp("stub-");
     const log = join(dir, "calls.log");
     const gh = join(dir, "gh");
-    const ref = s.ref ?? `out(JSON.stringify({ object: { type: "commit", sha: "${A}" } }));`;
+    const ref =
+      s.ref ??
+      `out(JSON.stringify({ object: { type: "commit", sha: "${A}" } }));`;
     writeFileSync(
       gh,
       `#!${process.execPath} --no-env-file
@@ -322,28 +499,55 @@ else fail("unexpected " + s);
     const r = spawnSync(process.execPath, ["--no-env-file", script, ...args], {
       cwd: dir,
       encoding: "utf8",
-      env: testEnv({ PATH: `${dir}${delimiter}${process.env["PATH"]}`, HOME: dir, GH_REPO: "o/r", GH_TOKEN: "t", SECRET: "s", ...env }),
+      env: testEnv({
+        PATH: `${dir}${delimiter}${process.env["PATH"]}`,
+        HOME: dir,
+        GH_REPO: "o/r",
+        GH_TOKEN: "t",
+        SECRET: "s",
+        ...env,
+      }),
     });
-    return { ...r, dir, cwd: existsSync(join(dir, "cwd")) ? readFileSync(join(dir, "cwd"), "utf8") : "", calls: existsSync(log) ? readFileSync(log, "utf8") : "" };
+    return {
+      ...r,
+      dir,
+      cwd: existsSync(join(dir, "cwd"))
+        ? readFileSync(join(dir, "cwd"), "utf8")
+        : "",
+      calls: existsSync(log) ? readFileSync(log, "utf8") : "",
+    };
   }
 
   const read = (p: string) => readFileSync(p, "utf8");
 
   it("runs from a directory of its own, not the repository", () => {
-    const r = run({ pages: [[semver("1.0.0")]] }, ["--out", join(tmp("out-"), "site")]);
+    const r = run({ pages: [[semver("1.0.0")]] }, [
+      "--out",
+      join(tmp("out-"), "site"),
+    ]);
     expect(realpathSync(r.cwd)).toBe(realpathSync(r.dir));
   });
 
   it("unpacks both sites, flattening slurped pages", () => {
     const out = join(tmp("out-"), "site");
     const first = Array.from({ length: 100 }, (_, i) => semver(`0.${i}.0`));
-    const second = [...Array.from({ length: 49 }, (_, i) => semver(`0.${100 + i}.0`)), semver("0.149.0"), delta(A)];
+    const second = [
+      ...Array.from({ length: 49 }, (_, i) => semver(`0.${100 + i}.0`)),
+      semver("0.149.0"),
+      delta(A),
+    ];
     const r = run(
       {
         pages: [first, second],
         assets: {
-          "site.tar.gz": archive("site.tar.gz", { "index.html": "root", "version.json": "r" }),
-          [DSITE]: archive(`site-${A}.tar.gz`, { "index.html": "delta", "v1/a.json": "{}" }),
+          "site.tar.gz": archive("site.tar.gz", {
+            "index.html": "root",
+            "version.json": "r",
+          }),
+          [DSITE]: archive(`site-${A}.tar.gz`, {
+            "index.html": "delta",
+            "v1/a.json": "{}",
+          }),
         },
       },
       ["--out", out],
@@ -360,14 +564,27 @@ else fail("unexpected " + s);
   it("[RELEASE-005] with delta only, serves it at /delta/ and writes only the redirect at the root", () => {
     const out = join(tmp("out-"), "site");
     const r = run(
-      { pages: [[delta(A)]], assets: { [DSITE]: archive("d.tar.gz", { "index.html": "delta", "v1/a.json": "{}" }) } },
+      {
+        pages: [[delta(A)]],
+        assets: {
+          [DSITE]: archive("d.tar.gz", {
+            "index.html": "delta",
+            "v1/a.json": "{}",
+          }),
+        },
+      },
       ["--out", out],
     );
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(readFileSync(join(out, "index.html"))).toEqual(Buffer.from(REDIRECT, "utf8"));
+    expect(readFileSync(join(out, "index.html"))).toEqual(
+      Buffer.from(REDIRECT, "utf8"),
+    );
     expect(readdirSync(out).sort()).toEqual(["delta", "index.html"]);
-    expect(readdirSync(join(out, "delta")).sort()).toEqual(["index.html", "v1"]);
+    expect(readdirSync(join(out, "delta")).sort()).toEqual([
+      "index.html",
+      "v1",
+    ]);
     expect(read(join(out, "delta", "index.html"))).toBe("delta");
     expect(read(join(out, "delta", "v1", "a.json"))).toBe("{}");
     expect(r.stdout).toBe(`root=redirect to delta/\ndelta=delta/${DSITE}\n`);
@@ -375,12 +592,22 @@ else fail("unexpected " + s);
 
   it("[RELEASE-005] the written redirect sends the browser to delta/ with a refresh and a link, and has no script or event handler", () => {
     const out = join(tmp("out-"), "site");
-    const r = run({ pages: [[delta(A)]], assets: { [DSITE]: archive("d.tar.gz", { "index.html": "delta" }) } }, ["--out", out]);
+    const r = run(
+      {
+        pages: [[delta(A)]],
+        assets: { [DSITE]: archive("d.tar.gz", { "index.html": "delta" }) },
+      },
+      ["--out", out],
+    );
     expect(r.status).toBe(0);
     const page = read(join(out, "index.html"));
-    expect(page).toContain('<meta http-equiv="refresh" content="0; url=delta/">');
+    expect(page).toContain(
+      '<meta http-equiv="refresh" content="0; url=delta/">',
+    );
     expect(page).toContain('<a href="delta/">');
-    expect(page).toContain(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'">`);
+    expect(page).toContain(
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'none'">`,
+    );
     expect(page).not.toMatch(/<script/i);
     expect(page).not.toMatch(/\son[a-z]+\s*=/i);
     expect(page.endsWith("</html>\n")).toBe(true);
@@ -388,60 +615,97 @@ else fail("unexpected " + s);
   });
 
   it("[RELEASE-005] the redirect is a fixed page: no tag or asset name reaches it", () => {
-    const pages = [`site-${B}-9-3.tar.gz`, `site-${A}-1-1.tar.gz`].map((site) => {
-      const sha = site === DSITE ? A : B;
-      const out = join(tmp("out-"), "site");
-      const r = run(
-        { pages: [[delta(sha, {}, sha === A ? 1 : 9, sha === A ? 1 : 3), rel("v1.0.0", ["version.json"])]], ref: `out(JSON.stringify({ object: { type: "commit", sha: "${sha}" } }));`, assets: { [site]: archive("d.tar.gz", { "index.html": "delta" }) } },
-        ["--out", out],
-      );
-      expect(r.stderr).toBe("");
-      expect(r.status).toBe(0);
-      return read(join(out, "index.html"));
-    });
+    const pages = [`site-${B}-9-3.tar.gz`, `site-${A}-1-1.tar.gz`].map(
+      (site) => {
+        const sha = site === DSITE ? A : B;
+        const out = join(tmp("out-"), "site");
+        const r = run(
+          {
+            pages: [
+              [
+                delta(sha, {}, sha === A ? 1 : 9, sha === A ? 1 : 3),
+                rel("v1.0.0", ["version.json"]),
+              ],
+            ],
+            ref: `out(JSON.stringify({ object: { type: "commit", sha: "${sha}" } }));`,
+            assets: { [site]: archive("d.tar.gz", { "index.html": "delta" }) },
+          },
+          ["--out", out],
+        );
+        expect(r.stderr).toBe("");
+        expect(r.status).toBe(0);
+        return read(join(out, "index.html"));
+      },
+    );
     expect(pages[0]).toBe(pages[1]);
-    for (const leaked of [A, B, "v1.0.0", "site-"]) expect(pages[0]).not.toContain(leaked);
+    for (const leaked of [A, B, "v1.0.0", "site-"])
+      expect(pages[0]).not.toContain(leaked);
   });
 
   it("[RELEASE-005] with no semver site, a delta archive with a top-level delta entry still gets the redirect", () => {
     const out = join(tmp("out-"), "site");
     const r = run(
-      { pages: [[delta(A)]], assets: { [DSITE]: archive("d.tar.gz", { "index.html": "delta", "delta/x.html": "x" }) } },
-      ["--out", out],
-    );
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    expect(readFileSync(join(out, "index.html"))).toEqual(Buffer.from(REDIRECT, "utf8"));
-    expect(readdirSync(out).sort()).toEqual(["delta", "index.html"]);
-    expect(read(join(out, "delta", "delta", "x.html"))).toBe("x");
-    const downloads = r.calls.split("\n").filter((c) => c.startsWith("release download"));
-    expect(downloads).toHaveLength(1);
-    expect(downloads[0]?.startsWith(`release download delta --pattern ${DSITE} --dir `)).toBe(true);
-  });
-
-  it.each([
-    ["semver only", [semver("1.0.0")], ["a.txt", "v1"]],
-    ["both channels", [semver("1.0.0"), delta(A)], ["a.txt", "delta", "v1"]],
-  ])("[RELEASE-005] with %s, a root archive without index.html is the root's whole listing, with no redirect beside it", (_n, releases, listing) => {
-    const out = join(tmp("out-"), "site");
-    const r = run(
       {
-        pages: [releases],
+        pages: [[delta(A)]],
         assets: {
-          "site.tar.gz": archive("site.tar.gz", { "a.txt": "a", "v1/b.json": "{}" }),
-          [DSITE]: archive("d.tar.gz", { "index.html": "delta" }),
+          [DSITE]: archive("d.tar.gz", {
+            "index.html": "delta",
+            "delta/x.html": "x",
+          }),
         },
       },
       ["--out", out],
     );
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(readdirSync(out).sort()).toEqual(listing);
+    expect(readFileSync(join(out, "index.html"))).toEqual(
+      Buffer.from(REDIRECT, "utf8"),
+    );
+    expect(readdirSync(out).sort()).toEqual(["delta", "index.html"]);
+    expect(read(join(out, "delta", "delta", "x.html"))).toBe("x");
+    const downloads = r.calls
+      .split("\n")
+      .filter((c) => c.startsWith("release download"));
+    expect(downloads).toHaveLength(1);
+    expect(
+      downloads[0]?.startsWith(
+        `release download delta --pattern ${DSITE} --dir `,
+      ),
+    ).toBe(true);
   });
+
+  it.each([
+    ["semver only", [semver("1.0.0")], ["a.txt", "v1"]],
+    ["both channels", [semver("1.0.0"), delta(A)], ["a.txt", "delta", "v1"]],
+  ])(
+    "[RELEASE-005] with %s, a root archive without index.html is the root's whole listing, with no redirect beside it",
+    (_n, releases, listing) => {
+      const out = join(tmp("out-"), "site");
+      const r = run(
+        {
+          pages: [releases],
+          assets: {
+            "site.tar.gz": archive("site.tar.gz", {
+              "a.txt": "a",
+              "v1/b.json": "{}",
+            }),
+            [DSITE]: archive("d.tar.gz", { "index.html": "delta" }),
+          },
+        },
+        ["--out", out],
+      );
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      expect(readdirSync(out).sort()).toEqual(listing);
+    },
+  );
 
   it("[RELEASE-005] exits 1 with exactly the no-site message when neither site exists", () => {
     const out = join(tmp("out-"), "site");
-    const r = run({ pages: [[]], ref: `fail("gh: Not Found (HTTP 404)");` }, ["--out", out]);
+    const r = run({ pages: [[]], ref: `fail("gh: Not Found (HTTP 404)");` }, [
+      "--out",
+      out,
+    ]);
     expect(r.stderr).toBe(`pages: ${NO_SITE}\n`);
     expect(r.status).toBe(1);
     expect(existsSync(out)).toBe(false);
@@ -453,7 +717,12 @@ else fail("unexpected " + s);
       {
         pages: [[semver("1.0.0")]],
         ref: `fail("gh: Not Found (HTTP 404)");`,
-        assets: { "site.tar.gz": archive("site.tar.gz", { "index.html": "root", "delta/x.html": "x" }) },
+        assets: {
+          "site.tar.gz": archive("site.tar.gz", {
+            "index.html": "root",
+            "delta/x.html": "x",
+          }),
+        },
       },
       ["--out", out],
     );
@@ -466,25 +735,35 @@ else fail("unexpected " + s);
   it.each([
     ["both channels", [semver("1.0.0"), delta(A)], 3],
     ["delta only", [delta(A)], 1],
-  ])("[RELEASE-017] with %s, gh gets exactly PATH, HOME, GH_REPO and GH_TOKEN, and tar exactly PATH and HOME", (_n, releases, tars) => {
-    const out = join(tmp("out-"), "site");
-    const r = run(
-      {
-        pages: [releases],
-        assets: {
-          "site.tar.gz": archive("site.tar.gz", { "index.html": "root" }),
-          [DSITE]: archive("d.tar.gz", { "index.html": "delta" }),
+  ])(
+    "[RELEASE-017] with %s, gh gets exactly PATH, HOME, GH_REPO and GH_TOKEN, and tar exactly PATH and HOME",
+    (_n, releases, tars) => {
+      const out = join(tmp("out-"), "site");
+      const r = run(
+        {
+          pages: [releases],
+          assets: {
+            "site.tar.gz": archive("site.tar.gz", { "index.html": "root" }),
+            [DSITE]: archive("d.tar.gz", { "index.html": "delta" }),
+          },
         },
-      },
-      ["--out", out],
-    );
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    const gh = ghEnvs(r.dir);
-    expect(gh).toEqual(r.calls.trim().split("\n").map(() => ["GH_REPO", "GH_TOKEN", "HOME", "PATH"]));
-    expect(gh.length).toBeGreaterThan(0);
-    expect(tarEnvs(r.dir)).toEqual(Array.from({ length: tars }, () => ["HOME", "PATH"]));
-  });
+        ["--out", out],
+      );
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      const gh = ghEnvs(r.dir);
+      expect(gh).toEqual(
+        r.calls
+          .trim()
+          .split("\n")
+          .map(() => ["GH_REPO", "GH_TOKEN", "HOME", "PATH"]),
+      );
+      expect(gh.length).toBeGreaterThan(0);
+      expect(tarEnvs(r.dir)).toEqual(
+        Array.from({ length: tars }, () => ["HOME", "PATH"]),
+      );
+    },
+  );
 
   it("[RELEASE-017] also gives gh its proxy, CA and host variables when set, and tar none of them or SECRET", () => {
     const out = join(tmp("out-"), "site");
@@ -502,10 +781,23 @@ else fail("unexpected " + s);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     const gh = ghEnvs(r.dir);
-    const names = ["GH_REPO", "GH_TOKEN", "HOME", "PATH", ...networkNames("gh")].sort();
-    expect(gh).toEqual(r.calls.trim().split("\n").map(() => names));
+    const names = [
+      "GH_REPO",
+      "GH_TOKEN",
+      "HOME",
+      "PATH",
+      ...networkNames("gh"),
+    ].sort();
+    expect(gh).toEqual(
+      r.calls
+        .trim()
+        .split("\n")
+        .map(() => names),
+    );
     expect(gh.length).toBeGreaterThan(0);
-    expect(tarEnvs(r.dir)).toEqual(Array.from({ length: 3 }, () => ["HOME", "PATH"]));
+    expect(tarEnvs(r.dir)).toEqual(
+      Array.from({ length: 3 }, () => ["HOME", "PATH"]),
+    );
   });
 
   it("with semver only, has no delta directory and a missing delta ref is not an error", () => {
@@ -514,7 +806,9 @@ else fail("unexpected " + s);
       {
         pages: [[semver("1.0.0")]],
         ref: `fail("gh: Not Found (HTTP 404)");`,
-        assets: { "site.tar.gz": archive("site.tar.gz", { "index.html": "root" }) },
+        assets: {
+          "site.tar.gz": archive("site.tar.gz", { "index.html": "root" }),
+        },
       },
       ["--out", out],
     );
@@ -525,7 +819,12 @@ else fail("unexpected " + s);
   it("accepts an existing empty out directory", () => {
     const out = tmp("out-");
     const r = run(
-      { pages: [[semver("1.0.0")]], assets: { "site.tar.gz": archive("site.tar.gz", { "index.html": "root" }) } },
+      {
+        pages: [[semver("1.0.0")]],
+        assets: {
+          "site.tar.gz": archive("site.tar.gz", { "index.html": "root" }),
+        },
+      },
       ["--out", out],
     );
     expect(r.status).toBe(0);
@@ -543,7 +842,10 @@ else fail("unexpected " + s);
 
   it("exits 1 when neither site exists", () => {
     const out = join(tmp("out-"), "site");
-    const r = run({ pages: [[]], ref: `fail("gh: Not Found (HTTP 404)");` }, ["--out", out]);
+    const r = run({ pages: [[]], ref: `fail("gh: Not Found (HTTP 404)");` }, [
+      "--out",
+      out,
+    ]);
     expect(r.status).toBe(1);
     expect(r.stderr).toBe(`pages: ${NO_SITE}\n`);
     expect(existsSync(out)).toBe(false);
@@ -551,7 +853,13 @@ else fail("unexpected " + s);
 
   it("exits 1 with the gh error on a non-404 failure", () => {
     const out = join(tmp("out-"), "site");
-    const r = run({ pages: [[semver("1.0.0")]], ref: `fail("gh: Server Error (HTTP 500)");` }, ["--out", out]);
+    const r = run(
+      {
+        pages: [[semver("1.0.0")]],
+        ref: `fail("gh: Server Error (HTTP 500)");`,
+      },
+      ["--out", out],
+    );
     expect(r.status).toBe(1);
     expect(r.stderr).toBe(
       'pages: gh api "repos/o/r/git/ref/tags/delta" failed (exit 1): "gh: Server Error (HTTP 500)"\n',
@@ -564,7 +872,9 @@ else fail("unexpected " + s);
     const r = run(
       {
         pages: [[semver("1.0.0"), delta(A)]],
-        assets: { "site.tar.gz": archive("site.tar.gz", { "index.html": "root" }) },
+        assets: {
+          "site.tar.gz": archive("site.tar.gz", { "index.html": "root" }),
+        },
       },
       ["--out", out],
     );
@@ -577,28 +887,55 @@ else fail("unexpected " + s);
 
   it("[RELEASE-009] prints a failed download's stderr escaped", () => {
     const noise = "\n::error::x";
-    const r = run({ pages: [[semver("1.0.0")]], noise }, ["--out", join(tmp("out-"), "site")]);
+    const r = run({ pages: [[semver("1.0.0")]], noise }, [
+      "--out",
+      join(tmp("out-"), "site"),
+    ]);
     expect(r.status).toBe(1);
     expect(r.stderr).toBe(
       `pages: gh "release download" failed (exit 1): ${escapeForLog(`no asset site.tar.gz${noise}`)}\n`,
     );
-    for (const line of r.stderr.split("\n")) expect(line.startsWith("::"), line).toBe(false);
+    for (const line of r.stderr.split("\n"))
+      expect(line.startsWith("::"), line).toBe(false);
   });
 
   it("[RELEASE-009] prints a failed gh api call's stderr escaped", () => {
-    const r = run({ pages: [[semver("1.0.0")]], ref: `fail("gh: Server Error (HTTP 500)\\n::error::x");` }, ["--out", join(tmp("out-"), "site")]);
+    const r = run(
+      {
+        pages: [[semver("1.0.0")]],
+        ref: `fail("gh: Server Error (HTTP 500)\\n::error::x");`,
+      },
+      ["--out", join(tmp("out-"), "site")],
+    );
     expect(r.status).toBe(1);
     expect(r.stderr).toBe(
       `pages: gh api "repos/o/r/git/ref/tags/delta" failed (exit 1): ${escapeForLog("gh: Server Error (HTTP 500)\n::error::x")}\n`,
     );
-    for (const line of r.stderr.split("\n")) expect(line.startsWith("::"), line).toBe(false);
+    for (const line of r.stderr.split("\n"))
+      expect(line.startsWith("::"), line).toBe(false);
   });
 
   it("[RELEASE-005] fails when the root archive names its top-level delta entry .//delta/", () => {
     const out = join(tmp("out-"), "site");
-    const root = archive("site.tar.gz", { "index.html": "root", "delta/x.html": "x" }, ["index.html", ".//delta/x.html"]);
-    expect(spawnSync("tar", ["-tzf", root], { encoding: "utf8", env: testEnv() }).stdout).toContain(".//delta/x.html");
-    const r = run({ pages: [[semver("1.0.0"), delta(A)]], assets: { "site.tar.gz": root, [DSITE]: archive("d.tar.gz", { "index.html": "delta" }) } }, ["--out", out]);
+    const root = archive(
+      "site.tar.gz",
+      { "index.html": "root", "delta/x.html": "x" },
+      ["index.html", ".//delta/x.html"],
+    );
+    expect(
+      spawnSync("tar", ["-tzf", root], { encoding: "utf8", env: testEnv() })
+        .stdout,
+    ).toContain(".//delta/x.html");
+    const r = run(
+      {
+        pages: [[semver("1.0.0"), delta(A)]],
+        assets: {
+          "site.tar.gz": root,
+          [DSITE]: archive("d.tar.gz", { "index.html": "delta" }),
+        },
+      },
+      ["--out", out],
+    );
     expect(r.status).toBe(1);
     expect(r.stderr).toBe(
       `pages: ${escapeForLog("site.tar.gz")} has a top-level "delta" entry, which would collide with the delta site\n`,
@@ -611,7 +948,8 @@ else fail("unexpected " + s);
     const blocks: Buffer[] = [];
     for (const [name, content] of Object.entries(files)) {
       const header = Buffer.alloc(512);
-      const field = (offset: number, length: number, value: string) => header.write(value, offset, length, "latin1");
+      const field = (offset: number, length: number, value: string) =>
+        header.write(value, offset, length, "latin1");
       field(0, 100, name);
       field(100, 8, "0000644\0");
       field(108, 8, "0000000\0");
@@ -635,16 +973,39 @@ else fail("unexpected " + s);
   }
 
   // GNU tar, as on the runner, strips leading slashes and everything through the last `..` component.
-  it.each(["/delta/x.html", "//delta/x.html", "../delta/x.html", "a/../../delta/x.html", "a/b/../delta/x.html"])("[RELEASE-005] fails when the root archive names its top-level delta entry %s, which tar extracts into delta/", (member) => {
-    const out = join(tmp("out-"), "site");
-    const root = namedArchive({ "index.html": "root", [member]: "x" });
-    expect(spawnSync("tar", ["-tzf", root], { encoding: "utf8", env: testEnv() }).stdout).toBe(`index.html\n${member}\n`);
-    const r = run({ pages: [[semver("1.0.0"), delta(A)]], assets: { "site.tar.gz": root, [DSITE]: archive("d.tar.gz", { "index.html": "delta" }) } }, ["--out", out]);
-    // Kills dropping the leading-slash strip, or the strip through the last `..`, in hasTopLevelDelta.
-    expect(r.stderr).toBe(`pages: ${escapeForLog("site.tar.gz")} has a top-level "delta" entry, which would collide with the delta site\n`);
-    expect(r.status).toBe(1);
-    expect(existsSync(out)).toBe(false);
-  });
+  it.each([
+    "/delta/x.html",
+    "//delta/x.html",
+    "../delta/x.html",
+    "a/../../delta/x.html",
+    "a/b/../delta/x.html",
+  ])(
+    "[RELEASE-005] fails when the root archive names its top-level delta entry %s, which tar extracts into delta/",
+    (member) => {
+      const out = join(tmp("out-"), "site");
+      const root = namedArchive({ "index.html": "root", [member]: "x" });
+      expect(
+        spawnSync("tar", ["-tzf", root], { encoding: "utf8", env: testEnv() })
+          .stdout,
+      ).toBe(`index.html\n${member}\n`);
+      const r = run(
+        {
+          pages: [[semver("1.0.0"), delta(A)]],
+          assets: {
+            "site.tar.gz": root,
+            [DSITE]: archive("d.tar.gz", { "index.html": "delta" }),
+          },
+        },
+        ["--out", out],
+      );
+      // Kills dropping the leading-slash strip, or the strip through the last `..`, in hasTopLevelDelta.
+      expect(r.stderr).toBe(
+        `pages: ${escapeForLog("site.tar.gz")} has a top-level "delta" entry, which would collide with the delta site\n`,
+      );
+      expect(r.status).toBe(1);
+      expect(existsSync(out)).toBe(false);
+    },
+  );
 
   it("fails when the root archive has its own top-level delta entry", () => {
     const out = join(tmp("out-"), "site");
@@ -652,7 +1013,10 @@ else fail("unexpected " + s);
       {
         pages: [[semver("1.0.0"), delta(A)]],
         assets: {
-          "site.tar.gz": archive("site.tar.gz", { "index.html": "root", "delta/x.html": "x" }),
+          "site.tar.gz": archive("site.tar.gz", {
+            "index.html": "root",
+            "delta/x.html": "x",
+          }),
           [DSITE]: archive("d.tar.gz", { "index.html": "delta" }),
         },
       },
@@ -670,7 +1034,11 @@ else fail("unexpected " + s);
     const r = run(
       {
         pages: [[rel("v1.0.0", ["site.tar.gz", "site-100-2.tar.gz"])]],
-        assets: { "site-100-2.tar.gz": archive("site-100-2.tar.gz", { "index.html": "rebuilt" }) },
+        assets: {
+          "site-100-2.tar.gz": archive("site-100-2.tar.gz", {
+            "index.html": "rebuilt",
+          }),
+        },
       },
       ["--out", out],
     );
@@ -684,7 +1052,17 @@ else fail("unexpected " + s);
     const state = join(tmp("state-"), "published");
     // B is published between the first request and the second. Pruning keeps A's build, as the one before.
     const before = { sha: A, releases: [[semver("1.0.0"), delta(A)]] };
-    const after = { sha: B, releases: [[semver("1.0.0"), rel("delta", [...buildNames(A), ...buildNames(B, 2)], { prerelease: true })]] };
+    const after = {
+      sha: B,
+      releases: [
+        [
+          semver("1.0.0"),
+          rel("delta", [...buildNames(A), ...buildNames(B, 2)], {
+            prerelease: true,
+          }),
+        ],
+      ],
+    };
     const r = run(
       {
         ref: "",
@@ -728,9 +1106,13 @@ else fail("unexpected " + s);
     const r = run({ fail: publishAfterListing, assets }, ["--out", first]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(r.calls.split("\n").filter((c) => c.includes("/releases?per_page=100"))).toHaveLength(1);
+    expect(
+      r.calls.split("\n").filter((c) => c.includes("/releases?per_page=100")),
+    ).toHaveLength(1);
     expect(r.calls).not.toContain("release download v1.0.0");
-    expect(readFileSync(join(first, "index.html"))).toEqual(Buffer.from(REDIRECT, "utf8"));
+    expect(readFileSync(join(first, "index.html"))).toEqual(
+      Buffer.from(REDIRECT, "utf8"),
+    );
     expect(r.stdout).toBe(`root=redirect to delta/\ndelta=delta/${DSITE}\n`);
 
     const second = join(tmp("out-"), "site");
@@ -748,7 +1130,12 @@ else fail("unexpected " + s);
       const out = join(tmp("out-"), "site");
       const scratch = tmp("tmpdir-");
       const r = run(
-        { pages: [[semver("1.0.0")]], assets: { "site.tar.gz": archive("site.tar.gz", { "index.html": "r" }) } },
+        {
+          pages: [[semver("1.0.0")]],
+          assets: {
+            "site.tar.gz": archive("site.tar.gz", { "index.html": "r" }),
+          },
+        },
         ["--out", out],
         { TMPDIR: scratch },
       );
@@ -761,7 +1148,12 @@ else fail("unexpected " + s);
       const scratch = tmp("tmpdir-");
       // The delta download fails after the root archive was downloaded into the temporary directory.
       const r = run(
-        { pages: [[semver("1.0.0"), delta(A)]], assets: { "site.tar.gz": archive("site.tar.gz", { "index.html": "r" }) } },
+        {
+          pages: [[semver("1.0.0"), delta(A)]],
+          assets: {
+            "site.tar.gz": archive("site.tar.gz", { "index.html": "r" }),
+          },
+        },
         ["--out", out],
         { TMPDIR: scratch },
       );
@@ -816,21 +1208,34 @@ else { process.stderr.write("unexpected " + s + "\\n"); process.exit(1); }
 `,
     );
     chmodSync(gh, 0o755);
-    const r = spawnSync(process.execPath, ["--no-env-file", script, "--out", join(base, "site")], {
-      cwd: base,
-      encoding: "utf8",
-      env: testEnv({ PATH: `${stub}${delimiter}${process.env["PATH"]}`, GH_REPO: "o/r", GH_TOKEN: "t", TMPDIR: hostileTmp }),
-    });
+    const r = spawnSync(
+      process.execPath,
+      ["--no-env-file", script, "--out", join(base, "site")],
+      {
+        cwd: base,
+        encoding: "utf8",
+        env: testEnv({
+          PATH: `${stub}${delimiter}${process.env["PATH"]}`,
+          GH_REPO: "o/r",
+          GH_TOKEN: "t",
+          TMPDIR: hostileTmp,
+        }),
+      },
+    );
     const cwd = readFileSync(join(stub, "cwd"), "utf8");
     expect(realpathSync(cwd)).toBe(realpathSync(base));
     rmSync(base, { recursive: true, force: true });
     rmSync(stub, { recursive: true, force: true });
     expect(r.status, r.stderr).toBe(1);
-    const ours = /^pages: tar "-xzf [^\n]*\/site\.tar\.gz" failed \(exit [1-9]\d*\): /;
+    const ours =
+      /^pages: tar "-xzf [^\n]*\/site\.tar\.gz" failed \(exit [1-9]\d*\): /;
     expect(r.stderr).toMatch(ours);
-    expect(r.stderr.slice(ours.exec(r.stderr)![0].length)).toMatch(wording('"', '"'));
+    expect(r.stderr.slice(ours.exec(r.stderr)![0].length)).toMatch(
+      wording('"', '"'),
+    );
     expect(r.stderr).not.toContain("##[");
-    for (const line of r.stderr.split("\n")) expect(line.startsWith("::"), line).toBe(false);
+    for (const line of r.stderr.split("\n"))
+      expect(line.startsWith("::"), line).toBe(false);
     expect(r.stderr.trimEnd().split("\n")).toHaveLength(1);
   });
 });

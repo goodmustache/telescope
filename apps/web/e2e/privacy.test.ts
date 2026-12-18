@@ -33,8 +33,13 @@ test("[PRIV-001] built HTML links resources and resource hints only to its own o
   const offending: string[] = [];
   for (const file of files) {
     const html = readFileSync(`${BUILD_DIR}${file}`, "utf8");
-    const urls = await page.evaluate(resourceUrls, { html, base: `${BUILD_ORIGIN}/${file}` });
-    offending.push(...foreignUrls(urls, BUILD_ORIGIN).map((u) => `${file}: ${u}`));
+    const urls = await page.evaluate(resourceUrls, {
+      html,
+      base: `${BUILD_ORIGIN}/${file}`,
+    });
+    offending.push(
+      ...foreignUrls(urls, BUILD_ORIGIN).map((u) => `${file}: ${u}`),
+    );
   }
   expect(offending).toEqual([]);
 });
@@ -55,7 +60,9 @@ for (const { name, path } of PAGES) {
     await page.goto(path);
     await page.waitForLoadState("networkidle");
 
-    const foreign = [...origins].filter((o) => o !== own && !ALLOWED_THIRD_PARTY.has(o));
+    const foreign = [...origins].filter(
+      (o) => o !== own && !ALLOWED_THIRD_PARTY.has(o),
+    );
     expect(foreign).toEqual([]);
   });
 
@@ -77,7 +84,8 @@ for (const { name, path } of PAGES) {
   }) => {
     const violations: string[] = [];
     page.on("console", (msg) => {
-      if (/content security policy/i.test(msg.text())) violations.push(msg.text());
+      if (/content security policy/i.test(msg.text()))
+        violations.push(msg.text());
     });
 
     await page.goto(path);

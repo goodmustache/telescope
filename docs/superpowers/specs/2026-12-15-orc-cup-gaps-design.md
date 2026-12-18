@@ -66,11 +66,11 @@ The licence notices are correct, but the guards that should keep Paizo material 
   - read one page at a time, with no bulk crawling.
 - **DATA-030: origin against licence.** Every `TextBlock` in an entity, an override entity or a PATCH partial, nested blocks included, must fit the licence of the source that holds its file:
 
-  | Source licence | Allowed origins |
-  |---|---|
-  | ORC | any |
-  | CUP reference | not verbatim ORC |
-  | ORIGINAL | only ORIGINAL |
+  | Source licence | Allowed origins  |
+  | -------------- | ---------------- |
+  | ORC            | any              |
+  | CUP reference  | not verbatim ORC |
+  | ORIGINAL       | only ORIGINAL    |
 
 - **`allowAsName`.**
   - DATA-016 states that an `allowAsName: true` term is never flagged, and that keeping names out of flavor and lore is human review's job.
@@ -98,13 +98,13 @@ The licence notices are correct, but the guards that should keep Paizo material 
 
 Each scenario's credit and copyright lines are taken word for word from its ORC notice:
 
-| Scenario | Author |
-|---|---|
-| #1-04 The Great Absalom Relay | Alex Speidel |
-| #1-05 Sloughscar Summit | Lysle Kapp |
-| #1-06 Magic in the Mist | Scott D. Young |
-| #1-07 Seize and Destroy | Shan Wolf |
-| #1-08 Compliance Protocol | Elizabeth V Nold |
+| Scenario                      | Author           |
+| ----------------------------- | ---------------- |
+| #1-04 The Great Absalom Relay | Alex Speidel     |
+| #1-05 Sloughscar Summit       | Lysle Kapp       |
+| #1-06 Magic in the Mist       | Scott D. Young   |
+| #1-07 Seize and Destroy       | Shan Wolf        |
+| #1-08 Compliance Protocol     | Elizabeth V Nold |
 
 Each title uses the book's curly apostrophe, #1-01's included.
 

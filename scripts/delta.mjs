@@ -13,25 +13,50 @@
 import { spawnSync } from "node:child_process";
 
 // cli.mjs's helpers and the sibling scripts' functions, loaded in the try at the end; until then, errors are quoted by a copy of its escapeForLog.
-let errorForLog = (e) => JSON.stringify(String(e?.message ?? e)).split("#").join("\\u0023").split("\u2028").join("\\u2028").split("\u2029").join("\\u2029").split("\u007f").join("\\u007f");
-let checkRepository, escapeForLog, escapeRegExp, ghEnv, parseJson, parseOptions, parseVersion, processNetworkEnv, readPin, schemaRequest;
+let errorForLog = (e) =>
+  JSON.stringify(String(e?.message ?? e))
+    .split("#")
+    .join("\\u0023")
+    .split("\u2028")
+    .join("\\u2028")
+    .split("\u2029")
+    .join("\\u2029")
+    .split("\u007f")
+    .join("\\u007f");
+let checkRepository,
+  escapeForLog,
+  escapeRegExp,
+  ghEnv,
+  parseJson,
+  parseOptions,
+  parseVersion,
+  processNetworkEnv,
+  readPin,
+  schemaRequest;
 
 const SHA = /^[0-9a-f]{40}$/;
 const ALWAYS = new Set(["push", "workflow_dispatch"]);
 
-const isObject = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const isObject = (v) =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
  * The asset name pattern of an asset set: `site` and `version`, plus the bundle's archive
  * `<bundle>-<sha>-<run>-<attempt>.tar.gz` when a bundle is named.
  */
 function assetPattern(bundle) {
-  if (bundle === undefined) return /^(site|version)-(?:([0-9a-f]{40})-)?(0|[1-9]\d*)-(0|[1-9]\d*)\.(tar\.gz|json)$/;
-  return new RegExp(`^(site|version|${escapeRegExp(bundle)})-(?:([0-9a-f]{40})-)?(0|[1-9]\\d*)-(0|[1-9]\\d*)\\.(tar\\.gz|json)$`);
+  if (bundle === undefined)
+    return /^(site|version)-(?:([0-9a-f]{40})-)?(0|[1-9]\d*)-(0|[1-9]\d*)\.(tar\.gz|json)$/;
+  return new RegExp(
+    `^(site|version|${escapeRegExp(bundle)})-(?:([0-9a-f]{40})-)?(0|[1-9]\\d*)-(0|[1-9]\\d*)\\.(tar\\.gz|json)$`,
+  );
 }
 
 function splitName(name, bundle) {
-  if (typeof name !== "string") throw new Error(`an asset name must be a string, got ${escapeForLog(String(name))}`);
+  if (typeof name !== "string")
+    throw new Error(
+      `an asset name must be a string, got ${escapeForLog(String(name))}`,
+    );
   const m = assetPattern(bundle).exec(name);
   if (!m) return undefined;
   const kind = m[1] === "site" || m[1] === "version" ? m[1] : "bundle";
@@ -48,7 +73,14 @@ function splitName(name, bundle) {
  */
 export function parseAssetName(name, bundle) {
   const p = splitName(name, bundle);
-  return p && { kind: p.kind, sha: p.sha, run: Number(p.run), attempt: Number(p.attempt) };
+  return (
+    p && {
+      kind: p.kind,
+      sha: p.sha,
+      run: Number(p.run),
+      attempt: Number(p.attempt),
+    }
+  );
 }
 
 /** Run, then attempt, compared as integers of any size (a run id can exceed what a number holds exactly). */
@@ -67,8 +99,14 @@ export function compareAssetNames(a, b, bundle) {
  * `.state == null` does in the workflow. An item that isn't an object throws, as it does in jq.
  */
 export function uploadedNames(assets) {
-  for (const a of assets) if (!isObject(a)) throw new Error(`an asset must be an object, got ${escapeForLog(String(a))}`);
-  return assets.filter((a) => a.state == null || a.state === "uploaded").map((a) => a.name);
+  for (const a of assets)
+    if (!isObject(a))
+      throw new Error(
+        `an asset must be an object, got ${escapeForLog(String(a))}`,
+      );
+  return assets
+    .filter((a) => a.state == null || a.state === "uploaded")
+    .map((a) => a.name);
 }
 
 /**
@@ -85,10 +123,18 @@ export function latestBuild(assetNames, commit, bundle) {
     b[p.kind] = name;
     builds.set(id, b);
   }
-  const complete = [...builds.values()].filter((b) => b.site && b.version && (bundle === undefined || b.bundle));
+  const complete = [...builds.values()].filter(
+    (b) => b.site && b.version && (bundle === undefined || b.bundle),
+  );
   const best = complete.sort((x, y) => compareBuilds(y, x))[0];
   if (!best) return undefined;
-  const found = { run: Number(best.run), attempt: Number(best.attempt), id: best.id, site: best.site, version: best.version };
+  const found = {
+    run: Number(best.run),
+    attempt: Number(best.attempt),
+    id: best.id,
+    site: best.site,
+    version: best.version,
+  };
   return bundle === undefined ? found : { ...found, bundle: best.bundle };
 }
 
@@ -103,23 +149,33 @@ export function parseVersionInfo(text) {
   }
   if (!isObject(v)) return undefined;
   if (v.channel !== "delta" && v.channel !== "semver") return undefined;
-  if (typeof v.version !== "string" || !parseVersion(v.version)) return undefined;
+  if (typeof v.version !== "string" || !parseVersion(v.version))
+    return undefined;
   if (typeof v.commit !== "string" || !SHA.test(v.commit)) return undefined;
   if (!isObject(v.upstreams)) return undefined;
   for (const u of Object.values(v.upstreams)) {
-    if (!isObject(u) || typeof u.repo !== "string" || typeof u.ref !== "string") return undefined;
+    if (!isObject(u) || typeof u.repo !== "string" || typeof u.ref !== "string")
+      return undefined;
     if (typeof u.commit !== "string" || !SHA.test(u.commit)) return undefined;
   }
-  return { channel: v.channel, version: v.version, commit: v.commit, upstreams: v.upstreams };
+  return {
+    channel: v.channel,
+    version: v.version,
+    commit: v.commit,
+    upstreams: v.upstreams,
+  };
 }
 
 /** Whether delta must be rebuilt. `upstreams` maps each upstream name to its current commit. Throws on an unknown event. */
 export function needsDelta({ event, head, deltaCommit, info, upstreams }) {
   if (ALWAYS.has(event)) return true;
-  if (event !== "schedule") throw new Error(`unknown event ${escapeForLog(String(event))}`);
+  if (event !== "schedule")
+    throw new Error(`unknown event ${escapeForLog(String(event))}`);
   if (deltaCommit === undefined || deltaCommit !== head) return true;
   if (!info || info.commit !== deltaCommit) return true;
-  return Object.entries(upstreams).some(([name, commit]) => info.upstreams[name]?.commit !== commit);
+  return Object.entries(upstreams).some(
+    ([name, commit]) => info.upstreams[name]?.commit !== commit,
+  );
 }
 
 /**
@@ -129,7 +185,13 @@ export function needsDelta({ event, head, deltaCommit, info, upstreams }) {
  */
 export function api(args, env) {
   const r = spawnSync("gh", ["api", ...args], {
-    env: { PATH: env.PATH, HOME: env.HOME, GH_REPO: env.GH_REPO, GH_TOKEN: env.GH_TOKEN, ...ghEnv(env) },
+    env: {
+      PATH: env.PATH,
+      HOME: env.HOME,
+      GH_REPO: env.GH_REPO,
+      GH_TOKEN: env.GH_TOKEN,
+      ...ghEnv(env),
+    },
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -137,12 +199,16 @@ export function api(args, env) {
   if (r.status === 0) return r.stdout;
   const stderr = r.stderr.trim();
   if (/\(HTTP 404\)/.test(stderr)) return undefined;
-  throw new Error(`gh api ${escapeForLog(args[0])} failed (exit ${r.status}): ${escapeForLog(stderr)}`);
+  throw new Error(
+    `gh api ${escapeForLog(args[0])} failed (exit ${r.status}): ${escapeForLog(stderr)}`,
+  );
 }
 
 function apiJson(path, env) {
   const out = api([path], env);
-  return out === undefined ? undefined : parseJson(out, `gh api ${escapeForLog(path)} output`);
+  return out === undefined
+    ? undefined
+    : parseJson(out, `gh api ${escapeForLog(path)} output`);
 }
 
 const MAX_TAG_DEPTH = 5;
@@ -151,9 +217,14 @@ const TAG_NAME = /^(?:delta|v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/;
 /** An object of a `git/ref` or `git/tags` answer, with a 40-hex sha and a type of commit or tag. */
 function gitObject(object, tag) {
   const type = object?.type;
-  if (type !== "commit" && type !== "tag") throw new Error(`the ${tag} tag's object must be a commit or a tag, got ${escapeForLog(String(type))}`);
+  if (type !== "commit" && type !== "tag")
+    throw new Error(
+      `the ${tag} tag's object must be a commit or a tag, got ${escapeForLog(String(type))}`,
+    );
   if (typeof object.sha !== "string" || !SHA.test(object.sha)) {
-    throw new Error(`the ${tag} tag's object must have a 40-hex sha, got ${escapeForLog(String(object.sha))}`);
+    throw new Error(
+      `the ${tag} tag's object must have a 40-hex sha, got ${escapeForLog(String(object.sha))}`,
+    );
   }
   return object;
 }
@@ -166,16 +237,23 @@ function gitObject(object, tag) {
  */
 export function tagObject(repo, tag, env) {
   checkRepository(repo);
-  if (typeof tag !== "string" || !TAG_NAME.test(tag)) throw new Error(`the tag must be delta or vX.Y.Z, got ${escapeForLog(String(tag))}`);
+  if (typeof tag !== "string" || !TAG_NAME.test(tag))
+    throw new Error(
+      `the tag must be delta or vX.Y.Z, got ${escapeForLog(String(tag))}`,
+    );
   const answer = apiJson(`repos/${repo}/git/ref/tags/${tag}`, env);
   if (answer === undefined) return undefined;
   const first = gitObject(answer?.object, tag);
   let ref = first;
   for (let depth = 0; ref.type === "tag"; depth++) {
-    if (depth === MAX_TAG_DEPTH) throw new Error(`the ${tag} tag is an annotated tag nested more than ${MAX_TAG_DEPTH} levels`);
+    if (depth === MAX_TAG_DEPTH)
+      throw new Error(
+        `the ${tag} tag is an annotated tag nested more than ${MAX_TAG_DEPTH} levels`,
+      );
     const path = `repos/${repo}/git/tags/${ref.sha}`;
     const object = apiJson(path, env);
-    if (object === undefined) throw new Error(`gh api ${escapeForLog(path)} found no tag object`);
+    if (object === undefined)
+      throw new Error(`gh api ${escapeForLog(path)} found no tag object`);
     ref = gitObject(object?.object, tag);
   }
   return { object: first.sha, commit: ref.sha };
@@ -193,7 +271,10 @@ export function deltaCommit(repo, env) {
 
 /** A gh id that goes into an API path: a positive integer. */
 function checkId(id, what) {
-  if (!Number.isSafeInteger(id) || id <= 0) throw new Error(`${what} must be a positive integer, got ${escapeForLog(String(id))}`);
+  if (!Number.isSafeInteger(id) || id <= 0)
+    throw new Error(
+      `${what} must be a positive integer, got ${escapeForLog(String(id))}`,
+    );
   return id;
 }
 
@@ -206,13 +287,35 @@ export function buildVersionText(repo, commit, bundle, env) {
   checkRepository(repo);
   const release = apiJson(`repos/${repo}/releases/tags/delta`, env);
   if (release === undefined) return undefined;
-  if (!isObject(release)) throw new Error(`the delta release must be an object, got ${escapeForLog(JSON.stringify(release))}`);
-  const listed = api([`repos/${repo}/releases/${checkId(release.id, "the delta release id")}/assets?per_page=100`, "--paginate", "--slurp"], env);
-  const assets = (listed === undefined ? [] : parseJson(listed, "the asset listing")).flat();
+  if (!isObject(release))
+    throw new Error(
+      `the delta release must be an object, got ${escapeForLog(JSON.stringify(release))}`,
+    );
+  const listed = api(
+    [
+      `repos/${repo}/releases/${checkId(release.id, "the delta release id")}/assets?per_page=100`,
+      "--paginate",
+      "--slurp",
+    ],
+    env,
+  );
+  const assets = (
+    listed === undefined ? [] : parseJson(listed, "the asset listing")
+  ).flat();
   const build = latestBuild(uploadedNames(assets), commit, bundle);
   if (!build) return undefined;
-  const id = checkId(assets.find((a) => a.name === build.version)?.id, "the version asset id");
-  return api([`repos/${repo}/releases/assets/${id}`, "-H", "Accept: application/octet-stream"], env);
+  const id = checkId(
+    assets.find((a) => a.name === build.version)?.id,
+    "the version asset id",
+  );
+  return api(
+    [
+      `repos/${repo}/releases/assets/${id}`,
+      "-H",
+      "Accept: application/octet-stream",
+    ],
+    env,
+  );
 }
 
 /**
@@ -222,7 +325,10 @@ export function buildVersionText(repo, commit, bundle, env) {
 export function scheduleFacts(repo, head, env) {
   // A 404 anywhere, a missing repository included, reads as missing and so builds.
   const commit = deltaCommit(repo, env);
-  const info = commit === head ? parseVersionInfo(buildVersionText(repo, head, undefined, env)) : undefined;
+  const info =
+    commit === head
+      ? parseVersionInfo(buildVersionText(repo, head, undefined, env))
+      : undefined;
   return { deltaCommit: commit, info };
 }
 
@@ -234,26 +340,45 @@ export function planSchedule(head, env, request) {
   const repo = env.GH_REPO;
   if (!repo) throw new Error("GH_REPO is not set");
   checkRepository(repo);
-  const schema = schemaRequest({ channel: "delta", env: request, pin: readPin() });
+  const schema = schemaRequest({
+    channel: "delta",
+    env: request,
+    pin: readPin(),
+  });
   const upstream = deltaCommit(schema.repo, env);
   if (upstream === undefined) return true;
-  return needsDelta({ event: "schedule", head, ...scheduleFacts(repo, head, env), upstreams: { "sf2e-schema": upstream } });
+  return needsDelta({
+    event: "schedule",
+    head,
+    ...scheduleFacts(repo, head, env),
+    upstreams: { "sf2e-schema": upstream },
+  });
 }
 
 /** The CLI: `plan --event <event> --head <sha>`. */
 function main(args) {
   const [command, ...rest] = args;
-  if (command !== "plan") throw new Error("usage: delta.mjs plan --event <event> --head <sha>");
+  if (command !== "plan")
+    throw new Error("usage: delta.mjs plan --event <event> --head <sha>");
   const opts = parseOptions(rest, { required: ["--event", "--head"] });
   const event = opts["--event"];
   const head = opts["--head"];
-  if (!SHA.test(head)) throw new Error(`--head must be 40 hex characters, got ${escapeForLog(head)}`);
+  if (!SHA.test(head))
+    throw new Error(
+      `--head must be 40 hex characters, got ${escapeForLog(head)}`,
+    );
   // Only a scheduled run asks GitHub; needsDelta rejects other events.
   const build =
     event === "schedule"
       ? planSchedule(
           head,
-          { PATH: process.env.PATH, HOME: process.env.HOME, GH_REPO: process.env.GH_REPO, GH_TOKEN: process.env.GH_TOKEN, ...processNetworkEnv() },
+          {
+            PATH: process.env.PATH,
+            HOME: process.env.HOME,
+            GH_REPO: process.env.GH_REPO,
+            GH_TOKEN: process.env.GH_TOKEN,
+            ...processNetworkEnv(),
+          },
           { SF2E_SCHEMA_REPO: process.env.SF2E_SCHEMA_REPO },
         )
       : needsDelta({ event, head, upstreams: {} });
@@ -261,7 +386,14 @@ function main(args) {
 }
 
 try {
-  ({ checkRepository, errorForLog, escapeForLog, escapeRegExp, parseJson, parseOptions } = await import("./cli.mjs"));
+  ({
+    checkRepository,
+    errorForLog,
+    escapeForLog,
+    escapeRegExp,
+    parseJson,
+    parseOptions,
+  } = await import("./cli.mjs"));
   ({ ghEnv, processNetworkEnv } = await import("./network-env.mjs"));
   ({ parseVersion } = await import("./release.mjs"));
   ({ readPin, schemaRequest } = await import("./upstream-request.mjs"));

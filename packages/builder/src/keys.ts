@@ -1,5 +1,8 @@
 // Shared string helpers: code-unit order, Lore topic keys, choice keys and training keys.
-import { type Selector, SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
+import {
+  type Selector,
+  SelectorTarget,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import type { Owner } from "./state.ts";
 
 /** Compares by UTF-16 code unit, never by locale (BUILD-001). */
@@ -26,13 +29,17 @@ export function ownerChoiceKey(owner: Owner, choiceId: string): string {
  * by `.<key>` when the selector has a key (`save.fortitude`, `armor-proficiency.ARMOR_CATEGORY_UNARMORED`). A skill
  * selector without a key or topic names no single skill (the skill comes from a choice or the deity), so it has none.
  */
-export function trainingKey(selector: Selector, lore?: string): string | undefined {
+export function trainingKey(
+  selector: Selector,
+  lore?: string,
+): string | undefined {
   if (selector.target === SelectorTarget.SKILL) {
     if (lore !== undefined) return `lore.${loreTopicKey(lore)}`;
     return selector.key === "" ? undefined : selector.key;
   }
   const name = SelectorTarget[selector.target];
-  if (name === undefined || selector.target === SelectorTarget.UNSPECIFIED) return undefined;
+  if (name === undefined || selector.target === SelectorTarget.UNSPECIFIED)
+    return undefined;
   const target = name.toLowerCase().replaceAll("_", "-");
   return selector.key === "" ? target : `${target}.${selector.key}`;
 }

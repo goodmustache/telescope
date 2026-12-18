@@ -2,6 +2,7 @@
 status: implemented
 owner: goodmustache
 ---
+
 # Character storage
 
 `apps/web` reads and writes character files (`character.md`) as YAML, and keeps them in the browser's `localStorage`, separately for each channel, because the delta and semver sites share an origin with the other goodmustache Pages sites. Storage never deletes or rewrites a file it cannot read unless asked (`remove`, `replaceUnreadable`), so an older build or damaged entry loses nothing.

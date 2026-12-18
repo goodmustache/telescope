@@ -1,7 +1,12 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { starterChoices, starterEntities } from "../test/fixtures/build.ts";
-import { entity, fixtureBundle, fixtureCharacter, fixtureRuleset } from "../test/fixtures/index.ts";
+import {
+  entity,
+  fixtureBundle,
+  fixtureCharacter,
+  fixtureRuleset,
+} from "../test/fixtures/index.ts";
 import { build } from "./build.ts";
 import type { EquipState } from "./types.ts";
 
@@ -30,7 +35,9 @@ const effectsIn = (state: EquipState | undefined): string[] => {
   const b = build(
     file,
     ruleset,
-    state === undefined ? {} : { equipment: [{ entityId: "item.fixture-charm", state }] },
+    state === undefined
+      ? {}
+      : { equipment: [{ entityId: "item.fixture-charm", state }] },
   );
   expect(b.problems).toEqual([]);
   return (b.sheet.stats.get("ac")?.modifiers ?? [])
@@ -41,7 +48,13 @@ const effectsIn = (state: EquipState | undefined): string[] => {
 
 describe("equipment", () => {
   it("[BUILD-029] WHILE_EQUIPPED applies when worn, held, carried, invested or wielded", () => {
-    for (const state of ["worn", "held", "carried", "invested", "wielded"] as const) {
+    for (const state of [
+      "worn",
+      "held",
+      "carried",
+      "invested",
+      "wielded",
+    ] as const) {
       expect(effectsIn(state)).toContain("equipped");
     }
   });
@@ -60,9 +73,15 @@ describe("equipment", () => {
 
   it("[BUILD-029] a listed item the ruleset lacks is one data problem", () => {
     const ruleset = fixtureRuleset(fixtureBundle(starterEntities()));
-    const b = build(fixtureCharacter(ruleset, { choices: starterChoices() }), ruleset, {
-      equipment: [{ entityId: "item.absent", state: "worn" }],
-    });
-    expect(b.problems).toMatchObject([{ kind: "data", entityId: "item.absent" }]);
+    const b = build(
+      fixtureCharacter(ruleset, { choices: starterChoices() }),
+      ruleset,
+      {
+        equipment: [{ entityId: "item.absent", state: "worn" }],
+      },
+    );
+    expect(b.problems).toMatchObject([
+      { kind: "data", entityId: "item.absent" },
+    ]);
   });
 });

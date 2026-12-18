@@ -28,7 +28,7 @@ Each channel's site is built for its own base path: the Pages base for semver, t
 
 - Delta is built with the schema's `delta`; a change to it makes the next scheduled run rebuild delta. Semver is built with the schema pinned in `packages/ruleset/package.json`. `packages/character/package.json` carries the same pin, and RELEASE-014 rejects a lockfile where the two differ.
 - A semver build first fetches the data site's `version.json` and fails unless the data is on its semver channel, so a semver site never loads delta data (RELEASE-008). Telescope's first semver release therefore follows sf2e-data's first semver release.
-- Every scheduled run also redeploys Pages, so a failed deploy is retried.
+- Every scheduled run also redeploys Pages, so a failed deploy is retried. Within a run, a failed deploy is retried once after a short wait, so a green run whose `Retry the deploy` step ran is normal; look into it only if the retry fails too. Publishing from a fork and overlapping publish runs haven't been exercised yet, so check the first of each.
 - Until a first semver release with a site exists, the root redirects to `delta/`.
 - Because `delta` moves, `git fetch --tags` refuses to update an existing local `delta` unless you pass `--force`.
 

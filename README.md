@@ -26,7 +26,7 @@ Telescope is an unofficial fan project and is not affiliated with Paizo. See [LE
 bun install
 bun run dev                          # start the app at http://localhost:5173
 bun run lint                         # type-aware Oxlint, ESLint for Svelte, then Prettier (bun run format to fix)
-bun run typecheck                    # TypeScript 7 for the engines, svelte-check for the app
+bun run typecheck                    # tsrs for the engines, svelte-check for the app
 bun run test                         # unit and repo-level tests (vitest)
 bun run spec:check                   # every implemented requirement has a test
 bun run guard                        # no source PDFs or raw/ output tracked; legal notices present

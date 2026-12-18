@@ -23,7 +23,7 @@ bun run dev             # SvelteKit dev server
 bun run guard           # no PDFs/raw tracked, legal notices present
 bun run spec:check      # spec <-> test traceability
 bun run lint            # type-aware Oxlint (.oxlintrc.json), then ESLint for Svelte, then Prettier check   (bun run format to fix)
-bun run typecheck       # tsc (TS 7) for engines + tests/, svelte-check for apps/web
+bun run typecheck       # tsrs for engines + tests/, svelte-check for apps/web
 bun run test            # vitest: every package, then repo-level tests/
 bun run release:check   # root package.json version vs. tags and CHANGELOG.md (CI runs it)
 BASE_PATH=/telescope bun run build   # BASE_PATH empty or unset serves the app at the root
@@ -38,15 +38,15 @@ Release scripts: `bun scripts/release.mjs plan ...`, `bun scripts/delta.mjs plan
 
 Two channels, delta (every push to `main`) and semver (a push that changes `version` in the root `package.json`), published by `.github/workflows/publish.yml`. Rules: `docs/specs/release.md`. Cutting a release, channels and manual runs: [docs/versioning.md](docs/versioning.md). Forks choose the schema with `SF2E_SCHEMA_REPO` and `SF2E_SCHEMA_VERSION` and the data origin with `SF2E_DATA_URL` (RELEASE-011, RELEASE-012; `README.md`). Don't merge workflow edits while a release is pending, and don't tag by hand otherwise.
 
-## TypeScript 7 and the Svelte toolchain
+## tsrs and the Svelte toolchain
 
-TypeScript 7.0 (native compiler) ships no JavaScript compiler API, and its package only provides a `tsc` binary (there is no `tsgo` binary in 7.0.2). SvelteKit 3 (`typescript ^6` peer), svelte-check (`^5 || ^6`) and typescript-eslint (`<6.1`) all need that API, so:
+tsrs (`tsrs` type-checks, `tsrs-lint` is Oxlint's type-aware backend) has its own JavaScript API (`./sync`, `./async`) but doesn't provide the `typescript` package, whose compiler API SvelteKit 3 (`typescript ^6` peer), svelte-check (`^5 || ^6`) and typescript-eslint (`<6.1`) all import, so:
 
-- **Engine packages** depend on `typescript@7.0.2`; their `typecheck` is `tsc -p tsconfig.json` (TS 7).
-- **Root** depends on `typescript@6` (resolved by `@typescript-eslint/parser` and `svelte-check`) plus `typescript7` (an npm alias of `typescript@7.0.2`). `bun run typecheck` checks `tests/` with `bun node_modules/typescript7/bin/tsc`.
+- **Engine packages** depend on `tsrs`; their `typecheck` is `tsrs --noEmit -p tsconfig.json`.
+- **Root** depends on `tsrs` and on `typescript@6` (resolved by `@typescript-eslint/parser` and `svelte-check`). `bun run typecheck` checks `tests/` with `tsrs --noEmit -p tsconfig.json`. No `package.json` outside `guard-git/` depends on `typescript@7` or `oxlint-tsgolint`.
 - **apps/web** depends on `typescript@6`; it is type-checked by `svelte-check`, which uses TS 6.
 
-Revisit when SvelteKit, svelte-check and typescript-eslint support TS 7's API (typescript-eslint already has an optional `@typescript/native` peer for 7.1+).
+Revisit when SvelteKit, svelte-check and typescript-eslint support a native TypeScript's API (typescript-eslint already has an optional `@typescript/native` peer for 7.1+).
 
 ## Project family
 
@@ -83,6 +83,6 @@ Classify each bug as *spec missing*, *spec wrong* or *code violates spec*, fix t
 
 ## Tooling
 
-- Bun 1.4.5 (package manager and runtime), `bash`, `dash` (`/bin/dash`, which the Bun and gh test stubs run under), `jq`, `git`, `gh`, `tar`, TypeScript 7 (native compiler, invoked as `tsc`), and Oxlint 1.97.0 with oxlint-tsgolint 7.0.2009 (type-aware lint; ESLint remains for Svelte files).
+- Bun 1.4.5 (package manager and runtime), `bash`, `dash` (`/bin/dash`, which the Bun and gh test stubs run under), `jq`, `git`, `gh`, `tar`, tsrs 7.1.0-rc.5 (Rust port of the TypeScript 7.1 native compiler: `tsrs` type-checks and `tsrs-lint` is Oxlint's type-aware backend), and Oxlint 1.97.0 (type-aware lint; ESLint remains for Svelte files).
 - Set `DO_NOT_TRACK=1` in your shell: the guards, hooks, language-server wrapper, schema install and site build run Bun with an empty `--config` that skips `bunfig.toml`'s `telemetry = false` (RELEASE-007).
 - Run `scripts/setup-claude.sh` once per clone: it sets `core.hooksPath` to `guard-git/githooks` (the Claude Code hook blocks commits and branch moves until it is set) and installs the plugins enabled in `.claude/settings.json` (REPO-007).

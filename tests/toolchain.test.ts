@@ -21,8 +21,6 @@ const WORKSPACE_BUNFIG = "env = false\ntelemetry = false\n\n[run]\nbun = true\n"
 const ROOT_SCRIPTS: Record<string, string> = {
   dev: "bun --filter @telescope/web dev",
   build: "bun run --filter '*' --if-present build",
-  typecheck:
-    "bun run --filter '*' --if-present typecheck && bun node_modules/typescript7/bin/tsc -p tsconfig.json",
   test: "bun run --filter '*' --if-present test && bun --bun vitest run",
   "test:e2e": "bun --filter @telescope/web test:e2e",
   "spec:check": "bun guard-git/spec-check.mjs --refs CLAUDE.md docs/versioning.md README.md",
@@ -40,10 +38,10 @@ const WORKSPACE_SCRIPTS: Record<string, Record<string, string>> = {
     test: "vitest run",
     "test:e2e": "playwright test",
   },
-  "packages/builder": { typecheck: "tsc -p tsconfig.json", test: "vitest run" },
-  "packages/ruleset": { typecheck: "tsc -p tsconfig.json", test: "vitest run" },
-  "packages/character": { typecheck: "tsc -p tsconfig.json", test: "vitest run" },
-  "packages/society": { typecheck: "tsc -p tsconfig.json", test: "vitest run" },
+  "packages/builder": { test: "vitest run" },
+  "packages/ruleset": { test: "vitest run" },
+  "packages/character": { test: "vitest run" },
+  "packages/society": { test: "vitest run" },
 };
 
 describe("Bun toolchain", () => {

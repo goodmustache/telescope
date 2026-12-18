@@ -1,10 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { Gap } from "@telescope/ruleset";
-import { capMessage, gapProblems, MAX_MESSAGE, missingIds, sortProblems } from "./problems.ts";
+import {
+  capMessage,
+  gapProblems,
+  MAX_MESSAGE,
+  missingIds,
+  sortProblems,
+} from "./problems.ts";
 import { show } from "./slots.ts";
 import type { BuildProblem } from "./types.ts";
 
-const problem = (message: string, key?: string, pick?: number): BuildProblem => ({
+const problem = (
+  message: string,
+  key?: string,
+  pick?: number,
+): BuildProblem => ({
   kind: "data",
   severity: "error",
   ...(key === undefined ? {} : { key }),
@@ -21,7 +31,9 @@ describe("problems", () => {
     expect(message.length).toBe(MAX_MESSAGE);
     expect(message.endsWith("…")).toBe(true);
     expect(message).not.toContain("\n");
-    expect(message.startsWith('The value "line one\\n\\"quoted\\" <script>')).toBe(true);
+    expect(
+      message.startsWith('The value "line one\\n\\"quoted\\" <script>'),
+    ).toBe(true);
   });
 
   it("[BUILD-030] the cut never splits a surrogate pair", () => {
@@ -41,38 +53,57 @@ describe("problems", () => {
       problem("a0", "a", 0),
       problem("a-", "a"),
     ]);
-    expect(sorted.map((p) => p.message)).toEqual(["none", "a-", "a0", "a1", "b0"]);
+    expect(sorted.map((p) => p.message)).toEqual([
+      "none",
+      "a-",
+      "a0",
+      "a1",
+      "b0",
+    ]);
   });
 
   const pin = (sourceId: string) => ({ sourceId, releaseDate: "2030-01-01" });
 
   it('[BUILD-030] a collision gap says "X is defined by both A and B; B\'s definition is ignored"', () => {
     const gaps: Gap[] = [
-      { kind: "collision", pin: pin("book"), entityId: "feat.a", otherPin: pin("core") },
+      {
+        kind: "collision",
+        pin: pin("book"),
+        entityId: "feat.a",
+        otherPin: pin("core"),
+      },
     ];
     expect(gapProblems(gaps)).toEqual([
       {
         kind: "ruleset",
         severity: "error",
         entityId: "feat.a",
-        message: '"feat.a" is defined by both "core" and "book"; "book"\'s definition is ignored.',
+        message:
+          '"feat.a" is defined by both "core" and "book"; "book"\'s definition is ignored.',
       },
     ]);
   });
 
   it('[BUILD-030] a scope gap says "A\'s override of X is outside its sources and was not applied"', () => {
-    expect(gapProblems([{ kind: "scope", pin: pin("book"), entityId: "feat.b" }])).toEqual([
+    expect(
+      gapProblems([{ kind: "scope", pin: pin("book"), entityId: "feat.b" }]),
+    ).toEqual([
       {
         kind: "ruleset",
         severity: "error",
         entityId: "feat.b",
-        message: '"book"\'s override of "feat.b" is outside its sources and was not applied.',
+        message:
+          '"book"\'s override of "feat.b" is outside its sources and was not applied.',
       },
     ]);
   });
 
   it("[BUILD-030] a relation gap names the source and relation, deduped by both", () => {
-    const relation = (sourceId: string, r: "amends" | "requires", message: string): Gap => ({
+    const relation = (
+      sourceId: string,
+      r: "amends" | "requires",
+      message: string,
+    ): Gap => ({
       kind: "relation",
       sourceId,
       relation: r,
@@ -88,17 +119,20 @@ describe("problems", () => {
       {
         kind: "ruleset",
         severity: "error",
-        message: 'Source "e1" has a problem with its "amends" relation: "e1 amends nothing".',
+        message:
+          'Source "e1" has a problem with its "amends" relation: "e1 amends nothing".',
       },
       {
         kind: "ruleset",
         severity: "error",
-        message: 'Source "e1" has a problem with its "requires" relation: "e1 requires ghost".',
+        message:
+          'Source "e1" has a problem with its "requires" relation: "e1 requires ghost".',
       },
       {
         kind: "ruleset",
         severity: "error",
-        message: 'Source "e2" has a problem with its "amends" relation: "e2 amends nothing".',
+        message:
+          'Source "e2" has a problem with its "amends" relation: "e2 amends nothing".',
       },
     ]);
   });
@@ -107,10 +141,25 @@ describe("problems", () => {
     const gaps: Gap[] = [
       { kind: "override-target", pin: pin("book"), entityId: "feat.t" },
       { kind: "patch-base", pin: pin("book"), entityId: "feat.p" },
-      { kind: "reference", pin: pin("book"), entityId: "feat.r", referrerId: "feat.x" },
-      { kind: "collision", pin: pin("book"), entityId: "feat.c", otherPin: pin("core") },
+      {
+        kind: "reference",
+        pin: pin("book"),
+        entityId: "feat.r",
+        referrerId: "feat.x",
+      },
+      {
+        kind: "collision",
+        pin: pin("book"),
+        entityId: "feat.c",
+        otherPin: pin("core"),
+      },
       { kind: "scope", pin: pin("book"), entityId: "feat.s" },
-      { kind: "relation", sourceId: "book", relation: "requires", message: "m" },
+      {
+        kind: "relation",
+        sourceId: "book",
+        relation: "requires",
+        message: "m",
+      },
     ];
     expect([...missingIds(gaps)]).toEqual(["feat.t", "feat.p", "feat.r"]);
     expect(gapProblems(gaps).map((p) => p.kind)).toEqual([

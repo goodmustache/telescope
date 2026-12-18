@@ -1,20 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { ENTITY_ID, SLUG } from "./schema.ts";
-import { ALLOWED_FORMAT, checkText, FORMAT_CHARACTERS, parsePin, WHITE_SPACE } from "./text.ts";
+import {
+  ALLOWED_FORMAT,
+  checkText,
+  FORMAT_CHARACTERS,
+  parsePin,
+  WHITE_SPACE,
+} from "./text.ts";
 
 const NAME = { max: 200, multiline: false };
 const LORE = { max: 100, multiline: false };
 const MULTI = { max: 5000, multiline: true };
 
-const hex = (point: number): string => point.toString(16).toUpperCase().padStart(4, "0");
+const hex = (point: number): string =>
+  point.toString(16).toUpperCase().padStart(4, "0");
 const char = (point: number): string => String.fromCodePoint(point);
 
 describe("checkText", () => {
   it.each([
     ["a plain name", "Kira"],
     ["an emoji ZWJ sequence", "\u{1F469}\u200D\u{1F680}"],
-    ["a flag tag sequence", "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"],
-    ["Persian text with ZWNJ", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645"],
+    [
+      "a flag tag sequence",
+      "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+    ],
+    [
+      "Persian text with ZWNJ",
+      "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645",
+    ],
     ["inner spaces", "Kira of the Vale"],
     ["an unassigned code point", "a\u{2FFFD}b"],
   ])("[CHAR-005] accepts %s", (_, text) => {
@@ -29,25 +42,57 @@ describe("checkText", () => {
     ["U+007F", "a\u007Fb", "must not contain U+007F (a control character)"],
     ["U+0085", "a\u0085b", "must not contain U+0085 (a control character)"],
     ["a tab", "a\tb", "must not contain U+0009 (a control character)"],
-    ["a lone high surrogate", "a\uD800b", "must not contain U+D800 (a lone surrogate)"],
-    ["a lone low surrogate", "a\uDC00b", "must not contain U+DC00 (a lone surrogate)"],
-    ["U+2028", "a\u2028b", "must not contain U+2028 (a line or paragraph separator)"],
-    ["U+2029", "a\u2029b", "must not contain U+2029 (a line or paragraph separator)"],
-    ["U+200B", "a\u200Bb", "must not contain U+200B (an invisible format character)"],
-    ["U+FEFF", "a\uFEFFb", "must not contain U+FEFF (an invisible format character)"],
+    [
+      "a lone high surrogate",
+      "a\uD800b",
+      "must not contain U+D800 (a lone surrogate)",
+    ],
+    [
+      "a lone low surrogate",
+      "a\uDC00b",
+      "must not contain U+DC00 (a lone surrogate)",
+    ],
+    [
+      "U+2028",
+      "a\u2028b",
+      "must not contain U+2028 (a line or paragraph separator)",
+    ],
+    [
+      "U+2029",
+      "a\u2029b",
+      "must not contain U+2029 (a line or paragraph separator)",
+    ],
+    [
+      "U+200B",
+      "a\u200Bb",
+      "must not contain U+200B (an invisible format character)",
+    ],
+    [
+      "U+FEFF",
+      "a\uFEFFb",
+      "must not contain U+FEFF (an invisible format character)",
+    ],
     [
       "U+13430 (Cf in Unicode 16.0)",
       "a\u{13430}b",
       "must not contain U+13430 (an invisible format character)",
     ],
-    ["U+E0001", "a\u{E0001}b", "must not contain U+E0001 (an invisible format character)"],
+    [
+      "U+E0001",
+      "a\u{E0001}b",
+      "must not contain U+E0001 (an invisible format character)",
+    ],
     ["U+FDD0", "a\uFDD0b", "must not contain U+FDD0 (a noncharacter)"],
     ["U+FDEF", "a\uFDEFb", "must not contain U+FDEF (a noncharacter)"],
     ["U+FFFE", "a\uFFFEb", "must not contain U+FFFE (a noncharacter)"],
     ["U+FFFF", "a\uFFFFb", "must not contain U+FFFF (a noncharacter)"],
     ["U+1FFFE", "a\u{1FFFE}b", "must not contain U+1FFFE (a noncharacter)"],
     ["U+10FFFF", "a\u{10FFFF}b", "must not contain U+10FFFF (a noncharacter)"],
-    ["a line break in single-line text", "a\nb", "must not contain U+000A (a line break)"],
+    [
+      "a line break in single-line text",
+      "a\nb",
+      "must not contain U+000A (a line break)",
+    ],
     ["a number", 25, "must be a string (got 25)"],
     ["null", null, "must be a string (got null)"],
     ["a list", ["Kira"], "must be a string (got a list)"],
@@ -57,7 +102,9 @@ describe("checkText", () => {
   });
 
   it("[CHAR-005] reports the first bad code point", () => {
-    expect(checkText("a\u0001\u2028", NAME)).toBe("must not contain U+0001 (a control character)");
+    expect(checkText("a\u0001\u2028", NAME)).toBe(
+      "must not contain U+0001 (a control character)",
+    );
   });
 
   it.each([
@@ -121,23 +168,33 @@ describe("checkText", () => {
   });
 
   // Members that a single- or multi-line text may otherwise contain, so only the padding rule rejects them.
-  const PADDING = [0x0a, 0x20, 0xa0, 0x1680, 0x2000, 0x200a, 0x202f, 0x205f, 0x3000];
+  const PADDING = [
+    0x0a, 0x20, 0xa0, 0x1680, 0x2000, 0x200a, 0x202f, 0x205f, 0x3000,
+  ];
   it.each(PADDING.map((point) => [hex(point), point]))(
     "[CHAR-005] rejects U+%s at either end and accepts it inside",
     (_, point) => {
       const opts = point === 0x0a ? MULTI : NAME;
-      expect(checkText(`${char(point)}a`, opts)).toBe("must not start or end with whitespace");
-      expect(checkText(`a${char(point)}`, opts)).toBe("must not start or end with whitespace");
+      expect(checkText(`${char(point)}a`, opts)).toBe(
+        "must not start or end with whitespace",
+      );
+      expect(checkText(`a${char(point)}`, opts)).toBe(
+        "must not start or end with whitespace",
+      );
       expect(checkText(`a${char(point)}b`, opts)).toBeUndefined();
     },
   );
 
   it.each([
-    0x1f, 0x21, 0x9f, 0xa1, 0x167f, 0x1681, 0x1fff, 0x202e, 0x2030, 0x205e, 0x2060, 0x2fff, 0x3001,
-  ])("[CHAR-005] U+%s beside a white space range is not white space", (point) => {
-    const result = checkText(`${char(point)}a`, NAME);
-    expect(result).not.toBe("must not start or end with whitespace");
-  });
+    0x1f, 0x21, 0x9f, 0xa1, 0x167f, 0x1681, 0x1fff, 0x202e, 0x2030, 0x205e,
+    0x2060, 0x2fff, 0x3001,
+  ])(
+    "[CHAR-005] U+%s beside a white space range is not white space",
+    (point) => {
+      const result = checkText(`${char(point)}a`, NAME);
+      expect(result).not.toBe("must not start or end with whitespace");
+    },
+  );
 });
 
 describe("the format character table", () => {
@@ -167,7 +224,9 @@ describe("the format character table", () => {
   ];
 
   it("[CHAR-005] is Unicode 16.0's Cf code points", () => {
-    expect(FORMAT_CHARACTERS.map(([lo, hi]) => [hex(lo), hex(hi)])).toEqual(CF_16);
+    expect(FORMAT_CHARACTERS.map(([lo, hi]) => [hex(lo), hex(hi)])).toEqual(
+      CF_16,
+    );
   });
 
   it("[CHAR-005] allows ZWNJ, ZWJ and the tag characters", () => {
@@ -195,9 +254,9 @@ describe("the format character table", () => {
   );
 
   // Just outside each range; U+2029 is a paragraph separator and U+2065 lies between two ranges.
-  const outside = [...new Set(FORMAT_CHARACTERS.flatMap(([lo, hi]) => [lo - 1, hi + 1]))].filter(
-    (point) => !inTable(point) && point !== 0x2029,
-  );
+  const outside = [
+    ...new Set(FORMAT_CHARACTERS.flatMap(([lo, hi]) => [lo - 1, hi + 1])),
+  ].filter((point) => !inTable(point) && point !== 0x2029);
 
   it.each(outside.map((point) => [hex(point), point]))(
     "[CHAR-005] U+%s, just outside a range, is accepted",
@@ -208,12 +267,15 @@ describe("the format character table", () => {
 });
 
 describe("identifiers", () => {
-  it.each(["ancestry.android", "feat.terrain-expertise", "a.0", "variant.free-archetype", "a.b.c"])(
-    "[CHAR-003] %j is an entity id",
-    (id) => {
-      expect(ENTITY_ID.test(id)).toBe(true);
-    },
-  );
+  it.each([
+    "ancestry.android",
+    "feat.terrain-expertise",
+    "a.0",
+    "variant.free-archetype",
+    "a.b.c",
+  ])("[CHAR-003] %j is an entity id", (id) => {
+    expect(ENTITY_ID.test(id)).toBe(true);
+  });
 
   it.each([
     "",
@@ -231,9 +293,12 @@ describe("identifiers", () => {
     expect(ENTITY_ID.test(id)).toBe(false);
   });
 
-  it.each(["terrain", "free-boost", "a", "a0-"])("[CHAR-003] %j is a slug", (slug) => {
-    expect(SLUG.test(slug)).toBe(true);
-  });
+  it.each(["terrain", "free-boost", "a", "a0-"])(
+    "[CHAR-003] %j is a slug",
+    (slug) => {
+      expect(SLUG.test(slug)).toBe(true);
+    },
+  );
 
   it.each(["", "Terrain", "under ground", "0a", "-a", "a.b", "a\n", "a\nb"])(
     "[CHAR-003] %j is not a slug",
@@ -245,7 +310,10 @@ describe("identifiers", () => {
 
 describe("parsePin", () => {
   it.each([
-    ["player-core@2025-07-30", { sourceId: "player-core", releaseDate: "2025-07-30" }],
+    [
+      "player-core@2025-07-30",
+      { sourceId: "player-core", releaseDate: "2025-07-30" },
+    ],
     ["a@b@2025-07-30", { sourceId: "a@b", releaseDate: "2025-07-30" }],
     ["x@0000-99-99", { sourceId: "x", releaseDate: "0000-99-99" }],
   ])("[CHAR-002] reads %j", (text, pin) => {

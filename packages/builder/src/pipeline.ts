@@ -1,6 +1,13 @@
 // The modifier pipeline (BUILD-021 to BUILD-026): every stat with its breakdown, and the other effects.
-import { BonusType, Rarity, Size } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
-import { Activation, type Effect } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
+import {
+  BonusType,
+  Rarity,
+  Size,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+import {
+  Activation,
+  type Effect,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import type { Expr } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
 import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
@@ -91,7 +98,12 @@ export const computeSheet: (
   const speedBases = collectSpeeds(alwaysOn, value);
   // The speeds with an always-on value: only they take `SPEED` modifiers.
   const speedIds = [...speedBases.keys()].toSorted(compareStrings);
-  const { stats: bases, index } = baseStats(state, extras.ancestry, extras.class, extras.skills);
+  const { stats: bases, index } = baseStats(
+    state,
+    extras.ancestry,
+    extras.class,
+    extras.skills,
+  );
 
   const lines = new Map<string, Line[]>();
   const notes = new Map<string, string[]>();
@@ -106,7 +118,12 @@ export const computeSheet: (
     if (kind.case === "note") {
       const text = kind.value.text?.markdown ?? "";
       sheetNotes.push(granted(text, s, undefined));
-      for (const id of reach(kind.value.selector, index, speedIds, ownLores(state, s)))
+      for (const id of reach(
+        kind.value.selector,
+        index,
+        speedIds,
+        ownLores(state, s),
+      ))
         add(notes, id, text);
       continue;
     }
@@ -125,10 +142,16 @@ export const computeSheet: (
       // Modelling choice: initiative is a Perception or skill check, so its modifiers are notes there (RULING-017).
       // Rules: Starfinder Player Core › Playing the Game › Encounter Mode › Step 1: Roll Initiative
       const note = initiativeNote(line);
-      for (const id of ["perception", ...index.skills, ...index.lores]) add(notes, id, note);
+      for (const id of ["perception", ...index.skills, ...index.lores])
+        add(notes, id, note);
       continue;
     }
-    for (const id of reach(kind.value.selector, index, speedIds, ownLores(state, s)))
+    for (const id of reach(
+      kind.value.selector,
+      index,
+      speedIds,
+      ownLores(state, s),
+    ))
       add(lines, id, line);
   }
   // A toggled or situational `setSpeed` is listed as situational on its speed, never summed (BUILD-020).
@@ -157,8 +180,9 @@ export const computeSheet: (
       modifiers,
       notes: notes.get(id) ?? [],
       unverified:
-        base.some((p) => p.source !== undefined && unverifiedSources.has(p.source)) ||
-        applied.some((l) => l.unverified),
+        base.some(
+          (p) => p.source !== undefined && unverifiedSources.has(p.source),
+        ) || applied.some((l) => l.unverified),
     };
   };
 
@@ -188,7 +212,8 @@ export const computeSheet: (
     ...new Set([
       ...speedIds,
       ...live.flatMap((s) =>
-        s.effect.kind.case === "setSpeed" && lines.has(s.effect.kind.value.movementId)
+        s.effect.kind.case === "setSpeed" &&
+        lines.has(s.effect.kind.value.movementId)
           ? [s.effect.kind.value.movementId]
           : [],
       ),
@@ -217,14 +242,21 @@ export const computeSheet: (
     speeds,
     senses: collect(alwaysOn, (s) =>
       s.effect.kind.case === "grantSense"
-        ? [granted(s.effect.kind.value.senseId, s, s.effect.kind.value.range || undefined)]
+        ? [
+            granted(
+              s.effect.kind.value.senseId,
+              s,
+              s.effect.kind.value.range || undefined,
+            ),
+          ]
         : [],
     ),
     languages: collect(alwaysOn, (s) => languages(state, s)),
     resistances: highestPerType(alwaysOn, "resistance", value),
     weaknesses: highestPerType(alwaysOn, "weakness", value),
     immunities: collect(alwaysOn, (s) =>
-      s.effect.kind.case === "immunity" && s.effect.kind.value.target.value !== undefined
+      s.effect.kind.case === "immunity" &&
+      s.effect.kind.value.target.value !== undefined
         ? [granted(s.effect.kind.value.target.value, s, undefined)]
         : [],
     ),
@@ -252,25 +284,32 @@ export const computeSheet: (
 };
 
 const ownerOf = (s: ModifierSource): Owner =>
-  s.via === undefined ? { entityId: s.source } : { entityId: s.source, via: s.via };
+  s.via === undefined
+    ? { entityId: s.source }
+    : { entityId: s.source, via: s.via };
 
 /**
  * The Lore stat ids a source's own `allowLoreTopic` choices picked: what a `SKILL` modifier keyed to the Lore
  * template reaches (sf2e-schema model.md "Selector.key").
  */
 function ownLores(state: State, s: ModifierSource): string[] {
-  const entity = state.entities.get(s.source) ?? state.granted.get(s.source)?.entity;
+  const entity =
+    state.entities.get(s.source) ?? state.granted.get(s.source)?.entity;
   const lores: string[] = [];
   for (const effect of entity?.effects ?? []) {
-    if (effect.kind.case !== "choiceSet" || !effect.kind.value.allowLoreTopic) continue;
-    for (const pick of state.choicePicks.get(ownerChoiceKey(ownerOf(s), effect.kind.value.id)) ??
-      [])
-      if (typeof pick === "object" && "lore" in pick) lores.push(`lore.${loreTopicKey(pick.lore)}`);
+    if (effect.kind.case !== "choiceSet" || !effect.kind.value.allowLoreTopic)
+      continue;
+    for (const pick of state.choicePicks.get(
+      ownerChoiceKey(ownerOf(s), effect.kind.value.id),
+    ) ?? [])
+      if (typeof pick === "object" && "lore" in pick)
+        lores.push(`lore.${loreTopicKey(pick.lore)}`);
   }
   return lores;
 }
 
-const sum = (parts: readonly Part[]): number => parts.reduce((a, p) => a + p.value, 0);
+const sum = (parts: readonly Part[]): number =>
+  parts.reduce((a, p) => a + p.value, 0);
 
 function granted(
   id: string,
@@ -346,7 +385,12 @@ function highestPerType(
     const id = s.effect.kind.value.damageTypeId;
     const current = best.get(id);
     if (current === undefined || v.value > current.value)
-      best.set(id, { id, value: v.value, source: s.source, unverified: s.unverified });
+      best.set(id, {
+        id,
+        value: v.value,
+        source: s.source,
+        unverified: s.unverified,
+      });
   }
   return [...best.values()].toSorted((a, b) => compareStrings(a.id, b.id));
 }
@@ -361,8 +405,11 @@ function highestPerType(
  */
 function languages(state: State, s: ModifierSource): Granted[] {
   if (s.effect.kind.case !== "grantLanguage") return [];
-  const fixed = s.effect.kind.value.fixed.map((id) => granted(id, s, undefined));
-  const picks = state.choicePicks.get(ownerChoiceKey(ownerOf(s), s.effect.id)) ?? [];
+  const fixed = s.effect.kind.value.fixed.map((id) =>
+    granted(id, s, undefined),
+  );
+  const picks =
+    state.choicePicks.get(ownerChoiceKey(ownerOf(s), s.effect.id)) ?? [];
   const picked = picks
     .filter((p): p is string => typeof p === "string")
     .map((id) => {

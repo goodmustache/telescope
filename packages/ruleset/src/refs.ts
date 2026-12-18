@@ -1,4 +1,9 @@
-import { type DescField, type DescMessage, getOption, isMessage } from "@bufbuild/protobuf";
+import {
+  type DescField,
+  type DescMessage,
+  getOption,
+  isMessage,
+} from "@bufbuild/protobuf";
 import { type ReflectMessage, reflect } from "@bufbuild/protobuf/reflect";
 import { field as fieldRules } from "@goodmustache/sf2e-schema/ts/buf/validate/validate_pb.js";
 import {
@@ -14,8 +19,14 @@ import {
   GrantSanctificationSchema,
   ImmunitySchema,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
-import { type Entity, EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
-import { TermKind, TermSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
+import {
+  type Entity,
+  EntitySchema,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import {
+  TermKind,
+  TermSchema,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
 import {
   SelectorSchema,
   SelectorTarget,
@@ -57,7 +68,8 @@ const ENTITY_ID_PATTERN = entityIdPattern();
 
 function entityIdPattern(): string {
   const pattern = stringPattern(EntitySchema.field.id);
-  if (pattern === undefined || pattern === "") throw new Error("Entity.id has no pattern");
+  if (pattern === undefined || pattern === "")
+    throw new Error("Entity.id has no pattern");
   return pattern;
 }
 
@@ -74,7 +86,8 @@ function shapeOf(desc: DescMessage): Shape {
   if (shape === undefined) {
     shape = {
       references: desc.fields.filter(
-        (f) => f !== EntitySchema.field.id && stringPattern(f) === ENTITY_ID_PATTERN,
+        (f) =>
+          f !== EntitySchema.field.id && stringPattern(f) === ENTITY_ID_PATTERN,
       ),
       messages: desc.fields.filter((f) => f.message !== undefined),
     };
@@ -94,7 +107,8 @@ export function referenceFields(): readonly string[] {
   for (const desc of reached) {
     const { references, messages } = shapeOf(desc);
     for (const f of references) names.push(`${desc.name}.${f.jsonName}`);
-    for (const f of messages) if (f.message !== undefined) reached.add(f.message);
+    for (const f of messages)
+      if (f.message !== undefined) reached.add(f.message);
   }
   return names.sort();
 }
@@ -111,13 +125,17 @@ function conventionRefs({ message }: ReflectMessage): readonly string[] {
   }
   if (isMessage(message, TraitSchema)) return [trait(message.name)];
   if (isMessage(message, ChoiceFilterSchema)) return message.traits.map(trait);
-  if (isMessage(message, AncestryBodySchema)) return message.featTraits.map(trait);
-  if (isMessage(message, HeritageBodySchema)) return message.featTraits.map(trait);
+  if (isMessage(message, AncestryBodySchema))
+    return message.featTraits.map(trait);
+  if (isMessage(message, HeritageBodySchema))
+    return message.featTraits.map(trait);
   if (isMessage(message, GrantFeatPoolSchema)) return message.traits.map(trait);
   if (isMessage(message, ClassBodySchema)) return [trait(message.classTrait)];
-  if (isMessage(message, ProgressionBodySchema)) return [trait(message.lineageTrait)];
+  if (isMessage(message, ProgressionBodySchema))
+    return [trait(message.lineageTrait)];
   // A sanctification pick grants one of these traits (model.md "Reference closure").
-  if (isMessage(message, GrantSanctificationSchema)) return [trait("holy"), trait("unholy")];
+  if (isMessage(message, GrantSanctificationSchema))
+    return [trait("holy"), trait("unholy")];
   if (isMessage(message, ImmunitySchema)) {
     return message.target.case === "trait" ? [trait(message.target.value)] : [];
   }
@@ -134,7 +152,8 @@ function collect(msg: ReflectMessage, into: Set<string>): void {
     if (typeof id === "string" && id !== "") into.add(id);
   };
   const { references, messages } = shapeOf(msg.desc);
-  for (const f of references) if (msg.isSet(f)) for (const id of values(msg, f)) add(id);
+  for (const f of references)
+    if (msg.isSet(f)) for (const id of values(msg, f)) add(id);
   for (const id of conventionRefs(msg)) add(id);
   for (const f of messages) {
     if (!msg.isSet(f)) continue;

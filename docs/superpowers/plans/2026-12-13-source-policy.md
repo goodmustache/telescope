@@ -38,11 +38,11 @@ After approval, this plan is copied verbatim to `telescope/docs/superpowers/plan
 
 ## Waves
 
-| Wave | Tasks | Repo | Blocked by |
-|---|---|---|---|
-| 1 | 1 Specs and rulings (T) · 2 Schema v0.8.0, reviewed, PR, merged, released (S) | T, S | — |
-| 2 | 3 Data checks (D) · 4 Catalog facts, then 5 Order, 6 Selection, 7 Fold in parallel, then 9 Character after 6, then 10 apps/web after 9, then 8 Builder after 7 and 10 (T) | D, T | v0.8.0 tag |
-| 3 | 11 Audits, compaction, review loop, PRs (T, D) | T, D | all |
+| Wave | Tasks                                                                                                                                                                     | Repo | Blocked by |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ---------- |
+| 1    | 1 Specs and rulings (T) · 2 Schema v0.8.0, reviewed, PR, merged, released (S)                                                                                             | T, S | —          |
+| 2    | 3 Data checks (D) · 4 Catalog facts, then 5 Order, 6 Selection, 7 Fold in parallel, then 9 Character after 6, then 10 apps/web after 9, then 8 Builder after 7 and 10 (T) | D, T | v0.8.0 tag |
+| 3    | 11 Audits, compaction, review loop, PRs (T, D)                                                                                                                            | T, D | all        |
 
 Task 2 ends with its own pre-PR review, signing and PR. The user merges it and the release workflow tags v0.8.0. Tasks 3–10 need the generated fields, so they wait for the tag; only Task 1 proceeds meanwhile. Within wave 2 each task runs its own package's tests. Tasks 6 and 7 change types that character and builder consume, so the full `bun run test typecheck` goes green only once Tasks 8, 9 and 10 land (the root `typecheck` includes apps/web's `svelte-check`); that is the wave-2 gate. Tasks 5, 6 and 7 touch different files, so they run in parallel, with their suites run serially.
 
@@ -65,6 +65,7 @@ Task 2 ends with its own pre-PR review, signing and PR. The user merges it and t
 ### Task 2: `Source` relations, v0.8.0 (sf2e-schema)
 
 **Files:**
+
 - Modify: `proto/sf2e/v1/source.proto`, `docs/model.md`, `docs/specs/data-model.md`, `CHANGELOG.md`, `package.json` (version), and every documented pin (`README.md:14`, `docs/versioning.md:81`; RELEASE-008).
 - Test: `test/model.test.ts` (with `test/helpers/model.ts` and `test/fixtures`; the MODEL-024 doc test is near line 1572), `test/breaking.test.ts` (if it lists allowed changes).
 
@@ -83,12 +84,14 @@ Task 2 ends with its own pre-PR review, signing and PR. The user merges it and t
 ### Task 3: Relation, collision and scope checks (sf2e-data)
 
 **Files:**
+
 - Create: `tools/relations.ts`.
 - Modify: `tools/order.ts`, `tools/refs.ts` (`closureErrors`), `tools/state.ts` (`foldReleases`), `tools/validate.ts`, `tools/presence.ts`, `tools/reserved.ts`, `package.json` (pin v0.8.0), `docs/specs/data-pipeline.md`.
 - Create fixtures under `fixtures/sources/`: `fixture-errata` (amends fixture-core), `fixture-book` (requires nothing), `fixture-remaster` (revises fixture-book), and a new fixture-core release `fixtures/sources/fixture-core/<date>/` that supersedes a fixture-errata release. Set `core: true` in `fixture-core/source.yaml`. Test-only bad cases go in temp trees, as the existing tests build them.
 - Test: `tools/test/relations.test.ts`, `tools/test/order.test.ts`, `tools/test/refs.test.ts`, `tools/test/state.test.ts`.
 
 **Produces:**
+
 - `relationErrors(sources: LoadedSource[]): ValidationError[]`
 - `sourceRelations(source: LoadedSource): { core: boolean; requires: string[]; amends?: string; revises: string[] }`
 
@@ -111,11 +114,13 @@ Task 2 ends with its own pre-PR review, signing and PR. The user merges it and t
 ### Task 4: Catalog relation facts and the schema pin (telescope ruleset)
 
 **Files:**
+
 - Create: `packages/ruleset/src/relations.ts`.
 - Modify: `packages/ruleset/src/types.ts`, `catalog.ts`, `index.ts`, `testing.ts` (a `source` helper accepting relations); `package.json` in ruleset, character and builder (pin v0.8.0); `bun.lock`.
 - Test: `packages/ruleset/src/relations.test.ts`, `catalog.test.ts`.
 
 **Produces (types.ts):**
+
 ```ts
 export interface SourceFacts {
   readonly kind: SourceKind;
@@ -131,6 +136,7 @@ readonly sources: ReadonlyMap<string, SourceFacts>;   // from each source's late
 readonly coreSourceId?: string;                       // absent when there is no core source, or more than one
 readonly relationProblems: readonly RelationProblem[]; // sorted by sourceId, relation
 ```
+
 `relations.ts` exports `sourceFacts(bundles: readonly ReleaseBundle[]): { sources; coreSourceId?; problems: RelationProblem[] }`, unordered (the latest release is the one with the greatest `releaseDate`, unique per source), and `allowedSupersedes(release, target, sources): boolean`. `allowedSupersedes` returns true for the same source, or for a target whose source is an errata or FAQ that amends the release's source.
 
 - [ ] Write failing tests:
@@ -168,6 +174,7 @@ readonly relationProblems: readonly RelationProblem[]; // sorted by sourceId, re
 **Files:** Modify `packages/ruleset/src/select.ts`, `types.ts` and `index.ts`. Test: `select.test.ts`, `resolve.test.ts` (it drops the cross-source `supersedes` add at line 85). The character package's copies of `AddReason` and `AddedRelease` must equal these (`packages/character/src/types.test.ts:16-20`); Task 9 changes them, and until it lands the character suite is red.
 
 **Produces:**
+
 ```ts
 export type AddReason = "core" | "requires" | "amend-target" | "errata" | "earlier-release" | "as-of";
 export interface AddedRelease { readonly pin; readonly from; readonly reason: AddReason } // entityId/referrerId removed
@@ -199,6 +206,7 @@ dependents(catalog: Catalog, sourceIds: readonly string[]): ReadonlyMap<string, 
 
 **Consumes:** `SourceFacts`, `relationProblems` (Task 4).
 **Produces:**
+
 ```ts
 export interface EntityGap {
   readonly kind: "override-target" | "patch-base" | "reference" | "collision" | "scope";

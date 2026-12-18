@@ -13,7 +13,10 @@ const ERRATA = { sourceId: "core-errata", releaseDate: "2025-10-01" };
 const AT = new Date("2026-12-11T18:04:05Z");
 const STAMP = "2026-12-11T18:04:05Z";
 
-function file(choices: readonly Choice[], history: readonly HistoryRecord[] = []): CharacterFile {
+function file(
+  choices: readonly Choice[],
+  history: readonly HistoryRecord[] = [],
+): CharacterFile {
   return {
     id: "3f1c0a2e-5b6d-4c7e-8f90-a1b2c3d4e5f6",
     name: "Kira",
@@ -30,7 +33,11 @@ function file(choices: readonly Choice[], history: readonly HistoryRecord[] = []
   };
 }
 
-function problemsOf(before: CharacterFile, after: CharacterFile, at: Date): readonly Problem[] {
+function problemsOf(
+  before: CharacterFile,
+  after: CharacterFile,
+  at: Date,
+): readonly Problem[] {
   try {
     recordChanges(before, after, at);
   } catch (error) {
@@ -40,9 +47,21 @@ function problemsOf(before: CharacterFile, after: CharacterFile, at: Date): read
   throw new Error("recordChanges returned");
 }
 
-const ANCESTRY: Choice = { slot: "character/ancestry", level: 1, picks: ["ancestry.android"] };
-const LORE: Choice = { slot: "background.x/lore", level: 1, picks: [{ lore: "Spacefaring" }] };
-const FEAT: Choice = { slot: "character/skill-feat", level: 2, picks: ["feat.x"] };
+const ANCESTRY: Choice = {
+  slot: "character/ancestry",
+  level: 1,
+  picks: ["ancestry.android"],
+};
+const LORE: Choice = {
+  slot: "background.x/lore",
+  level: 1,
+  picks: [{ lore: "Spacefaring" }],
+};
+const FEAT: Choice = {
+  slot: "character/skill-feat",
+  level: 2,
+  picks: ["feat.x"],
+};
 const TERRAIN: Choice = {
   slot: "feat.x/terrain",
   level: 2,
@@ -67,8 +86,18 @@ describe("recordChanges: choices", () => {
         before: [{ lore: "Spacefaring" }],
         after: [{ lore: "Engineering" }],
       },
-      { at: STAMP, key: "character/skill-feat@2", before: null, after: ["feat.x"] },
-      { at: STAMP, key: "character/ancestry@1", before: ["ancestry.android"], after: null },
+      {
+        at: STAMP,
+        key: "character/skill-feat@2",
+        before: null,
+        after: ["feat.x"],
+      },
+      {
+        at: STAMP,
+        key: "character/ancestry@1",
+        before: ["ancestry.android"],
+        after: null,
+      },
     ]);
   });
 
@@ -85,7 +114,12 @@ describe("recordChanges: choices", () => {
     const before = file([boosts]);
     const after = file([{ ...boosts, picks }]);
     expect(recordChanges(before, after, AT).history).toEqual([
-      { at: STAMP, key: "character/boosts@1", before: boosts.picks, after: picks },
+      {
+        at: STAMP,
+        key: "character/boosts@1",
+        before: boosts.picks,
+        after: picks,
+      },
     ]);
   });
 
@@ -97,7 +131,9 @@ describe("recordChanges: choices", () => {
       { ...ANCESTRY, picks: ["ancestry.y"] },
     ]);
     expect(
-      recordChanges(before, after, AT).history.map((r) => ("key" in r ? r.key : r.field)),
+      recordChanges(before, after, AT).history.map((r) =>
+        "key" in r ? r.key : r.field,
+      ),
     ).toEqual([
       "character/ancestry@1",
       "character/skill-feat@2",
@@ -110,7 +146,9 @@ describe("recordChanges: choices", () => {
   it("[CHAR-012] records removed keys sorted, whatever before's order", () => {
     const before = file([ANCESTRY, LORE]);
     expect(
-      recordChanges(before, file([]), AT).history.map((r) => ("key" in r ? r.key : r.field)),
+      recordChanges(before, file([]), AT).history.map((r) =>
+        "key" in r ? r.key : r.field,
+      ),
     ).toEqual(["background.x/lore@1", "character/ancestry@1"]);
   });
 
@@ -148,7 +186,12 @@ describe("recordChanges: fields", () => {
       },
     };
     expect(recordChanges(before, after, AT).history).toEqual([
-      { at: STAMP, key: "character/ancestry@1", before: null, after: ["ancestry.android"] },
+      {
+        at: STAMP,
+        key: "character/ancestry@1",
+        before: null,
+        after: ["ancestry.android"],
+      },
       { at: STAMP, field: "level", before: 2, after: 3 },
       { at: STAMP, field: "name", before: "Kira", after: "Kira Vey" },
       {
@@ -169,16 +212,28 @@ describe("recordChanges: fields", () => {
       file([]),
       {
         ...file([]),
-        ruleset: { ...file([]).ruleset, request: { sources: ["core"], asOf: "2025-12-31" } },
+        ruleset: {
+          ...file([]).ruleset,
+          request: { sources: ["core"], asOf: "2025-12-31" },
+        },
       },
       AT,
     ).history[0];
-    expect(Object.keys(record ?? {})).toEqual(["at", "field", "before", "after"]);
+    expect(Object.keys(record ?? {})).toEqual([
+      "at",
+      "field",
+      "before",
+      "after",
+    ]);
     expect(record).toEqual({
       at: STAMP,
       field: "ruleset",
       before: { request: { sources: ["core"] }, pins: [CORE], variants: [] },
-      after: { request: { sources: ["core"], asOf: "2025-12-31" }, pins: [CORE], variants: [] },
+      after: {
+        request: { sources: ["core"], asOf: "2025-12-31" },
+        pins: [CORE],
+        variants: [],
+      },
     });
   });
 
@@ -186,26 +241,45 @@ describe("recordChanges: fields", () => {
     const before = file([]);
     const after: CharacterFile = {
       ...before,
-      ruleset: { ...before.ruleset, added: [{ pin: CORE, from: CORE, reason: "as-of" }] },
+      ruleset: {
+        ...before.ruleset,
+        added: [{ pin: CORE, from: CORE, reason: "as-of" }],
+      },
     };
     expect(recordChanges(before, after, AT).history).toEqual([]);
   });
 
   it("[CHAR-012] records no change of details", () => {
     const before = file([]);
-    const after: CharacterFile = { ...before, details: { notes: "A new note." } };
+    const after: CharacterFile = {
+      ...before,
+      details: { notes: "A new note." },
+    };
     expect(recordChanges(before, after, AT)).toEqual(after);
   });
 
   it("[CHAR-012] keeps the earlier history and returns after's other values", () => {
-    const old: HistoryRecord = { at: "2026-01-01T00:00:00Z", field: "level", before: 1, after: 2 };
+    const old: HistoryRecord = {
+      at: "2026-01-01T00:00:00Z",
+      field: "level",
+      before: 1,
+      after: 2,
+    };
     const before = file([], [old]);
-    const after: CharacterFile = { ...file([ANCESTRY], [old]), details: { player: "Sam" } };
+    const after: CharacterFile = {
+      ...file([ANCESTRY], [old]),
+      details: { player: "Sam" },
+    };
     expect(recordChanges(before, after, AT)).toEqual({
       ...after,
       history: [
         old,
-        { at: STAMP, key: "character/ancestry@1", before: null, after: ["ancestry.android"] },
+        {
+          at: STAMP,
+          key: "character/ancestry@1",
+          before: null,
+          after: ["ancestry.android"],
+        },
       ],
     });
   });
@@ -222,21 +296,37 @@ describe("recordChanges: time", () => {
     ["9999-12-31T23:59:59.999Z", "9999-12-31T23:59:59Z"],
   ])("[CHAR-012] stamps %s as %s", (time, stamp) => {
     const [before, after] = change();
-    expect(recordChanges(before, after, new Date(time)).history[0]?.at).toBe(stamp);
+    expect(recordChanges(before, after, new Date(time)).history[0]?.at).toBe(
+      stamp,
+    );
   });
 
   it.each([
     ["equal to", "2026-12-11T18:04:05Z", STAMP],
     ["one second before", "2026-12-11T18:04:06Z", "2026-12-11T18:04:06Z"],
     ["a year before", "2027-12-11T18:04:05Z", "2027-12-11T18:04:05Z"],
-  ])("[CHAR-012] uses the last record's time when the clock is %s it", (_, last, stamp) => {
-    const old: HistoryRecord = { at: last, field: "level", before: 1, after: 2 };
-    const [before, after] = change([old]);
-    expect(recordChanges(before, after, AT).history.map((r) => r.at)).toEqual([last, stamp]);
-  });
+  ])(
+    "[CHAR-012] uses the last record's time when the clock is %s it",
+    (_, last, stamp) => {
+      const old: HistoryRecord = {
+        at: last,
+        field: "level",
+        before: 1,
+        after: 2,
+      };
+      const [before, after] = change([old]);
+      expect(recordChanges(before, after, AT).history.map((r) => r.at)).toEqual(
+        [last, stamp],
+      );
+    },
+  );
 
   it.each([
-    ["an invalid date", new Date(Number.NaN), "the time of the change is not a valid date"],
+    [
+      "an invalid date",
+      new Date(Number.NaN),
+      "the time of the change is not a valid date",
+    ],
     [
       "year 10000",
       new Date("+010000-01-01T00:00:00Z"),
@@ -265,7 +355,10 @@ describe("recordChanges: rejected inputs", () => {
     const before = file([]);
     const after = { ...before, id: "0f1c0a2e-5b6d-4c7e-8f90-a1b2c3d4e5f6" };
     expect(problemsOf(before, after, AT)).toEqual([
-      { path: "id", message: "differs from the id of the file before the change" },
+      {
+        path: "id",
+        message: "differs from the id of the file before the change",
+      },
     ]);
   });
 
@@ -280,14 +373,27 @@ describe("recordChanges: rejected inputs", () => {
     ],
     [
       "changed",
-      [{ at: "2026-01-01T00:00:00Z", field: "level", before: 1, after: 3 }] as HistoryRecord[],
+      [
+        { at: "2026-01-01T00:00:00Z", field: "level", before: 1, after: 3 },
+      ] as HistoryRecord[],
     ],
-  ])("[CHAR-012] fails an after whose history has a record %s", (_, history) => {
-    const old: HistoryRecord = { at: "2026-01-01T00:00:00Z", field: "level", before: 1, after: 2 };
-    expect(problemsOf(file([], [old]), file([], history), AT)).toEqual([
-      { path: "history", message: "differs from the history of the file before the change" },
-    ]);
-  });
+  ])(
+    "[CHAR-012] fails an after whose history has a record %s",
+    (_, history) => {
+      const old: HistoryRecord = {
+        at: "2026-01-01T00:00:00Z",
+        field: "level",
+        before: 1,
+        after: 2,
+      };
+      expect(problemsOf(file([], [old]), file([], history), AT)).toEqual([
+        {
+          path: "history",
+          message: "differs from the history of the file before the change",
+        },
+      ]);
+    },
+  );
 
   it("[CHAR-012] accepts an equal copy of the history", () => {
     const old = (): HistoryRecord => ({
@@ -296,15 +402,28 @@ describe("recordChanges: rejected inputs", () => {
       before: [{ spell: "spell.x", rank: 1 }],
       after: null,
     });
-    expect(recordChanges(file([], [old()]), file([], [old()]), AT).history).toEqual([old()]);
+    expect(
+      recordChanges(file([], [old()]), file([], [old()]), AT).history,
+    ).toEqual([old()]);
   });
 
   it("[CHAR-012] lists every problem", () => {
-    const old: HistoryRecord = { at: "2026-01-01T00:00:00Z", field: "level", before: 1, after: 2 };
+    const old: HistoryRecord = {
+      at: "2026-01-01T00:00:00Z",
+      field: "level",
+      before: 1,
+      after: 2,
+    };
     const after = { ...file([]), id: "0f1c0a2e-5b6d-4c7e-8f90-a1b2c3d4e5f6" };
     expect(problemsOf(file([], [old]), after, new Date(Number.NaN))).toEqual([
-      { path: "id", message: "differs from the id of the file before the change" },
-      { path: "history", message: "differs from the history of the file before the change" },
+      {
+        path: "id",
+        message: "differs from the id of the file before the change",
+      },
+      {
+        path: "history",
+        message: "differs from the history of the file before the change",
+      },
       { path: "", message: "the time of the change is not a valid date" },
     ]);
   });
@@ -326,7 +445,10 @@ describe("trimHistory", () => {
       record("2026-01-02T00:00:00Z", 4),
     ];
     const before = file([ANCESTRY], history);
-    expect(trimHistory(before)).toEqual({ ...before, history: history.slice(2) });
+    expect(trimHistory(before)).toEqual({
+      ...before,
+      history: history.slice(2),
+    });
     expect(before.history).toHaveLength(4);
   });
 

@@ -46,7 +46,10 @@ export const modifier = (
   id,
   activation: PASSIVE,
   modifier: {
-    selector: { target: `SELECTOR_TARGET_${target}`, ...(key === "" ? {} : { key }) },
+    selector: {
+      target: `SELECTOR_TARGET_${target}`,
+      ...(key === "" ? {} : { key }),
+    },
     bonusType: "BONUS_TYPE_UNTYPED",
     value: { constant: value },
   },
@@ -54,21 +57,37 @@ export const modifier = (
 });
 
 /** A one-pick choice of entities of `kind` (an `EntityKind` suffix), optionally narrowed by traits. */
-export const choose = (id: string, kind: string, extra: JsonObject = {}): JsonObject => ({
+export const choose = (
+  id: string,
+  kind: string,
+  extra: JsonObject = {},
+): JsonObject => ({
   id,
   activation: PASSIVE,
-  choiceSet: { id, count: { constant: 1 }, filter: { kind: `ENTITY_KIND_${kind}`, ...extra } },
+  choiceSet: {
+    id,
+    count: { constant: 1 },
+    filter: { kind: `ENTITY_KIND_${kind}`, ...extra },
+  },
 });
 
 /** Grants the picks of local choice `choiceId`. */
-export const grantPicks = (id: string, choiceId: string, extra: JsonObject = {}): JsonObject => ({
+export const grantPicks = (
+  id: string,
+  choiceId: string,
+  extra: JsonObject = {},
+): JsonObject => ({
   id,
   activation: PASSIVE,
   grantEntity: { choiceId, ...extra },
 });
 
 /** Grants `entityId`. */
-export const grantFixed = (id: string, entityId: string, extra: JsonObject = {}): JsonObject => ({
+export const grantFixed = (
+  id: string,
+  entityId: string,
+  extra: JsonObject = {},
+): JsonObject => ({
   id,
   activation: PASSIVE,
   grantEntity: { entityId, ...extra },
@@ -92,7 +111,11 @@ export function starterEntities(): JsonObject[] {
                   flaws: ["ATTRIBUTE_CHARISMA"],
                 },
               },
-              { id: "vision", activation: PASSIVE, grantSense: { senseId: "sense.dimsight" } },
+              {
+                id: "vision",
+                activation: PASSIVE,
+                grantSense: { senseId: "sense.dimsight" },
+              },
             ],
           })
         : e,
@@ -109,7 +132,9 @@ export function starterEntities(): JsonObject[] {
           id: "boosts",
           activation: PASSIVE,
           attributeBoosts: {
-            chooseOneOf: [{ attributes: ["ATTRIBUTE_STRENGTH", "ATTRIBUTE_WISDOM"] }],
+            chooseOneOf: [
+              { attributes: ["ATTRIBUTE_STRENGTH", "ATTRIBUTE_WISDOM"] },
+            ],
             freeCount: 1,
           },
         },
@@ -124,10 +149,16 @@ export function starterEntities(): JsonObject[] {
         hpPerLevel: 10,
         additionalSkills: { constant: 1 },
         subclassSlots: [{ id: "path", level: 1, subclassKind: "path" }],
-        advancement: [{ level: 1, featureIds: ["class-feature.fixture-drill"] }],
+        advancement: [
+          { level: 1, featureIds: ["class-feature.fixture-drill"] },
+        ],
       },
       effects: [
-        { id: "boost", activation: PASSIVE, attributeBoosts: { fixed: ["ATTRIBUTE_STRENGTH"] } },
+        {
+          id: "boost",
+          activation: PASSIVE,
+          attributeBoosts: { fixed: ["ATTRIBUTE_STRENGTH"] },
+        },
         trainSkill("skill", "skill.brawn"),
       ],
     }),
@@ -140,9 +171,15 @@ export function starterEntities(): JsonObject[] {
       effects: [modifier("drill", "PERCEPTION", 1)],
     }),
     feat("feat.observant", "SKILL", {}, [modifier("eyes", "PERCEPTION", 1)]),
-    feat("feat.ancestral", "ANCESTRY", {}, [modifier("hardy", "SAVE", 1, {}, "fortitude")], {
-      traits: [{ name: "fixture" }],
-    }),
+    feat(
+      "feat.ancestral",
+      "ANCESTRY",
+      {},
+      [modifier("hardy", "SAVE", 1, {}, "fortitude")],
+      {
+        traits: [{ name: "fixture" }],
+      },
+    ),
   ];
 }
 
@@ -153,7 +190,11 @@ export function starterChoices(): Choice[] {
     { slot: "character/heritage", level: 1, picks: ["heritage.fixture"] },
     { slot: "character/background", level: 1, picks: ["background.fixture"] },
     { slot: "character/class", level: 1, picks: ["class.fixture"] },
-    { slot: "ancestry.fixture/boosts", level: 1, picks: [{ attribute: "constitution" }] },
+    {
+      slot: "ancestry.fixture/boosts",
+      level: 1,
+      picks: [{ attribute: "constitution" }],
+    },
     {
       slot: "background.fixture/boosts",
       level: 1,

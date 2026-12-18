@@ -22,7 +22,11 @@ describe("artwork", () => {
     const dir = mkdtempSync(join(tmpdir(), "tracked-"));
     try {
       const git = (...args: string[]) =>
-        execFileSync("git", args, { cwd: dir, env: testEnv(), encoding: "utf8" });
+        execFileSync("git", args, {
+          cwd: dir,
+          env: testEnv(),
+          encoding: "utf8",
+        });
       git("init", "-q");
       mkdirSync(join(dir, "build"));
       writeFileSync(join(dir, ".gitignore"), "build/\ntests/ignored.ts\n");
@@ -37,7 +41,10 @@ describe("artwork", () => {
       writeFileSync(join(dir, "tests", "ignored.ts"), "");
       git("add", "tests/tracked.ts");
       // The scans also read a file not yet added, so it is checked before CI sees it.
-      expect(scannedFiles(dir)).toEqual(["tests/tracked.ts", "tests/untracked.ts"]);
+      expect(scannedFiles(dir)).toEqual([
+        "tests/tracked.ts",
+        "tests/untracked.ts",
+      ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

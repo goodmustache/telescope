@@ -37,7 +37,10 @@ describe("Playwright config", () => {
       TELESCOPE_CHANNEL: "delta",
       SECRET: "x",
     });
-    const r = spawnSync("sh", ["-c", `${ISOLATED} env`], { env, encoding: "utf8" });
+    const r = spawnSync("sh", ["-c", `${ISOLATED} env`], {
+      env,
+      encoding: "utf8",
+    });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout.trimEnd().split("\n").sort()).toEqual([
       "BASE_PATH=/b",
@@ -53,14 +56,17 @@ describe("Playwright config", () => {
     [undefined, "/telescope"],
     ["/telescope/delta", "/telescope/delta"],
     ["", ""],
-  ])("[RELEASE-016] BASE_PATH=%j runs the suite under %j", async (base, expected) => {
-    const { BASE_PATH, default: config } = await load(undefined, base);
-    const server = config.webServer as Server;
-    expect(BASE_PATH).toBe(expected);
-    expect(server.env).toEqual({ BASE_PATH: expected });
-    expect(new URL(config.use?.baseURL ?? "").pathname).toBe(`${expected}/`);
-    expect(new URL(server.url).pathname).toBe(`${expected}/`);
-  });
+  ])(
+    "[RELEASE-016] BASE_PATH=%j runs the suite under %j",
+    async (base, expected) => {
+      const { BASE_PATH, default: config } = await load(undefined, base);
+      const server = config.webServer as Server;
+      expect(BASE_PATH).toBe(expected);
+      expect(server.env).toEqual({ BASE_PATH: expected });
+      expect(new URL(config.use?.baseURL ?? "").pathname).toBe(`${expected}/`);
+      expect(new URL(server.url).pathname).toBe(`${expected}/`);
+    },
+  );
 
   it("[RELEASE-016] BASE_PATH=/a b is rejected with basePath's message", async () => {
     await expect(load(undefined, "/a b")).rejects.toThrow(

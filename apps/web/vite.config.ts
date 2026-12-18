@@ -30,7 +30,9 @@ export default defineConfig({
     __TELESCOPE_CHANNEL__: JSON.stringify(channel),
     __SF2E_DATA_BASE__: JSON.stringify(dataBase),
     // The licence file is served as a plain file beside index.html, outside the hash router.
-    __TELESCOPE_LICENSES_URL__: JSON.stringify(`${base}/third-party-licenses.md`),
+    __TELESCOPE_LICENSES_URL__: JSON.stringify(
+      `${base}/third-party-licenses.md`,
+    ),
   },
   // The licences of the packages bundled into the client, which ships in the site (LEGAL-005).
   build: { license: { fileName: "third-party-licenses.md" } },

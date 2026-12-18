@@ -23,11 +23,15 @@ const IDENTITY = {
 };
 
 function git(dir: string, ...args: string[]): string {
-  const r = spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...args], {
-    cwd: dir,
-    encoding: "utf8",
-    env: testEnv(IDENTITY),
-  });
+  const r = spawnSync(
+    "git",
+    ["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...args],
+    {
+      cwd: dir,
+      encoding: "utf8",
+      env: testEnv(IDENTITY),
+    },
+  );
   expect(r.status, r.stderr).toBe(0);
   return r.stdout.trim();
 }
@@ -66,12 +70,16 @@ function host(url: string, ref: string) {
 }
 
 function drift(dir: string, remote: string) {
-  return spawnSync(process.execPath, ["--no-env-file", script, "--remote", remote], {
-    cwd: dir,
-    encoding: "utf8",
-    env: testEnv(),
-    timeout: 20_000,
-  });
+  return spawnSync(
+    process.execPath,
+    ["--no-env-file", script, "--remote", remote],
+    {
+      cwd: dir,
+      encoding: "utf8",
+      env: testEnv(),
+      timeout: 20_000,
+    },
+  );
 }
 
 function pull(dir: string, url: string, ref: string) {
@@ -89,7 +97,11 @@ describe("guard-git drift check [REPO-006]", () => {
   it("[REPO-006] passes when guard-git/ is the tree of a tagged upstream commit", () => {
     const up = upstream();
     const dir = host(up.url, "v0.1.0");
-    expect(drift(dir, up.url)).toMatchObject({ status: 0, stdout: "", stderr: "" });
+    expect(drift(dir, up.url)).toMatchObject({
+      status: 0,
+      stdout: "",
+      stderr: "",
+    });
   });
 
   it("[REPO-006] uses the newest subtree squash", () => {
@@ -97,7 +109,11 @@ describe("guard-git drift check [REPO-006]", () => {
     const dir = host(up.url, "v0.1.0");
     release(up.dir, "v0.2.0");
     pull(dir, up.url, "v0.2.0");
-    expect(drift(dir, up.url)).toMatchObject({ status: 0, stdout: "", stderr: "" });
+    expect(drift(dir, up.url)).toMatchObject({
+      status: 0,
+      stdout: "",
+      stderr: "",
+    });
   });
 
   it("[REPO-006] uses the newest squash, not the oldest or the highest tag, after a pull back", () => {
@@ -107,8 +123,14 @@ describe("guard-git drift check [REPO-006]", () => {
     release(up.dir, "v0.3.0");
     pull(dir, up.url, "v0.3.0");
     pull(dir, up.url, "v0.2.0");
-    expect(git(dir, "rev-parse", "HEAD:guard-git")).toBe(git(up.dir, "rev-parse", "v0.2.0^{tree}"));
-    expect(drift(dir, up.url)).toMatchObject({ status: 0, stdout: "", stderr: "" });
+    expect(git(dir, "rev-parse", "HEAD:guard-git")).toBe(
+      git(up.dir, "rev-parse", "v0.2.0^{tree}"),
+    );
+    expect(drift(dir, up.url)).toMatchObject({
+      status: 0,
+      stdout: "",
+      stderr: "",
+    });
   });
 
   it("[REPO-006] fails when guard-git/ is the older tag's tree after a newer squash", () => {
@@ -117,11 +139,15 @@ describe("guard-git drift check [REPO-006]", () => {
     release(up.dir, "v0.2.0");
     pull(dir, up.url, "v0.2.0");
     commit(dir, "guard-git/guard.mjs", "v0.1.0\n");
-    expect(git(dir, "rev-parse", "HEAD:guard-git")).toBe(git(up.dir, "rev-parse", "v0.1.0^{tree}"));
+    expect(git(dir, "rev-parse", "HEAD:guard-git")).toBe(
+      git(up.dir, "rev-parse", "v0.1.0^{tree}"),
+    );
     const r = drift(dir, up.url);
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
-    expect(r.stderr).toBe(mismatch(dir, up.dir, git(up.dir, "rev-parse", "v0.2.0")));
+    expect(r.stderr).toBe(
+      mismatch(dir, up.dir, git(up.dir, "rev-parse", "v0.2.0")),
+    );
   });
 
   it("[REPO-006] fails when a file under guard-git/ was edited", () => {
@@ -165,7 +191,9 @@ describe("guard-git drift check [REPO-006]", () => {
     const r = drift(dir, up.url);
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
-    expect(r.stderr).toBe("guard-git-drift: no commit has git-subtree-dir: guard-git\n");
+    expect(r.stderr).toBe(
+      "guard-git-drift: no commit has git-subtree-dir: guard-git\n",
+    );
   });
 
   it("[REPO-006] fails when the subtree commit has no git-subtree-split trailer", () => {
@@ -173,7 +201,14 @@ describe("guard-git drift check [REPO-006]", () => {
     const dir = tempDir("guard-git-host-");
     git(dir, "init", "-q", "-b", "main");
     commit(dir, "guard-git/guard.mjs", "one\n");
-    git(dir, "commit", "-q", "--allow-empty", "-m", "Squashed\n\ngit-subtree-dir: guard-git\n");
+    git(
+      dir,
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "Squashed\n\ngit-subtree-dir: guard-git\n",
+    );
     const r = drift(dir, up.url);
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
@@ -188,7 +223,9 @@ describe("guard-git drift check [REPO-006]", () => {
     const r = drift(dir, `file://${join(dir, "no-such-repository")}`);
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
-    expect(r.stderr).toMatch(wording('guard-git-drift: git fetch failed (exit 128): "', '"'));
+    expect(r.stderr).toMatch(
+      wording('guard-git-drift: git fetch failed (exit 128): "', '"'),
+    );
   });
 
   it("[REPO-006] defaults to the goodmustache/guard-git remote", () => {
@@ -201,16 +238,20 @@ describe("the environment of guard-git-drift.mjs's git [RELEASE-017]", () => {
     const up = upstream();
     const dir = host(up.url, "v0.1.0");
     const w = gitWrapper();
-    const r = spawnSync(process.execPath, ["--no-env-file", script, "--remote", up.url], {
-      cwd: dir,
-      encoding: "utf8",
-      env: testEnv({
-        PATH: `${w.bin}${delimiter}${process.env["PATH"]}`,
-        HOME: tempDir("guard-git-home-"),
-        ...extra,
-      }),
-      timeout: 20_000,
-    });
+    const r = spawnSync(
+      process.execPath,
+      ["--no-env-file", script, "--remote", up.url],
+      {
+        cwd: dir,
+        encoding: "utf8",
+        env: testEnv({
+          PATH: `${w.bin}${delimiter}${process.env["PATH"]}`,
+          HOME: tempDir("guard-git-home-"),
+          ...extra,
+        }),
+        timeout: 20_000,
+      },
+    );
     expect(r).toMatchObject({ status: 0, stdout: "", stderr: "" });
     const calls = w.calls();
     expect(calls.length).toBeGreaterThan(0);
@@ -220,10 +261,17 @@ describe("the environment of guard-git-drift.mjs's git [RELEASE-017]", () => {
   it("[RELEASE-017] gives each git call exactly PATH, GIT_NO_REPLACE_OBJECTS=1 and GIT_TERMINAL_PROMPT=0, not HOME", () => {
     const calls = driftWithWrapper({ SECRET: "s" });
     expect(calls.map((c) => c.env)).toEqual(
-      calls.map(() => ["GIT_NO_REPLACE_OBJECTS", "GIT_TERMINAL_PROMPT", "PATH"]),
+      calls.map(() => [
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_TERMINAL_PROMPT",
+        "PATH",
+      ]),
     );
     expect(calls.map((c) => c.values)).toEqual(
-      calls.map(() => ({ GIT_NO_REPLACE_OBJECTS: "1", GIT_TERMINAL_PROMPT: "0" })),
+      calls.map(() => ({
+        GIT_NO_REPLACE_OBJECTS: "1",
+        GIT_TERMINAL_PROMPT: "0",
+      })),
     );
   });
 
@@ -231,7 +279,12 @@ describe("the environment of guard-git-drift.mjs's git [RELEASE-017]", () => {
     const envs = driftWithWrapper(NETWORK_TEST_ENV).map((c) => c.env);
     expect(envs).toEqual(
       envs.map(() =>
-        ["GIT_NO_REPLACE_OBJECTS", "GIT_TERMINAL_PROMPT", "PATH", ...networkNames("git")].sort(),
+        [
+          "GIT_NO_REPLACE_OBJECTS",
+          "GIT_TERMINAL_PROMPT",
+          "PATH",
+          ...networkNames("git"),
+        ].sort(),
       ),
     );
   });

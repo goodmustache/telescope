@@ -1,6 +1,9 @@
 // Test support for the slot and legality tests: an engine state built from invented entities.
 import { fromJson, type JsonObject } from "@bufbuild/protobuf";
-import { type Entity, EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import {
+  type Entity,
+  EntitySchema,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import type { State, Training } from "./state.ts";
 import type { Attribute, Pick } from "./types.ts";
 
@@ -26,10 +29,14 @@ export function testState(input: StateInput): State {
       return [e.id, e];
     }),
   );
-  const granted = new Map<string, { entity: Entity; grantor?: string; order: number }>();
+  const granted = new Map<
+    string,
+    { entity: Entity; grantor?: string; order: number }
+  >();
   for (const [id, g] of Object.entries(input.granted ?? {})) {
     const entity = entities.get(id);
-    if (entity === undefined) throw new Error(`testState: granted ${id} is not an entity`);
+    if (entity === undefined)
+      throw new Error(`testState: granted ${id} is not an entity`);
     granted.set(id, { entity, ...g });
   }
   return {
@@ -50,6 +57,8 @@ export function testState(input: StateInput): State {
     grantedIds: new Map(),
     selfTraits: new Set(),
     featPoolTraits: new Set(input.featPoolTraits ?? []),
-    ...(input.fixedFeats === undefined ? {} : { fixedFeats: new Set(input.fixedFeats) }),
+    ...(input.fixedFeats === undefined
+      ? {}
+      : { fixedFeats: new Set(input.fixedFeats) }),
   };
 }

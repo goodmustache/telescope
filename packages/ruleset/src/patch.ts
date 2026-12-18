@@ -1,6 +1,9 @@
 import { clone, type DescField, type DescMessage } from "@bufbuild/protobuf";
 import { reflect, type ReflectMessage } from "@bufbuild/protobuf/reflect";
-import { type Entity, EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import {
+  type Entity,
+  EntitySchema,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 
 /** The `Entity` fields along a path whose segments are `key` names, outermost first. */
 export function fieldsOf(path: string, key: "name" | "jsonName"): DescField[] {
@@ -14,7 +17,8 @@ export function fieldsOf(path: string, key: "name" | "jsonName"): DescField[] {
           ? parent.message
           : undefined;
     const field = desc?.fields.find((f) => f[key] === segment);
-    if (field === undefined) throw new RangeError(`path \`${path}\` does not exist on Entity`);
+    if (field === undefined)
+      throw new RangeError(`path \`${path}\` does not exist on Entity`);
     fields.push(field);
   }
   return fields;
@@ -31,7 +35,8 @@ function holder(
 ): ReflectMessage | undefined {
   let message = root;
   for (const field of fields.slice(0, -1)) {
-    if (field.fieldKind !== "message") throw new RangeError(`${field.toString()} is not a message`);
+    if (field.fieldKind !== "message")
+      throw new RangeError(`${field.toString()} is not a message`);
     const isSet = message.isSet(field);
     if (!isSet && !create) return undefined;
     // Detached from its parent when unset, so it must be written back.
@@ -47,7 +52,11 @@ function holder(
  * snake_case, as in a parsed `FieldMask`, and apply in order. A path that
  * `partial` does not set is cleared.
  */
-export function applyPatch(target: Entity, partial: Entity, paths: readonly string[]): Entity {
+export function applyPatch(
+  target: Entity,
+  partial: Entity,
+  paths: readonly string[],
+): Entity {
   const result = clone(EntitySchema, target);
   const to = reflect(EntitySchema, result);
   // Setting a list or message shares it. Overlapping paths write the same
@@ -83,7 +92,9 @@ export function pathsOverlap(a: string, b: string): boolean {
   const bs = b.split(".");
   let desc: DescMessage | undefined = EntitySchema;
   for (let i = 0; i < as.length && i < bs.length; i++) {
-    const x: DescField | undefined = desc?.fields.find((f) => f.jsonName === as[i]);
+    const x: DescField | undefined = desc?.fields.find(
+      (f) => f.jsonName === as[i],
+    );
     if (as[i] !== bs[i]) {
       const y = desc?.fields.find((f) => f.jsonName === bs[i]);
       return x?.oneof !== undefined && x.oneof === y?.oneof;

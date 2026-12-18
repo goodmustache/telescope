@@ -62,7 +62,8 @@ const REASON_ORDER: readonly AddReason[] = [
 
 function compareCauses(a: Cause, b: Cause): number {
   return (
-    REASON_ORDER.indexOf(a.reason) - REASON_ORDER.indexOf(b.reason) || a.from.index - b.from.index
+    REASON_ORDER.indexOf(a.reason) - REASON_ORDER.indexOf(b.reason) ||
+    a.from.index - b.from.index
   );
 }
 
@@ -87,7 +88,8 @@ function add(draft: Draft, candidates: readonly Candidate[]): boolean {
   for (const { release, cause } of candidates) {
     if (draft.selected.has(release)) continue;
     const other = causes.get(release);
-    if (other === undefined || compareCauses(cause, other) < 0) causes.set(release, cause);
+    if (other === undefined || compareCauses(cause, other) < 0)
+      causes.set(release, cause);
   }
   for (const [release, cause] of causes) {
     draft.selected.add(release);
@@ -105,7 +107,10 @@ function releasesOf(catalog: Catalog, sourceId: string): CatalogRelease[] {
  * The sources that `sourceId` requires, directly or transitively, without
  * itself or ids that are not in the catalog.
  */
-function requiredBy(sources: ReadonlyMap<string, SourceFacts>, sourceId: string): Set<string> {
+function requiredBy(
+  sources: ReadonlyMap<string, SourceFacts>,
+  sourceId: string,
+): Set<string> {
   const found = new Set<string>();
   const stack = [sourceId];
   for (let id = stack.pop(); id !== undefined; id = stack.pop()) {
@@ -132,7 +137,11 @@ function dependencyCandidates(draft: Draft): Candidate[] {
   const { catalog } = draft;
   const pinned = new Set([...draft.selected].map((r) => r.pin.sourceId));
   const needs = new Map<string, Cause[]>();
-  const need = (sourceId: string, reason: AddReason, from: CatalogRelease): void => {
+  const need = (
+    sourceId: string,
+    reason: AddReason,
+    from: CatalogRelease,
+  ): void => {
     if (pinned.has(sourceId)) return;
     const causes = needs.get(sourceId);
     if (causes === undefined) needs.set(sourceId, [{ reason, from }]);
@@ -140,20 +149,29 @@ function dependencyCandidates(draft: Draft): Candidate[] {
   };
   for (const from of draft.selected) {
     const { sourceId } = from.pin;
-    if (catalog.coreSourceId !== undefined) need(catalog.coreSourceId, "core", from);
-    for (const required of requiredBy(catalog.sources, sourceId)) need(required, "requires", from);
+    if (catalog.coreSourceId !== undefined)
+      need(catalog.coreSourceId, "core", from);
+    for (const required of requiredBy(catalog.sources, sourceId))
+      need(required, "requires", from);
     const target = amendTarget(catalog.sources, sourceId);
     if (target !== undefined) need(target, "amend-target", from);
   }
   const candidates: Candidate[] = [];
   for (const [sourceId, causes] of needs) {
     const releases = releasesOf(catalog, sourceId);
-    const bound = causes.map((c) => c.from.pin.releaseDate).reduce((a, b) => (b > a ? b : a));
+    const bound = causes
+      .map((c) => c.from.pin.releaseDate)
+      .reduce((a, b) => (b > a ? b : a));
     const inBound = releases.filter((r) => r.pin.releaseDate <= bound);
-    const earliest = releases.reduce((a, b) => (b.pin.releaseDate < a.pin.releaseDate ? b : a));
+    const earliest = releases.reduce((a, b) =>
+      b.pin.releaseDate < a.pin.releaseDate ? b : a,
+    );
     for (const release of inBound.length > 0 ? inBound : [earliest]) {
       for (const cause of causes) {
-        if (inBound.length === 0 || release.pin.releaseDate <= cause.from.pin.releaseDate) {
+        if (
+          inBound.length === 0 ||
+          release.pin.releaseDate <= cause.from.pin.releaseDate
+        ) {
           candidates.push({ release, cause });
         }
       }
@@ -184,21 +202,27 @@ function unmetTargets(fold: FoldResult): Unmet[] {
 }
 
 /** The references of the final state to entities it does not have. */
-function unmetReferences({ catalog }: Draft, { entities }: FoldResult): Unmet[] {
+function unmetReferences(
+  { catalog }: Draft,
+  { entities }: FoldResult,
+): Unmet[] {
   const unmet: Unmet[] = [];
   for (const [referrerId, { entity, history }] of entities) {
     const missing = [...entityRefs(entity)].filter((id) => !entities.has(id));
     const last = history.at(-1);
     const from = last && catalog.byKey.get(pinKey(last.pin));
     if (from === undefined) continue;
-    for (const entityId of missing) unmet.push({ reason: "reference", from, entityId, referrerId });
+    for (const entityId of missing)
+      unmet.push({ reason: "reference", from, entityId, referrerId });
   }
   return unmet;
 }
 
 /** Completes a draft by rules 1 to 3 and 5, a pass at a time. */
 function completeDraft(draft: Draft): Completed {
-  while (add(draft, [...dependencyCandidates(draft), ...earlierCandidates(draft)]));
+  while (
+    add(draft, [...dependencyCandidates(draft), ...earlierCandidates(draft)])
+  );
   const fold = foldReleases(selectedReleases(draft), draft.catalog.sources);
   return {
     selection: selectionOf(draft),
@@ -209,24 +233,34 @@ function completeDraft(draft: Draft): Completed {
 
 /** Throws `problems`, if there are any, sorted so that the input's order does not matter. */
 function throwIfAny(problems: readonly string[]): void {
-  if (problems.length > 0) throw new SelectionError([...new Set(problems)].sort(compareStrings));
+  if (problems.length > 0)
+    throw new SelectionError([...new Set(problems)].sort(compareStrings));
 }
 
 /** The problems of source ids that are not in the catalog. */
-function unknownSources(catalog: Catalog, sourceIds: readonly string[]): string[] {
+function unknownSources(
+  catalog: Catalog,
+  sourceIds: readonly string[],
+): string[] {
   return sourceIds
     .filter((id) => !catalog.sources.has(id))
     .map((id) => `source \`${id}\` is not in the catalog`);
 }
 
 /** `completeSelection`, with the fold of the completed selection. */
-export function completePins(catalog: Catalog, pins: readonly ReleasePin[]): Completed {
+export function completePins(
+  catalog: Catalog,
+  pins: readonly ReleasePin[],
+): Completed {
   const selected = new Set<CatalogRelease>();
   const problems: string[] = [];
   for (const pin of pins) {
     // Only a pin with a release date has an unambiguous key.
-    const release = isReleaseDate(pin.releaseDate) ? catalog.byKey.get(pinKey(pin)) : undefined;
-    if (release === undefined) problems.push(`release \`${pinKey(pin)}\` is not in the catalog`);
+    const release = isReleaseDate(pin.releaseDate)
+      ? catalog.byKey.get(pinKey(pin))
+      : undefined;
+    if (release === undefined)
+      problems.push(`release \`${pinKey(pin)}\` is not in the catalog`);
     else selected.add(release);
   }
   throwIfAny(problems);
@@ -239,7 +273,10 @@ export function completePins(catalog: Catalog, pins: readonly ReleasePin[]): Com
  *
  * @throws {SelectionError} for a pin that is not in the catalog.
  */
-export function completeSelection(catalog: Catalog, pins: readonly ReleasePin[]): Selection {
+export function completeSelection(
+  catalog: Catalog,
+  pins: readonly ReleasePin[],
+): Selection {
   return completePins(catalog, pins).selection;
 }
 
@@ -264,7 +301,9 @@ export function chooseReleases(
   const named = new Set(sourceIds);
   const excluded = new Set(excludeSources);
   const invalid = [
-    ...(asOf === undefined || isReleaseDate(asOf) ? [] : [`asOf \`${asOf}\` is not YYYY-MM-DD`]),
+    ...(asOf === undefined || isReleaseDate(asOf)
+      ? []
+      : [`asOf \`${asOf}\` is not YYYY-MM-DD`]),
     ...unknownSources(catalog, [...sourceIds, ...excludeSources]),
   ];
   const conflicts = excludeSources.flatMap((id) => {
@@ -287,33 +326,50 @@ export function chooseReleases(
     amenders.set(target, [...(amenders.get(target) ?? []), sourceId]);
   }
 
-  const inTime = ({ pin }: CatalogRelease) => asOf === undefined || pin.releaseDate <= asOf;
-  const selected = catalog.releases.filter((r) => named.has(r.pin.sourceId) && inTime(r));
-  const draft: Draft = { catalog, selected: new Set(selected), added: new Map() };
+  const inTime = ({ pin }: CatalogRelease) =>
+    asOf === undefined || pin.releaseDate <= asOf;
+  const selected = catalog.releases.filter(
+    (r) => named.has(r.pin.sourceId) && inTime(r),
+  );
+  const draft: Draft = {
+    catalog,
+    selected: new Set(selected),
+    added: new Map(),
+  };
   for (;;) {
     const { selection } = completeDraft(draft);
     const errata = [...draft.selected].flatMap((from) =>
       (amenders.get(from.pin.sourceId) ?? []).flatMap((sourceId) =>
         releasesOf(catalog, sourceId)
           .filter(inTime)
-          .map((release): Candidate => ({ release, cause: { reason: "errata", from } })),
+          .map((release): Candidate => ({
+            release,
+            cause: { reason: "errata", from },
+          })),
       ),
     );
     const others = [...draft.added.keys()].flatMap((from) =>
       releasesOf(catalog, from.pin.sourceId)
         .filter(inTime)
-        .map((release): Candidate => ({ release, cause: { reason: "as-of", from } })),
+        .map((release): Candidate => ({
+          release,
+          cause: { reason: "as-of", from },
+        })),
     );
     if (add(draft, [...errata, ...others])) continue;
 
-    const needs = dependents(catalog, [...new Set(selection.pins.map((p) => p.sourceId))]);
+    const needs = dependents(catalog, [
+      ...new Set(selection.pins.map((p) => p.sourceId)),
+    ]);
     throwIfAny([
       ...conflicts,
       ...[...excluded].flatMap((id) => {
         const needers = needs.get(id);
         return needers === undefined || needers.length === 0
           ? []
-          : [`excluded source \`${id}\` is needed by ${needers.map((n) => `\`${n}\``).join(", ")}`];
+          : [
+              `excluded source \`${id}\` is needed by ${needers.map((n) => `\`${n}\``).join(", ")}`,
+            ];
       }),
     ]);
     return selection;

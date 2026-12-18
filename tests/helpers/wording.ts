@@ -21,12 +21,20 @@ export function wording(
 ): RegExp {
   if (prefix.endsWith('"') && suffix.endsWith('"')) {
     return line
-      ? new RegExp(`^${escapeRegExp(prefix)}${STRING_BODY}${escapeRegExp(suffix)}\\n$`)
-      : new RegExp(`^${escapeRegExp(prefix)}${STRING_BODY}${escapeRegExp(suffix)}$`);
+      ? new RegExp(
+          `^${escapeRegExp(prefix)}${STRING_BODY}${escapeRegExp(suffix)}\\n$`,
+        )
+      : new RegExp(
+          `^${escapeRegExp(prefix)}${STRING_BODY}${escapeRegExp(suffix)}$`,
+        );
   }
   return line
-    ? new RegExp(`^${escapeRegExp(prefix)}${REST_OF_LINE}${escapeRegExp(suffix)}\\n$`)
-    : new RegExp(`^${escapeRegExp(prefix)}${REST_OF_LINE}${escapeRegExp(suffix)}$`);
+    ? new RegExp(
+        `^${escapeRegExp(prefix)}${REST_OF_LINE}${escapeRegExp(suffix)}\\n$`,
+      )
+    : new RegExp(
+        `^${escapeRegExp(prefix)}${REST_OF_LINE}${escapeRegExp(suffix)}$`,
+      );
 }
 
 /** `text` as `escapeForLog` writes it inside its quotes, to put in the `prefix` or `suffix` of `wording`. */

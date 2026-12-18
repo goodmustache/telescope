@@ -26,14 +26,14 @@
 
 ## Requirement IDs
 
-| ID | Repo | Covers |
-|---|---|---|
-| REPO-012 (new) | telescope | `docs/rulings.md` format, ID uniqueness, citation existence (telescope code/specs and pinned schema annotations) |
-| MODEL-034 … (new, one per addition) | sf2e-schema | option lists + `TERM_KIND_CHOICE_OPTION`; budget/optional/distinct; lore topics; `skill_source`; `ON_REDUNDANT_GRANT_ENTITY`; presets + `ignore_prerequisites`; `DeityBody`; `from_deity`; `GrantSanctification`; `TERM_KIND_HAS_KIND`; `PhilosophyBody` (MODEL-048); feat traits + `GrantFeatPool`; `lineage_trait`; `ALL_CHECKS_AND_DCS` |
-| MODEL-001, MODEL-033 (amend) | sf2e-schema | new entity-id fields; the `(RULING-NNN)` suffix |
-| RULESET-001, RULESET-009 (amend) | telescope | schema range up to the installed minor; new reference fields |
-| RELEASE-007, RELEASE-014 (amend) | telescope | `packages/builder` in the workspace lists and lock checks |
-| BUILD-001 … (new, `docs/specs/builder.md`) | telescope | API; roots and order; slot keys and `via`; each slot kind; pick legality; attributes; prerequisites fixed point; predicates; pipeline (stats, fan-out, stacking, formulas, other effects, Expr); variants; equipment hook; problems |
+| ID                                         | Repo        | Covers                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| REPO-012 (new)                             | telescope   | `docs/rulings.md` format, ID uniqueness, citation existence (telescope code/specs and pinned schema annotations)                                                                                                                                                                                                                           |
+| MODEL-034 … (new, one per addition)        | sf2e-schema | option lists + `TERM_KIND_CHOICE_OPTION`; budget/optional/distinct; lore topics; `skill_source`; `ON_REDUNDANT_GRANT_ENTITY`; presets + `ignore_prerequisites`; `DeityBody`; `from_deity`; `GrantSanctification`; `TERM_KIND_HAS_KIND`; `PhilosophyBody` (MODEL-048); feat traits + `GrantFeatPool`; `lineage_trait`; `ALL_CHECKS_AND_DCS` |
+| MODEL-001, MODEL-033 (amend)               | sf2e-schema | new entity-id fields; the `(RULING-NNN)` suffix                                                                                                                                                                                                                                                                                            |
+| RULESET-001, RULESET-009 (amend)           | telescope   | schema range up to the installed minor; new reference fields                                                                                                                                                                                                                                                                               |
+| RELEASE-007, RELEASE-014 (amend)           | telescope   | `packages/builder` in the workspace lists and lock checks                                                                                                                                                                                                                                                                                  |
+| BUILD-001 … (new, `docs/specs/builder.md`) | telescope   | API; roots and order; slot keys and `via`; each slot kind; pick legality; attributes; prerequisites fixed point; predicates; pipeline (stats, fan-out, stacking, formulas, other effects, Expr); variants; equipment hook; problems                                                                                                        |
 
 Numbering beyond these is the implementer's (design: "Left to the builder"); each task writes its requirement text before its tests.
 
@@ -44,24 +44,24 @@ Numbering beyond these is the implementer's (design: "Left to the builder"); eac
 
 ## Review Focus
 
-1. **A file whose ancestry changed after other picks were made** (heritage, ancestry feat and boosts for the old ancestry stored): those picks are `orphaned-pick` or `illegal-pick`, never applied, and every other stat still computes. *(Task 7)*
-2. **A new character with only a ruleset:** every root slot open and incomplete, sheet computed (attributes +0, max HP 0), no exception and no problems. *(Tasks 7, 9)*
-3. **Faulty data:** a grant cycle, an `Expr` that references itself or divides by zero, a referenced entity missing from the ruleset (a `Gap`): each one `data` problem, no throw, no unbounded loop. *(Tasks 7, 9)*
-4. **A large ruleset** (10,000 entities, 200 feats) builds inside the default vitest timeout; the fixed point runs at most (feat count + 1) passes. *(Task 8)*
-5. **Same input twice in a different file order** (choices listed in another order, entities in another catalog order): identical `Build`, deep-equal. *(Tasks 7, 10)*
+1. **A file whose ancestry changed after other picks were made** (heritage, ancestry feat and boosts for the old ancestry stored): those picks are `orphaned-pick` or `illegal-pick`, never applied, and every other stat still computes. _(Task 7)_
+2. **A new character with only a ruleset:** every root slot open and incomplete, sheet computed (attributes +0, max HP 0), no exception and no problems. _(Tasks 7, 9)_
+3. **Faulty data:** a grant cycle, an `Expr` that references itself or divides by zero, a referenced entity missing from the ruleset (a `Gap`): each one `data` problem, no throw, no unbounded loop. _(Tasks 7, 9)_
+4. **A large ruleset** (10,000 entities, 200 feats) builds inside the default vitest timeout; the fixed point runs at most (feat count + 1) passes. _(Task 8)_
+5. **Same input twice in a different file order** (choices listed in another order, entities in another catalog order): identical `Build`, deep-equal. _(Tasks 7, 10)_
 
 ---
 
 ## Waves
 
-| Wave | Tasks (repo; owned files) | Depends on |
-|---|---|---|
-| 0 | T1 rulings log (telescope `docs/rulings.md`, `tests/rulings.test.ts`, `docs/specs/repo-hygiene.md`, CLAUDE.md, README.md, `docs/specs/README.md`) → PR A | design |
-| 1 | T2 schema: choices · T3 schema: grants and presets · T4 schema: deity · T5 schema: pools, lineage, selector, rulings suffixes, pointer docs, release 0.5.0 (sf2e-schema, serial on one checkout) → PR B · T6 sf2e-data pointer docs → PR C | T1 merged |
-| 2 | T7 builder scaffold, pin, wiring, types contract, spec draft (telescope, main session) | v0.5.0 tagged |
-| 3 | T8 attributes and prerequisites engine (`packages/builder/src/{attributes,predicate,prerequisites}*`) · T9 pipeline (`src/{expr,stacking,pipeline,stats}*`) · T10 slots and legality (`src/{slots,legality,pools}*`) | T7 |
-| 4 | T11 build assembly: graph, order, variants, equipment, problems (`src/{graph,build,variants,equipment,problems,index}*`) | T8–T10 |
-| 5 | T12 living specs, spec-gap-audit, legal-check, spec compaction, pre-PR review loop → PR D | all |
+| Wave | Tasks (repo; owned files)                                                                                                                                                                                                                  | Depends on    |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- |
+| 0    | T1 rulings log (telescope `docs/rulings.md`, `tests/rulings.test.ts`, `docs/specs/repo-hygiene.md`, CLAUDE.md, README.md, `docs/specs/README.md`) → PR A                                                                                   | design        |
+| 1    | T2 schema: choices · T3 schema: grants and presets · T4 schema: deity · T5 schema: pools, lineage, selector, rulings suffixes, pointer docs, release 0.5.0 (sf2e-schema, serial on one checkout) → PR B · T6 sf2e-data pointer docs → PR C | T1 merged     |
+| 2    | T7 builder scaffold, pin, wiring, types contract, spec draft (telescope, main session)                                                                                                                                                     | v0.5.0 tagged |
+| 3    | T8 attributes and prerequisites engine (`packages/builder/src/{attributes,predicate,prerequisites}*`) · T9 pipeline (`src/{expr,stacking,pipeline,stats}*`) · T10 slots and legality (`src/{slots,legality,pools}*`)                       | T7            |
+| 4    | T11 build assembly: graph, order, variants, equipment, problems (`src/{graph,build,variants,equipment,problems,index}*`)                                                                                                                   | T8–T10        |
+| 5    | T12 living specs, spec-gap-audit, legal-check, spec compaction, pre-PR review loop → PR D                                                                                                                                                  | all           |
 
 T2–T5 share `effect.proto`/`bodies.proto` and `gen/`, so they run one after another on one checkout. T8–T10 own disjoint files and run in parallel against T7's contract stubs; the main session lands them in order T8, T9, T10 and runs the full suite after each. Sub-issues of #87: one per task, Status Ready, Step `S5`, Repos per task, blocked-by following this table.
 
@@ -142,32 +142,107 @@ S5 is issue #87 (In progress); S5g and S5s cards exist (Ready); S7c carries the 
 import type { CharacterFile, Pick, Attribute } from "@telescope/character";
 import type { Ruleset } from "@telescope/ruleset";
 export type EquipState = "worn" | "held" | "carried" | "invested" | "wielded";
-export interface BuildOptions { readonly equipment?: readonly { readonly entityId: string; readonly state: EquipState }[] }
-export type ProblemKind = "illegal-pick" | "too-many-picks" | "orphaned-pick" | "bad-via" | "prerequisite-not-met"
-  | "attribute-over-cap" | "lineage-limit" | "duplicate-feat" | "unsupported-level" | "variant-not-automated" | "data";
-export interface BuildProblem { readonly kind: ProblemKind; readonly severity: "error" | "warning"; readonly slot?: string;
-  readonly pick?: number; readonly entityId?: string; readonly message: string }
+export interface BuildOptions {
+  readonly equipment?: readonly {
+    readonly entityId: string;
+    readonly state: EquipState;
+  }[];
+}
+export type ProblemKind =
+  | "illegal-pick"
+  | "too-many-picks"
+  | "orphaned-pick"
+  | "bad-via"
+  | "prerequisite-not-met"
+  | "attribute-over-cap"
+  | "lineage-limit"
+  | "duplicate-feat"
+  | "unsupported-level"
+  | "variant-not-automated"
+  | "data";
+export interface BuildProblem {
+  readonly kind: ProblemKind;
+  readonly severity: "error" | "warning";
+  readonly slot?: string;
+  readonly pick?: number;
+  readonly entityId?: string;
+  readonly message: string;
+}
 export type ChoiceKind = "entity" | "attribute" | "skill" | "option" | "lore";
-export interface OpenChoice { readonly key: string; readonly slot: string; readonly level: 1; readonly via?: string;
-  readonly grantor: string; readonly kind: ChoiceKind; readonly count?: number; readonly budget?: number;
-  readonly optional: boolean; readonly options: readonly Pick[]; readonly freeLore: boolean; readonly loreTopics: readonly string[];
-  readonly picks: readonly Pick[]; readonly complete: boolean }
+export interface OpenChoice {
+  readonly key: string;
+  readonly slot: string;
+  readonly level: 1;
+  readonly via?: string;
+  readonly grantor: string;
+  readonly kind: ChoiceKind;
+  readonly count?: number;
+  readonly budget?: number;
+  readonly optional: boolean;
+  readonly options: readonly Pick[];
+  readonly freeLore: boolean;
+  readonly loreTopics: readonly string[];
+  readonly picks: readonly Pick[];
+  readonly complete: boolean;
+}
 export type Status = "applied" | "suppressed" | "situational";
-export interface Part { readonly label: string; readonly value: number; readonly source?: string }
-export interface ModifierLine { readonly value: number; readonly bonusType: string; readonly source: string;
-  readonly effectId: string; readonly status: Status }
-export interface Stat { readonly id: string; readonly total: number; readonly base: readonly Part[];
-  readonly modifiers: readonly ModifierLine[]; readonly notes: readonly string[]; readonly unverified: boolean }
-export interface AttributeValue { readonly modifier: number; readonly partial: boolean; readonly parts: readonly Part[] }
-export interface Sheet { readonly reliable: boolean; readonly attributes: Readonly<Record<Attribute, AttributeValue>>;
-  readonly stats: ReadonlyMap<string, Stat>;           // ids below
-  readonly speeds: ReadonlyMap<string, Stat>; readonly senses: readonly Granted[]; readonly languages: readonly Granted[];
-  readonly resistances: readonly Granted[]; readonly weaknesses: readonly Granted[]; readonly immunities: readonly Granted[];
-  readonly resources: readonly Granted[]; readonly traits: readonly string[]; readonly size?: string;
-  readonly notes: readonly Granted[]; readonly spellcasting: readonly Granted[] }
-export interface Granted { readonly id: string; readonly value?: number; readonly source: string; readonly unverified: boolean }
-export interface Build { readonly choices: readonly OpenChoice[]; readonly problems: readonly BuildProblem[]; readonly sheet: Sheet }
-export function build(file: CharacterFile, ruleset: Ruleset, options?: BuildOptions): Build;   // stub in T7, real in T11
+export interface Part {
+  readonly label: string;
+  readonly value: number;
+  readonly source?: string;
+}
+export interface ModifierLine {
+  readonly value: number;
+  readonly bonusType: string;
+  readonly source: string;
+  readonly effectId: string;
+  readonly status: Status;
+}
+export interface Stat {
+  readonly id: string;
+  readonly total: number;
+  readonly base: readonly Part[];
+  readonly modifiers: readonly ModifierLine[];
+  readonly notes: readonly string[];
+  readonly unverified: boolean;
+}
+export interface AttributeValue {
+  readonly modifier: number;
+  readonly partial: boolean;
+  readonly parts: readonly Part[];
+}
+export interface Sheet {
+  readonly reliable: boolean;
+  readonly attributes: Readonly<Record<Attribute, AttributeValue>>;
+  readonly stats: ReadonlyMap<string, Stat>; // ids below
+  readonly speeds: ReadonlyMap<string, Stat>;
+  readonly senses: readonly Granted[];
+  readonly languages: readonly Granted[];
+  readonly resistances: readonly Granted[];
+  readonly weaknesses: readonly Granted[];
+  readonly immunities: readonly Granted[];
+  readonly resources: readonly Granted[];
+  readonly traits: readonly string[];
+  readonly size?: string;
+  readonly notes: readonly Granted[];
+  readonly spellcasting: readonly Granted[];
+}
+export interface Granted {
+  readonly id: string;
+  readonly value?: number;
+  readonly source: string;
+  readonly unverified: boolean;
+}
+export interface Build {
+  readonly choices: readonly OpenChoice[];
+  readonly problems: readonly BuildProblem[];
+  readonly sheet: Sheet;
+}
+export function build(
+  file: CharacterFile,
+  ruleset: Ruleset,
+  options?: BuildOptions,
+): Build; // stub in T7, real in T11
 ```
 
 Stat ids: `hp.max`, `perception`, `save.fortitude|reflex|will`, `skill.<entity id>`, `lore.<topic>`, `class-dc`, `ac`, `attribute-check.<attribute>`, `dc.perception`, `dc.save.<save>`, `dc.skill.<entity id>`, `dc.lore.<topic>`; speeds keyed by movement id.
@@ -176,18 +251,40 @@ Contract stubs for T8–T10 (each file exports its signature, body throws "not i
 
 ```ts
 // state.ts — shared engine state built by T11, read by T8–T10
-export interface Training { readonly selector: string; readonly rank: number; readonly source: string; readonly order: number }
-export interface State { readonly level: 1; readonly attributes: Readonly<Record<Attribute, number>>; readonly keyAttribute?: Attribute;
-  readonly granted: ReadonlyMap<string, { readonly entity: Entity; readonly grantor?: string; readonly order: number }>;
-  readonly trainings: readonly Training[]; readonly choicePicks: ReadonlyMap<string, readonly Pick[]>;  // by "<grantor>/<id>"
-  readonly grantedIds: ReadonlyMap<string, number>;   // sense, language and movement ids → application-order index of the first grant
-  readonly selfTraits: ReadonlySet<string>; readonly featPoolTraits: ReadonlySet<string> }
+export interface Training {
+  readonly selector: string;
+  readonly rank: number;
+  readonly source: string;
+  readonly order: number;
+}
+export interface State {
+  readonly level: 1;
+  readonly attributes: Readonly<Record<Attribute, number>>;
+  readonly keyAttribute?: Attribute;
+  readonly granted: ReadonlyMap<
+    string,
+    {
+      readonly entity: Entity;
+      readonly grantor?: string;
+      readonly order: number;
+    }
+  >;
+  readonly trainings: readonly Training[];
+  readonly choicePicks: ReadonlyMap<string, readonly Pick[]>; // by "<grantor>/<id>"
+  readonly grantedIds: ReadonlyMap<string, number>; // sense, language and movement ids → application-order index of the first grant
+  readonly selfTraits: ReadonlySet<string>;
+  readonly featPoolTraits: ReadonlySet<string>;
+}
 // `order` fields are application-order indices; before-state terms see only entries with order < `before`.
 // attributes.ts (T8)
-export function settleAttributes(input: AttributeInput): { values: Record<Attribute, AttributeValue>; choices: OpenChoice[]; problems: BuildProblem[] };
+export function settleAttributes(input: AttributeInput): {
+  values: Record<Attribute, AttributeValue>;
+  choices: OpenChoice[];
+  problems: BuildProblem[];
+};
 // predicate.ts (T8)
 export type Truth = true | false | "situational";
-export function evaluate(p: Predicate, state: State, before: number): Truth;   // before = application-order index for before-state terms
+export function evaluate(p: Predicate, state: State, before: number): Truth; // before = application-order index for before-state terms
 export function isMonotone(p: Predicate): boolean;
 // prerequisites.ts (T8)
 // The fixed point runs over feat placements, keyed "<choice key>#<pick index>" (a granted feat: "<grantor's placement, or grantor id for a non-feat>/<effect id>#<n>", n = its index in that effect's granted ids), so one repeatable
@@ -198,18 +295,46 @@ export function isMonotone(p: Predicate): boolean;
 // a "prerequisite" drop → one `prerequisite-not-met`. checkPicks never checks pools.
 export type Placement = string;
 export type DropReason = "pool" | "prerequisite";
-export function fixedPoint(placements: readonly Placement[], run: (kept: ReadonlySet<Placement>) => State,
-  keep: (p: Placement, state: State) => true | "situational" | DropReason, nonMonotone: (p: Placement, state: State) => Truth):
-  { kept: Set<Placement>; dropped: Map<Placement, DropReason>; unverified: Set<Placement>; failedOnce: Set<Placement>; passes: number };
+export function fixedPoint(
+  placements: readonly Placement[],
+  run: (kept: ReadonlySet<Placement>) => State,
+  keep: (p: Placement, state: State) => true | "situational" | DropReason,
+  nonMonotone: (p: Placement, state: State) => Truth,
+): {
+  kept: Set<Placement>;
+  dropped: Map<Placement, DropReason>;
+  unverified: Set<Placement>;
+  failedOnce: Set<Placement>;
+  passes: number;
+};
 // expr.ts (T9)
-export function evalExpr(e: Expr, state: State): { value: number } | { situational: true } | { error: string };
+export function evalExpr(
+  e: Expr,
+  state: State,
+): { value: number } | { situational: true } | { error: string };
 // pipeline.ts (T9)
-export interface ModifierSource { readonly effect: Effect; readonly source: string; readonly truth: Truth }
-export function computeSheet(state: State, sources: readonly ModifierSource[], extras: SheetExtras): Sheet;
+export interface ModifierSource {
+  readonly effect: Effect;
+  readonly source: string;
+  readonly truth: Truth;
+}
+export function computeSheet(
+  state: State,
+  sources: readonly ModifierSource[],
+  extras: SheetExtras,
+): Sheet;
 // slots.ts / legality.ts (T10)
-export function openSlotsFor(entityId: string, state: State, parentKey?: string): OpenChoice[];
-export function checkPicks(choice: OpenChoice, picks: readonly Pick[], state: State): { legal: Pick[]; problems: BuildProblem[] };
-export function inFeatPool(featId: string, state: State): boolean;   // feat traits ∩ state.featPoolTraits ≠ ∅
+export function openSlotsFor(
+  entityId: string,
+  state: State,
+  parentKey?: string,
+): OpenChoice[];
+export function checkPicks(
+  choice: OpenChoice,
+  picks: readonly Pick[],
+  state: State,
+): { legal: Pick[]; problems: BuildProblem[] };
+export function inFeatPool(featId: string, state: State): boolean; // feat traits ∩ state.featPoolTraits ≠ ∅
 ```
 
 (`Entity`, `Effect`, `Predicate`, `Expr` from `@goodmustache/sf2e-schema/ts/sf2e/v1/*_pb.js`; `AttributeInput`, `SheetExtras` defined in T7 from the design's phase-A inputs and "Other effects".)

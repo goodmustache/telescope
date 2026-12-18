@@ -1,12 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { computeSheet, type ModifierSource, type SheetExtras } from "./pipeline.ts";
-import { attributeValues, eff, ent, makeState, modifier, src } from "./pipeline.testing.ts";
+import {
+  computeSheet,
+  type ModifierSource,
+  type SheetExtras,
+} from "./pipeline.ts";
+import {
+  attributeValues,
+  eff,
+  ent,
+  makeState,
+  modifier,
+  src,
+} from "./pipeline.testing.ts";
 import type { State, Training } from "./state.ts";
 import type { Attribute, Sheet, Stat } from "./types.ts";
 
-const ancestry = ent("ancestry.sample", { ancestry: { hp: 8, size: "SIZE_MEDIUM" } });
+const ancestry = ent("ancestry.sample", {
+  ancestry: { hp: 8, size: "SIZE_MEDIUM" },
+});
 const klass = ent("class.sample", {
-  class: { classTrait: "sample", hpPerLevel: 10, keyAttributes: ["ATTRIBUTE_WISDOM"] },
+  class: {
+    classTrait: "sample",
+    hpPerLevel: 10,
+    keyAttributes: ["ATTRIBUTE_WISDOM"],
+  },
 });
 const skills = [
   ent("skill.brawn", { skill: { attribute: "ATTRIBUTE_STRENGTH" } }),
@@ -17,7 +34,12 @@ const loreTemplate = ent("skill.lore", {
   skill: { attribute: "ATTRIBUTE_INTELLIGENCE", isLoreTemplate: true },
 });
 
-const train = (selector: string, rank: number, source: string, order = 0): Training => ({
+const train = (
+  selector: string,
+  rank: number,
+  source: string,
+  order = 0,
+): Training => ({
   selector,
   rank,
   source,
@@ -32,7 +54,9 @@ const attributes: Partial<Record<Attribute, number>> = {
   wisdom: 3,
 };
 
-function sampleState(over: Partial<Parameters<typeof makeState>[0]> = {}): State {
+function sampleState(
+  over: Partial<Parameters<typeof makeState>[0]> = {},
+): State {
   return makeState({
     entities: [ancestry, klass, ...skills, loreTemplate],
     attributes,
@@ -148,10 +172,14 @@ describe("computeSheet", () => {
         ancestry,
         klass,
         ...skills,
-        ent("skill.lore", { skill: { attribute: "ATTRIBUTE_UNSPECIFIED", isLoreTemplate: true } }),
+        ent("skill.lore", {
+          skill: { attribute: "ATTRIBUTE_UNSPECIFIED", isLoreTemplate: true },
+        }),
       ],
     });
-    expect(stat(sheetOf([], unsetTemplate), "lore.spacefaring").base[0]).toEqual({
+    expect(
+      stat(sheetOf([], unsetTemplate), "lore.spacefaring").base[0],
+    ).toEqual({
       label: "intelligence",
       value: 1,
     });
@@ -212,7 +240,11 @@ describe("computeSheet", () => {
       {
         id: "topic",
         activation: "ACTIVATION_PASSIVE",
-        choiceSet: { id: "topic", count: { constant: 1 }, allowLoreTopic: true },
+        choiceSet: {
+          id: "topic",
+          count: { constant: 1 },
+          allowLoreTopic: true,
+        },
       },
     ],
   });
@@ -223,19 +255,30 @@ describe("computeSheet", () => {
         train("lore.spacefaring", 1, "background.sample"),
         train("lore.starships", 1, "background.sample"),
       ],
-      choicePicks: new Map(picks.map(([key, lore]) => [key, [{ lore }]] as const)),
+      choicePicks: new Map(
+        picks.map(([key, lore]) => [key, [{ lore }]] as const),
+      ),
     });
 
   it("[BUILD-021] a SKILL modifier keyed to the Lore template reaches only its own picked Lore and that Lore's DC", () => {
     const state = twoLores([["feat.lore-sample/topic@1", "Spacefaring"]]);
     const base = sheetOf([], state);
     const sheet = sheetOf(
-      [src("feat.lore-sample", modifier("m", "SKILL", 1, "CIRCUMSTANCE", "skill.lore"))],
+      [
+        src(
+          "feat.lore-sample",
+          modifier("m", "SKILL", 1, "CIRCUMSTANCE", "skill.lore"),
+        ),
+      ],
       state,
     );
     for (const [id, s] of sheet.stats) {
-      const delta = id === "lore.spacefaring" || id === "dc.lore.spacefaring" ? 1 : 0;
-      expect([id, s.total]).toEqual([id, (base.stats.get(id)?.total ?? 0) + delta]);
+      const delta =
+        id === "lore.spacefaring" || id === "dc.lore.spacefaring" ? 1 : 0;
+      expect([id, s.total]).toEqual([
+        id,
+        (base.stats.get(id)?.total ?? 0) + delta,
+      ]);
     }
   });
 
@@ -246,17 +289,29 @@ describe("computeSheet", () => {
     ]);
     const sheet = sheetOf(
       [
-        src("feat.lore-sample", modifier("m", "SKILL", 1, "CIRCUMSTANCE", "skill.lore"), {
-          via: "a/x@1",
-        }),
-        src("feat.lore-sample", modifier("m", "SKILL", 1, "CIRCUMSTANCE", "skill.lore"), {
-          via: "b/y@1",
-        }),
+        src(
+          "feat.lore-sample",
+          modifier("m", "SKILL", 1, "CIRCUMSTANCE", "skill.lore"),
+          {
+            via: "a/x@1",
+          },
+        ),
+        src(
+          "feat.lore-sample",
+          modifier("m", "SKILL", 1, "CIRCUMSTANCE", "skill.lore"),
+          {
+            via: "b/y@1",
+          },
+        ),
       ],
       state,
     );
-    expect(stat(sheet, "lore.spacefaring").modifiers.map((m) => m.status)).toEqual(["applied"]);
-    expect(stat(sheet, "lore.starships").modifiers.map((m) => m.status)).toEqual(["applied"]);
+    expect(
+      stat(sheet, "lore.spacefaring").modifiers.map((m) => m.status),
+    ).toEqual(["applied"]);
+    expect(
+      stat(sheet, "lore.starships").modifiers.map((m) => m.status),
+    ).toEqual(["applied"]);
     expect(total(sheet, "lore.spacefaring")).toBe(5);
     expect(total(sheet, "lore.starships")).toBe(5);
   });
@@ -272,23 +327,33 @@ describe("computeSheet", () => {
     });
     const state = twoLores([["a/x@1>feat.lore-sample/topic@1", "Spacefaring"]]);
     expect(
-      total(sheetOf([src("feat.lore-sample", counted, { via: "a/x@1" })], state), "perception"),
+      total(
+        sheetOf([src("feat.lore-sample", counted, { via: "a/x@1" })], state),
+        "perception",
+      ),
     ).toBe(4);
-    expect(total(sheetOf([src("feat.lore-sample", counted)], state), "perception")).toBe(3);
+    expect(
+      total(sheetOf([src("feat.lore-sample", counted)], state), "perception"),
+    ).toBe(3);
   });
 
   it("[BUILD-022] ALL_CHECKS reaches every check, never AC, class DC or a flat check", () => {
     const base = sheetOf();
     const sheet = sheetOf([src("feat.a", modifier("m", "ALL_CHECKS", 1))]);
-    for (const id of CHECKS) expect([id, total(sheet, id)]).toEqual([id, total(base, id) + 1]);
+    for (const id of CHECKS)
+      expect([id, total(sheet, id)]).toEqual([id, total(base, id) + 1]);
     expect(total(sheet, "ac")).toBe(14);
     expect(total(sheet, "class-dc")).toBe(16);
-    expect([...sheet.stats.keys()].filter((id) => id.includes("flat"))).toEqual([]);
+    expect([...sheet.stats.keys()].filter((id) => id.includes("flat"))).toEqual(
+      [],
+    );
   });
 
   it("[BUILD-022] a −1 ALL_CHECKS_AND_DCS penalty reaches AC and class DC directly, and each derived DC once", () => {
     const base = sheetOf();
-    const sheet = sheetOf([src("condition.sample", modifier("m", "ALL_CHECKS_AND_DCS", -1))]);
+    const sheet = sheetOf([
+      src("condition.sample", modifier("m", "ALL_CHECKS_AND_DCS", -1)),
+    ]);
     for (const [id, s] of sheet.stats) {
       if (id === "hp.max") continue;
       expect([id, s.total]).toEqual([id, (base.stats.get(id)?.total ?? 0) - 1]);
@@ -307,12 +372,20 @@ describe("computeSheet", () => {
   it("[BUILD-022] a derived DC is 10 + its check's applied total, with a checks-only bonus (RULING-003)", () => {
     const sheet = sheetOf([
       src("feat.a", modifier("m", "PERCEPTION", 1, "CIRCUMSTANCE")),
-      src("feat.b", modifier("t", "PERCEPTION", 2, "STATUS"), { truth: "situational" }),
+      src("feat.b", modifier("t", "PERCEPTION", 2, "STATUS"), {
+        truth: "situational",
+      }),
     ]);
     const dc = stat(sheet, "dc.perception");
     expect(dc.total).toBe(10 + 7);
-    expect(dc.base).toEqual([{ label: "base", value: 10 }, ...stat(sheet, "perception").base]);
-    expect(dc.modifiers.map((m) => m.status)).toEqual(["applied", "situational"]);
+    expect(dc.base).toEqual([
+      { label: "base", value: 10 },
+      ...stat(sheet, "perception").base,
+    ]);
+    expect(dc.modifiers.map((m) => m.status)).toEqual([
+      "applied",
+      "situational",
+    ]);
     expect(total(sheet, "dc.save.will")).toBe(18);
     expect(total(sheet, "dc.skill.brawn")).toBe(11);
     expect(total(sheet, "dc.lore.spacefaring")).toBe(14);
@@ -321,8 +394,15 @@ describe("computeSheet", () => {
   it("[BUILD-021] INITIATIVE modifiers are notes on Perception, skills and Lores, not in totals", () => {
     const sheet = sheetOf([src("feat.a", modifier("m", "INITIATIVE", 2))]);
     const note = "Initiative: +2 status from feat.a (m)";
-    expect(stat(sheet, "perception")).toMatchObject({ total: 6, modifiers: [], notes: [note] });
-    expect(stat(sheet, "skill.brawn")).toMatchObject({ total: 1, notes: [note] });
+    expect(stat(sheet, "perception")).toMatchObject({
+      total: 6,
+      modifiers: [],
+      notes: [note],
+    });
+    expect(stat(sheet, "skill.brawn")).toMatchObject({
+      total: 1,
+      notes: [note],
+    });
     expect(stat(sheet, "lore.spacefaring").notes).toEqual([note]);
     expect(stat(sheet, "save.will").notes).toEqual([]);
     expect(sheet.stats.has("initiative")).toBe(false);
@@ -366,8 +446,20 @@ describe("computeSheet", () => {
         effectId: "tog",
         status: "situational",
       },
-      { value: 1, bonusType: "status", source: "feat.b", effectId: "sit", status: "situational" },
-      { value: 0, bonusType: "item", source: "feat.d", effectId: "grade", status: "situational" },
+      {
+        value: 1,
+        bonusType: "status",
+        source: "feat.b",
+        effectId: "sit",
+        status: "situational",
+      },
+      {
+        value: 0,
+        bonusType: "item",
+        source: "feat.d",
+        effectId: "grade",
+        status: "situational",
+      },
     ]);
   });
 
@@ -377,10 +469,18 @@ describe("computeSheet", () => {
       modifier: {
         selector: { target: "SELECTOR_TARGET_AC" },
         bonusType: "BONUS_TYPE_ITEM",
-        value: { op: { operator: "OPERATOR_DIV_FLOOR", args: [{ constant: 1 }, { constant: 0 }] } },
+        value: {
+          op: {
+            operator: "OPERATOR_DIV_FLOOR",
+            args: [{ constant: 1 }, { constant: 0 }],
+          },
+        },
       },
     });
-    expect(stat(sheetOf([src("feat.a", bad)]), "ac")).toMatchObject({ total: 14, modifiers: [] });
+    expect(stat(sheetOf([src("feat.a", bad)]), "ac")).toMatchObject({
+      total: 14,
+      modifiers: [],
+    });
   });
 
   it("[BUILD-023] stacking applies per stat: two status bonuses to AC give +2", () => {
@@ -392,16 +492,25 @@ describe("computeSheet", () => {
       "ac",
     );
     expect(ac.total).toBe(16);
-    expect(ac.modifiers.map((m) => m.status)).toEqual(["suppressed", "applied"]);
+    expect(ac.modifiers.map((m) => m.status)).toEqual([
+      "suppressed",
+      "applied",
+    ]);
   });
 
   it("[BUILD-022] [BUILD-023] UNARMORED reaches AC; a modifier with no bonus type is untyped and adds", () => {
     const noType = eff({
       id: "bare",
-      modifier: { selector: { target: "SELECTOR_TARGET_AC" }, value: { constant: 1 } },
+      modifier: {
+        selector: { target: "SELECTOR_TARGET_AC" },
+        value: { constant: 1 },
+      },
     });
     const ac = stat(
-      sheetOf([src("feat.a", modifier("plain", "UNARMORED", 1, "UNTYPED")), src("feat.b", noType)]),
+      sheetOf([
+        src("feat.a", modifier("plain", "UNARMORED", 1, "UNTYPED")),
+        src("feat.b", noType),
+      ]),
       "ac",
     );
     expect(ac.modifiers.map((m) => [m.source, m.bonusType, m.status])).toEqual([
@@ -434,7 +543,10 @@ describe("computeSheet", () => {
       src("feat.a", speed("fast", "movement.land", 30)),
       src("feat.b", speed("fly", "movement.fly", 20)),
       src("feat.c", modifier("quick", "SPEED", 5)),
-      src("feat.d", modifier("wing", "SPEED", 10, "CIRCUMSTANCE", "movement.fly")),
+      src(
+        "feat.d",
+        modifier("wing", "SPEED", 10, "CIRCUMSTANCE", "movement.fly"),
+      ),
     ]);
     expect([...sheet.speeds.keys()]).toEqual(["movement.fly", "movement.land"]);
     expect(stat(sheet, "movement.land")).toMatchObject({
@@ -454,12 +566,16 @@ describe("computeSheet", () => {
       eff({
         id,
         activation,
-        ...(activation === "ACTIVATION_TOGGLED" ? { toggleId: "t", label: "T" } : {}),
+        ...(activation === "ACTIVATION_TOGGLED"
+          ? { toggleId: "t", label: "T" }
+          : {}),
         setSpeed: { movementId, value: { constant: value } },
       });
     const sheet = sheetOf([
       src("ancestry.sample", speed("land", "movement.land", 25)),
-      src("feat.a", speed("dash", "movement.land", 40), { truth: "situational" }),
+      src("feat.a", speed("dash", "movement.land", 40), {
+        truth: "situational",
+      }),
       src("feat.b", speed("wings", "movement.fly", 20, "ACTIVATION_TOGGLED")),
       src("feat.c", modifier("quick", "SPEED", 5)),
     ]);
@@ -467,7 +583,13 @@ describe("computeSheet", () => {
     expect(stat(sheet, "movement.land")).toMatchObject({
       total: 30,
       modifiers: [
-        { value: 5, bonusType: "status", source: "feat.c", effectId: "quick", status: "applied" },
+        {
+          value: 5,
+          bonusType: "status",
+          source: "feat.c",
+          effectId: "quick",
+          status: "applied",
+        },
         {
           value: 40,
           bonusType: "untyped",
@@ -497,7 +619,12 @@ describe("computeSheet", () => {
   });
 
   it("[BUILD-026] a speed is situationalOnly exactly when no always-on effect sets it", () => {
-    const speed = (id: string, movementId: string, value: number, toggled = false) =>
+    const speed = (
+      id: string,
+      movementId: string,
+      value: number,
+      toggled = false,
+    ) =>
       eff({
         id,
         activation: toggled ? "ACTIVATION_TOGGLED" : "ACTIVATION_PASSIVE",
@@ -506,7 +633,9 @@ describe("computeSheet", () => {
       });
     const sheet = sheetOf([
       src("ancestry.sample", speed("land", "movement.land", 25)),
-      src("feat.a", speed("dash", "movement.land", 40), { truth: "situational" }),
+      src("feat.a", speed("dash", "movement.land", 40), {
+        truth: "situational",
+      }),
       src("feat.b", speed("wings", "movement.fly", 20, true)),
       src("feat.c", speed("burrow", "movement.burrow", 10)),
     ]);
@@ -540,21 +669,42 @@ describe("computeSheet", () => {
       { id: "damage-type.fire", value: 3, source: "feat.b", unverified: false },
     ]);
     expect(sheet.weaknesses).toEqual([
-      { id: "damage-type.sonic", value: 2, source: "feat.c", unverified: false },
+      {
+        id: "damage-type.sonic",
+        value: 2,
+        source: "feat.c",
+        unverified: false,
+      },
     ]);
   });
 
   it("[BUILD-026] immunities, resources, senses, notes, size and traits are collected with sources", () => {
     const sheet = sheetOf(
       [
-        src("ancestry.sample", eff({ id: "dark", grantSense: { senseId: "sense.darkvision" } })),
-        src("feat.a", eff({ id: "scent", grantSense: { senseId: "sense.scent", range: 30 } })),
-        src("feat.a", eff({ id: "imm", immunity: { conditionId: "condition.sample" } })),
+        src(
+          "ancestry.sample",
+          eff({ id: "dark", grantSense: { senseId: "sense.darkvision" } }),
+        ),
+        src(
+          "feat.a",
+          eff({
+            id: "scent",
+            grantSense: { senseId: "sense.scent", range: 30 },
+          }),
+        ),
+        src(
+          "feat.a",
+          eff({ id: "imm", immunity: { conditionId: "condition.sample" } }),
+        ),
         src(
           "class.sample",
           eff({
             id: "res",
-            resource: { id: "points", max: { constant: 2 }, recharge: "RECHARGE_DAILY" },
+            resource: {
+              id: "points",
+              max: { constant: 2 },
+              recharge: "RECHARGE_DAILY",
+            },
           }),
         ),
         src(
@@ -562,7 +712,10 @@ describe("computeSheet", () => {
           eff({
             id: "n",
             note: {
-              text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Remember this." },
+              text: {
+                origin: "TEXT_ORIGIN_ORIGINAL",
+                markdown: "Remember this.",
+              },
               selector: { target: "SELECTOR_TARGET_PERCEPTION" },
             },
           }),
@@ -571,7 +724,9 @@ describe("computeSheet", () => {
           "feat.c",
           eff({
             id: "n2",
-            note: { text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Sometimes." } },
+            note: {
+              text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Sometimes." },
+            },
           }),
           {
             truth: "situational",
@@ -579,7 +734,12 @@ describe("computeSheet", () => {
         ),
         src(
           "feat.d",
-          eff({ id: "n3", note: { text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Never." } } }),
+          eff({
+            id: "n3",
+            note: {
+              text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Never." },
+            },
+          }),
           { truth: false },
         ),
         src(
@@ -619,12 +779,17 @@ describe("computeSheet", () => {
       [
         src(
           "feat.a",
-          eff({ id: "n", note: { selector: { target: "SELECTOR_TARGET_PERCEPTION" } } }),
+          eff({
+            id: "n",
+            note: { selector: { target: "SELECTOR_TARGET_PERCEPTION" } },
+          }),
         ),
       ],
       sampleState(),
     );
-    expect(sheet.notes).toEqual([{ id: "", source: "feat.a", unverified: false }]);
+    expect(sheet.notes).toEqual([
+      { id: "", source: "feat.a", unverified: false },
+    ]);
     expect(stat(sheet, "perception").notes).toEqual([""]);
   });
 
@@ -637,7 +802,10 @@ describe("computeSheet", () => {
     const state = sampleState({
       entities: [ancestry, klass, ...skills, loreTemplate, ...langs],
       choicePicks: new Map([
-        ["c/d@1>ancestry.sample/langs@1", ["language.odd-tongue", "language.trade"]],
+        [
+          "c/d@1>ancestry.sample/langs@1",
+          ["language.odd-tongue", "language.trade"],
+        ],
       ]),
     });
     const sheet = sheetOf(
@@ -646,7 +814,10 @@ describe("computeSheet", () => {
           "ancestry.sample",
           eff({
             id: "langs",
-            grantLanguage: { fixed: ["language.common-tongue"], choiceCount: { constant: 2 } },
+            grantLanguage: {
+              fixed: ["language.common-tongue"],
+              choiceCount: { constant: 2 },
+            },
           }),
           { via: "c/d@1" },
         ),
@@ -654,8 +825,16 @@ describe("computeSheet", () => {
       state,
     );
     expect(sheet.languages).toEqual([
-      { id: "language.common-tongue", source: "ancestry.sample", unverified: false },
-      { id: "language.odd-tongue", source: "ancestry.sample", unverified: true },
+      {
+        id: "language.common-tongue",
+        source: "ancestry.sample",
+        unverified: false,
+      },
+      {
+        id: "language.odd-tongue",
+        source: "ancestry.sample",
+        unverified: true,
+      },
       { id: "language.trade", source: "ancestry.sample", unverified: false },
     ]);
   });
@@ -682,12 +861,16 @@ describe("computeSheet", () => {
   it("[BUILD-026] an unverified source marks its grants and the stats it changes", () => {
     const sheet = sheetOf([
       src("feat.odd", modifier("m", "PERCEPTION", 1), { unverified: true }),
-      src("feat.odd", eff({ id: "s", grantSense: { senseId: "sense.x" } }), { unverified: true }),
+      src("feat.odd", eff({ id: "s", grantSense: { senseId: "sense.x" } }), {
+        unverified: true,
+      }),
     ]);
     expect(stat(sheet, "perception").unverified).toBe(true);
     expect(stat(sheet, "dc.perception").unverified).toBe(true);
     expect(stat(sheet, "skill.brawn").unverified).toBe(false);
-    expect(sheet.senses).toEqual([{ id: "sense.x", source: "feat.odd", unverified: true }]);
+    expect(sheet.senses).toEqual([
+      { id: "sense.x", source: "feat.odd", unverified: true },
+    ]);
     const trained = sheetOf(
       [
         src(
@@ -708,7 +891,9 @@ describe("computeSheet", () => {
   });
 
   it("[BUILD-026] worship lists deities and philosophies in order with edicts and anathema, marking the patron", () => {
-    const text = (markdown: string) => [{ origin: "TEXT_ORIGIN_ORIGINAL", markdown }];
+    const text = (markdown: string) => [
+      { origin: "TEXT_ORIGIN_ORIGINAL", markdown },
+    ];
     const deity = ent("deity.sample", {
       deity: {
         edicts: text("Be kind."),
@@ -753,10 +938,22 @@ describe("computeSheet", () => {
       src("feat.c", modifier("c", "ALL_SAVES", 1, "ITEM")),
       src("feat.d", modifier("d", "ALL_SAVES", 2, "ITEM")),
       src("feat.e", modifier("e", "HP_MAX", 3, "UNTYPED")),
-      src("feat.f", modifier("f", "ATTRIBUTE_CHECK", 1, "CIRCUMSTANCE", "ATTRIBUTE_STRENGTH")),
+      src(
+        "feat.f",
+        modifier(
+          "f",
+          "ATTRIBUTE_CHECK",
+          1,
+          "CIRCUMSTANCE",
+          "ATTRIBUTE_STRENGTH",
+        ),
+      ),
       src(
         "feat.g",
-        eff({ id: "g", setSpeed: { movementId: "movement.land", value: { constant: 25 } } }),
+        eff({
+          id: "g",
+          setSpeed: { movementId: "movement.land", value: { constant: 25 } },
+        }),
       ),
       src("feat.h", modifier("h", "SPEED", -5, "STATUS")),
     ]);
@@ -765,7 +962,9 @@ describe("computeSheet", () => {
     for (const s of all) {
       const sum =
         s.base.reduce((a, p) => a + p.value, 0) +
-        s.modifiers.filter((m) => m.status === "applied").reduce((a, m) => a + m.value, 0);
+        s.modifiers
+          .filter((m) => m.status === "applied")
+          .reduce((a, m) => a + m.value, 0);
       expect([s.id, sum]).toEqual([s.id, s.total]);
     }
     expect(total(sheet, "hp.max")).toBe(23);

@@ -1,6 +1,12 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { escapeForLog } from "../../scripts/cli.mjs";
-import { cspDirectives, dataBaseUrl, DEFAULT_DATA_URL, parseChannel, parseDataUrl } from "./csp.ts";
+import {
+  cspDirectives,
+  dataBaseUrl,
+  DEFAULT_DATA_URL,
+  parseChannel,
+  parseDataUrl,
+} from "./csp.ts";
 
 describe("SF2E_DATA_URL", () => {
   it("[PRIV-002] the default is the published game data", () => {
@@ -10,7 +16,10 @@ describe("SF2E_DATA_URL", () => {
   it.each([
     [undefined, "https://goodmustache.github.io"],
     ["", "https://goodmustache.github.io"],
-    ["https://goodmustache.github.io/sf2e-data", "https://goodmustache.github.io"],
+    [
+      "https://goodmustache.github.io/sf2e-data",
+      "https://goodmustache.github.io",
+    ],
     ["https://example.org", "https://example.org"],
     ["https://example.org/", "https://example.org"],
     ["https://xn--bcher-kva.example", "https://xn--bcher-kva.example"],
@@ -61,7 +70,9 @@ describe("SF2E_DATA_URL", () => {
   });
 
   it("[PRIV-002] returns an https origin with a dotted host, the type Kit's CSP host sources accept", () => {
-    expectTypeOf(parseDataUrl).returns.toEqualTypeOf<`https://${string}.${string}`>();
+    expectTypeOf(
+      parseDataUrl,
+    ).returns.toEqualTypeOf<`https://${string}.${string}`>();
   });
 });
 
@@ -71,10 +82,9 @@ describe("content security policy", () => {
       "self",
       "https://example.org",
     ]);
-    expect(cspDirectives("https://goodmustache.github.io")["connect-src"]).toEqual([
-      "self",
-      "https://goodmustache.github.io",
-    ]);
+    expect(
+      cspDirectives("https://goodmustache.github.io")["connect-src"],
+    ).toEqual(["self", "https://goodmustache.github.io"]);
   });
 
   it("[PRIV-002] every other directive allows only the app's own origin", () => {
@@ -115,12 +125,16 @@ describe("TELESCOPE_CHANNEL", () => {
     "\u2028#",
   ])("[RELEASE-011] rejects %j, printed escaped", (value) => {
     expect(() => parseChannel(value)).toThrow(
-      new Error(`TELESCOPE_CHANNEL must be empty, delta or semver, got ${escapeForLog(value)}`),
+      new Error(
+        `TELESCOPE_CHANNEL must be empty, delta or semver, got ${escapeForLog(value)}`,
+      ),
     );
   });
 
   it("[RELEASE-011] returns only the three channels", () => {
-    expectTypeOf(parseChannel).returns.toEqualTypeOf<"delta" | "semver" | "local">();
+    expectTypeOf(parseChannel).returns.toEqualTypeOf<
+      "delta" | "semver" | "local"
+    >();
   });
 });
 
@@ -144,8 +158,14 @@ describe("data base URL", () => {
   it.each(["delta", "semver", "local"] as const)(
     "[RELEASE-011] keeps the CSP's data origin on %s",
     (channel) => {
-      for (const value of [undefined, "https://x.example/a/b///", "https://x.example/"]) {
-        expect(new URL(dataBaseUrl(value, channel)).origin).toBe(parseDataUrl(value));
+      for (const value of [
+        undefined,
+        "https://x.example/a/b///",
+        "https://x.example/",
+      ]) {
+        expect(new URL(dataBaseUrl(value, channel)).origin).toBe(
+          parseDataUrl(value),
+        );
       }
     },
   );

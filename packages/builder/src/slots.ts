@@ -25,7 +25,12 @@ import { inFeatPool, traitNames } from "./pools.ts";
 import { evaluate, trainingRank } from "./predicate.ts";
 import { characterSlots } from "./slots-character.ts";
 import { choiceSetDef, type Preset, presetsFor } from "./slots-choice.ts";
-import { instanceOrder, type Owner, type State, type Training } from "./state.ts";
+import {
+  instanceOrder,
+  type Owner,
+  type State,
+  type Training,
+} from "./state.ts";
 import type { BuildProblem, ChoiceKind, OpenChoice, Pick } from "./types.ts";
 import { divineSkill, worship } from "./worship.ts";
 
@@ -56,7 +61,10 @@ export interface SlotDef {
   /** Whether each instance of the grantor must pick differently (PC p. 65). */
   readonly distinctAcrossInstances: boolean;
   /** The picks a preset fills the choice with; such a choice takes no stored pick. */
-  readonly preset?: { readonly picks: readonly Pick[]; readonly complete: boolean };
+  readonly preset?: {
+    readonly picks: readonly Pick[];
+    readonly complete: boolean;
+  };
   /** A completeness rule beyond the count or budget. */
   readonly complete?: (picks: readonly Pick[]) => boolean;
 }
@@ -80,44 +88,55 @@ export function pickKey(pick: Pick): string {
   return `spell:${pick.spell}@${pick.rank}`;
 }
 
-const KINDS: Readonly<Record<NonNullable<Entity["body"]["case"]>, EntityKind>> = {
-  ancestry: EntityKind.ANCESTRY,
-  heritage: EntityKind.HERITAGE,
-  background: EntityKind.BACKGROUND,
-  class: EntityKind.CLASS,
-  subclass: EntityKind.SUBCLASS,
-  classFeature: EntityKind.CLASS_FEATURE,
-  feat: EntityKind.FEAT,
-  skill: EntityKind.SKILL,
-  condition: EntityKind.CONDITION,
-  trait: EntityKind.TRAIT,
-  progression: EntityKind.PROGRESSION,
-  variant: EntityKind.VARIANT,
-  spell: EntityKind.SPELL,
-  language: EntityKind.LANGUAGE,
-  sense: EntityKind.SENSE,
-  movement: EntityKind.MOVEMENT,
-  damageType: EntityKind.DAMAGE_TYPE,
-  weaponGroup: EntityKind.WEAPON_GROUP,
-  tradition: EntityKind.TRADITION,
-  item: EntityKind.ITEM,
-  deity: EntityKind.DEITY,
-  philosophy: EntityKind.PHILOSOPHY,
-};
+const KINDS: Readonly<Record<NonNullable<Entity["body"]["case"]>, EntityKind>> =
+  {
+    ancestry: EntityKind.ANCESTRY,
+    heritage: EntityKind.HERITAGE,
+    background: EntityKind.BACKGROUND,
+    class: EntityKind.CLASS,
+    subclass: EntityKind.SUBCLASS,
+    classFeature: EntityKind.CLASS_FEATURE,
+    feat: EntityKind.FEAT,
+    skill: EntityKind.SKILL,
+    condition: EntityKind.CONDITION,
+    trait: EntityKind.TRAIT,
+    progression: EntityKind.PROGRESSION,
+    variant: EntityKind.VARIANT,
+    spell: EntityKind.SPELL,
+    language: EntityKind.LANGUAGE,
+    sense: EntityKind.SENSE,
+    movement: EntityKind.MOVEMENT,
+    damageType: EntityKind.DAMAGE_TYPE,
+    weaponGroup: EntityKind.WEAPON_GROUP,
+    tradition: EntityKind.TRADITION,
+    item: EntityKind.ITEM,
+    deity: EntityKind.DEITY,
+    philosophy: EntityKind.PHILOSOPHY,
+  };
 
 /** The `EntityKind` of an entity's body. */
 export function kindOf(entity: Entity): EntityKind {
-  return entity.body.case === undefined ? EntityKind.UNSPECIFIED : KINDS[entity.body.case];
+  return entity.body.case === undefined
+    ? EntityKind.UNSPECIFIED
+    : KINDS[entity.body.case];
 }
 
-const byKindCache = new WeakMap<ReadonlyMap<string, Entity>, Map<EntityKind, Entity[]>>();
+const byKindCache = new WeakMap<
+  ReadonlyMap<string, Entity>,
+  Map<EntityKind, Entity[]>
+>();
 
 /** Every entity of `kind` in the ruleset, in id order; cached per entity map, which every run shares. */
-export function entitiesOfKind(state: State, kind: EntityKind): readonly Entity[] {
+export function entitiesOfKind(
+  state: State,
+  kind: EntityKind,
+): readonly Entity[] {
   let byKind = byKindCache.get(state.entities);
   if (byKind === undefined) {
     byKind = new Map();
-    for (const e of [...state.entities.values()].toSorted((a, b) => compareStrings(a.id, b.id))) {
+    for (const e of [...state.entities.values()].toSorted((a, b) =>
+      compareStrings(a.id, b.id),
+    )) {
       const k = kindOf(e);
       const list = byKind.get(k);
       if (list === undefined) byKind.set(k, [e]);
@@ -158,7 +177,8 @@ export function evalCount(
   if (e === undefined) return { value: fallback };
   const r = evalExpr(e, state, owner, counting);
   if ("value" in r) return { value: r.value };
-  if ("situational" in r) return { problem: "depends on a value that is not known at build" };
+  if ("situational" in r)
+    return { problem: "depends on a value that is not known at build" };
   return { problem: `cannot be computed: ${show(r.error)}` };
 }
 
@@ -180,10 +200,16 @@ export const dataProblem = (
  * Whether a passive effect of instance `owner` applies, reading its activation predicate on the state before that
  * instance (BUILD-020).
  */
-export function effectApplies(effect: Effect, state: State, owner: Owner): boolean {
+export function effectApplies(
+  effect: Effect,
+  state: State,
+  owner: Owner,
+): boolean {
   if (effect.activation !== Activation.PASSIVE) return false;
   if (effect.when === undefined) return true;
-  return evaluate(effect.when, state, instanceOrder(state, owner), owner) === true;
+  return (
+    evaluate(effect.when, state, instanceOrder(state, owner), owner) === true
+  );
 }
 
 // ---- Trainings -------------------------------------------------------------------------------------------------
@@ -207,13 +233,20 @@ function trainedByOthers(
   direct: ReadonlySet<string>,
 ): Set<string> {
   const own = new Set(
-    (state.choicePicks.get(key) ?? []).map(skillPickKey).filter((k) => k !== undefined),
+    (state.choicePicks.get(key) ?? [])
+      .map(skillPickKey)
+      .filter((k) => k !== undefined),
   );
   return new Set(
     state.trainings
       .filter(
         (t) =>
-          t.rank > 0 && !(t.source === grantor && own.has(t.selector) && !direct.has(t.selector)),
+          t.rank > 0 &&
+          !(
+            t.source === grantor &&
+            own.has(t.selector) &&
+            !direct.has(t.selector)
+          ),
       )
       .map((t) => t.selector),
   );
@@ -232,7 +265,13 @@ interface SkillAllow {
  */
 export function untrainedSkillDef(
   state: State,
-  base: { key: string; slot: string; via?: string; grantor: string; count: number },
+  base: {
+    key: string;
+    slot: string;
+    via?: string;
+    grantor: string;
+    count: number;
+  },
   allow: SkillAllow,
   allowAt: (index: number) => SkillAllow = () => allow,
   direct: ReadonlySet<string> = new Set(),
@@ -256,12 +295,17 @@ export function untrainedSkillDef(
       const at = allowAt(index);
       if (typeof pick === "string") {
         if (!at.skills) return "the slot takes a Lore topic";
-        if (!isSkillEntity(state.entities.get(pick))) return "it is not a skill";
+        if (!isSkillEntity(state.entities.get(pick)))
+          return "it is not a skill";
       } else if (!("lore" in pick) || !at.lore) {
-        return at.lore ? "the slot takes a skill or a Lore topic" : "the slot takes a skill";
+        return at.lore
+          ? "the slot takes a skill or a Lore topic"
+          : "the slot takes a skill";
       }
       const k = skillPickKey(pick);
-      return k !== undefined && trained.has(k) ? "it is already trained" : undefined;
+      return k !== undefined && trained.has(k)
+        ? "it is already trained"
+        : undefined;
     },
   };
 }
@@ -277,12 +321,19 @@ export function untrainedSkillDef(
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Class Features › General Feats
  * Rules: Starfinder Player Core › Classes › Archetypes
  */
-function fitsCategory(slotCategory: FeatCategory, category: FeatCategory): boolean {
+function fitsCategory(
+  slotCategory: FeatCategory,
+  category: FeatCategory,
+): boolean {
   switch (slotCategory) {
     case FeatCategory.CLASS:
-      return category === FeatCategory.CLASS || category === FeatCategory.ARCHETYPE;
+      return (
+        category === FeatCategory.CLASS || category === FeatCategory.ARCHETYPE
+      );
     case FeatCategory.GENERAL:
-      return category === FeatCategory.GENERAL || category === FeatCategory.SKILL;
+      return (
+        category === FeatCategory.GENERAL || category === FeatCategory.SKILL
+      );
     default:
       return category === slotCategory;
   }
@@ -317,11 +368,15 @@ export function featSlotDef(
     if (e?.body.case !== "feat") return "it is not a feat";
     if (!fitsCategory(category, e.body.value.category))
       return "it does not fit the slot's category";
-    if (category === FeatCategory.CLASS && e.body.value.category === FeatCategory.CLASS) {
+    if (
+      category === FeatCategory.CLASS &&
+      e.body.value.category === FeatCategory.CLASS
+    ) {
       const reason = classTraitReason(e, state);
       if (reason !== undefined) return reason;
     }
-    if (e.body.value.level > state.level) return "its level is above the character's";
+    if (e.body.value.level > state.level)
+      return "its level is above the character's";
     return undefined;
   };
   return {
@@ -339,7 +394,9 @@ export function featSlotDef(
     options: () =>
       entitiesOfKind(state, EntityKind.FEAT)
         .filter((e) => accept(e.id) === undefined)
-        .filter((e) => category !== FeatCategory.ANCESTRY || inFeatPool(e.id, state))
+        .filter(
+          (e) => category !== FeatCategory.ANCESTRY || inFeatPool(e.id, state),
+        )
         .map((e) => e.id),
   };
 }
@@ -385,7 +442,9 @@ export function grantedSkills(
   if (target?.body.case === "skill" && target.body.value.isLoreTemplate) {
     // A Lore grant's topics come from the entity's Lore choices (sf2e-schema model.md, `SELECTOR_TARGET_SKILL`).
     const topics = entity.effects.flatMap((e) =>
-      e.kind.case === "choiceSet" && e.kind.value.allowLoreTopic ? fromChoice(e.kind.value.id) : [],
+      e.kind.case === "choiceSet" && e.kind.value.allowLoreTopic
+        ? fromChoice(e.kind.value.id)
+        : [],
     );
     return [...new Set(topics.filter((k) => k.startsWith("lore.")))];
   }
@@ -408,7 +467,9 @@ export function redundantSkills(
 ): string[] {
   const rank = trainingRank(gp.rank);
   if (rank === undefined || rank < 1) return [];
-  const held = new Set(earlier.filter((t) => t.rank >= rank).map((t) => t.selector));
+  const held = new Set(
+    earlier.filter((t) => t.rank >= rank).map((t) => t.selector),
+  );
   return grantedSkills(gp, entity, state, owner).filter((k) => held.has(k));
 }
 
@@ -449,7 +510,8 @@ function redundantDef(
       e.kind.value.selector?.target === SelectorTarget.SKILL &&
       effectApplies(e, state, owner)
     )
-      for (const k of grantedSkills(e.kind.value, entity, state, owner)) direct.add(k);
+      for (const k of grantedSkills(e.kind.value, entity, state, owner))
+        direct.add(k);
   }
   return untrainedSkillDef(
     state,
@@ -502,7 +564,9 @@ function sanctificationDef(
     cost: () => 1,
     options: () => options.map((option) => ({ option })),
     accept: (pick) =>
-      typeof pick === "object" && "option" in pick && options.includes(pick.option)
+      typeof pick === "object" &&
+      "option" in pick &&
+      options.includes(pick.option)
         ? undefined
         : "the patron deity does not allow it",
   };
@@ -529,7 +593,13 @@ function languageDef(
   const slot = `${entityId}/${effect.id}`;
   const n = evalCount(gl.choiceCount, state, owner, 0, effect.id);
   if ("problem" in n) {
-    problems.push(dataProblem(entityId, `The count of slot ${show(slot)} ${n.problem}.`, key));
+    problems.push(
+      dataProblem(
+        entityId,
+        `The count of slot ${show(slot)} ${n.problem}.`,
+        key,
+      ),
+    );
     return undefined;
   }
   const accept = (pick: Pick): string | undefined => {
@@ -572,11 +642,14 @@ function candidatesFor(
   const out: Candidate[] = [];
   const body = entity.body;
   if (body.case === "class") {
-    for (const sub of body.value.subclassSlots.filter((s) => s.level <= state.level)) {
+    for (const sub of body.value.subclassSlots.filter(
+      (s) => s.level <= state.level,
+    )) {
       out.push({
         id: sub.id,
         what: "subclass slot",
-        build: () => subclassDef(entity.id, sub.id, sub.subclassKind, owner, state),
+        build: () =>
+          subclassDef(entity.id, sub.id, sub.subclassKind, owner, state),
       });
     }
   }
@@ -589,7 +662,14 @@ function candidatesFor(
         what: "choice",
         build: () =>
           effectApplies(effect, state, owner)
-            ? choiceSetDef(cs, entity.id, owner, state, presets.get(cs.id), problems)
+            ? choiceSetDef(
+                cs,
+                entity.id,
+                owner,
+                state,
+                presets.get(cs.id),
+                problems,
+              )
             : undefined,
       });
     } else if (k.case === "grantFeatSlot" && k.value.level <= state.level) {
@@ -611,7 +691,10 @@ function candidatesFor(
               )
             : undefined,
       });
-    } else if (k.case === "grantLanguage" && k.value.choiceCount !== undefined) {
+    } else if (
+      k.case === "grantLanguage" &&
+      k.value.choiceCount !== undefined
+    ) {
       const gl = k.value;
       out.push({
         id: effect.id,
@@ -665,7 +748,10 @@ function subclassDef(
     if (typeof pick !== "string") return "the slot takes a subclass";
     const e = state.entities.get(pick);
     if (e?.body.case !== "subclass") return "it is not a subclass";
-    if (e.body.value.classId !== classId || e.body.value.subclassKind !== subclassKind) {
+    if (
+      e.body.value.classId !== classId ||
+      e.body.value.subclassKind !== subclassKind
+    ) {
       return "it is not of the slot's class and kind";
     }
     return undefined;
@@ -694,7 +780,10 @@ function subclassDef(
  * The warning for each skill grant of `entity` with unset `onRedundant`, and the problem for its slots with no id
  * (BUILD-003, BUILD-014): the data problems that do not depend on the instance. The slots are the `candidates`.
  */
-function ownDataProblems(entity: Entity, candidates: readonly Candidate[]): BuildProblem[] {
+function ownDataProblems(
+  entity: Entity,
+  candidates: readonly Candidate[],
+): BuildProblem[] {
   const out: BuildProblem[] = [];
   for (const effect of entity.effects) {
     const k = effect.kind;
@@ -737,7 +826,10 @@ export function entitySlots(
 ): { defs: SlotDef[]; problems: BuildProblem[] } {
   const entity = state.entities.get(entityId);
   if (entity === undefined) return { defs: [], problems: [] };
-  const owner: Owner = { entityId, ...(parentKey === undefined ? {} : { via: parentKey }) };
+  const owner: Owner = {
+    entityId,
+    ...(parentKey === undefined ? {} : { via: parentKey }),
+  };
   const problems: BuildProblem[] = [];
   const candidates = candidatesFor(
     entity,
@@ -777,7 +869,8 @@ export function toChoice(def: SlotDef, state: State): OpenChoice {
   else if (def.budget !== undefined) {
     const spent = picks.reduce((sum, p) => sum + def.cost(p), 0);
     complete = def.optional ? spent <= def.budget : spent === def.budget;
-  } else if (def.count !== undefined) complete = def.optional || picks.length >= def.count;
+  } else if (def.count !== undefined)
+    complete = def.optional || picks.length >= def.count;
   else complete = true;
   if (def.complete !== undefined) complete = complete && def.complete(picks);
   return {
@@ -803,7 +896,11 @@ export function toChoice(def: SlotDef, state: State): OpenChoice {
  * `state.entities`, so a filter offers every matching entity of the ruleset. `entitySlotProblems` gives the data
  * problems of the same entity.
  */
-export const openSlotsFor = (entityId: string, state: State, parentKey?: string): OpenChoice[] =>
+export const openSlotsFor = (
+  entityId: string,
+  state: State,
+  parentKey?: string,
+): OpenChoice[] =>
   entitySlots(entityId, state, parentKey).defs.map((d) => toChoice(d, state));
 
 /**
@@ -820,10 +917,16 @@ export const entitySlotProblems = (
  * The data problems of `entityId`'s own data, which are the same for every instance and so are reported once per
  * entity: a slot with no id (BUILD-003), and the warning for a skill grant with unset `onRedundant` (BUILD-014).
  */
-export function entityDataProblems(entityId: string, state: State): BuildProblem[] {
+export function entityDataProblems(
+  entityId: string,
+  state: State,
+): BuildProblem[] {
   const entity = state.entities.get(entityId);
   if (entity === undefined) return [];
-  return ownDataProblems(entity, candidatesFor(entity, { entityId }, state, new Map(), []));
+  return ownDataProblems(
+    entity,
+    candidatesFor(entity, { entityId }, state, new Map(), []),
+  );
 }
 
 /**

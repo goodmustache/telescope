@@ -2,6 +2,7 @@
 status: implemented
 owner: goodmustache
 ---
+
 # Repository hygiene
 
 The repository must never hold the user's source books or raw extraction output, and it must always carry the legal notices that the Paizo Community Use Policy and the ORC License require. `scripts/repo-guard.mjs` checks both in CI, and local git hooks plus a Claude Code hook (guard-git, REPO-003) stop a forbidden file before it is committed. Tests live in `tests/repo-guard.test.ts`, `tests/guard-git-smoke.test.ts`, `tests/guard-git-drift.test.ts`, `tests/guard-git-exclusions.test.ts`, `tests/setup-claude.test.ts`, `tests/workflow.test.ts`, `tests/log-escape.test.ts` and `tests/dependabot.test.ts`. It also keeps the rulings log, `docs/rulings.md`, the project's single record of rulings against the official rules, well formed and its citations resolvable (`tests/rulings.test.ts`).

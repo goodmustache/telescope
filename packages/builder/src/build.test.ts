@@ -48,14 +48,22 @@ describe("build", () => {
     // 8 ancestry + 10 class + Con +2 + heritage +2.
     expect(stat(b, "hp.max").total).toBe(22);
     // Trained: insight (background), brawn (class), finesse (additional), Docking Lore; level 1 + 2.
-    expect(stat(b, "skill.insight").total).toBe(3 + b.sheet.attributes.wisdom.modifier);
+    expect(stat(b, "skill.insight").total).toBe(
+      3 + b.sheet.attributes.wisdom.modifier,
+    );
     expect(stat(b, "skill.brawn").total).toBe(3 + 3);
-    expect(stat(b, "skill.finesse").total).toBe(3 + b.sheet.attributes.dexterity.modifier);
-    expect(stat(b, "save.fortitude").modifiers.map((m) => m.source)).toContain("feat.ancestral");
+    expect(stat(b, "skill.finesse").total).toBe(
+      3 + b.sheet.attributes.dexterity.modifier,
+    );
+    expect(stat(b, "save.fortitude").modifiers.map((m) => m.source)).toContain(
+      "feat.ancestral",
+    );
     expect(stat(b, "perception").modifiers.map((m) => m.source)).toEqual(
       expect.arrayContaining(["feat.observant", "class-feature.fixture-drill"]),
     );
-    expect(stat(b, "ac").modifiers.map((m) => m.source)).toContain("subclass.fixture-path");
+    expect(stat(b, "ac").modifiers.map((m) => m.source)).toContain(
+      "subclass.fixture-path",
+    );
     expect(b.sheet.senses.map((s) => s.id)).toEqual(["sense.dimsight"]);
     expect(b.sheet.traits).toContain("fixture");
   });
@@ -80,7 +88,9 @@ describe("build", () => {
       expect(keys).toContain(k);
       expect(b.choices.find((c) => c.key === k)?.complete).toBe(false);
     }
-    expect(Object.values(b.sheet.attributes).map((a) => a.modifier)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(Object.values(b.sheet.attributes).map((a) => a.modifier)).toEqual([
+      0, 0, 0, 0, 0, 0,
+    ]);
     expect(stat(b, "hp.max").total).toBe(0);
   });
 
@@ -96,7 +106,10 @@ describe("build", () => {
         picks: ["skill.brawn"],
       },
     ];
-    const b = build({ ...file, level: 3, choices: [...file.choices, ...higher] }, ruleset);
+    const b = build(
+      { ...file, level: 3, choices: [...file.choices, ...higher] },
+      ruleset,
+    );
     expect(b.problems.map((p) => p.kind)).toEqual(["unsupported-level"]);
   });
 
@@ -110,13 +123,17 @@ describe("build", () => {
   it("[BUILD-003] choices are sorted by key", () => {
     const { ruleset, file } = starter();
     const keys = build(file, ruleset).choices.map((c) => c.key);
-    expect(keys).toEqual([...keys].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+    expect(keys).toEqual(
+      [...keys].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    );
   });
 
   it("[BUILD-030] changing the ancestry orphans the old ancestry's picks and drops its feat", () => {
     const entities = [
       ...starterEntities(),
-      entity("ancestry.other", { ancestry: { hp: 6, size: "SIZE_SMALL", featTraits: ["other"] } }),
+      entity("ancestry.other", {
+        ancestry: { hp: 6, size: "SIZE_SMALL", featTraits: ["other"] },
+      }),
       entity("heritage.other", { heritage: { ancestryId: "ancestry.other" } }),
       entity("trait.other"),
     ];
@@ -147,13 +164,19 @@ describe("build", () => {
       feat(
         "feat.picky",
         "ANCESTRY",
-        { prerequisites: { term: { kind: "TERM_KIND_HAS_ENTITY", value: "class.other" } } },
+        {
+          prerequisites: {
+            term: { kind: "TERM_KIND_HAS_ENTITY", value: "class.other" },
+          },
+        },
         [],
         { traits: [{ name: "fixture" }] },
       ),
     ];
     const choices = starterChoices().map((c) =>
-      c.slot === "character/ancestry-feat-1" ? { ...c, picks: ["feat.picky"] } : c,
+      c.slot === "character/ancestry-feat-1"
+        ? { ...c, picks: ["feat.picky"] }
+        : c,
     );
     const { ruleset, file } = starter(choices, entities);
     const b = build(file, ruleset);
@@ -197,15 +220,16 @@ describe("build", () => {
     };
     const low = run("feat.key-low");
     expect(low.problems).toEqual([]);
-    expect(stat(low, "ac").modifiers.map((m) => [m.source, m.status])).toContainEqual([
-      "feat.key-low",
-      "applied",
-    ]);
+    expect(
+      stat(low, "ac").modifiers.map((m) => [m.source, m.status]),
+    ).toContainEqual(["feat.key-low", "applied"]);
     const high = run("feat.key-high");
     expect(high.problems).toMatchObject([
       { kind: "prerequisite-not-met", entityId: "feat.key-high" },
     ]);
-    expect(stat(high, "ac").modifiers.map((m) => m.source)).not.toContain("feat.key-high");
+    expect(stat(high, "ac").modifiers.map((m) => m.source)).not.toContain(
+      "feat.key-high",
+    );
   });
 
   it("[BUILD-030] the stored choices of a dropped feat are not reported again", () => {
@@ -218,14 +242,20 @@ describe("build", () => {
       feat(
         "feat.picky",
         "ANCESTRY",
-        { prerequisites: { term: { kind: "TERM_KIND_HAS_ENTITY", value: "class.other" } } },
+        {
+          prerequisites: {
+            term: { kind: "TERM_KIND_HAS_ENTITY", value: "class.other" },
+          },
+        },
         [choose("pick", "SKILL")],
         { traits: [{ name: "fixture" }] },
       ),
     ];
     const choices = [
       ...starterChoices().map((c) =>
-        c.slot === "character/ancestry-feat-1" ? { ...c, picks: ["feat.picky"] } : c,
+        c.slot === "character/ancestry-feat-1"
+          ? { ...c, picks: ["feat.picky"] }
+          : c,
       ),
       {
         slot: "feat.picky/pick",
@@ -248,15 +278,19 @@ describe("build", () => {
       }),
     ];
     const choices = starterChoices().map((c) =>
-      c.slot === "character/ancestry-feat-1" ? { ...c, picks: ["feat.chooser"] } : c,
+      c.slot === "character/ancestry-feat-1"
+        ? { ...c, picks: ["feat.chooser"] }
+        : c,
     );
     const { ruleset, file } = starter(choices, entities);
     const b = build(file, ruleset);
-    expect(b.choices.find((c) => c.slot === "feat.chooser/pick")).toMatchObject({
-      key: "character/ancestry-feat-1@1>feat.chooser/pick@1",
-      via: "character/ancestry-feat-1@1",
-      complete: false,
-    });
+    expect(b.choices.find((c) => c.slot === "feat.chooser/pick")).toMatchObject(
+      {
+        key: "character/ancestry-feat-1@1>feat.chooser/pick@1",
+        via: "character/ancestry-feat-1@1",
+        complete: false,
+      },
+    );
   });
 });
 
@@ -296,7 +330,11 @@ describe("build: worship, languages and attributes", () => {
     ];
     const choices = [
       ...starterChoices(),
-      { slot: "character/deity", level: 1, picks: ["deity.beta", "deity.alpha"] },
+      {
+        slot: "character/deity",
+        level: 1,
+        picks: ["deity.beta", "deity.alpha"],
+      },
       { slot: "character/patron-deity", level: 1, picks: ["deity.alpha"] },
       { slot: "character/divine-skill", level: 1, picks: ["skill.finesse"] },
     ].map((c) =>
@@ -311,10 +349,12 @@ describe("build: worship, languages and attributes", () => {
       ["deity.beta", false],
       ["deity.alpha", true],
     ]);
-    expect(stat(b, "skill.finesse").base.find((p) => p.label === "trained")?.source).toBe(
-      "heritage.fixture",
-    );
-    expect(b.choices.find((c) => c.key === "character/divine-skill@1")?.complete).toBe(true);
+    expect(
+      stat(b, "skill.finesse").base.find((p) => p.label === "trained")?.source,
+    ).toBe("heritage.fixture");
+    expect(
+      b.choices.find((c) => c.key === "character/divine-skill@1")?.complete,
+    ).toBe(true);
   });
 
   it("[BUILD-026] a grantLanguage count opens a language slot; an uncommon pick is flagged unverified", () => {
@@ -328,7 +368,10 @@ describe("build: worship, languages and attributes", () => {
                 {
                   id: "tongues",
                   activation: "ACTIVATION_PASSIVE",
-                  grantLanguage: { fixed: ["language.common"], choiceCount: { constant: 2 } },
+                  grantLanguage: {
+                    fixed: ["language.common"],
+                    choiceCount: { constant: 2 },
+                  },
                 },
               ],
             }
@@ -350,10 +393,9 @@ describe("build: worship, languages and attributes", () => {
     const { ruleset, file } = starter(choices, entities);
     const b = build(file, ruleset);
     expect(b.problems).toEqual([]);
-    expect(b.choices.find((c) => c.key === "background.fixture/tongues@1")?.options).toEqual([
-      "language.secret",
-      "language.trade",
-    ]);
+    expect(
+      b.choices.find((c) => c.key === "background.fixture/tongues@1")?.options,
+    ).toEqual(["language.secret", "language.trade"]);
     expect(b.sheet.languages.map((l) => [l.id, l.unverified])).toEqual([
       ["language.common", false],
       ["language.trade", false],
@@ -379,17 +421,32 @@ describe("build: worship, languages and attributes", () => {
 
   it("[BUILD-001] the catalog's entity order does not change the build", () => {
     const { ruleset, file } = starter();
-    const reversed = fixtureRuleset(fixtureBundle([...starterEntities()].reverse()));
+    const reversed = fixtureRuleset(
+      fixtureBundle([...starterEntities()].reverse()),
+    );
     expect(
-      build({ ...file, ruleset: { ...file.ruleset, pins: reversed.selection.pins } }, reversed),
+      build(
+        {
+          ...file,
+          ruleset: { ...file.ruleset, pins: reversed.selection.pins },
+        },
+        reversed,
+      ),
     ).toEqual(build(file, ruleset));
   });
 
   it("[BUILD-001] a ruleset of 10,000 entities builds in reasonable time", () => {
-    const filler = Array.from({ length: 10_000 - starterEntities().length }, (_, i) =>
-      feat(`feat.filler-${String(i).padStart(5, "0")}`, "GENERAL", {}, [modifier("m", "AC", 1)]),
+    const filler = Array.from(
+      { length: 10_000 - starterEntities().length },
+      (_, i) =>
+        feat(`feat.filler-${String(i).padStart(5, "0")}`, "GENERAL", {}, [
+          modifier("m", "AC", 1),
+        ]),
     );
-    const { ruleset, file } = starter(starterChoices(), [...starterEntities(), ...filler]);
+    const { ruleset, file } = starter(starterChoices(), [
+      ...starterEntities(),
+      ...filler,
+    ]);
     const start = Date.now();
     const b = build(file, ruleset);
     const elapsed = Date.now() - start;
@@ -407,23 +464,31 @@ describe("build: key attribute", () => {
         hpPerLevel: 10,
         additionalSkills: { constant: 1 },
         subclassSlots: [{ id: "path", level: 1, subclassKind: "path" }],
-        advancement: [{ level: 1, featureIds: ["class-feature.fixture-drill"] }],
+        advancement: [
+          { level: 1, featureIds: ["class-feature.fixture-drill"] },
+        ],
       },
       effects: [
         {
           id: "boost",
           activation: "ACTIVATION_PASSIVE",
           attributeBoosts: {
-            chooseOneOf: [{ attributes: ["ATTRIBUTE_INTELLIGENCE", "ATTRIBUTE_CHARISMA"] }],
+            chooseOneOf: [
+              { attributes: ["ATTRIBUTE_INTELLIGENCE", "ATTRIBUTE_CHARISMA"] },
+            ],
           },
         },
       ],
     });
-    const entities = starterEntities().map((e) => (e["id"] === "class.fixture" ? klass : e));
+    const entities = starterEntities().map((e) =>
+      e["id"] === "class.fixture" ? klass : e,
+    );
     const classDc = (pick: Choice["picks"]) => {
       const choices: Choice[] = [
         ...starterChoices(),
-        ...(pick.length === 0 ? [] : [{ slot: "class.fixture/boost", level: 1, picks: pick }]),
+        ...(pick.length === 0
+          ? []
+          : [{ slot: "class.fixture/boost", level: 1, picks: pick }]),
       ];
       const { ruleset, file } = starter(choices, entities);
       return stat(build(file, ruleset), "class-dc").base.map((p) => p.label);
@@ -437,7 +502,11 @@ describe("build: key attribute", () => {
 });
 
 describe("build: roots and worship", () => {
-  const deity = (id: string, sanctification: string, effects: JsonObject[] = []) =>
+  const deity = (
+    id: string,
+    sanctification: string,
+    effects: JsonObject[] = [],
+  ) =>
     entity(id, {
       deity: {
         divineAttributes: ["ATTRIBUTE_STRENGTH", "ATTRIBUTE_WISDOM"],
@@ -452,12 +521,15 @@ describe("build: roots and worship", () => {
       starterChoices(),
       starterEntities().filter((e) => e["id"] !== "progression.fixture"),
     );
-    expect(build(none.file, none.ruleset).problems.filter((p) => p.kind === "data")).toEqual([
+    expect(
+      build(none.file, none.ruleset).problems.filter((p) => p.kind === "data"),
+    ).toEqual([
       {
         kind: "data",
         severity: "error",
         entityId: "progression",
-        message: "The ruleset has 0 progression entities ([]); it needs exactly one.",
+        message:
+          "The ruleset has 0 progression entities ([]); it needs exactly one.",
       },
     ]);
     const two = starter(starterChoices(), [
@@ -474,19 +546,29 @@ describe("build: roots and worship", () => {
   it("[BUILD-002] the patron deity's effects apply; another worshipped deity applies none (RULING-024)", () => {
     const entities = [
       ...starterEntities(),
-      deity("deity.alpha", "SANCTIFICATION_NONE", [modifier("favour", "PERCEPTION", 1)]),
+      deity("deity.alpha", "SANCTIFICATION_NONE", [
+        modifier("favour", "PERCEPTION", 1),
+      ]),
       deity("deity.beta", "SANCTIFICATION_NONE", [modifier("favour", "AC", 1)]),
     ];
     const choices = [
       ...starterChoices(),
-      { slot: "character/deity", level: 1, picks: ["deity.alpha", "deity.beta"] },
+      {
+        slot: "character/deity",
+        level: 1,
+        picks: ["deity.alpha", "deity.beta"],
+      },
       { slot: "character/patron-deity", level: 1, picks: ["deity.alpha"] },
     ];
     const { ruleset, file } = starter(choices, entities);
     const b = build(file, ruleset);
     expect(b.problems).toEqual([]);
-    expect(stat(b, "perception").modifiers.map((m) => m.source)).toContain("deity.alpha");
-    expect(stat(b, "ac").modifiers.map((m) => m.source)).not.toContain("deity.beta");
+    expect(stat(b, "perception").modifiers.map((m) => m.source)).toContain(
+      "deity.alpha",
+    );
+    expect(stat(b, "ac").modifiers.map((m) => m.source)).not.toContain(
+      "deity.beta",
+    );
   });
 
   it("[BUILD-008] a holy or unholy sanctification pick is a self trait; none adds no trait", () => {
@@ -497,7 +579,11 @@ describe("build: roots and worship", () => {
             ? entity("heritage.fixture", {
                 heritage: { ancestryId: "ancestry.fixture" },
                 effects: [
-                  { id: "sanctify", activation: "ACTIVATION_PASSIVE", grantSanctification: {} },
+                  {
+                    id: "sanctify",
+                    activation: "ACTIVATION_PASSIVE",
+                    grantSanctification: {},
+                  },
                 ],
               })
             : e,
@@ -585,12 +671,18 @@ describe("build: fixed grants of one feat", () => {
       starterChoices(),
       withClassGrants(
         [grantFixed("a", "feat.twice"), grantFixed("b", "feat.twice")],
-        [feat("feat.twice", "GENERAL", { repeatable: true }, [modifier("m", "AC", 1)])],
+        [
+          feat("feat.twice", "GENERAL", { repeatable: true }, [
+            modifier("m", "AC", 1),
+          ]),
+        ],
       ),
     );
     const b = build(file, ruleset);
     expect(b.problems).toEqual([]);
-    expect(lines(b, "ac").filter((l) => l.startsWith("feat.twice"))).toHaveLength(2);
+    expect(
+      lines(b, "ac").filter((l) => l.startsWith("feat.twice")),
+    ).toHaveLength(2);
   });
 
   it("[BUILD-017] a second fixed-granted lineage feat is one data warning and grants nothing", () => {
@@ -601,7 +693,10 @@ describe("build: fixed grants of one feat", () => {
     const { ruleset, file } = starter(
       starterChoices(),
       withClassGrants(
-        [grantFixed("first", "feat.lineage-a"), grantFixed("second", "feat.lineage-b")],
+        [
+          grantFixed("first", "feat.lineage-a"),
+          grantFixed("second", "feat.lineage-b"),
+        ],
         [lineage("lineage-a", "a"), lineage("lineage-b", "b")],
       ),
     );
@@ -616,7 +711,9 @@ describe("build: fixed grants of one feat", () => {
 
   it("[BUILD-017] a fixed grant reached again past a cut grant cycle holds the feat, so its pick is duplicate-feat", () => {
     const entities = [
-      ...withGeneralSlot(starterEntities()).filter((e) => e["id"] !== "feat.ancestral"),
+      ...withGeneralSlot(starterEntities()).filter(
+        (e) => e["id"] !== "feat.ancestral",
+      ),
       feat(
         "feat.ancestral",
         "ANCESTRY",
@@ -645,7 +742,9 @@ describe("build: fixed grants of one feat", () => {
       "feat.loop/m:applied",
       "feat.ancestral/m:applied",
     ]);
-    expect(build({ ...file, choices: [...file.choices].reverse() }, ruleset)).toEqual(b);
+    expect(
+      build({ ...file, choices: [...file.choices].reverse() }, ruleset),
+    ).toEqual(b);
   });
 
   describe("a fixed grant the fixed point drops", () => {
@@ -653,12 +752,21 @@ describe("build: fixed grants of one feat", () => {
       feat(
         "feat.x",
         "GENERAL",
-        { prerequisites: { term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.missing" } } },
+        {
+          prerequisites: {
+            term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.missing" },
+          },
+        },
         [modifier("m", "AC", 1)],
       );
     const missing = feat("feat.missing", "GENERAL");
-    const pickX = { slot: "character/general-feat-1", level: 1, picks: ["feat.x"] };
-    const shape = (b: Build) => b.problems.map((p) => [p.kind, p.severity, p.key ?? p.entityId]);
+    const pickX = {
+      slot: "character/general-feat-1",
+      level: 1,
+      picks: ["feat.x"],
+    };
+    const shape = (b: Build) =>
+      b.problems.map((p) => [p.kind, p.severity, p.key ?? p.entityId]);
 
     it("[BUILD-019] holds nothing, so a pick of the same feat is judged on its own, not duplicate-feat", () => {
       const { ruleset, file } = starter(
@@ -677,18 +785,26 @@ describe("build: fixed grants of one feat", () => {
       const { ruleset, file } = starter(
         starterChoices(),
         withClassGrants(
-          [grantFixed("a", "feat.x"), grantFixed("b", "feat.x", { ignorePrerequisites: true })],
+          [
+            grantFixed("a", "feat.x"),
+            grantFixed("b", "feat.x", { ignorePrerequisites: true }),
+          ],
           [needsMissing(), missing],
         ),
       );
       const b = build(file, ruleset);
       expect(shape(b)).toEqual([["prerequisite-not-met", "error", "feat.x"]]);
-      expect(lines(b, "ac").filter((l) => l.startsWith("feat.x"))).toEqual(["feat.x/m:applied"]);
+      expect(lines(b, "ac").filter((l) => l.startsWith("feat.x"))).toEqual([
+        "feat.x/m:applied",
+      ]);
     });
 
     it("[BUILD-019] the readmitted grant then holds the feat, and the result ends and is order-independent", () => {
       const entities = withClassGrants(
-        [grantFixed("a", "feat.x"), grantFixed("b", "feat.x", { ignorePrerequisites: true })],
+        [
+          grantFixed("a", "feat.x"),
+          grantFixed("b", "feat.x", { ignorePrerequisites: true }),
+        ],
         [needsMissing(), missing],
       );
       const { ruleset, file } = starter([...starterChoices(), pickX], entities);
@@ -697,9 +813,16 @@ describe("build: fixed grants of one feat", () => {
         ["prerequisite-not-met", "error", "feat.x"],
         ["duplicate-feat", "error", "character/general-feat-1@1"],
       ]);
-      expect(lines(b, "ac").filter((l) => l.startsWith("feat.x"))).toEqual(["feat.x/m:applied"]);
-      expect(build({ ...file, choices: [...file.choices].reverse() }, ruleset)).toEqual(b);
-      const reversed = starter([...starterChoices(), pickX], [...entities].reverse());
+      expect(lines(b, "ac").filter((l) => l.startsWith("feat.x"))).toEqual([
+        "feat.x/m:applied",
+      ]);
+      expect(
+        build({ ...file, choices: [...file.choices].reverse() }, ruleset),
+      ).toEqual(b);
+      const reversed = starter(
+        [...starterChoices(), pickX],
+        [...entities].reverse(),
+      );
       expect(build(reversed.file, reversed.ruleset)).toEqual(b);
     });
   });
@@ -712,12 +835,19 @@ describe("build: source policy problems", () => {
   it("[BUILD-030] collision and scope gaps don't suppress problems", () => {
     const entities = starterEntities().map((e) =>
       e["id"] === "class.fixture"
-        ? { ...e, effects: [...(e["effects"] as JsonObject[]), grantFixed("lost", "feat.nowhere")] }
+        ? {
+            ...e,
+            effects: [
+              ...(e["effects"] as JsonObject[]),
+              grantFixed("lost", "feat.nowhere"),
+            ],
+          }
         : e,
     );
     const { ruleset, file } = starter(starterChoices(), entities);
     const pin = ruleset.selection.pins[0] ?? { sourceId: "", releaseDate: "" };
-    const withGap = (gap: Gap) => build(file, { ...ruleset, gaps: [gap] }).problems;
+    const withGap = (gap: Gap) =>
+      build(file, { ...ruleset, gaps: [gap] }).problems;
     expect(
       withGap({
         kind: "reference",
@@ -752,9 +882,14 @@ describe("build: source policy problems", () => {
       }),
       bundle({ source: BOOK, date: BOOK_DATE, schemaVersion: "0.9.0" }),
     ]);
-    const ruleset = resolveRuleset(catalog, [{ sourceId: BOOK, releaseDate: BOOK_DATE }]);
+    const ruleset = resolveRuleset(catalog, [
+      { sourceId: BOOK, releaseDate: BOOK_DATE },
+    ]);
     expect(ruleset.selection.added.map((a) => a.reason)).toEqual(["core"]);
-    const b = build(fixtureCharacter(ruleset, { choices: starterChoices() }), ruleset);
+    const b = build(
+      fixtureCharacter(ruleset, { choices: starterChoices() }),
+      ruleset,
+    );
     expect(b.problems).toEqual([
       {
         kind: "ruleset",
@@ -810,6 +945,8 @@ describe("build: source policy problems", () => {
         message: `"feat.observant" is defined by both "${FIXTURE_SOURCE}" and "${BOOK}"; "${BOOK}"'s definition is ignored.`,
       },
     ]);
-    expect(stat(b, "perception").modifiers.map((m) => m.source)).toContain("feat.observant");
+    expect(stat(b, "perception").modifiers.map((m) => m.source)).toContain(
+      "feat.observant",
+    );
   });
 });

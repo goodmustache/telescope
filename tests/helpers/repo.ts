@@ -26,7 +26,8 @@ export function copyGuardGit(dir: string): void {
 }
 
 /** True for a file of the `guard-git/` subtree, which has its own tests and scans and which no host scan reads (REPO-006). */
-export const isSubtree = (file: string): boolean => file.startsWith("guard-git/");
+export const isSubtree = (file: string): boolean =>
+  file.startsWith("guard-git/");
 
 /** The tracked files under `dir` (repo-relative, without a trailing slash). */
 export function trackedUnder(dir: string): string[] {
@@ -65,7 +66,9 @@ export function scannedFiles(base: string = root): string[] {
 
 /** The TypeScript test files and helpers (`isTest`) of every workspace, listed as `scannedFiles` lists its files. */
 export function testFiles(base: string = root): string[] {
-  return listedFiles(base).filter((f) => f.endsWith(".ts") && isTest(f) && !isSubtree(f));
+  return listedFiles(base).filter(
+    (f) => f.endsWith(".ts") && isTest(f) && !isSubtree(f),
+  );
 }
 
 /** The files that exist and are tracked, or untracked and not ignored, relative to `base` with `/`, sorted. */

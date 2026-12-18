@@ -43,7 +43,11 @@ const FULL: CharacterFile = {
     variants: ["variant.free-archetype"],
   },
   choices: [
-    { slot: "ancestry.android/free-boost", level: 1, picks: [{ attribute: "strength" }] },
+    {
+      slot: "ancestry.android/free-boost",
+      level: 1,
+      picks: [{ attribute: "strength" }],
+    },
     { slot: "background.x/lore", level: 1, picks: [{ lore: "Spacefaring" }] },
     { slot: "character/ancestry", level: 1, picks: ["ancestry.android"] },
     {
@@ -54,7 +58,11 @@ const FULL: CharacterFile = {
         { spell: "spell.x", rank: 2 },
       ],
     },
-    { slot: "character/skill-feat", level: 2, picks: ["feat.terrain-expertise"] },
+    {
+      slot: "character/skill-feat",
+      level: 2,
+      picks: ["feat.terrain-expertise"],
+    },
     {
       slot: "feat.terrain-expertise/terrain",
       level: 2,
@@ -111,7 +119,9 @@ function keyOrders(value: JsonValue, path = ""): string[] {
   const object = value as JsonObject;
   return [
     `${path}: ${Object.keys(object).join(",")}`,
-    ...Object.keys(object).flatMap((k) => keyOrders(object[k] ?? null, `${path}.${k}`)),
+    ...Object.keys(object).flatMap((k) =>
+      keyOrders(object[k] ?? null, `${path}.${k}`),
+    ),
   ];
 }
 
@@ -138,7 +148,11 @@ describe("toDocument", () => {
         },
         pins: ["core-errata@2025-10-01", "core@2025-07-30", "a@b@2025-11-01"],
         added: [
-          { pin: "core@2025-07-30", from: "core-errata@2025-10-01", reason: "amend-target" },
+          {
+            pin: "core@2025-07-30",
+            from: "core-errata@2025-10-01",
+            reason: "amend-target",
+          },
           {
             pin: "a@b@2025-11-01",
             from: "core-errata@2025-10-01",
@@ -148,8 +162,16 @@ describe("toDocument", () => {
         variants: ["variant.free-archetype"],
       },
       choices: [
-        { slot: "ancestry.android/free-boost", level: 1, picks: [{ attribute: "strength" }] },
-        { slot: "background.x/lore", level: 1, picks: [{ lore: "Spacefaring" }] },
+        {
+          slot: "ancestry.android/free-boost",
+          level: 1,
+          picks: [{ attribute: "strength" }],
+        },
+        {
+          slot: "background.x/lore",
+          level: 1,
+          picks: [{ lore: "Spacefaring" }],
+        },
         { slot: "character/ancestry", level: 1, picks: ["ancestry.android"] },
         {
           slot: "class.mystic/repertoire",
@@ -159,7 +181,11 @@ describe("toDocument", () => {
             { spell: "spell.x", rank: 2 },
           ],
         },
-        { slot: "character/skill-feat", level: 2, picks: ["feat.terrain-expertise"] },
+        {
+          slot: "character/skill-feat",
+          level: 2,
+          picks: ["feat.terrain-expertise"],
+        },
         {
           slot: "feat.terrain-expertise/terrain",
           level: 2,
@@ -190,7 +216,12 @@ describe("toDocument", () => {
           after: null,
         },
         { at: "2026-12-20T09:00:00Z", field: "level", before: 2, after: 3 },
-        { at: "2026-12-20T09:00:00Z", field: "name", before: "Kir", after: "Kira" },
+        {
+          at: "2026-12-20T09:00:00Z",
+          field: "name",
+          before: "Kir",
+          after: "Kira",
+        },
         {
           at: "2026-12-21T00:00:00Z",
           field: "ruleset",
@@ -205,7 +236,11 @@ describe("toDocument", () => {
               excludeSources: ["galaxy-guide-errata"],
               asOf: "2025-12-31",
             },
-            pins: ["core-errata@2025-10-01", "core@2025-07-30", "a@b@2025-11-01"],
+            pins: [
+              "core-errata@2025-10-01",
+              "core@2025-07-30",
+              "a@b@2025-11-01",
+            ],
             variants: ["variant.free-archetype"],
           },
         },
@@ -251,7 +286,9 @@ describe("toDocument", () => {
 
   it("[CHAR-010] writes the details keys in the spec's order", () => {
     const details = Object.fromEntries(
-      [...MULTI_LINE_DETAILS, ...SINGLE_LINE_DETAILS].toReversed().map((k) => [k, k]),
+      [...MULTI_LINE_DETAILS, ...SINGLE_LINE_DETAILS]
+        .toReversed()
+        .map((k) => [k, k]),
     );
     const doc = toDocument({ ...FULL, details });
     expect(Object.keys(doc["details"] as JsonObject)).toEqual([
@@ -276,21 +313,29 @@ describe("toDocument", () => {
       "ruleset",
       "choices",
     ]);
-    expect((doc["ruleset"] as JsonObject)["request"]).toEqual({ sources: ["core"] });
+    expect((doc["ruleset"] as JsonObject)["request"]).toEqual({
+      sources: ["core"],
+    });
   });
 
   it("[CHAR-010] key order sources, excludeSources, asOf", () => {
     const request = (r: CharacterFile["ruleset"]["request"]): JsonValue =>
-      toDocument({ ...FULL, ruleset: { ...FULL.ruleset, request: r } })["ruleset"] ?? null;
+      toDocument({ ...FULL, ruleset: { ...FULL.ruleset, request: r } })[
+        "ruleset"
+      ] ?? null;
     const keys = (r: CharacterFile["ruleset"]["request"]): string[] =>
       Object.keys((request(r) as JsonObject)["request"] as JsonObject);
-    expect(keys({ asOf: "2025-12-31", excludeSources: ["x"], sources: ["core"] })).toEqual([
+    expect(
+      keys({ asOf: "2025-12-31", excludeSources: ["x"], sources: ["core"] }),
+    ).toEqual(["sources", "excludeSources", "asOf"]);
+    expect(keys({ excludeSources: [], sources: ["core"] })).toEqual([
       "sources",
       "excludeSources",
+    ]);
+    expect(keys({ asOf: "2025-12-31", sources: ["core"] })).toEqual([
+      "sources",
       "asOf",
     ]);
-    expect(keys({ excludeSources: [], sources: ["core"] })).toEqual(["sources", "excludeSources"]);
-    expect(keys({ asOf: "2025-12-31", sources: ["core"] })).toEqual(["sources", "asOf"]);
   });
 
   it("[CHAR-010] writes a request of pins as text", () => {
@@ -316,7 +361,11 @@ describe("toDocument", () => {
       ],
     });
     expect(
-      (doc["choices"] as readonly JsonObject[]).map((c) => [c["level"], c["via"], c["slot"]]),
+      (doc["choices"] as readonly JsonObject[]).map((c) => [
+        c["level"],
+        c["via"],
+        c["slot"],
+      ]),
     ).toEqual([
       [0, undefined, "character/a"],
       [1, undefined, "character/B"],
@@ -337,7 +386,8 @@ describe("toDocument", () => {
       (FULL.ruleset.request as { sources: readonly string[] }).sources,
     );
     expect((ruleset["request"] as JsonObject)["excludeSources"]).not.toBe(
-      (FULL.ruleset.request as { excludeSources: readonly string[] }).excludeSources,
+      (FULL.ruleset.request as { excludeSources: readonly string[] })
+        .excludeSources,
     );
   });
 });

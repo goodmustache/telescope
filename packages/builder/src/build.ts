@@ -5,7 +5,13 @@ import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { type BoostSource, settleAttributes } from "./attributes.ts";
 import { equipmentSources } from "./equipment.ts";
 import { attributeName } from "./expr.ts";
-import { choiceOf, type GraphInput, type GraphRun, type Instance, runGraph } from "./graph.ts";
+import {
+  choiceOf,
+  type GraphInput,
+  type GraphRun,
+  type Instance,
+  runGraph,
+} from "./graph.ts";
 import { compareStrings } from "./keys.ts";
 import { checkPicks } from "./legality.ts";
 import { computeSheet, type ModifierSource } from "./pipeline.ts";
@@ -66,13 +72,24 @@ const ZERO: Readonly<Record<Attribute, number>> = {
 };
 
 /** The root slots, judged before phase A in this order: each may read the ones before it. */
-const ROOTS = ["ancestry", "heritage", "background", "class", "deity", "patron-deity"] as const;
+const ROOTS = [
+  "ancestry",
+  "heritage",
+  "background",
+  "class",
+  "deity",
+  "patron-deity",
+] as const;
 
 const choiceKey = (c: { slot: string; level: number; via?: string }): string =>
   `${c.via === undefined ? "" : `${c.via}>`}${c.slot}@${c.level}`;
 
 /** Turns a character file and a resolved ruleset into open choices, problems and a computed sheet. */
-export const build = (file: CharacterFile, ruleset: Ruleset, options: BuildOptions = {}): Build => {
+export const build = (
+  file: CharacterFile,
+  ruleset: Ruleset,
+  options: BuildOptions = {},
+): Build => {
   const entities = new Map<string, Entity>(
     [...ruleset.entities].map(([id, r]) => [id, r.entity] as const),
   );
@@ -84,7 +101,10 @@ export const build = (file: CharacterFile, ruleset: Ruleset, options: BuildOptio
       message: `The builder builds 1st level only; the character is level ${show(file.level)}, so the sheet is computed at 1st level.`,
     });
   }
-  problems.push(...selectionProblems(ruleset.selection), ...gapProblems(ruleset.gaps));
+  problems.push(
+    ...selectionProblems(ruleset.selection),
+    ...gapProblems(ruleset.gaps),
+  );
   const gaps = missingIds(ruleset.gaps);
 
   const progressions = [...entities.values()]
@@ -116,12 +136,17 @@ export const build = (file: CharacterFile, ruleset: Ruleset, options: BuildOptio
     const e = rootEntity(role);
     if (e !== undefined) sources.push({ role, entity: e });
   }
-  if (patron !== undefined) sources.push({ role: "patron-deity", entity: patron });
+  if (patron !== undefined)
+    sources.push({ role: "patron-deity", entity: patron });
   const phaseAPicks = new Map<string, readonly Pick[]>();
   for (const [key, picks] of stored) {
-    if (!key.includes(">") && key.endsWith("@1")) phaseAPicks.set(key.slice(0, -2), picks);
+    if (!key.includes(">") && key.endsWith("@1"))
+      phaseAPicks.set(key.slice(0, -2), picks);
   }
-  const prog = progression?.body.case === "progression" ? progression.body.value : undefined;
+  const prog =
+    progression?.body.case === "progression"
+      ? progression.body.value
+      : undefined;
   const settled = settleAttributes({
     sources,
     level1FreeBoosts: prog?.level1FreeBoosts ?? 0,
@@ -153,7 +178,10 @@ export const build = (file: CharacterFile, ruleset: Ruleset, options: BuildOptio
   // Phase B inside the prerequisite fixed point (BUILD-019).
   const runs = new Map<string, GraphRun>();
   const byState = new WeakMap<State, GraphRun>();
-  const known = new Map<Placement, { featId?: string; key?: string; reason: string }>();
+  const known = new Map<
+    Placement,
+    { featId?: string; key?: string; reason: string }
+  >();
   const run = (dropped: ReadonlySet<Placement>): GraphRun => {
     const id = [...dropped].toSorted(compareStrings).join("\n");
     let r = runs.get(id);
@@ -184,7 +212,9 @@ export const build = (file: CharacterFile, ruleset: Ruleset, options: BuildOptio
   for (;;) {
     const placements = [...reached].filter((p) => !dropped.has(p));
     const runWithout = (kept: ReadonlySet<Placement>): GraphRun =>
-      run(new Set([...dropped.keys(), ...placements.filter((p) => !kept.has(p))]));
+      run(
+        new Set([...dropped.keys(), ...placements.filter((p) => !kept.has(p))]),
+      );
     const round = fixedPoint(
       placements,
       (kept) => runWithout(kept).state,
@@ -199,16 +229,24 @@ export const build = (file: CharacterFile, ruleset: Ruleset, options: BuildOptio
       // A placement the state does not reach has lost its grantor or slot: it is not judged, so a drop never cascades.
       (p, state) => {
         const info = byState.get(state)?.placements.get(p);
-        return info === undefined ? true : keepPlacement(info.check, state, inFeatPool);
+        return info === undefined
+          ? true
+          : keepPlacement(info.check, state, inFeatPool);
       },
       (p, state) => {
         const info = byState.get(state)?.placements.get(p);
-        return info === undefined ? true : nonMonotonePlacement(info.check, state);
+        return info === undefined
+          ? true
+          : nonMonotonePlacement(info.check, state);
       },
     );
     for (const [p, reason] of round.dropped) dropped.set(p, reason);
     final = run(new Set(dropped.keys()));
-    fp = { dropped, unverified: round.unverified, failedOnce: round.failedOnce };
+    fp = {
+      dropped,
+      unverified: round.unverified,
+      failedOnce: round.failedOnce,
+    };
     const unseen = [...final.placements.keys()].filter((p) => !reached.has(p));
     if (unseen.length === 0) break;
     for (const p of unseen) reached.add(p);
@@ -244,10 +282,15 @@ export const build = (file: CharacterFile, ruleset: Ruleset, options: BuildOptio
   const modifierSources: ModifierSource[] = [];
   final.instances.forEach((inst, i) => {
     for (const effect of inst.entity.effects) {
-      if (effect.activation !== Activation.PASSIVE && effect.activation !== Activation.TOGGLED)
+      if (
+        effect.activation !== Activation.PASSIVE &&
+        effect.activation !== Activation.TOGGLED
+      )
         continue;
       const truth =
-        effect.when === undefined ? true : evaluate(effect.when, state, inst.order, inst.owner);
+        effect.when === undefined
+          ? true
+          : evaluate(effect.when, state, inst.order, inst.owner);
       modifierSources.push({
         effect,
         source: inst.entity.id,
@@ -271,16 +314,21 @@ export const build = (file: CharacterFile, ruleset: Ruleset, options: BuildOptio
       .filter(isSkillEntity)
       .toSorted((a, b) => compareStrings(a.id, b.id)),
     worship: worshipped.entities,
-    ...(worshipped.patron === undefined ? {} : { patronDeity: worshipped.patron.id }),
+    ...(worshipped.patron === undefined
+      ? {}
+      : { patronDeity: worshipped.patron.id }),
     unverifiedEntities: new Set(
-      final.instances.filter((_, i) => unverified[i] === true).map((inst) => inst.entity.id),
+      final.instances
+        .filter((_, i) => unverified[i] === true)
+        .map((inst) => inst.entity.id),
     ),
   });
 
   // The open choices, by key.
   const choices = new Map<string, OpenChoice>();
   for (const c of settled.choices) choices.set(c.key, c);
-  for (const def of characterSlots(state).defs) choices.set(def.key, toChoice(def, state));
+  for (const def of characterSlots(state).defs)
+    choices.set(def.key, toChoice(def, state));
   for (const def of final.defs) choices.set(def.key, toChoice(def, state));
 
   // Stored choices the graph does not open.
@@ -290,14 +338,18 @@ export const build = (file: CharacterFile, ruleset: Ruleset, options: BuildOptio
   // A choice under a pick that is already a problem is that problem's consequence, so it is not reported again.
   const refused = [
     ...new Set(
-      problems.flatMap((p) => (p.pick === undefined || p.key === undefined ? [] : [p.key])),
+      problems.flatMap((p) =>
+        p.pick === undefined || p.key === undefined ? [] : [p.key],
+      ),
     ),
   ];
   const underRefused = (via: string | undefined): boolean =>
-    via !== undefined && refused.some((k) => via === k || via.startsWith(`${k}>`));
+    via !== undefined &&
+    refused.some((k) => via === k || via.startsWith(`${k}>`));
   // Above level 1, a choice of a higher level, or one under it, is a consequence of the one unsupported-level problem.
   const aboveLevel1 = (c: CharacterFile["choices"][number]): boolean =>
-    file.level !== 1 && (c.level > 1 || (c.via ?? "").split(">").some((k) => !k.endsWith("@1")));
+    file.level !== 1 &&
+    (c.level > 1 || (c.via ?? "").split(">").some((k) => !k.endsWith("@1")));
   for (const c of file.choices) {
     const key = choiceKey(c);
     if (
@@ -308,7 +360,10 @@ export const build = (file: CharacterFile, ruleset: Ruleset, options: BuildOptio
       aboveLevel1(c)
     )
       continue;
-    if ((c.via !== undefined && !choices.has(c.via)) || (c.level === 1 && openSlots.has(c.slot))) {
+    if (
+      (c.via !== undefined && !choices.has(c.via)) ||
+      (c.level === 1 && openSlots.has(c.slot))
+    ) {
       problems.push({
         kind: "bad-via",
         severity: "error",
@@ -326,7 +381,9 @@ export const build = (file: CharacterFile, ruleset: Ruleset, options: BuildOptio
   }
 
   return {
-    choices: [...choices.values()].toSorted((a, b) => compareStrings(a.key, b.key)),
+    choices: [...choices.values()].toSorted((a, b) =>
+      compareStrings(a.key, b.key),
+    ),
     problems: sortProblems(problems),
     sheet,
   };
@@ -336,7 +393,11 @@ export const build = (file: CharacterFile, ruleset: Ruleset, options: BuildOptio
 function judgeRoots(
   entities: ReadonlyMap<string, Entity>,
   stored: ReadonlyMap<string, readonly Pick[]>,
-): { picks: Map<string, readonly Pick[]>; problems: BuildProblem[]; state: State } {
+): {
+  picks: Map<string, readonly Pick[]>;
+  problems: BuildProblem[];
+  state: State;
+} {
   const picks = new Map<string, readonly Pick[]>();
   const state: State = {
     level: 1,
@@ -370,13 +431,20 @@ function judgeRoots(
 function keyAttributeOf(
   klass: Entity | undefined,
   values: Readonly<
-    Record<Attribute, { readonly parts: readonly { source?: string; value: number }[] }>
+    Record<
+      Attribute,
+      { readonly parts: readonly { source?: string; value: number }[] }
+    >
   >,
 ): Attribute | undefined {
   if (klass?.body.case !== "class") return undefined;
-  const keys = klass.body.value.keyAttributes.flatMap((a) => attributeName(a) ?? []);
+  const keys = klass.body.value.keyAttributes.flatMap(
+    (a) => attributeName(a) ?? [],
+  );
   if (keys.length === 1) return keys[0];
-  return keys.find((a) => values[a].parts.some((p) => p.source === klass.id && p.value >= 0));
+  return keys.find((a) =>
+    values[a].parts.some((p) => p.source === klass.id && p.value >= 0),
+  );
 }
 
 const placementOf = (info: { key?: string; pick?: number }): string =>
@@ -386,9 +454,16 @@ const placementOf = (info: { key?: string; pick?: number }): string =>
  * The fixed point's problems, for the placements the final run reaches: a drop or a failed non-monotone check is one
  * problem on its choice key and pick (a granted feat has neither, only its entity id).
  */
-function placementProblems(final: GraphRun, fp: FixedPointResult): BuildProblem[] {
+function placementProblems(
+  final: GraphRun,
+  fp: FixedPointResult,
+): BuildProblem[] {
   const out: BuildProblem[] = [];
-  const report = (p: Placement, reason: "pool" | "prerequisite" | "when", kept: boolean): void => {
+  const report = (
+    p: Placement,
+    reason: "pool" | "prerequisite" | "when",
+    kept: boolean,
+  ): void => {
     const info = final.placements.get(p);
     if (info === undefined) return;
     const where = {

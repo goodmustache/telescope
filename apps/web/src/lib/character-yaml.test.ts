@@ -21,7 +21,9 @@ function problemsOf(run: () => unknown): readonly Problem[] {
     run();
   } catch (e) {
     if (e instanceof CharacterFileError) return e.problems;
-    throw new Error(`expected a CharacterFileError, got ${String(e)}`, { cause: e });
+    throw new Error(`expected a CharacterFileError, got ${String(e)}`, {
+      cause: e,
+    });
   }
   throw new Error("expected a CharacterFileError, got a file");
 }
@@ -41,10 +43,13 @@ describe("utf8Length", () => {
     ["\ud800", 3],
     ["\udc00x", 4],
     ["a\u{1F600}\u00e9\ud83d", 10],
-  ])("[STORE-001] counts %j as %d UTF-8 bytes, as TextEncoder does", (text, bytes) => {
-    expect(utf8Length(text)).toBe(bytes);
-    expect(new TextEncoder().encode(text).length).toBe(bytes);
-  });
+  ])(
+    "[STORE-001] counts %j as %d UTF-8 bytes, as TextEncoder does",
+    (text, bytes) => {
+      expect(utf8Length(text)).toBe(bytes);
+      expect(new TextEncoder().encode(text).length).toBe(bytes);
+    },
+  );
 });
 
 describe("parseCharacterYaml", () => {
@@ -58,10 +63,16 @@ describe("parseCharacterYaml", () => {
     // 262,144 four-byte code points: 1 MiB exactly, in a quarter of the UTF-16 code units.
     const atLimit = `#${"\u{1F600}".repeat(262_143)}abc`;
     expect(utf8Length(atLimit)).toBe(MAX_FILE_BYTES);
-    expect(problemsOf(() => parseCharacterYaml(`[${atLimit.slice(1)}`))).not.toEqual([TOO_BIG]);
-    expect(problemsOf(() => parseCharacterYaml(`${atLimit}\n`))).toEqual([TOO_BIG]);
+    expect(
+      problemsOf(() => parseCharacterYaml(`[${atLimit.slice(1)}`)),
+    ).not.toEqual([TOO_BIG]);
+    expect(problemsOf(() => parseCharacterYaml(`${atLimit}\n`))).toEqual([
+      TOO_BIG,
+    ]);
     // Unclosed flow syntax would be a YAML error if it were parsed.
-    expect(problemsOf(() => parseCharacterYaml(`[${atLimit}`))).toEqual([TOO_BIG]);
+    expect(problemsOf(() => parseCharacterYaml(`[${atLimit}`))).toEqual([
+      TOO_BIG,
+    ]);
   });
 
   it("[STORE-001] reads the canonical text", () => {
@@ -69,97 +80,183 @@ describe("parseCharacterYaml", () => {
   });
 
   it.each([
-    ["a duplicate key", "telescope: character\ntelescope: x\n", "2:1", '"Map keys must be unique"'],
+    [
+      "a duplicate key",
+      "telescope: character\ntelescope: x\n",
+      "2:1",
+      '"Map keys must be unique"',
+    ],
     [
       "a syntax error",
       "telescope: [\n",
       "2:1",
       '"Flow sequence in block collection must be sufficiently indented and end with a ]"',
     ],
-    ["tab indentation", "details:\n\tage: x\n", "2:1", '"Tabs are not allowed as indentation"'],
+    [
+      "tab indentation",
+      "details:\n\tage: x\n",
+      "2:1",
+      '"Tabs are not allowed as indentation"',
+    ],
     [
       "a second document",
       "telescope: character\n---\nformat: 1\n",
       "2:1",
       '"Source contains multiple documents; please use YAML.parseAllDocuments()"',
     ],
-    ["an unknown directive", "%FOO bar\n---\nformat: 1\n", "1:1", '"Unknown directive %FOO"'],
+    [
+      "an unknown directive",
+      "%FOO bar\n---\nformat: 1\n",
+      "1:1",
+      '"Unknown directive %FOO"',
+    ],
     [
       "a control character in a directive",
       "%F\u0007O\n---\nformat: 1\n",
       "1:1",
       '"Unknown directive %F\\u0007O"',
     ],
-    ["a collection key", "? [a]\n: x\n", "1:3", '"With stringKeys, all keys must be strings"'],
-  ])("[STORE-001] reports %s as a YAML problem at line:column", (_name, text, path, quoted) => {
-    expect(problemsOf(() => parseCharacterYaml(text))).toEqual([
-      { path, message: `invalid YAML: ${quoted}` },
-    ]);
-  });
+    [
+      "a collection key",
+      "? [a]\n: x\n",
+      "1:3",
+      '"With stringKeys, all keys must be strings"',
+    ],
+  ])(
+    "[STORE-001] reports %s as a YAML problem at line:column",
+    (_name, text, path, quoted) => {
+      expect(problemsOf(() => parseCharacterYaml(text))).toEqual([
+        { path, message: `invalid YAML: ${quoted}` },
+      ]);
+    },
+  );
 
   it.each([
     [
       "an alias",
       "name: *a\n",
-      [{ path: "1:7", message: 'aliases are not allowed ("*a"); write the value out in full' }],
+      [
+        {
+          path: "1:7",
+          message:
+            'aliases are not allowed ("*a"); write the value out in full',
+        },
+      ],
     ],
     [
       "an anchor and its alias",
       "name: &a Kira\nplayer: *a\n",
       [
-        { path: "1:7", message: 'anchors are not allowed ("&a"); remove the anchor' },
-        { path: "2:9", message: 'aliases are not allowed ("*a"); write the value out in full' },
+        {
+          path: "1:7",
+          message: 'anchors are not allowed ("&a"); remove the anchor',
+        },
+        {
+          path: "2:9",
+          message:
+            'aliases are not allowed ("*a"); write the value out in full',
+        },
       ],
     ],
     [
       "!!binary",
       "name: !!binary aGk=\n",
-      [{ path: "1:7", message: 'explicit tags are not allowed ("!!binary"); remove the tag' }],
+      [
+        {
+          path: "1:7",
+          message: 'explicit tags are not allowed ("!!binary"); remove the tag',
+        },
+      ],
     ],
     [
       "!!str",
       "name: !!str 25\n",
-      [{ path: "1:7", message: 'explicit tags are not allowed ("!!str"); remove the tag' }],
+      [
+        {
+          path: "1:7",
+          message: 'explicit tags are not allowed ("!!str"); remove the tag',
+        },
+      ],
     ],
     [
       "a local tag",
       "name: !foo x\n",
-      [{ path: "1:7", message: 'explicit tags are not allowed ("!foo"); remove the tag' }],
+      [
+        {
+          path: "1:7",
+          message: 'explicit tags are not allowed ("!foo"); remove the tag',
+        },
+      ],
     ],
     [
       "a local tag on an empty value",
       "name: !foo\n",
-      [{ path: "1:7", message: 'explicit tags are not allowed ("!foo"); remove the tag' }],
+      [
+        {
+          path: "1:7",
+          message: 'explicit tags are not allowed ("!foo"); remove the tag',
+        },
+      ],
     ],
     [
       "a tag on a mapping",
       "!!map\nname: x\n",
-      [{ path: "1:1", message: 'explicit tags are not allowed ("!!map"); remove the tag' }],
+      [
+        {
+          path: "1:1",
+          message: 'explicit tags are not allowed ("!!map"); remove the tag',
+        },
+      ],
     ],
     [
       "a tag with an undeclared handle",
       "name: !e!foo Kira\n",
-      [{ path: "1:7", message: 'explicit tags are not allowed ("!e!foo"); remove the tag' }],
+      [
+        {
+          path: "1:7",
+          message: 'explicit tags are not allowed ("!e!foo"); remove the tag',
+        },
+      ],
     ],
     [
       "an undeclared handle on a mapping",
       "details: !e!m\n  player: Sam\n",
-      [{ path: "1:10", message: 'explicit tags are not allowed ("!e!m"); remove the tag' }],
+      [
+        {
+          path: "1:10",
+          message: 'explicit tags are not allowed ("!e!m"); remove the tag',
+        },
+      ],
     ],
     [
       "an empty verbatim tag",
       "name: !<> Kira\n",
-      [{ path: "1:7", message: 'explicit tags are not allowed ("!<>"); remove the tag' }],
+      [
+        {
+          path: "1:7",
+          message: 'explicit tags are not allowed ("!<>"); remove the tag',
+        },
+      ],
     ],
     [
       "a non-specific tag",
       "name: ! Kira\n",
-      [{ path: "1:7", message: 'explicit tags are not allowed ("!"); remove the tag' }],
+      [
+        {
+          path: "1:7",
+          message: 'explicit tags are not allowed ("!"); remove the tag',
+        },
+      ],
     ],
     [
       "an anchor on a block mapping, at the anchor",
       "name: x\nlevel: 1\ndetails: &d\n  # a comment\n\n  player: Sam\n",
-      [{ path: "3:10", message: 'anchors are not allowed ("&d"); remove the anchor' }],
+      [
+        {
+          path: "3:10",
+          message: 'anchors are not allowed ("&d"); remove the anchor',
+        },
+      ],
     ],
   ])("[STORE-001] rejects %s at line:column", (_name, text, problems) => {
     expect(problemsOf(() => parseCharacterYaml(text))).toEqual(problems);
@@ -169,8 +266,13 @@ describe("parseCharacterYaml", () => {
     ["LF", "\n"],
     ["CRLF", "\r\n"],
   ])("[STORE-001] counts lines broken by %s", (_name, br) => {
-    expect(problemsOf(() => parseCharacterYaml(`a: 1${br}# c${br}b: *x${br}`))).toEqual([
-      { path: "3:4", message: 'aliases are not allowed ("*x"); write the value out in full' },
+    expect(
+      problemsOf(() => parseCharacterYaml(`a: 1${br}# c${br}b: *x${br}`)),
+    ).toEqual([
+      {
+        path: "3:4",
+        message: 'aliases are not allowed ("*x"); write the value out in full',
+      },
     ]);
   });
 
@@ -185,9 +287,17 @@ describe("parseCharacterYaml", () => {
   });
 
   it("[STORE-001] lists every YAML problem in the order of the text", () => {
-    expect(problemsOf(() => parseCharacterYaml("a: *x\nb: !foo y\na: 1\n"))).toEqual([
-      { path: "1:4", message: 'aliases are not allowed ("*x"); write the value out in full' },
-      { path: "2:4", message: 'explicit tags are not allowed ("!foo"); remove the tag' },
+    expect(
+      problemsOf(() => parseCharacterYaml("a: *x\nb: !foo y\na: 1\n")),
+    ).toEqual([
+      {
+        path: "1:4",
+        message: 'aliases are not allowed ("*x"); write the value out in full',
+      },
+      {
+        path: "2:4",
+        message: 'explicit tags are not allowed ("!foo"); remove the tag',
+      },
       { path: "3:1", message: 'invalid YAML: "Map keys must be unique"' },
     ]);
   });
@@ -196,7 +306,9 @@ describe("parseCharacterYaml", () => {
     const levels = ["a0: &a0 [x, x, x, x, x, x, x, x, x, x]"];
     for (let i = 1; i < 10; i++)
       levels.push(`a${i}: &a${i} [${`*a${i - 1}, `.repeat(9)}*a${i - 1}]`);
-    const problems = problemsOf(() => parseCharacterYaml(`${levels.join("\n")}\n`));
+    const problems = problemsOf(() =>
+      parseCharacterYaml(`${levels.join("\n")}\n`),
+    );
     expect(problems).toHaveLength(10 + 90);
     expect(problems[0]).toEqual({
       path: "1:5",
@@ -206,7 +318,9 @@ describe("parseCharacterYaml", () => {
 
   it("[STORE-001] reads deeply nested YAML in time linear in its size", () => {
     const tree = `${"[".repeat(7000)}${"]".repeat(7000)}`;
-    const text = Array.from({ length: 20 }, (_, i) => `k${i}: ${tree}\n`).join("");
+    const text = Array.from({ length: 20 }, (_, i) => `k${i}: ${tree}\n`).join(
+      "",
+    );
     const start = performance.now();
     expect(() => parseCharacterYaml(text)).toThrow(CharacterFileError);
     expect(performance.now() - start).toBeLessThan(4000);
@@ -229,16 +343,29 @@ describe("parseCharacterYaml", () => {
 
   it("[STORE-001] reads a byte order mark, CRLF line ends and a tab after a colon as YAML 1.2 does", () => {
     expect(parseCharacterYaml(`\ufeff${CANONICAL}`)).toEqual(FULL);
-    expect(parseCharacterYaml(CANONICAL.replaceAll("\n", "\r\n"))).toEqual(FULL);
-    expect(parseCharacterYaml(CANONICAL.replace("name: ", "name:\t"))).toEqual(FULL);
+    expect(parseCharacterYaml(CANONICAL.replaceAll("\n", "\r\n"))).toEqual(
+      FULL,
+    );
+    expect(parseCharacterYaml(CANONICAL.replace("name: ", "name:\t"))).toEqual(
+      FULL,
+    );
   });
 
   it.each([
-    ["an unquoted number in details", CANONICAL.replace('age: "25"', "age: 25")],
-    ["a block that keeps its trailing newline", CANONICAL.replace("notes: |-", "notes: |")],
+    [
+      "an unquoted number in details",
+      CANONICAL.replace('age: "25"', "age: 25"),
+    ],
+    [
+      "a block that keeps its trailing newline",
+      CANONICAL.replace("notes: |-", "notes: |"),
+    ],
     ["a tab inside a value", CANONICAL.replace("player: Sam", "player: S\tam")],
     ["an unknown __proto__ key", `${CANONICAL}__proto__: {polluted: true}\n`],
-    ["an unknown constructor key", `${CANONICAL}constructor: {prototype: {polluted: true}}\n`],
+    [
+      "an unknown constructor key",
+      `${CANONICAL}constructor: {prototype: {polluted: true}}\n`,
+    ],
     ["an empty text", ""],
     ["a lone scalar", "~\n"],
   ])("[STORE-001] passes %s to the character validator", (_name, text) => {
@@ -249,21 +376,34 @@ describe("parseCharacterYaml", () => {
   });
 
   it("[STORE-001] names the fix for an unquoted detail", () => {
-    expect(problemsOf(() => parseCharacterYaml(CANONICAL.replace('age: "25"', "age: 25")))).toEqual(
-      [{ path: "details.age", message: "must be a string; quote it (got 25)" }],
-    );
+    expect(
+      problemsOf(() =>
+        parseCharacterYaml(CANONICAL.replace('age: "25"', "age: 25")),
+      ),
+    ).toEqual([
+      { path: "details.age", message: "must be a string; quote it (got 25)" },
+    ]);
   });
 
   it("[STORE-001] reads a document of a newer format as CHAR-009 says", () => {
     expect(
-      problemsOf(() => parseCharacterYaml(CANONICAL.replace("format: 2", "format: 3"))),
+      problemsOf(() =>
+        parseCharacterYaml(CANONICAL.replace("format: 2", "format: 3")),
+      ),
     ).toEqual([
-      { path: "format", message: "made by a newer Telescope (format 3); this build reads up to 2" },
+      {
+        path: "format",
+        message:
+          "made by a newer Telescope (format 3); this build reads up to 2",
+      },
     ]);
   });
 
   it.each([
-    ["deep flow nesting", `name: ${"[".repeat(100_000)}${"]".repeat(100_000)}\n`],
+    [
+      "deep flow nesting",
+      `name: ${"[".repeat(100_000)}${"]".repeat(100_000)}\n`,
+    ],
     [
       "deep block nesting",
       Array.from({ length: 10_000 }, (_, i) => `${" ".repeat(i)}- `).join("\n"),
@@ -274,7 +414,9 @@ describe("parseCharacterYaml", () => {
     ["a bad escape", 'name: "\\q"\n'],
     ["NaN", "level: .nan\n"],
   ])("[STORE-001] throws only a CharacterFileError for %s", (_name, text) => {
-    expect(problemsOf(() => parseCharacterYaml(text)).length).toBeGreaterThan(0);
+    expect(problemsOf(() => parseCharacterYaml(text)).length).toBeGreaterThan(
+      0,
+    );
   });
 });
 
@@ -282,11 +424,16 @@ describe("stringifyCharacterYaml", () => {
   it("[STORE-002] writes the canonical text, and reads it back as the same file", () => {
     expect(stringifyCharacterYaml(FULL)).toBe(CANONICAL);
     expect(parseCharacterYaml(stringifyCharacterYaml(FULL))).toEqual(FULL);
-    expect(stringifyCharacterYaml(parseCharacterYaml(CANONICAL))).toBe(CANONICAL);
+    expect(stringifyCharacterYaml(parseCharacterYaml(CANONICAL))).toBe(
+      CANONICAL,
+    );
   });
 
   it("[STORE-002] writes the validator's canonical order", () => {
-    const shuffled: CharacterFile = { ...FULL, choices: [...FULL.choices].reverse() };
+    const shuffled: CharacterFile = {
+      ...FULL,
+      choices: [...FULL.choices].reverse(),
+    };
     expect(stringifyCharacterYaml(shuffled)).toBe(CANONICAL);
     expect(parse(CANONICAL)).toEqual(toDocument(FULL));
   });
@@ -301,7 +448,10 @@ describe("stringifyCharacterYaml", () => {
   });
 
   it("[STORE-002] writes a multi-line string as a |- block", () => {
-    const text = stringifyCharacterYaml({ ...MINIMAL, details: { notes: "a\nb" } });
+    const text = stringifyCharacterYaml({
+      ...MINIMAL,
+      details: { notes: "a\nb" },
+    });
     expect(text).toContain("details:\n  notes: |-\n    a\n    b\nruleset:\n");
   });
 
@@ -312,7 +462,10 @@ describe("stringifyCharacterYaml", () => {
   ])("[STORE-002] never wraps %s of 5,000 code points", (_name, notes) => {
     expect(Array.from(notes, () => 1)).toHaveLength(5_000);
     const text = stringifyCharacterYaml({ ...MINIMAL, details: { notes } });
-    expect(parseCharacterYaml(text)).toEqual({ ...MINIMAL, details: { notes } });
+    expect(parseCharacterYaml(text)).toEqual({
+      ...MINIMAL,
+      details: { notes },
+    });
     const first = notes.split("\n")[0]!;
     expect(text.split("\n").some((line) => line.includes(first))).toBe(true);
   });
@@ -358,7 +511,9 @@ describe("stringifyCharacterYaml", () => {
       name: value,
       details: { age: value },
       ruleset: { ...MINIMAL.ruleset, request: { sources: [value] } },
-      choices: [{ slot: "background.x/lore", level: 1, picks: [{ lore: value }] }],
+      choices: [
+        { slot: "background.x/lore", level: 1, picks: [{ lore: value }] },
+      ],
     };
   }
 
@@ -406,14 +561,17 @@ describe("stringifyCharacterYaml", () => {
     "---",
     "--- a",
     "-",
-  ])("[STORE-002] writes %j so YAML 1.1 and 1.2 read it back the same", (value) => {
-    const file = withValue(value);
-    const text = stringifyCharacterYaml(file);
-    for (const version of ["1.1", "1.2"] as const) {
-      expect(parse(text, { version })).toEqual(toDocument(file));
-    }
-    expect(parseCharacterYaml(text)).toEqual(file);
-  });
+  ])(
+    "[STORE-002] writes %j so YAML 1.1 and 1.2 read it back the same",
+    (value) => {
+      const file = withValue(value);
+      const text = stringifyCharacterYaml(file);
+      for (const version of ["1.1", "1.2"] as const) {
+        expect(parse(text, { version })).toEqual(toDocument(file));
+      }
+      expect(parseCharacterYaml(text)).toEqual(file);
+    },
+  );
 
   // YAML 1.1 reads U+0085, U+2028 and U+2029 as line breaks, so the writer escapes them.
   it.each([
@@ -422,21 +580,24 @@ describe("stringifyCharacterYaml", () => {
     ["NEL inside", "x\u0085y", "x\\Ny"],
     ["PS inside", "x\u2029y", "x\\Py"],
     ["LF and LS", "x\ny\u2028z", "x\\ny\\Lz"],
-  ])("[STORE-002] writes %s double-quoted with an escape", (_name, value, escaped) => {
-    const file: CharacterFile = {
-      ...MINIMAL,
-      ruleset: {
-        ...MINIMAL.ruleset,
-        request: { sources: [value] },
-        pins: [{ sourceId: value, releaseDate: "2025-07-30" }],
-      },
-    };
-    const text = stringifyCharacterYaml(file);
-    expect(text).toContain(`      - "${escaped}"\n`);
-    expect(text).toContain(`    - "${escaped}@2025-07-30"\n`);
-    expect(text).not.toMatch(/[\u0085\u2028\u2029]/u);
-    expect(parseCharacterYaml(text)).toEqual(file);
-  });
+  ])(
+    "[STORE-002] writes %s double-quoted with an escape",
+    (_name, value, escaped) => {
+      const file: CharacterFile = {
+        ...MINIMAL,
+        ruleset: {
+          ...MINIMAL.ruleset,
+          request: { sources: [value] },
+          pins: [{ sourceId: value, releaseDate: "2025-07-30" }],
+        },
+      };
+      const text = stringifyCharacterYaml(file);
+      expect(text).toContain(`      - "${escaped}"\n`);
+      expect(text).toContain(`    - "${escaped}@2025-07-30"\n`);
+      expect(text).not.toMatch(/[\u0085\u2028\u2029]/u);
+      expect(parseCharacterYaml(text)).toEqual(file);
+    },
+  );
 
   it("[STORE-002] quotes every at and asOf value", () => {
     const lines = CANONICAL.split("\n");
@@ -456,7 +617,9 @@ describe("stringifyCharacterYaml", () => {
       ],
     };
     const text = stringifyCharacterYaml(file);
-    expect(parseDocument(text).toJS({ maxAliasCount: 0 })).toEqual(toDocument(file));
+    expect(parseDocument(text).toJS({ maxAliasCount: 0 })).toEqual(
+      toDocument(file),
+    );
     expect(parseCharacterYaml(text)).toEqual(file);
   });
 });

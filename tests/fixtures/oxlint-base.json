@@ -153,5 +153,11 @@
       }
     }
   ],
-  "ignorePatterns": ["**/gen/", "**/dist/", "**/build/", "**/.svelte-kit/", "**/node_modules/"]
+  "ignorePatterns": [
+    "**/gen/",
+    "**/dist/",
+    "**/build/",
+    "**/.svelte-kit/",
+    "**/node_modules/"
+  ]
 }

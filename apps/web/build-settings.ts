@@ -1,5 +1,10 @@
 import { basePath } from "./base-path.ts";
-import { cspDirectives, dataBaseUrl, parseChannel, parseDataUrl } from "./csp.ts";
+import {
+  cspDirectives,
+  dataBaseUrl,
+  parseChannel,
+  parseDataUrl,
+} from "./csp.ts";
 import { issuesUrl } from "./repository.ts";
 
 /** The build's inputs, as read from the environment by name. */

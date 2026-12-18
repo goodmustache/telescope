@@ -20,9 +20,11 @@ const COMMAND_STARTS =
 const ENDS_AT_COMMAND_START =
   /(?<=^|(?<![<>])[\n;&|(]|(?<![^\s;&|(])(?:if|then|elif|else|while|until|do|time|\{|!)[ \t])[ \t]*$/;
 /** A builtin or reserved word whose arguments can assign, at a command start; sticky. */
-const ASSIGNING_COMMAND = /(local|export|readonly|declare|typeset|read|for)(?=[ \t])/y;
+const ASSIGNING_COMMAND =
+  /(local|export|readonly|declare|typeset|read|for)(?=[ \t])/y;
 /** A word that opens or closes a compound command, at a command start; sticky. */
-const COMPOUND_WORD = /(if|while|until|for|select|case|\{|fi|done|esac|\})(?=[\s;&|()]|$)/y;
+const COMPOUND_WORD =
+  /(if|while|until|for|select|case|\{|fi|done|esac|\})(?=[\s;&|()]|$)/y;
 /** The word that closes each compound command's opening word. */
 const CLOSER: Record<string, string> = {
   if: "fi",
@@ -50,7 +52,10 @@ interface Heredoc {
  * The here-document operator (`<<WORD` or `<<-WORD`, not `<<<`) at `at`, with the length of the operator, or null.
  * The delimiter is the word with its quotes and backslashes removed.
  */
-function heredocAt(source: string, at: number): { heredoc: Heredoc; length: number } | null {
+function heredocAt(
+  source: string,
+  at: number,
+): { heredoc: Heredoc; length: number } | null {
   if (source[at - 1] === "<" || source[at + 2] === "<") return null;
   let i = at + 2;
   const stripTabs = source[i] === "-";
@@ -76,7 +81,9 @@ function heredocAt(source: string, at: number): { heredoc: Heredoc; length: numb
       i++;
     }
   }
-  return delimiter === "" && !quoted ? null : { heredoc: { delimiter, stripTabs, quoted }, length };
+  return delimiter === "" && !quoted
+    ? null
+    : { heredoc: { delimiter, stripTabs, quoted }, length };
 }
 
 /**
@@ -116,10 +123,12 @@ function blanked(source: string, blankDouble: boolean): string {
   /** Follows a `case`'s structure through the word `word`, which starts where `shown` ends. */
   const caseWord = (word: string) => {
     const top = stack.at(-1);
-    if (top === "case" && word === "in") stack[stack.length - 1] = "case-pattern";
+    if (top === "case" && word === "in")
+      stack[stack.length - 1] = "case-pattern";
     else if (
       word === "esac" &&
-      (top === "case-pattern" || (top === "case-body" && ENDS_AT_COMMAND_START.test(shown)))
+      (top === "case-pattern" ||
+        (top === "case-body" && ENDS_AT_COMMAND_START.test(shown)))
     )
       stack.pop();
     else if (
@@ -134,13 +143,16 @@ function blanked(source: string, blankDouble: boolean): string {
     const c = source[i]!;
     const top = stack.at(-1);
     const double = top === '"';
-    const hide = blankDouble && stack.some((s) => s === '"' || typeof s === "object");
+    const hide =
+      blankDouble && stack.some((s) => s === '"' || typeof s === "object");
     if (typeof top === "object") {
       const end = source.indexOf("\n", i);
       const stop = end === -1 ? source.length : end;
       if (i === 0 || source[i - 1] === "\n") {
         const line = source.slice(i, stop);
-        if ((top.stripTabs ? line.replace(/^\t+/, "") : line) === top.delimiter) {
+        if (
+          (top.stripTabs ? line.replace(/^\t+/, "") : line) === top.delimiter
+        ) {
           stack.pop();
           put(fill(line));
           i = stop - 1;
@@ -155,12 +167,14 @@ function blanked(source: string, blankDouble: boolean): string {
       if (c === "\\") {
         put(source[i + 1] === "\n" || i + 1 >= source.length ? "." : "..");
         if (source[i + 1] !== "\n") i++;
-      } else if (c === "$" && source[i + 1] === "(") i += substitution(i, hide) - 1;
+      } else if (c === "$" && source[i + 1] === "(")
+        i += substitution(i, hide) - 1;
       else put(c);
     } else if (c === "\\") {
       put(".".repeat(Math.min(2, source.length - i)));
       i++;
-    } else if (double && c === "$" && source[i + 1] === "(") i += substitution(i, hide) - 1;
+    } else if (double && c === "$" && source[i + 1] === "(")
+      i += substitution(i, hide) - 1;
     else if (double && c === '"') {
       stack.pop();
       put(blankDouble ? "." : c);
@@ -183,25 +197,39 @@ function blanked(source: string, blankDouble: boolean): string {
       i = stop - 1;
     } else {
       const operator =
-        c === "<" && source[i + 1] === "<" && !stack.includes("((") ? heredocAt(source, i) : null;
+        c === "<" && source[i + 1] === "<" && !stack.includes("((")
+          ? heredocAt(source, i)
+          : null;
       if (operator) {
         pending.push(operator.heredoc);
         put(source.slice(i, i + operator.length), hide);
         i += operator.length - 1;
         continue;
       }
-      if (/[A-Za-z_]/.test(c) && (i === 0 || /[\s;&|()]/.test(source[i - 1]!))) {
+      if (
+        /[A-Za-z_]/.test(c) &&
+        (i === 0 || /[\s;&|()]/.test(source[i - 1]!))
+      ) {
         const word = /[A-Za-z_]\w*/y;
         word.lastIndex = i;
         const w = word.exec(source)![0];
-        if (i + w.length === source.length || /[\s;&|()]/.test(source[i + w.length]!)) caseWord(w);
+        if (
+          i + w.length === source.length ||
+          /[\s;&|()]/.test(source[i + w.length]!)
+        )
+          caseWord(w);
       }
       let text = c;
-      if (top === "case-pattern" && c === "(" && source[i - 1] !== "$") text = " ";
+      if (top === "case-pattern" && c === "(" && source[i - 1] !== "$")
+        text = " ";
       else if (top === "case-pattern" && c === ")") {
         stack[stack.length - 1] = "case-body";
         text = ";";
-      } else if (top === "case-body" && c === ";" && /[;&]/.test(source[i + 1] ?? "")) {
+      } else if (
+        top === "case-body" &&
+        c === ";" &&
+        /[;&]/.test(source[i + 1] ?? "")
+      ) {
         stack[stack.length - 1] = "case-pattern";
       } else if (c === "(") {
         if (source[i + 1] === "(") text = "((";
@@ -247,7 +275,9 @@ function subshells(text: string): [number, number][] {
       } else
         open.push({
           at: i,
-          kind: open.some((o) => o.kind === "arithmetic") ? "group" : "subshell",
+          kind: open.some((o) => o.kind === "arithmetic")
+            ? "group"
+            : "subshell",
         });
     } else if (text[i] === ")" && top !== undefined) {
       if (top.kind !== "arithmetic") {
@@ -279,7 +309,12 @@ function functionBodies(text: string): [number, number][] {
 }
 
 /** The index of the `close` that matches the `open` at `at`, or the last index if there is none. */
-function matching(text: string, at: number, open: string, close: string): number {
+function matching(
+  text: string,
+  at: number,
+  open: string,
+  close: string,
+): number {
   let depth = 0;
   for (let i = at; i < text.length; i++) {
     if (text[i] === open) depth++;
@@ -298,7 +333,9 @@ function matching(text: string, at: number, open: string, close: string): number
  * started.
  */
 function backgroundSpans(text: string): [number, number][] {
-  const starts = new Set([...text.matchAll(COMMAND_STARTS)].map((m) => m.index + m[0].length));
+  const starts = new Set(
+    [...text.matchAll(COMMAND_STARTS)].map((m) => m.index + m[0].length),
+  );
   const spans: [number, number][] = [];
   interface Frame {
     /** What closes the compound command: `)`, a reserved word or `}`, or nothing for the script. */
@@ -312,7 +349,9 @@ function backgroundSpans(text: string): [number, number][] {
     /** Whether a command has started since the last separator. */
     content: boolean;
   }
-  const frames: Frame[] = [{ closer: "", item: 0, element: 0, piped: [], content: false }];
+  const frames: Frame[] = [
+    { closer: "", item: 0, element: 0, piped: [], content: false },
+  ];
   const open = (closer: string, at: number) =>
     frames.push({ closer, item: at, element: at, piped: [], content: false });
   const endPipeline = (frame: Frame, at: number) => {
@@ -330,7 +369,10 @@ function backgroundSpans(text: string): [number, number][] {
     if (c === "$" && next === "{") {
       i = matching(text, i + 1, "{", "}");
       frame.content = true;
-    } else if ((c === "(" && next === "(") || (c === "$" && next === "(" && text[i + 2] === "(")) {
+    } else if (
+      (c === "(" && next === "(") ||
+      (c === "$" && next === "(" && text[i + 2] === "(")
+    ) {
       i = matching(text, c === "$" ? i + 1 : i, "(", ")");
       if (text[i + 1] === ")") i++;
       frame.content = true;
@@ -374,8 +416,10 @@ function backgroundSpans(text: string): [number, number][] {
     } else if (/\S/.test(c)) {
       COMPOUND_WORD.lastIndex = i;
       const word = starts.has(i) ? COMPOUND_WORD.exec(text)?.[1] : undefined;
-      const functionBody = c === "{" && /\)\s*$/.test(text.slice(Math.max(0, i - 64), i));
-      if (word !== undefined && word === frame.closer) close(i + word.length - 1);
+      const functionBody =
+        c === "{" && /\)\s*$/.test(text.slice(Math.max(0, i - 64), i));
+      if (word !== undefined && word === frame.closer)
+        close(i + word.length - 1);
       else if (word !== undefined && word in CLOSER) {
         frame.content = true;
         open(CLOSER[word]!, i + word.length);
@@ -401,7 +445,9 @@ function backgroundSpans(text: string): [number, number][] {
  * the variable for that command alone, a `NAME=` that is an argument sets nothing, and a bare name under a declaring
  * builtin keeps its value.
  */
-function assignments(text: string): Map<string, { from: number; to: number }[]> {
+function assignments(
+  text: string,
+): Map<string, { from: number; to: number }[]> {
   const scopes = [...subshells(text), ...backgroundSpans(text)];
   const bodies = functionBodies(text);
   const ranges = new Map<string, { from: number; to: number }[]>();
@@ -434,7 +480,8 @@ function assignments(text: string): Map<string, { from: number; to: number }[]> 
       i = end === i ? i + 1 : end;
     }
     const functionLocal =
-      builtin === "local" || ((builtin === "declare" || builtin === "typeset") && !global);
+      builtin === "local" ||
+      ((builtin === "declare" || builtin === "typeset") && !global);
     for (const { name, end } of names) add(name, end, functionLocal);
   };
   for (const m of text.matchAll(COMMAND_STARTS)) {
@@ -459,7 +506,8 @@ function assignments(text: string): Map<string, { from: number; to: number }[]> 
       variable.lastIndex = i + command.length;
       const v = variable.exec(text);
       if (v) add(v[1]!, variable.lastIndex);
-    } else if (command !== undefined) builtinArguments(command, i + command.length);
+    } else if (command !== undefined)
+      builtinArguments(command, i + command.length);
   }
   return ranges;
 }
@@ -469,11 +517,15 @@ function assignments(text: string): Map<string, { from: number; to: number }[]> 
  * each `NAME+=` in `code` (double-quoted text blanked), which reads the value it appends to.
  */
 function reads(text: string, code: string): { name: string; at: number }[] {
-  const out = [...text.matchAll(/\$(?:\{[#!]?([A-Za-z_]\w*)|([A-Za-z_]\w*))/g)].map((m) => ({
+  const out = [
+    ...text.matchAll(/\$(?:\{[#!]?([A-Za-z_]\w*)|([A-Za-z_]\w*))/g),
+  ].map((m) => ({
     name: (m[1] ?? m[2])!,
     at: m.index,
   }));
-  for (const m of code.matchAll(/(?<![^\s;&|(])([A-Za-z_]\w*)(?:\[[^\]\n]*\])?\+=/g))
+  for (const m of code.matchAll(
+    /(?<![^\s;&|(])([A-Za-z_]\w*)(?:\[[^\]\n]*\])?\+=/g,
+  ))
     out.push({ name: m[1]!, at: m.index });
   // `(( ))` counts only outside double quotes; `$(( ))` counts anywhere.
   for (const m of text.matchAll(/\$?\(\(/g)) {
@@ -499,7 +551,10 @@ export function shellScriptEnvReads(source: string): string[] {
   const names = reads(blanked(source, false), code)
     .filter(
       ({ name, at }) =>
-        name !== "_" && !(assigned.get(name) ?? []).some(({ from, to }) => from <= at && at < to),
+        name !== "_" &&
+        !(assigned.get(name) ?? []).some(
+          ({ from, to }) => from <= at && at < to,
+        ),
     )
     .map(({ name }) => name);
   return [...new Set(names)].sort();

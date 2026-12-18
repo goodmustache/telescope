@@ -18,18 +18,18 @@
 
 ## Waves
 
-| Wave | Tasks (parallel) | Depends on |
-|---|---|---|
-| W1 docs | D1 `docs/specs/release.md` · D2 PRIV/LEGAL/ARCH/REPO spec edits · D3 this plan and the design | — |
-| W1 review | Five fresh no-context reviewers check the design against the code: (a) release, delta and Pages scripts, (b) upstream install and lockfile, (c) workflows and test harness, (d) app inputs and e2e, (e) cross-document consistency. Findings go to plan mode | W1 |
-| W0 scaffold | T1 | W1 review |
-| W2a foundations | T2 · T4 | W0 |
-| W2b scripts | T3 · T6 | W2a, merged |
-| W2c Pages | T5 | W2b, merged |
-| W3 workflows and docs | T7 · T8 | W2c, merged |
-| W4 checks | T9 (last implementation task), then spec-gap-audit, legal-check, copy-diff and the two gate legs in parallel | W3 |
-| W5 review | Five fresh no-context reviewers, split as in W1, each given the ledger as a checklist; plan mode; parallel fix-waves; re-review. The first round with no Critical is the last | W4 |
-| Ship | Ask, push, open the PR; check CodeQL on the PR ref and `gh pr checks` | W5 |
+| Wave                  | Tasks (parallel)                                                                                                                                                                                                                                             | Depends on  |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- |
+| W1 docs               | D1 `docs/specs/release.md` · D2 PRIV/LEGAL/ARCH/REPO spec edits · D3 this plan and the design                                                                                                                                                                | —           |
+| W1 review             | Five fresh no-context reviewers check the design against the code: (a) release, delta and Pages scripts, (b) upstream install and lockfile, (c) workflows and test harness, (d) app inputs and e2e, (e) cross-document consistency. Findings go to plan mode | W1          |
+| W0 scaffold           | T1                                                                                                                                                                                                                                                           | W1 review   |
+| W2a foundations       | T2 · T4                                                                                                                                                                                                                                                      | W0          |
+| W2b scripts           | T3 · T6                                                                                                                                                                                                                                                      | W2a, merged |
+| W2c Pages             | T5                                                                                                                                                                                                                                                           | W2b, merged |
+| W3 workflows and docs | T7 · T8                                                                                                                                                                                                                                                      | W2c, merged |
+| W4 checks             | T9 (last implementation task), then spec-gap-audit, legal-check, copy-diff and the two gate legs in parallel                                                                                                                                                 | W3          |
+| W5 review             | Five fresh no-context reviewers, split as in W1, each given the ledger as a checklist; plan mode; parallel fix-waves; re-review. The first round with no Critical is the last                                                                                | W4          |
+| Ship                  | Ask, push, open the PR; check CodeQL on the PR ref and `gh pr checks`                                                                                                                                                                                        | W5          |
 
 The order follows the scripts' imports, so each task reaches GREEN on the merged work it branches from: `delta.mjs` imports `release.mjs` and `upstream-request.mjs` (T2); `upstream.mjs` imports `delta.mjs` and `upstream-request.mjs`; `build-site.mjs` imports `release.mjs`, `upstream-request.mjs` and T4's `csp.ts` and `repository.ts`; `pages.mjs` imports `delta.mjs` (T3) and `release.mjs`; T7's tests run `build-site.mjs` (T6) and every script.
 
@@ -215,14 +215,15 @@ The order follows the scripts' imports, so each task reaches GREEN on the merged
 - [ ] Write the design's section 10: configured origin and base path wording (L22, G7); commands `pnpm release:check` and `node scripts/*.mjs`; jq/gh/tar tooling; the releases section; fork steps (including the `LEGAL.md` contact).
 - [ ] Make these exact edits, each with its check:
 
-  | File | Sentence to add or change | Check |
-  |---|---|---|
-  | `CLAUDE.md:75` | "Don't add network origins beyond `'self'` and the configured data origin (`goodmustache.github.io` by default)." | legal-check |
-  | `.claude/skills/legal-check/SKILL.md:27` | "No new network origins: the app may only contact `'self'` and the configured data origin (`goodmustache.github.io` by default)." | legal-check |
-  | `README.md` fork steps | "Set Pages to \"GitHub Actions\" (Settings, Pages, Source) before the first run, because the build jobs run `actions/configure-pages`." | spec-gap-audit, against `publish.yml` |
-  | `README.md` fork steps | "Update the contact in [LEGAL.md](LEGAL.md). This is legal text, and the one intended edit." | legal-check, `LEGAL.md` unchanged |
-  | `README.md` variables table, `SF2E_DATA_URL` row | "Write an internationalized host in its punycode form (`xn--…`)." | spec-gap-audit, against the `parseDataUrl` tests |
+  | File                                              | Sentence to add or change                                                                                                                                                                                                                                                     | Check                                                                  |
+  | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+  | `CLAUDE.md:75`                                    | "Don't add network origins beyond `'self'` and the configured data origin (`goodmustache.github.io` by default)."                                                                                                                                                             | legal-check                                                            |
+  | `.claude/skills/legal-check/SKILL.md:27`          | "No new network origins: the app may only contact `'self'` and the configured data origin (`goodmustache.github.io` by default)."                                                                                                                                             | legal-check                                                            |
+  | `README.md` fork steps                            | "Set Pages to \"GitHub Actions\" (Settings, Pages, Source) before the first run, because the build jobs run `actions/configure-pages`."                                                                                                                                       | spec-gap-audit, against `publish.yml`                                  |
+  | `README.md` fork steps                            | "Update the contact in [LEGAL.md](LEGAL.md). This is legal text, and the one intended edit."                                                                                                                                                                                  | legal-check, `LEGAL.md` unchanged                                      |
+  | `README.md` variables table, `SF2E_DATA_URL` row  | "Write an internationalized host in its punycode form (`xn--…`)."                                                                                                                                                                                                             | spec-gap-audit, against the `parseDataUrl` tests                       |
   | `README.md` fork section and `docs/versioning.md` | "Changing the Pages URL (a custom domain or a repository rename) leaves both published sites built with the old base. After changing it, run `publish.yml` by hand with `channel` set to `delta`, then, once telescope has a semver release, with `channel` set to `semver`." | spec-gap-audit, against `publish.yml` and `build-site.mjs --base-path` |
+
 - [ ] Check every changed sentence against the code and record the check in the report: `build-site.mjs` and the `parseDataUrl` tests are merged, and `publish.yml` sentences are checked against the design's section 8, then against the merged file by W4's spec-gap-audit. Docs have no RED step.
 - [ ] Commit: `docs: describe the release channels and forking`.
 

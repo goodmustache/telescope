@@ -25,12 +25,21 @@ export function capMessage(message: string): string {
  * Problems without repeats, sorted by choice key (none first), then pick index (none first); ties keep their order.
  * A message longer than `MAX_MESSAGE` is cut.
  */
-export function sortProblems(problems: readonly BuildProblem[]): BuildProblem[] {
+export function sortProblems(
+  problems: readonly BuildProblem[],
+): BuildProblem[] {
   const seen = new Set<string>();
   const unique: BuildProblem[] = [];
   for (const p of problems) {
     const message = capMessage(p.message);
-    const id = JSON.stringify([p.kind, p.severity, p.key, p.pick, p.entityId, message]);
+    const id = JSON.stringify([
+      p.kind,
+      p.severity,
+      p.key,
+      p.pick,
+      p.entityId,
+      message,
+    ]);
     if (seen.has(id)) continue;
     seen.add(id);
     unique.push(message === p.message ? p : { ...p, message });
@@ -60,7 +69,8 @@ const MISSING_KINDS: ReadonlySet<Gap["kind"]> = new Set([
 export function missingIds(gaps: readonly Gap[]): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const gap of gaps) {
-    if (gap.kind !== "relation" && MISSING_KINDS.has(gap.kind)) ids.add(gap.entityId);
+    if (gap.kind !== "relation" && MISSING_KINDS.has(gap.kind))
+      ids.add(gap.entityId);
   }
   return ids;
 }
@@ -94,7 +104,10 @@ export function gapProblems(gaps: readonly Gap[]): BuildProblem[] {
       case "patch-base":
       case "reference": {
         if (!once(JSON.stringify(["missing", gap.entityId]))) break;
-        const by = gap.referrerId === undefined ? "" : `, which ${show(gap.referrerId)} refers to,`;
+        const by =
+          gap.referrerId === undefined
+            ? ""
+            : `, which ${show(gap.referrerId)} refers to,`;
         out.push(
           dataProblem(
             gap.entityId,
@@ -108,7 +121,8 @@ export function gapProblems(gaps: readonly Gap[]): BuildProblem[] {
         // other is ignored until official errata or a ruling settles it (RULING-026)
         const owner = gap.otherPin?.sourceId ?? "";
         const other = gap.pin.sourceId;
-        if (!once(JSON.stringify([gap.kind, gap.entityId, owner, other]))) break;
+        if (!once(JSON.stringify([gap.kind, gap.entityId, owner, other])))
+          break;
         out.push(
           rulesetProblem(
             `${show(gap.entityId)} is defined by both ${show(owner)} and ${show(other)}; ${show(other)}'s definition is ignored.`,
@@ -133,7 +147,8 @@ export function gapProblems(gaps: readonly Gap[]): BuildProblem[] {
         break;
       }
       case "relation": {
-        if (!once(JSON.stringify([gap.kind, gap.sourceId, gap.relation]))) break;
+        if (!once(JSON.stringify([gap.kind, gap.sourceId, gap.relation])))
+          break;
         out.push(
           rulesetProblem(
             `Source ${show(gap.sourceId)} has a problem with its ${show(gap.relation)} relation: ${show(gap.message)}.`,
@@ -180,7 +195,11 @@ function valueExprs(effect: Effect): Expr[] {
 }
 
 /** The first error of a `Compare` inside `p`, evaluated on `state` for `owner`. */
-function compareError(p: Predicate | undefined, state: State, owner: Owner): string | undefined {
+function compareError(
+  p: Predicate | undefined,
+  state: State,
+  owner: Owner,
+): string | undefined {
   if (p === undefined) return undefined;
   const t = p.test;
   switch (t.case) {
@@ -212,7 +231,10 @@ function compareError(p: Predicate | undefined, state: State, owner: Owner): str
 export function expressionProblems(
   state: State,
   instances: readonly {
-    readonly entity: { readonly id: string; readonly effects: readonly Effect[] };
+    readonly entity: {
+      readonly id: string;
+      readonly effects: readonly Effect[];
+    };
     readonly owner: Owner;
   }[],
   prerequisites: readonly {

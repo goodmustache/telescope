@@ -1,13 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
 // Tests for docs/specs/release.md (RELEASE-004, RELEASE-005, RELEASE-009, RELEASE-012 and RELEASE-017).
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { escapeForLog } from "../scripts/cli.mjs";
-import { api, latestBuild, needsDelta, parseAssetName, parseVersionInfo, tagCommit, uploadedNames } from "../scripts/delta.mjs";
+import {
+  api,
+  latestBuild,
+  needsDelta,
+  parseAssetName,
+  parseVersionInfo,
+  tagCommit,
+  uploadedNames,
+} from "../scripts/delta.mjs";
 import { NETWORK_TEST_ENV, networkNames, testEnv } from "./helpers/env.ts";
 import { ghEnvs, writeGhStub, type GhState } from "./helpers/gh.ts";
 import { BUILDS, PREV } from "./helpers/workflow.ts";
@@ -34,12 +51,16 @@ const info = (over: Record<string, unknown> = {}) => ({
 describe("parseVersionInfo [RELEASE-005]", () => {
   it("accepts delta and semver info", () => {
     expect(parseVersionInfo(JSON.stringify(info()))).toEqual(info());
-    expect(parseVersionInfo(JSON.stringify(info({ channel: "semver" })))?.channel).toBe("semver");
+    expect(
+      parseVersionInfo(JSON.stringify(info({ channel: "semver" })))?.channel,
+    ).toBe("semver");
   });
 
   it("accepts upstreams of the documented shape", () => {
     const upstreams = { data: { repo: "o/data", ref: "main", commit: B } };
-    expect(parseVersionInfo(JSON.stringify(info({ upstreams })))?.upstreams).toEqual(upstreams);
+    expect(
+      parseVersionInfo(JSON.stringify(info({ upstreams })))?.upstreams,
+    ).toEqual(upstreams);
   });
 
   it.each([
@@ -50,35 +71,77 @@ describe("parseVersionInfo [RELEASE-005]", () => {
     ["short commit", JSON.stringify(info({ commit: "abc123" }))],
     ["uppercase commit", JSON.stringify(info({ commit: "A".repeat(40) }))],
     ["bad version", JSON.stringify(info({ version: "01.2.3" }))],
-    ["missing upstreams", JSON.stringify({ channel: "delta", version: "1.2.3", commit: A })],
-    ["upstream without commit", JSON.stringify(info({ upstreams: { d: { repo: "o/d", ref: "main" } } }))],
-    ["upstream bad commit", JSON.stringify(info({ upstreams: { d: { repo: "o/d", ref: "main", commit: "x" } } }))],
+    [
+      "missing upstreams",
+      JSON.stringify({ channel: "delta", version: "1.2.3", commit: A }),
+    ],
+    [
+      "upstream without commit",
+      JSON.stringify(info({ upstreams: { d: { repo: "o/d", ref: "main" } } })),
+    ],
+    [
+      "upstream bad commit",
+      JSON.stringify(
+        info({ upstreams: { d: { repo: "o/d", ref: "main", commit: "x" } } }),
+      ),
+    ],
   ])("rejects %s", (_name, text) => {
     expect(parseVersionInfo(text)).toBeUndefined();
   });
 });
 
-const build = (sha: string, run: number | string, attempt: number | string): [string, string] => [
+const build = (
+  sha: string,
+  run: number | string,
+  attempt: number | string,
+): [string, string] => [
   `site-${sha}-${run}-${attempt}.tar.gz`,
   `version-${sha}-${run}-${attempt}.json`,
 ];
 
 describe("parseAssetName [RELEASE-004]", () => {
   it("reads the kind, commit, run and attempt", () => {
-    expect(parseAssetName(`site-${A}-12-3.tar.gz`)).toEqual({ kind: "site", sha: A, run: 12, attempt: 3 });
-    expect(parseAssetName(`version-${A}-12-3.json`)).toEqual({ kind: "version", sha: A, run: 12, attempt: 3 });
+    expect(parseAssetName(`site-${A}-12-3.tar.gz`)).toEqual({
+      kind: "site",
+      sha: A,
+      run: 12,
+      attempt: 3,
+    });
+    expect(parseAssetName(`version-${A}-12-3.json`)).toEqual({
+      kind: "version",
+      sha: A,
+      run: 12,
+      attempt: 3,
+    });
   });
 
   it("reads another bundle's names only when that bundle is named", () => {
     const name = `sf2e-schema-${A}-12-3.tar.gz`;
     expect(parseAssetName(name)).toBeUndefined();
-    expect(parseAssetName(name, "sf2e-schema")).toEqual({ kind: "bundle", sha: A, run: 12, attempt: 3 });
-    expect(parseAssetName(`sf2e-data-${A}-12-3.tar.gz`, "sf2e-schema")).toBeUndefined();
-    expect(parseAssetName(`site-${A}-12-3.tar.gz`, "sf2e-schema")).toEqual({ kind: "site", sha: A, run: 12, attempt: 3 });
+    expect(parseAssetName(name, "sf2e-schema")).toEqual({
+      kind: "bundle",
+      sha: A,
+      run: 12,
+      attempt: 3,
+    });
+    expect(
+      parseAssetName(`sf2e-data-${A}-12-3.tar.gz`, "sf2e-schema"),
+    ).toBeUndefined();
+    expect(parseAssetName(`site-${A}-12-3.tar.gz`, "sf2e-schema")).toEqual({
+      kind: "site",
+      sha: A,
+      run: 12,
+      attempt: 3,
+    });
   });
 
   it("reads a semver rebuild's site, which has no commit", () => {
-    expect(parseAssetName("site-12-3.tar.gz")).toEqual({ kind: "site", sha: undefined, run: 12, attempt: 3 });
+    expect(parseAssetName("site-12-3.tar.gz")).toEqual({
+      kind: "site",
+      sha: undefined,
+      run: 12,
+      attempt: 3,
+    });
   });
 
   it.each([
@@ -110,54 +173,95 @@ describe("asset names that are not strings [RELEASE-009]", () => {
     [7, "7"],
     [["site-x"], "site-x"],
     [{ name: "x" }, "[object Object]"],
-  ])("parseAssetName throws on %j, as the workflow's jq does", (name, shown) => {
-    expect(() => parseAssetName(name as unknown as string)).toThrow(new Error(`an asset name must be a string, got ${escapeForLog(shown)}`));
-  });
+  ])(
+    "parseAssetName throws on %j, as the workflow's jq does",
+    (name, shown) => {
+      expect(() => parseAssetName(name as unknown as string)).toThrow(
+        new Error(`an asset name must be a string, got ${escapeForLog(shown)}`),
+      );
+    },
+  );
 
   it("latestBuild throws on a name that is not a string", () => {
-    expect(() => latestBuild([...build(A, 1, 1), 7 as unknown as string], A)).toThrow(new Error('an asset name must be a string, got "7"'));
+    expect(() =>
+      latestBuild([...build(A, 1, 1), 7 as unknown as string], A),
+    ).toThrow(new Error('an asset name must be a string, got "7"'));
   });
 });
 
 describe("uploadedNames [RELEASE-004]", () => {
   it("drops assets whose state is not uploaded and keeps those with a null or no state", () => {
-    const assets = [{ name: "a", state: "uploaded" }, { name: "b", state: "starter" }, { name: "c" }, { name: "d", state: null }];
+    const assets = [
+      { name: "a", state: "uploaded" },
+      { name: "b", state: "starter" },
+      { name: "c" },
+      { name: "d", state: null },
+    ];
     expect(uploadedNames(assets)).toEqual(["a", "c", "d"]);
   });
 
-  it.each([null, "x", 7, ["a"]])("[RELEASE-009] throws on an asset %j that is not an object, as the workflow's jq does", (a) => {
-    expect(() => uploadedNames([{ name: "a" }, a as unknown as { name: string }])).toThrow(new Error(`an asset must be an object, got ${escapeForLog(String(a))}`));
-  });
+  it.each([null, "x", 7, ["a"]])(
+    "[RELEASE-009] throws on an asset %j that is not an object, as the workflow's jq does",
+    (a) => {
+      expect(() =>
+        uploadedNames([{ name: "a" }, a as unknown as { name: string }]),
+      ).toThrow(
+        new Error(`an asset must be an object, got ${escapeForLog(String(a))}`),
+      );
+    },
+  );
 });
 
 describe("latestBuild [RELEASE-004]", () => {
   it("returns the two names and the id of a complete build", () => {
     const [site, version] = build(A, 5, 1);
-    expect(latestBuild([version, site], A)).toStrictEqual({ run: 5, attempt: 1, id: "5-1", site, version });
+    expect(latestBuild([version, site], A)).toStrictEqual({
+      run: 5,
+      attempt: 1,
+      id: "5-1",
+      site,
+      version,
+    });
   });
 
   it("completes a build with the named bundle's archive", () => {
-    const names = [`site-${A}-5-1.tar.gz`, `version-${A}-5-1.json`, `sf2e-schema-${A}-5-1.tar.gz`];
+    const names = [
+      `site-${A}-5-1.tar.gz`,
+      `version-${A}-5-1.json`,
+      `sf2e-schema-${A}-5-1.tar.gz`,
+    ];
     expect(latestBuild(names, A)?.id).toBe("5-1");
-    expect(latestBuild(names, A, "sf2e-schema")?.bundle).toBe(`sf2e-schema-${A}-5-1.tar.gz`);
+    expect(latestBuild(names, A, "sf2e-schema")?.bundle).toBe(
+      `sf2e-schema-${A}-5-1.tar.gz`,
+    );
   });
 
   it("compares the run and attempt numerically, not as text", () => {
     const names = [...build(A, 9, 1), ...build(A, 10, 1)];
     expect(latestBuild(names, A)?.id).toBe("10-1");
-    expect(latestBuild([...build(A, 4, 9), ...build(A, 4, 10)], A)?.id).toBe("4-10");
+    expect(latestBuild([...build(A, 4, 9), ...build(A, 4, 10)], A)?.id).toBe(
+      "4-10",
+    );
   });
 
   it("a higher run beats a higher attempt", () => {
-    expect(latestBuild([...build(A, 3, 8), ...build(A, 4, 1)], A)?.id).toBe("4-1");
+    expect(latestBuild([...build(A, 3, 8), ...build(A, 4, 1)], A)?.id).toBe(
+      "4-1",
+    );
   });
 
   it("does not lose precision on run ids above 2^31", () => {
     const names = [...build(A, 9007199254, 1), ...build(A, 9007199255, 1)];
     expect(latestBuild(names, A)?.id).toBe("9007199255-1");
-    const big = [...build(A, "9007199254740993", 1), ...build(A, "9007199254740992", 1)];
+    const big = [
+      ...build(A, "9007199254740993", 1),
+      ...build(A, "9007199254740992", 1),
+    ];
     expect(latestBuild(big, A)?.id).toBe("9007199254740993-1");
-    expect(latestBuild([...build(A, 3000000000, 1), ...build(A, 2999999999, 5)], A)?.id).toBe("3000000000-1");
+    expect(
+      latestBuild([...build(A, 3000000000, 1), ...build(A, 2999999999, 5)], A)
+        ?.id,
+    ).toBe("3000000000-1");
   });
 
   it("falls back to the older complete build when a newer one is incomplete", () => {
@@ -166,13 +270,20 @@ describe("latestBuild [RELEASE-004]", () => {
   });
 
   it("is undefined when every build is incomplete", () => {
-    expect(latestBuild([...build(A, 6, 1).slice(1), ...build(A, 7, 1).slice(0, 1)], A)).toBeUndefined();
+    expect(
+      latestBuild(
+        [...build(A, 6, 1).slice(1), ...build(A, 7, 1).slice(0, 1)],
+        A,
+      ),
+    ).toBeUndefined();
     expect(latestBuild([], A)).toBeUndefined();
   });
 
   it("only uses the commit's own assets", () => {
     expect(latestBuild(build(B, 9, 1), A)).toBeUndefined();
-    expect(latestBuild([...build(A, 1, 1), ...build(B, 9, 1)], A)?.id).toBe("1-1");
+    expect(latestBuild([...build(A, 1, 1), ...build(B, 9, 1)], A)?.id).toBe(
+      "1-1",
+    );
   });
 
   it("does not mix names of different builds", () => {
@@ -182,9 +293,15 @@ describe("latestBuild [RELEASE-004]", () => {
   });
 
   it("ignores malformed and old-style names", () => {
-    const old = [`site-${A}.tar.gz`, `version-${A}.json`, `sf2e-data-${A}.tar.gz`];
+    const old = [
+      `site-${A}.tar.gz`,
+      `version-${A}.json`,
+      `sf2e-data-${A}.tar.gz`,
+    ];
     expect(latestBuild(old, A)).toBeUndefined();
-    expect(latestBuild([...old, ...build(A, "01", 1), ...build(A, 1, 1)], A)?.id).toBe("1-1");
+    expect(
+      latestBuild([...old, ...build(A, "01", 1), ...build(A, 1, 1)], A)?.id,
+    ).toBe("1-1");
   });
 });
 
@@ -201,25 +318,39 @@ describe("needsDelta [RELEASE-004]", () => {
   });
 
   it("builds a schedule when the tag is missing or not at head", () => {
-    expect(needsDelta({ ...base, event: "schedule", deltaCommit: undefined })).toBe(true);
-    expect(needsDelta({ ...base, event: "schedule", deltaCommit: B })).toBe(true);
+    expect(
+      needsDelta({ ...base, event: "schedule", deltaCommit: undefined }),
+    ).toBe(true);
+    expect(needsDelta({ ...base, event: "schedule", deltaCommit: B })).toBe(
+      true,
+    );
   });
 
   it("builds a schedule when version info is missing or names another commit", () => {
-    expect(needsDelta({ ...base, event: "schedule", info: undefined })).toBe(true);
-    expect(needsDelta({ ...base, event: "schedule", info: info({ commit: B }) })).toBe(true);
+    expect(needsDelta({ ...base, event: "schedule", info: undefined })).toBe(
+      true,
+    );
+    expect(
+      needsDelta({ ...base, event: "schedule", info: info({ commit: B }) }),
+    ).toBe(true);
   });
 
   it("builds a schedule when an upstream differs or is absent", () => {
     const rec = { d: { repo: "o/d", ref: "main", commit: B } };
-    const sched = { ...base, event: "schedule", info: info({ upstreams: rec }) };
+    const sched = {
+      ...base,
+      event: "schedule",
+      info: info({ upstreams: rec }),
+    };
     expect(needsDelta({ ...sched, upstreams: { d: B } })).toBe(false);
     expect(needsDelta({ ...sched, upstreams: { d: C } })).toBe(true);
     expect(needsDelta({ ...sched, upstreams: { d: B, e: C } })).toBe(true);
   });
 
   it("rejects an unknown event", () => {
-    expect(() => needsDelta({ ...base, event: "pull_request" })).toThrow(new Error('unknown event "pull_request"'));
+    expect(() => needsDelta({ ...base, event: "pull_request" })).toThrow(
+      new Error('unknown event "pull_request"'),
+    );
   });
 });
 
@@ -251,7 +382,9 @@ describe("delta.mjs plan [RELEASE-004]", () => {
     const upstream = opts.upstream === undefined ? U : opts.upstream;
     const upstreamAnswer =
       opts.upstreamAnswer ??
-      (upstream === null ? NOT_FOUND : `out(JSON.stringify({ object: { type: "commit", sha: "${upstream}" } }));`);
+      (upstream === null
+        ? NOT_FOUND
+        : `out(JSON.stringify({ object: { type: "commit", sha: "${upstream}" } }));`);
     writeFileSync(
       gh,
       `#!${process.execPath} --no-env-file
@@ -274,12 +407,24 @@ ${answer}
     chmodSync(gh, 0o755);
     // The pin delta.mjs reads, in a directory of its own: tests don't run the scripts in the repository root.
     mkdirSync(join(dir, "packages", "ruleset"), { recursive: true });
-    copyFileSync(join(repoRoot, "packages", "ruleset", "package.json"), join(dir, "packages", "ruleset", "package.json"));
-    const r = spawnSync(process.execPath, ["--no-env-file", script, "plan", ...args], {
-      cwd: dir,
-      encoding: "utf8",
-      env: testEnv({ PATH: `${dir}${delimiter}${process.env["PATH"]}`, GH_REPO: "o/r", GH_TOKEN: "t", ...opts.env }),
-    });
+    copyFileSync(
+      join(repoRoot, "packages", "ruleset", "package.json"),
+      join(dir, "packages", "ruleset", "package.json"),
+    );
+    const r = spawnSync(
+      process.execPath,
+      ["--no-env-file", script, "plan", ...args],
+      {
+        cwd: dir,
+        encoding: "utf8",
+        env: testEnv({
+          PATH: `${dir}${delimiter}${process.env["PATH"]}`,
+          GH_REPO: "o/r",
+          GH_TOKEN: "t",
+          ...opts.env,
+        }),
+      },
+    );
     const calls = existsSync(log) ? readFileSync(log, "utf8") : "";
     /** The calls made for one repository, in order. */
     const callsFor = (repo: string) =>
@@ -290,22 +435,36 @@ ${answer}
     return { ...r, calls, callsFor, dir };
   }
 
-  const REF = (type: string, sha: string) => `out(JSON.stringify({ object: { type: "${type}", sha: "${sha}" } }));`;
+  const REF = (type: string, sha: string) =>
+    `out(JSON.stringify({ object: { type: "${type}", sha: "${sha}" } }));`;
 
   it("[RELEASE-009] --head is escaped in the error", () => {
-    const r = run(`fail("must not be called");`, ["--event", "push", "--head", "a\nb\x1b[31m"]);
+    const r = run(`fail("must not be called");`, [
+      "--event",
+      "push",
+      "--head",
+      "a\nb\x1b[31m",
+    ]);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain(String.raw`got "a\nb\u001b[31m"`);
     expect(r.stderr).not.toContain("\x1b");
     expect(r.stderr.trimEnd().split("\n")).toHaveLength(1);
   });
 
-  it.each(["push", "workflow_dispatch"])("push and workflow_dispatch build without calling gh %j", (event) => {
-    const r = run(`fail("must not be called");`, ["--event", event, "--head", A]);
-    expect(r.status).toBe(0);
-    expect(r.stdout).toBe("build=true\n");
-    expect(r.calls).toBe("");
-  });
+  it.each(["push", "workflow_dispatch"])(
+    "push and workflow_dispatch build without calling gh %j",
+    (event) => {
+      const r = run(`fail("must not be called");`, [
+        "--event",
+        event,
+        "--head",
+        A,
+      ]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toBe("build=true\n");
+      expect(r.calls).toBe("");
+    },
+  );
 
   it("a 404 for the ref builds", () => {
     const r = run(NOT_FOUND, ["--event", "schedule", "--head", A]);
@@ -324,12 +483,25 @@ ${answer}
   });
 
   type Asset = { id: number; name: string; state?: string };
-  const asset = (id: number, name: string, state = "uploaded"): Asset => ({ id, name, state });
-  const buildAssets = (sha: string, run: number, attempt: number, first: number): Asset[] =>
+  const asset = (id: number, name: string, state = "uploaded"): Asset => ({
+    id,
+    name,
+    state,
+  });
+  const buildAssets = (
+    sha: string,
+    run: number,
+    attempt: number,
+    first: number,
+  ): Asset[] =>
     build(sha, run, attempt).map((name, i) => asset(first + i, name));
 
   /** A stub for a delta tag at A whose release 7 lists `assets` (one array per page) and serves `versions` by asset id. */
-  const release = (assets: Asset[][], versions: Record<number, string> = {}, refType = "commit") =>
+  const release = (
+    assets: Asset[][],
+    versions: Record<number, string> = {},
+    refType = "commit",
+  ) =>
     `const s = a.join(" ");
 if (s.includes("git/ref/")) { ${REF(refType, A)} }
 else if (s.includes("git/tags/")) { out(JSON.stringify({ object: { type: "commit", sha: "${A}" } })); }
@@ -343,7 +515,11 @@ else if (s.includes("releases/assets/")) {
 else fail("unexpected " + s);`;
   const schedule = ["--event", "schedule", "--head", A];
   /** Version info of a build of A made with the schema's `delta` at U. */
-  const currentInfo = JSON.stringify(info({ upstreams: { "sf2e-schema": { repo: SCHEMA, ref: "delta", commit: U } } }));
+  const currentInfo = JSON.stringify(
+    info({
+      upstreams: { "sf2e-schema": { repo: SCHEMA, ref: "delta", commit: U } },
+    }),
+  );
 
   it("a release without the commit's build builds, after listing the release's assets", () => {
     const r = run(release([[asset(1, `version-${B}-1-1.json`)]]), schedule);
@@ -360,18 +536,24 @@ else fail("unexpected " + s);`;
   });
 
   it("a build without its site builds", () => {
-    const assets = buildAssets(A, 4, 1, 10).filter((x) => !x.name.startsWith("site-"));
+    const assets = buildAssets(A, 4, 1, 10).filter(
+      (x) => !x.name.startsWith("site-"),
+    );
     const r = run(release([assets], { 11: currentInfo }), schedule);
     expect(r.stdout).toBe("build=true\n");
   });
 
   it("a build without its version file builds", () => {
-    const assets = buildAssets(A, 4, 1, 10).filter((x) => !x.name.startsWith("version-"));
+    const assets = buildAssets(A, 4, 1, 10).filter(
+      (x) => !x.name.startsWith("version-"),
+    );
     expect(run(release([assets]), schedule).stdout).toBe("build=true\n");
   });
 
   it("[RELEASE-004] assets that are not uploaded do not count", () => {
-    const assets = buildAssets(A, 4, 1, 10).map((x) => (x.name.startsWith("site-") ? { ...x, state: "starter" } : x));
+    const assets = buildAssets(A, 4, 1, 10).map((x) =>
+      x.name.startsWith("site-") ? { ...x, state: "starter" } : x,
+    );
     const r = run(release([assets], { 11: currentInfo }), schedule);
     expect(r.stdout).toBe("build=true\n");
   });
@@ -379,7 +561,10 @@ else fail("unexpected " + s);`;
   it("reads the version file of the current build, across pages", () => {
     const older = buildAssets(A, 9, 1, 10);
     const newer = buildAssets(A, 10, 1, 20);
-    const r = run(release([older, newer], { 21: currentInfo, 11: "{nope" }), schedule);
+    const r = run(
+      release([older, newer], { 21: currentInfo, 11: "{nope" }),
+      schedule,
+    );
     expect(r.stdout).toBe("build=false\n");
     expect(r.calls).toContain("releases/assets/21");
     expect(r.calls).not.toContain("releases/assets/11");
@@ -388,17 +573,24 @@ else fail("unexpected " + s);`;
   it("falls back to the older complete build when the newer one is incomplete", () => {
     const older = buildAssets(A, 9, 1, 10);
     const newer = buildAssets(A, 10, 1, 20).slice(0, 1);
-    const r = run(release([[...older, ...newer]], { 11: currentInfo, 21: "{nope" }), schedule);
+    const r = run(
+      release([[...older, ...newer]], { 11: currentInfo, 21: "{nope" }),
+      schedule,
+    );
     expect(r.stdout).toBe("build=false\n");
     expect(r.calls).toContain("releases/assets/11");
   });
 
   it("a version file that does not parse builds", () => {
-    const r = run(release([buildAssets(A, 4, 1, 10)], { 11: "{nope" }), schedule);
+    const r = run(
+      release([buildAssets(A, 4, 1, 10)], { 11: "{nope" }),
+      schedule,
+    );
     expect(r.stdout).toBe("build=true\n");
   });
 
-  const current = (infoJson: string, refType = "commit") => release([buildAssets(A, 4, 1, 54)], { 55: infoJson }, refType);
+  const current = (infoJson: string, refType = "commit") =>
+    release([buildAssets(A, 4, 1, 54)], { 55: infoJson }, refType);
 
   it("a current delta does not build", () => {
     const r = run(current(currentInfo), ["--event", "schedule", "--head", A]);
@@ -408,7 +600,12 @@ else fail("unexpected " + s);`;
   });
 
   it("peels an annotated tag to its commit", () => {
-    const r = run(current(currentInfo, "tag"), ["--event", "schedule", "--head", A]);
+    const r = run(current(currentInfo, "tag"), [
+      "--event",
+      "schedule",
+      "--head",
+      A,
+    ]);
     expect(r.status).toBe(0);
     expect(r.stdout).toBe("build=false\n");
     expect(r.calls).toContain("git/tags/");
@@ -451,7 +648,10 @@ else fail("unexpected " + s);`;
   out(JSON.stringify({ object: { type, sha: type === "tag" ? "${T}" : "${U}" } }));`;
     const r = run(current(currentInfo), schedule, { upstreamAnswer });
     expect(r.stdout).toBe("build=false\n");
-    expect(r.callsFor(SCHEMA)).toEqual([`repos/${SCHEMA}/git/ref/tags/delta`, `repos/${SCHEMA}/git/tags/${T}`]);
+    expect(r.callsFor(SCHEMA)).toEqual([
+      `repos/${SCHEMA}/git/ref/tags/delta`,
+      `repos/${SCHEMA}/git/tags/${T}`,
+    ]);
   });
 
   it("reads the schema from SF2E_SCHEMA_REPO, and ignores SF2E_SCHEMA_VERSION", () => {
@@ -467,7 +667,9 @@ else fail("unexpected " + s);`;
   it.each([["a/b/c"], ["../x"], ["owner/."], ["o/r\n::error::x"], ["o/r%0A"]])(
     "rejects SF2E_SCHEMA_REPO %j before any gh call",
     (repo) => {
-      const r = run(current(currentInfo), schedule, { env: { SF2E_SCHEMA_REPO: repo } });
+      const r = run(current(currentInfo), schedule, {
+        env: { SF2E_SCHEMA_REPO: repo },
+      });
       expect(r.status).toBe(1);
       expect(r.stdout).toBe("");
       expect(r.calls).toBe("");
@@ -476,7 +678,9 @@ else fail("unexpected " + s);`;
   );
 
   it("a 500 for the schema's tag exits 1", () => {
-    const r = run(current(currentInfo), schedule, { upstreamAnswer: `fail("gh: Server Error (HTTP 500)");` });
+    const r = run(current(currentInfo), schedule, {
+      upstreamAnswer: `fail("gh: Server Error (HTTP 500)");`,
+    });
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
     expect(r.stderr).toBe(
@@ -491,13 +695,25 @@ else fail("unexpected " + s);`;
   });
 
   it("[RELEASE-009] prints the gh error escaped", () => {
-    const r = run(`fail("gh: Server Error (HTTP 500)\\n::error::x");`, ["--event", "schedule", "--head", A]);
+    const r = run(`fail("gh: Server Error (HTTP 500)\\n::error::x");`, [
+      "--event",
+      "schedule",
+      "--head",
+      A,
+    ]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toBe(`delta: gh api "repos/o/r/git/ref/tags/delta" failed (exit 1): ${escapeForLog("gh: Server Error (HTTP 500)\n::error::x")}\n`);
+    expect(r.stderr).toBe(
+      `delta: gh api "repos/o/r/git/ref/tags/delta" failed (exit 1): ${escapeForLog("gh: Server Error (HTTP 500)\n::error::x")}\n`,
+    );
   });
 
   it("a 500 exits 1 with the gh error on stderr and nothing on stdout", () => {
-    const r = run(`fail("gh: Server Error (HTTP 500)");`, ["--event", "schedule", "--head", A]);
+    const r = run(`fail("gh: Server Error (HTTP 500)");`, [
+      "--event",
+      "schedule",
+      "--head",
+      A,
+    ]);
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
     expect(r.stderr).toBe(
@@ -506,7 +722,12 @@ else fail("unexpected " + s);`;
   });
 
   it("an authentication failure exits 1", () => {
-    const r = run(`fail("gh: Bad credentials (HTTP 401)");`, ["--event", "schedule", "--head", A]);
+    const r = run(`fail("gh: Bad credentials (HTTP 401)");`, [
+      "--event",
+      "schedule",
+      "--head",
+      A,
+    ]);
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
   });
@@ -550,26 +771,48 @@ else fail("unexpected " + s);`;
     const r = run(`out("{}");`, schedule);
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
-    expect(r.stderr).toBe(`delta: the delta tag's object must be a commit or a tag, got ${escapeForLog("undefined")}\n`);
+    expect(r.stderr).toBe(
+      `delta: the delta tag's object must be a commit or a tag, got ${escapeForLog("undefined")}\n`,
+    );
   });
 
   it("[RELEASE-017] gives each gh call exactly PATH, HOME, GH_REPO and GH_TOKEN", () => {
     const home = mkdtempSync(join(tmpdir(), "delta-home-"));
     dirs.push(home);
-    const env = { HOME: home, SF2E_SCHEMA_REPO: "u/s", SF2E_SCHEMA_VERSION: "v9.9.9", GITHUB_ENV: join(home, "env"), SECRET: "s" };
+    const env = {
+      HOME: home,
+      SF2E_SCHEMA_REPO: "u/s",
+      SF2E_SCHEMA_VERSION: "v9.9.9",
+      GITHUB_ENV: join(home, "env"),
+      SECRET: "s",
+    };
     const r = run(current(currentInfo), schedule, { env });
     expect([r.status, r.stderr, r.stdout]).toEqual([0, "", "build=false\n"]);
     expect(r.callsFor("u/s")).toEqual(["repos/u/s/git/ref/tags/delta"]);
-    expect(ghEnvs(r.dir)).toEqual(Array(5).fill(["GH_REPO", "GH_TOKEN", "HOME", "PATH"]));
+    expect(ghEnvs(r.dir)).toEqual(
+      Array(5).fill(["GH_REPO", "GH_TOKEN", "HOME", "PATH"]),
+    );
   });
 
   it("[RELEASE-017] also gives each gh call its proxy, CA and host variables when set, and nothing else", () => {
     const home = mkdtempSync(join(tmpdir(), "delta-home-"));
     dirs.push(home);
-    const env = { HOME: home, SF2E_SCHEMA_REPO: "u/s", SF2E_SCHEMA_VERSION: "v9.9.9", GITHUB_ENV: join(home, "env"), ...NETWORK_TEST_ENV };
+    const env = {
+      HOME: home,
+      SF2E_SCHEMA_REPO: "u/s",
+      SF2E_SCHEMA_VERSION: "v9.9.9",
+      GITHUB_ENV: join(home, "env"),
+      ...NETWORK_TEST_ENV,
+    };
     const r = run(current(currentInfo), schedule, { env });
     expect([r.status, r.stderr, r.stdout]).toEqual([0, "", "build=false\n"]);
-    const names = ["GH_REPO", "GH_TOKEN", "HOME", "PATH", ...networkNames("gh")].sort();
+    const names = [
+      "GH_REPO",
+      "GH_TOKEN",
+      "HOME",
+      "PATH",
+      ...networkNames("gh"),
+    ].sort();
     expect(ghEnvs(r.dir)).toEqual(Array(5).fill(names));
   });
 });
@@ -587,14 +830,21 @@ describe("asset sets [RELEASE-004]", () => {
   it.each([
     [`site-${A}-1-1.tar.gz`, { kind: "site", sha: A, run: 1, attempt: 1 }],
     [`version-${A}-1-1.json`, { kind: "version", sha: A, run: 1, attempt: 1 }],
-    [`sf2e-schema-${A}-1-1.tar.gz`, { kind: "bundle", sha: A, run: 1, attempt: 1 }],
+    [
+      `sf2e-schema-${A}-1-1.tar.gz`,
+      { kind: "bundle", sha: A, run: 1, attempt: 1 },
+    ],
     [`sf2e-data-${A}-1-1.tar.gz`, undefined],
   ])("with the sf2e-schema bundle, reads %s as %j", (name, parsed) => {
     expect(parseAssetName(name, "sf2e-schema")).toEqual(parsed);
   });
 
   it.each([
-    ["a.b", `a.b-${A}-1-1.tar.gz`, { kind: "bundle", sha: A, run: 1, attempt: 1 }],
+    [
+      "a.b",
+      `a.b-${A}-1-1.tar.gz`,
+      { kind: "bundle", sha: A, run: 1, attempt: 1 },
+    ],
     ["a.b", `aXb-${A}-1-1.tar.gz`, undefined],
     ["a+", `aa-${A}-1-1.tar.gz`, undefined],
     ["a|site", `a-${A}-1-1.tar.gz`, undefined],
@@ -606,21 +856,53 @@ describe("asset sets [RELEASE-004]", () => {
   const VERSION = `version-${A}-1-1.json`;
   const SCHEMA = `sf2e-schema-${A}-1-1.tar.gz`;
   it.each([
-    ["site and version, no bundle", undefined, [SITE, VERSION], { run: 1, attempt: 1, id: "1-1", site: SITE, version: VERSION }],
+    [
+      "site and version, no bundle",
+      undefined,
+      [SITE, VERSION],
+      { run: 1, attempt: 1, id: "1-1", site: SITE, version: VERSION },
+    ],
     ["site only, no bundle", undefined, [SITE], undefined],
     ["version only, no bundle", undefined, [VERSION], undefined],
-    ["site and version, sf2e-schema", "sf2e-schema", [SITE, VERSION], undefined],
+    [
+      "site and version, sf2e-schema",
+      "sf2e-schema",
+      [SITE, VERSION],
+      undefined,
+    ],
     ["site and bundle, sf2e-schema", "sf2e-schema", [SITE, SCHEMA], undefined],
-    ["version and bundle, sf2e-schema", "sf2e-schema", [VERSION, SCHEMA], undefined],
-    ["all three, sf2e-schema", "sf2e-schema", [SITE, VERSION, SCHEMA], { run: 1, attempt: 1, id: "1-1", site: SITE, version: VERSION, bundle: SCHEMA }],
+    [
+      "version and bundle, sf2e-schema",
+      "sf2e-schema",
+      [VERSION, SCHEMA],
+      undefined,
+    ],
+    [
+      "all three, sf2e-schema",
+      "sf2e-schema",
+      [SITE, VERSION, SCHEMA],
+      {
+        run: 1,
+        attempt: 1,
+        id: "1-1",
+        site: SITE,
+        version: VERSION,
+        bundle: SCHEMA,
+      },
+    ],
   ])("the current build of %s", (_n, bundle, names, expected) => {
     expect(latestBuild(names, A, bundle)).toStrictEqual(expected);
   });
 
-  it.each(BUILDS)("%s: the current build agrees with the workflow's", (_n, bundle, assets, id) => {
-    const listed = assets.map(([name, state]) => (state === undefined ? { name } : { name, state }));
-    expect(latestBuild(uploadedNames(listed), PREV, bundle)?.id).toBe(id);
-  });
+  it.each(BUILDS)(
+    "%s: the current build agrees with the workflow's",
+    (_n, bundle, assets, id) => {
+      const listed = assets.map(([name, state]) =>
+        state === undefined ? { name } : { name, state },
+      );
+      expect(latestBuild(uploadedNames(listed), PREV, bundle)?.id).toBe(id);
+    },
+  );
 
   it("BUILDS holds every case of both sets", () => {
     const cases = [
@@ -639,7 +921,11 @@ describe("asset sets [RELEASE-004]", () => {
     ];
     expect(BUILDS.map(([name, bundle, , id]) => [name, bundle, id])).toEqual([
       ...cases.map(([name, id]) => [name, undefined, id]),
-      ...cases.map(([name, id]) => [`${name} (sf2e-schema)`, "sf2e-schema", id]),
+      ...cases.map(([name, id]) => [
+        `${name} (sf2e-schema)`,
+        "sf2e-schema",
+        id,
+      ]),
     ]);
   });
 });
@@ -653,46 +939,84 @@ describe("gh calls made directly", () => {
     const home = mkdtempSync(join(tmpdir(), "delta-home-"));
     dirs.push(dir, home);
     const tags: Record<string, { type: string; sha: string }> = {};
-    for (let i = 1; i <= depth; i++) tags[S(i)] = i < depth ? { type: "tag", sha: S(i + 1) } : { type: "commit", sha: A };
-    const ref = depth === 0 ? { type: "commit", sha: A } : { type: "tag", sha: S(1) };
-    writeGhStub(dir, { repos: { "o/r": { refs: { "tags/delta": ref }, tags } } });
-    const env = { PATH: `${dir}${delimiter}${process.env["PATH"]}`, HOME: home, GH_REPO: "o/r", GH_TOKEN: "t", SECRET: "s" };
+    for (let i = 1; i <= depth; i++)
+      tags[S(i)] =
+        i < depth ? { type: "tag", sha: S(i + 1) } : { type: "commit", sha: A };
+    const ref =
+      depth === 0 ? { type: "commit", sha: A } : { type: "tag", sha: S(1) };
+    writeGhStub(dir, {
+      repos: { "o/r": { refs: { "tags/delta": ref }, tags } },
+    });
+    const env = {
+      PATH: `${dir}${delimiter}${process.env["PATH"]}`,
+      HOME: home,
+      GH_REPO: "o/r",
+      GH_TOKEN: "t",
+      SECRET: "s",
+    };
     return { dir, env };
   }
 
-  it.each([0, 1, 5])("[RELEASE-009] tagCommit peels %i nested annotated tags", (depth) => {
-    const { env } = stub(depth);
-    expect(tagCommit("o/r", "delta", env)).toBe(A);
-  });
+  it.each([0, 1, 5])(
+    "[RELEASE-009] tagCommit peels %i nested annotated tags",
+    (depth) => {
+      const { env } = stub(depth);
+      expect(tagCommit("o/r", "delta", env)).toBe(A);
+    },
+  );
 
   it("[RELEASE-009] tagCommit throws on 6 nested annotated tags", () => {
     const { env } = stub(6);
-    expect(() => tagCommit("o/r", "delta", env)).toThrow(new Error("the delta tag is an annotated tag nested more than 5 levels"));
+    expect(() => tagCommit("o/r", "delta", env)).toThrow(
+      new Error("the delta tag is an annotated tag nested more than 5 levels"),
+    );
   });
 
   it("[RELEASE-017] api gives gh exactly PATH, HOME, GH_REPO and GH_TOKEN of the env it is passed", () => {
     const { dir, env } = stub(0);
-    expect(JSON.parse(api(["repos/o/r/git/ref/tags/delta"], env) ?? "null")).toEqual({ ref: "refs/tags/delta", object: { type: "commit", sha: A } });
+    expect(
+      JSON.parse(api(["repos/o/r/git/ref/tags/delta"], env) ?? "null"),
+    ).toEqual({ ref: "refs/tags/delta", object: { type: "commit", sha: A } });
     expect(ghEnvs(dir)).toEqual([["GH_REPO", "GH_TOKEN", "HOME", "PATH"]]);
   });
 
   it("[RELEASE-017] api also gives gh its proxy, CA and host variables of the env it is passed, and no SECRET", () => {
     const { dir, env } = stub(0);
-    expect(JSON.parse(api(["repos/o/r/git/ref/tags/delta"], { ...env, ...NETWORK_TEST_ENV }) ?? "null")).toEqual({ ref: "refs/tags/delta", object: { type: "commit", sha: A } });
-    expect(ghEnvs(dir)).toEqual([["GH_REPO", "GH_TOKEN", "HOME", "PATH", ...networkNames("gh")].sort()]);
+    expect(
+      JSON.parse(
+        api(["repos/o/r/git/ref/tags/delta"], {
+          ...env,
+          ...NETWORK_TEST_ENV,
+        }) ?? "null",
+      ),
+    ).toEqual({ ref: "refs/tags/delta", object: { type: "commit", sha: A } });
+    expect(ghEnvs(dir)).toEqual([
+      ["GH_REPO", "GH_TOKEN", "HOME", "PATH", ...networkNames("gh")].sort(),
+    ]);
   });
 
   it("[RELEASE-017] tagCommit gives gh exactly PATH, HOME, GH_REPO and GH_TOKEN of the env it is passed", () => {
     const { dir, env } = stub(1);
     expect(tagCommit("o/r", "delta", env)).toBe(A);
-    expect(ghEnvs(dir)).toEqual(Array(2).fill(["GH_REPO", "GH_TOKEN", "HOME", "PATH"]));
+    expect(ghEnvs(dir)).toEqual(
+      Array(2).fill(["GH_REPO", "GH_TOKEN", "HOME", "PATH"]),
+    );
   });
 });
 
 describe("tagObject [RELEASE-012]", () => {
   const T = "f".repeat(40);
-  const annotated: GhState = { repos: { "o/r": { refs: { "tags/v1.0.0": { type: "tag", sha: T } }, tags: { [T]: { type: "commit", sha: C } } } } };
-  const lightweight: GhState = { repos: { "o/r": { refs: { "tags/v1.0.0": { type: "commit", sha: C } } } } };
+  const annotated: GhState = {
+    repos: {
+      "o/r": {
+        refs: { "tags/v1.0.0": { type: "tag", sha: T } },
+        tags: { [T]: { type: "commit", sha: C } },
+      },
+    },
+  };
+  const lightweight: GhState = {
+    repos: { "o/r": { refs: { "tags/v1.0.0": { type: "commit", sha: C } } } },
+  };
 
   /** Calls delta.mjs's `name` for o/r's v1.0.0 in a child whose PATH starts with the stub `gh`. */
   function call(name: "tagObject" | "tagCommit", state: GhState) {
@@ -703,7 +1027,10 @@ describe("tagObject [RELEASE-012]", () => {
 process.stdout.write(JSON.stringify(delta[${JSON.stringify(name)}]("o/r", "v1.0.0", process.env) ?? null));`;
     const r = spawnSync(process.execPath, ["--no-env-file", "-e", code], {
       encoding: "utf8",
-      env: testEnv({ PATH: `${stub}${delimiter}${process.env["PATH"]}`, GH_TOKEN: "t" }),
+      env: testEnv({
+        PATH: `${stub}${delimiter}${process.env["PATH"]}`,
+        GH_TOKEN: "t",
+      }),
     });
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);

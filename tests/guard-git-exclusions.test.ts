@@ -25,7 +25,6 @@ function repo(files: Record<string, string>): string {
 /** A bracketed requirement ID, built so this file's own text doesn't cite it. */
 const ref = (id: string): string => `[${id}]`;
 
-
 describe("guard-git/ is skipped by the host [REPO-006]", () => {
   it("[REPO-006] isSubtree names the files under guard-git/ only", () => {
     expect(isSubtree("guard-git/forbidden.mjs")).toBe(true);
@@ -72,16 +71,24 @@ describe("guard-git/ is skipped by the host [REPO-006]", () => {
   });
 
   it("[REPO-006] Oxlint, ESLint and bun fmt ignore guard-git/", () => {
-    expect(readFileSync(join(root, ".oxlintrc.json"), "utf8")).toContain('"guard-git/",');
+    expect(readFileSync(join(root, ".oxlintrc.json"), "utf8")).toContain(
+      '"guard-git/",',
+    );
     const fmt = rootBunfig()["fmt"] as { ignorePatterns: string[] };
     expect(fmt.ignorePatterns).toContain("guard-git/");
-    expect(readFileSync(join(root, "eslint.config.js"), "utf8")).toContain('"guard-git/",');
+    expect(readFileSync(join(root, "eslint.config.js"), "utf8")).toContain(
+      '"guard-git/",',
+    );
   });
 
   it("[REPO-006] tsrs includes nothing of guard-git/", () => {
-    const tsconfig = JSON.parse(readFileSync(join(root, "tsconfig.json"), "utf8")) as {
+    const tsconfig = JSON.parse(
+      readFileSync(join(root, "tsconfig.json"), "utf8"),
+    ) as {
       include: string[];
     };
-    expect(tsconfig.include.filter((p) => p.includes("guard-git/"))).toEqual([]);
+    expect(tsconfig.include.filter((p) => p.includes("guard-git/"))).toEqual(
+      [],
+    );
   });
 });

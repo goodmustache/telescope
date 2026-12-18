@@ -44,12 +44,12 @@ The user chose 1.
 
 `Source` gains:
 
-| Field | Meaning | S validation (protovalidate, per message) |
-|---|---|---|
-| `bool core` | The source every selection includes. | — |
-| `repeated string requires` | Source ids this source depends on, beyond the core source. | Ids follow the source-id pattern, unique. |
-| `string amends` | The one source this errata or FAQ corrects. | Set for `SOURCE_KIND_ERRATA` and `SOURCE_KIND_FAQ`, empty for every other kind. |
-| `repeated string revises` | Source ids this remaster replaces, entity by entity. | Ids follow the source-id pattern, unique. |
+| Field                      | Meaning                                                    | S validation (protovalidate, per message)                                       |
+| -------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `bool core`                | The source every selection includes.                       | —                                                                               |
+| `repeated string requires` | Source ids this source depends on, beyond the core source. | Ids follow the source-id pattern, unique.                                       |
+| `string amends`            | The one source this errata or FAQ corrects.                | Set for `SOURCE_KIND_ERRATA` and `SOURCE_KIND_FAQ`, empty for every other kind. |
+| `repeated string revises`  | Source ids this remaster replaces, entity by entity.       | Ids follow the source-id pattern, unique.                                       |
 
 `amends` is a single id because each Paizo errata and FAQ document corrects exactly one book: the Player Core Errata, the Player Core FAQ and the Galaxy Guide Errata. The Winter 2025 Errata blog post (2026-01-05) summarises the errata and points readers to the FAQ, and is not a source. An errata that assumes another book's errata, lists that errata in `requires`. Reading Galaxy Guide Errata items 7 and 17 as assuming the corrected Player Core is a project choice; the document doesn't say so.
 
@@ -102,6 +102,7 @@ A release applies after every release it supersedes. It also applies after the r
   - a source it revises, directly or transitively.
 
   So a FAQ's and an errata's overrides of the same Player Core entity both apply. An override outside this scope doesn't apply and is reported as a `scope` gap. In particular, an errata of a revised source doesn't overwrite the remaster's entity. sf2e-data rejects an out-of-scope override before publishing.
+
 - **History:** a revising define continues the entity's history, so it shows both the original and the remaster.
 
 ### Character file (T CHAR-001, -002, -009, -010, -011)
@@ -149,14 +150,14 @@ A release applies after every release it supersedes. It also applies after the r
 
 ## Requirement changes
 
-| Repo | Changed | New |
-|---|---|---|
-| T `ruleset.md` | RULESET-001 (relation problems, latest-release facts, `supersedes` scope), -002, -003, -004, -005, -006 (`collision`, `scope` and `relation` gaps, `excludeSources` errors), -007, -010 | RULESET-012 `dependents` |
-| T `character.md` | CHAR-001 (`CURRENT_FORMAT` 2), -002, -009 (format 1→2 step), -010 (`excludeSources` key order), -011 | — |
-| T `builder.md` | BUILD-030 (`ruleset` kind, gap messages, suppression set) | — |
-| T `rulings.md` | — | RULING-026, RULING-027 |
-| S `data-model.md` | MODEL-024, MODEL-009 (override scope as convention) | MODEL-0NN `Source` relations |
-| D `data-pipeline.md` | DATA-010 (order, cycles), DATA-011 (closure per implied selection; a rewrite) | DATA-0NN relation checks, DATA-0NN collision check, DATA-0NN override scope |
+| Repo                 | Changed                                                                                                                                                                                 | New                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| T `ruleset.md`       | RULESET-001 (relation problems, latest-release facts, `supersedes` scope), -002, -003, -004, -005, -006 (`collision`, `scope` and `relation` gaps, `excludeSources` errors), -007, -010 | RULESET-012 `dependents`                                                    |
+| T `character.md`     | CHAR-001 (`CURRENT_FORMAT` 2), -002, -009 (format 1→2 step), -010 (`excludeSources` key order), -011                                                                                    | —                                                                           |
+| T `builder.md`       | BUILD-030 (`ruleset` kind, gap messages, suppression set)                                                                                                                               | —                                                                           |
+| T `rulings.md`       | —                                                                                                                                                                                       | RULING-026, RULING-027                                                      |
+| S `data-model.md`    | MODEL-024, MODEL-009 (override scope as convention)                                                                                                                                     | MODEL-0NN `Source` relations                                                |
+| D `data-pipeline.md` | DATA-010 (order, cycles), DATA-011 (closure per implied selection; a rewrite)                                                                                                           | DATA-0NN relation checks, DATA-0NN collision check, DATA-0NN override scope |
 
 No spec, doc or code may keep "A later entity with the same id replaces the earlier one" as the general rule. The check is `rg -i "same id replaces"` across the three repos.
 
@@ -177,14 +178,14 @@ No spec, doc or code may keep "A later entity with the same id replaces the earl
 
 ## Waves (filed as sub-issues after approval)
 
-| Wave | Sub-issue | Repo | Blocked by |
-|---|---|---|---|
-| 1 | RULING-026, RULING-027 and the living specs (ruleset, character, builder) | T | — |
-| 1 | Schema: `Source` relations, tightened checks, `docs/model.md`; v0.8.0 | S | — |
-| 2 | Data: pin v0.8.0; republish every release of each source with its relation fields, so releases never disagree; DATA-010 order; DATA-011 rewrite; relation, collision and scope checks; fixtures (errata, FAQ, remaster, dependency, collision, scope, printing after errata) | D | S |
-| 2 | Ruleset: catalog relation problems, order, completion, `dependents`, fold, new gaps. The schema pin moves to v0.8.0 in `packages/ruleset`, `packages/character` and `packages/builder` together (RELEASE-014). | T | S, T specs |
-| 3 | Character and builder: format 2, `excludeSources`, reasons, migration; builder `ruleset` kind and gap messages; `apps/web` fixtures and store tests (`character-fixtures.ts`, `character-store.ts`) | T | Ruleset |
-| 4 | Spec-gap audit, compaction, cross-repo `same id replaces` scan, pre-PR review loop | T, S, D | 3 |
+| Wave | Sub-issue                                                                                                                                                                                                                                                                    | Repo    | Blocked by |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ---------- |
+| 1    | RULING-026, RULING-027 and the living specs (ruleset, character, builder)                                                                                                                                                                                                    | T       | —          |
+| 1    | Schema: `Source` relations, tightened checks, `docs/model.md`; v0.8.0                                                                                                                                                                                                        | S       | —          |
+| 2    | Data: pin v0.8.0; republish every release of each source with its relation fields, so releases never disagree; DATA-010 order; DATA-011 rewrite; relation, collision and scope checks; fixtures (errata, FAQ, remaster, dependency, collision, scope, printing after errata) | D       | S          |
+| 2    | Ruleset: catalog relation problems, order, completion, `dependents`, fold, new gaps. The schema pin moves to v0.8.0 in `packages/ruleset`, `packages/character` and `packages/builder` together (RELEASE-014).                                                               | T       | S, T specs |
+| 3    | Character and builder: format 2, `excludeSources`, reasons, migration; builder `ruleset` kind and gap messages; `apps/web` fixtures and store tests (`character-fixtures.ts`, `character-store.ts`)                                                                          | T       | Ruleset    |
+| 4    | Spec-gap audit, compaction, cross-repo `same id replaces` scan, pre-PR review loop                                                                                                                                                                                           | T, S, D | 3          |
 
 ## Left to the builder (plan)
 

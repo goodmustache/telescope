@@ -2,7 +2,7 @@
 
 ## Context
 
-Publish's `deploy` job fails intermittently in telescope, sf2e-schema and sf2e-data (card table: 15 failed attempts, 2026-12-05 → 12-15). Attempt-1 logs  show two causes:
+Publish's `deploy` job fails intermittently in telescope, sf2e-schema and sf2e-data (card table: 15 failed attempts, 2026-12-05 → 12-15). Attempt-1 logs show two causes:
 
 1. **Artifact listing lag (12 of 15; run 47573006025's log wasn't fetched, so it is unverified and counted here only by its symptom).** `upload-pages-artifact@v5` finalizes `github-pages-1`; ~0.3 s later `deploy-pages@v5` calls the run's artifact list (`ListArtifacts`, `deploy-pages/src/internal/api-client.js` `getArtifactMetadata`). The new artifact isn't listed yet: "Found 1 artifact(s)" (only the delta/semver one) or "Found 0", then "No artifacts named github-pages-1". deploy-pages has no retry for this. On a re-run the artifact is old enough to show up, so it passes. Name, attempt suffix and concurrency are fine: the name matches, and the `pages` group serializes deploys.
 2. **Pages-side transient (2 of 15).** 47568708395: deployment created, then "Deployment failed, try again later". 49156807711: `deployment_queued` 3 min → `syncing_files` until the 10-min deploy-pages timeout.
@@ -16,23 +16,23 @@ A normal deploy-pages step takes ~6 s (8 recent green runs across the three repo
 `deploy` job tail, after `upload-pages-artifact`:
 
 ```yaml
-      # The run's artifact list can lag an upload by a few seconds, and Pages sometimes fails or stalls a deployment,
-      # so a failed first attempt is retried once.
-      - name: Deploy
-        id: deploy
-        uses: actions/deploy-pages@v5
-        continue-on-error: true
-        with:
-          artifact_name: github-pages-${{ github.run_attempt }}
-      - name: Wait before retrying
-        if: steps.deploy.outcome == 'failure'
-        run: sleep 30
-      - name: Retry the deploy
-        id: redeploy
-        if: steps.deploy.outcome == 'failure'
-        uses: actions/deploy-pages@v5
-        with:
-          artifact_name: github-pages-${{ github.run_attempt }}
+# The run's artifact list can lag an upload by a few seconds, and Pages sometimes fails or stalls a deployment,
+# so a failed first attempt is retried once.
+- name: Deploy
+  id: deploy
+  uses: actions/deploy-pages@v5
+  continue-on-error: true
+  with:
+    artifact_name: github-pages-${{ github.run_attempt }}
+- name: Wait before retrying
+  if: steps.deploy.outcome == 'failure'
+  run: sleep 30
+- name: Retry the deploy
+  id: redeploy
+  if: steps.deploy.outcome == 'failure'
+  uses: actions/deploy-pages@v5
+  with:
+    artifact_name: github-pages-${{ github.run_attempt }}
 ```
 
 `environment.url`: `${{ steps.redeploy.outputs.page_url || steps.deploy.outputs.page_url }}`.

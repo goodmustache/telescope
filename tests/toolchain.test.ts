@@ -3,7 +3,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { root, trackedFiles, workspaceDirs, workspaceManifest } from "./helpers/repo.ts";
+import {
+  root,
+  trackedFiles,
+  workspaceDirs,
+  workspaceManifest,
+} from "./helpers/repo.ts";
 
 type Manifest = {
   packageManager?: string;
@@ -12,18 +17,21 @@ type Manifest = {
   scripts?: Record<string, string>;
 };
 
-const manifest = (dir: string): Manifest => JSON.parse(workspaceManifest(dir)) as Manifest;
+const manifest = (dir: string): Manifest =>
+  JSON.parse(workspaceManifest(dir)) as Manifest;
 
 const ROOT_BUNFIG =
   'env = false\ntelemetry = false\n\n[install]\nlinker = "isolated"\n\n[run]\nbun = true\n\n[fmt]\nignorePatterns = ["guard-git/", "LEGAL.md"]\n';
-const WORKSPACE_BUNFIG = "env = false\ntelemetry = false\n\n[run]\nbun = true\n";
+const WORKSPACE_BUNFIG =
+  "env = false\ntelemetry = false\n\n[run]\nbun = true\n";
 
 const ROOT_SCRIPTS: Record<string, string> = {
   dev: "bun --filter @telescope/web dev",
   build: "bun run --filter '*' --if-present build",
   test: "bun run --filter '*' --if-present test && bun --bun vitest run",
   "test:e2e": "bun --filter @telescope/web test:e2e",
-  "spec:check": "bun guard-git/spec-check.mjs --refs CLAUDE.md docs/versioning.md README.md",
+  "spec:check":
+    "bun guard-git/spec-check.mjs --refs CLAUDE.md docs/versioning.md README.md",
   guard: "bun scripts/repo-guard.mjs",
   "release:check": "bun scripts/release.mjs check",
 };
@@ -34,7 +42,8 @@ const WORKSPACE_SCRIPTS: Record<string, Record<string, string>> = {
     build: "vite build",
     preview: "vite preview",
     prepare: "bun --bun svelte-kit sync",
-    typecheck: "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    typecheck:
+      "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     test: "vitest run",
     "test:e2e": "playwright test",
   },
@@ -55,7 +64,9 @@ describe("Bun toolchain", () => {
     const tracked = trackedFiles();
     for (const dir of dirs) {
       expect(tracked, dir).toContain(`${dir}/bunfig.toml`);
-      expect(readFileSync(join(root, dir, "bunfig.toml"), "utf8"), dir).toBe(WORKSPACE_BUNFIG);
+      expect(readFileSync(join(root, dir, "bunfig.toml"), "utf8"), dir).toBe(
+        WORKSPACE_BUNFIG,
+      );
     }
   });
 
@@ -78,12 +89,17 @@ describe("Bun toolchain", () => {
     }
   });
 
-  it.each(workspaceDirs())("[RELEASE-007] no package script names pnpm or node %j", (dir) => {
-    for (const [name, command] of Object.entries(manifest(dir).scripts ?? {})) {
-      expect(command, `${dir} ${name}`).not.toContain("pnpm");
-      expect(command, `${dir} ${name}`).not.toMatch(/\bnode\b/);
-    }
-  });
+  it.each(workspaceDirs())(
+    "[RELEASE-007] no package script names pnpm or node %j",
+    (dir) => {
+      for (const [name, command] of Object.entries(
+        manifest(dir).scripts ?? {},
+      )) {
+        expect(command, `${dir} ${name}`).not.toContain("pnpm");
+        expect(command, `${dir} ${name}`).not.toMatch(/\bnode\b/);
+      }
+    },
+  );
 
   it("[RELEASE-007] every script's shebang is bun, except the guarded repo-guard.mjs, whose edits need maintainer approval", () => {
     const files = trackedFiles().filter(
@@ -94,7 +110,8 @@ describe("Bun toolchain", () => {
       return first.startsWith("#!") ? [[f, first]] : [];
     });
     expect(shebangs.length).toBeGreaterThan(0);
-    for (const [file, first] of shebangs) expect(first, file).toBe("#!/usr/bin/env bun");
+    for (const [file, first] of shebangs)
+      expect(first, file).toBe("#!/usr/bin/env bun");
   });
 
   it("[RELEASE-007] the repository has bun.lock and no pnpm files", () => {

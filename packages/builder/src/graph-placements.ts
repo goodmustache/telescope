@@ -2,7 +2,11 @@
 import { FeatCategory } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { Effect } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
-import { type Placement, type PlacementCheck, pickPlacement } from "./prerequisites.ts";
+import {
+  type Placement,
+  type PlacementCheck,
+  pickPlacement,
+} from "./prerequisites.ts";
 import { CHARACTER, type SlotDef } from "./slots.ts";
 import type { Owner } from "./state.ts";
 import type { Pick } from "./types.ts";
@@ -37,31 +41,48 @@ export function featCheck(
     featId: feat.id,
     ...(predicate === undefined ? {} : { predicate }),
     ancestrySlot,
-    textOnly: predicate === undefined && (body?.prerequisitesText?.markdown ?? "") !== "",
+    textOnly:
+      predicate === undefined &&
+      (body?.prerequisitesText?.markdown ?? "") !== "",
     ignorePrerequisites,
   };
 }
 
 /** The effect behind an entity slot, by the slot's local id. */
-function effectOf(entities: ReadonlyMap<string, Entity>, def: SlotDef): Effect | undefined {
+function effectOf(
+  entities: ReadonlyMap<string, Entity>,
+  def: SlotDef,
+): Effect | undefined {
   if (def.grantor === CHARACTER) return undefined;
   const local = def.slot.slice(def.grantor.length + 1);
   return entities
     .get(def.grantor)
     ?.effects.find(
-      (e) => e.id === local || (e.kind.case === "choiceSet" && e.kind.value.id === local),
+      (e) =>
+        e.id === local ||
+        (e.kind.case === "choiceSet" && e.kind.value.id === local),
     );
 }
 
 /** Whether `def` is an ancestry feat slot, whose feat must be in the feat pool (BUILD-017). */
-function isAncestrySlot(entities: ReadonlyMap<string, Entity>, def: SlotDef): boolean {
-  if (def.grantor === CHARACTER) return characterFeatCategory(def.slot) === "ancestry";
+function isAncestrySlot(
+  entities: ReadonlyMap<string, Entity>,
+  def: SlotDef,
+): boolean {
+  if (def.grantor === CHARACTER)
+    return characterFeatCategory(def.slot) === "ancestry";
   const e = effectOf(entities, def);
-  return e?.kind.case === "grantFeatSlot" && e.kind.value.category === FeatCategory.ANCESTRY;
+  return (
+    e?.kind.case === "grantFeatSlot" &&
+    e.kind.value.category === FeatCategory.ANCESTRY
+  );
 }
 
 /** Whether the grantor's `GrantEntity` that grants the picks of `def` ignores prerequisites. */
-function ignoresPrerequisites(entities: ReadonlyMap<string, Entity>, def: SlotDef): boolean {
+function ignoresPrerequisites(
+  entities: ReadonlyMap<string, Entity>,
+  def: SlotDef,
+): boolean {
   if (def.grantor === CHARACTER) return false;
   const local = def.slot.slice(def.grantor.length + 1);
   return (
@@ -98,7 +119,10 @@ export function pickPlacementOf(
       isAncestrySlot(entities, def),
       ignoresPrerequisites(entities, def),
     );
-    return { placement, info: { check, key: def.key, pick: index, featId: feat.id } };
+    return {
+      placement,
+      info: { check, key: def.key, pick: index, featId: feat.id },
+    };
   }
   if (!("option" in pick)) return undefined;
   const effect = effectOf(entities, def);
@@ -109,7 +133,9 @@ export function pickPlacementOf(
   const when = options.find((o) => o.id === pick.option)?.when;
   const check: PlacementCheck = {
     owner:
-      def.via === undefined ? { entityId: def.grantor } : { entityId: def.grantor, via: def.via },
+      def.via === undefined
+        ? { entityId: def.grantor }
+        : { entityId: def.grantor, via: def.via },
     reason: "when",
     ...(when === undefined ? {} : { predicate: when }),
     ancestrySlot: false,

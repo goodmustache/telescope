@@ -12,6 +12,8 @@ export function cupParagraph(root: string): string {
     .map((p) => p.trim())
     .filter((p) => p.startsWith("Telescope uses trademarks"));
   if (paragraphs.length !== 1)
-    throw new Error(`expected one CUP paragraph in LEGAL.md, found ${paragraphs.length}`);
+    throw new Error(
+      `expected one CUP paragraph in LEGAL.md, found ${paragraphs.length}`,
+    );
   return paragraphs[0]!;
 }

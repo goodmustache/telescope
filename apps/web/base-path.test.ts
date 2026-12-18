@@ -18,12 +18,20 @@ describe("BASE_PATH", () => {
     expect(basePath(value)).toBe(base);
   });
 
-  it.each(["/a b", '/a"b', "/a?b", "/a#b", "/.", "/a/..", "/a/", "//a", "telescope", "/"])(
-    "[RELEASE-011] rejects %j",
-    (value) => {
-      expect(() => basePath(value)).toThrow(rejection(value));
-    },
-  );
+  it.each([
+    "/a b",
+    '/a"b',
+    "/a?b",
+    "/a#b",
+    "/.",
+    "/a/..",
+    "/a/",
+    "//a",
+    "telescope",
+    "/",
+  ])("[RELEASE-011] rejects %j", (value) => {
+    expect(() => basePath(value)).toThrow(rejection(value));
+  });
 
   it("[RELEASE-011] prints a rejected value escaped", () => {
     const value = "/a\n::error::x##[error]y";

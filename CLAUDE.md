@@ -4,16 +4,16 @@ Telescope is a free, no-tracking, static single-page app for **Starfinder Second
 
 ## Layout
 
-| Path | What lives there |
-|---|---|
-| `apps/web` | SvelteKit (Svelte 5 runes) UI **only**: routes, components, styling. Static SPA via `adapter-static`, hash routing, CSP in `apps/web/csp.ts`, SvelteKit config in `apps/web/vite.config.ts` (Kit 3 has no `svelte.config.js`). App-internal imports use `#lib/*`. Base path: ARCH-002. |
+| Path                                                                             | What lives there                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apps/web`                                                                       | SvelteKit (Svelte 5 runes) UI **only**: routes, components, styling. Static SPA via `adapter-static`, hash routing, CSP in `apps/web/csp.ts`, SvelteKit config in `apps/web/vite.config.ts` (Kit 3 has no `svelte.config.js`). App-internal imports use `#lib/*`. Base path: ARCH-002.                                                                                                                                                                       |
 | `packages/ruleset`, `packages/character`, `packages/builder`, `packages/society` | Pure TypeScript engines (`@telescope/*`); `builder` turns a character file and a resolved ruleset into open choices, problems and a computed sheet (`docs/specs/builder.md`). They must **never** import Svelte, SvelteKit, DOM APIs or app code. Enforced by `lib: ["ES2024"]`, Oxlint `no-restricted-imports` and `tests/architecture.test.ts` (ARCH-001). The only runtime dependencies allowed are `@bufbuild/protobuf` and `@goodmustache/sf2e-schema`. |
-| `tests/` | Repo-level vitest tests. |
-| `guard-git/` | The shared [guard-git](https://github.com/goodmustache/guard-git) subtree (REPO-006): the git hooks, the Claude Code hook, the log helpers, the spec check (`spec-check.mjs`) and its Stop hook (`stop-spec-check.mjs`), and the `spec-gap-audit` skill and `spec-auditor` agent, which `.claude/` loads through two committed symbolic links (REPO-009). Never edit it here. |
-| `scripts/` | The guard, setup-claude and the release scripts. |
-| `apps/web/e2e` | Playwright tests against the production build (`vite preview`) under `BASE_PATH`. |
-| `docs/specs` | Living specs (source of truth for behavior); `docs/versioning.md` is the semver policy. |
-| `LEGAL.md` | CUP and ORC notices. Rendered by the app's footer and `/legal` page. Never edit without explicit approval. |
+| `tests/`                                                                         | Repo-level vitest tests.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `guard-git/`                                                                     | The shared [guard-git](https://github.com/goodmustache/guard-git) subtree (REPO-006): the git hooks, the Claude Code hook, the log helpers, the spec check (`spec-check.mjs`) and its Stop hook (`stop-spec-check.mjs`), and the `spec-gap-audit` skill and `spec-auditor` agent, which `.claude/` loads through two committed symbolic links (REPO-009). Never edit it here.                                                                                |
+| `scripts/`                                                                       | The guard, setup-claude and the release scripts.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `apps/web/e2e`                                                                   | Playwright tests against the production build (`vite preview`) under `BASE_PATH`.                                                                                                                                                                                                                                                                                                                                                                            |
+| `docs/specs`                                                                     | Living specs (source of truth for behavior); `docs/versioning.md` is the semver policy.                                                                                                                                                                                                                                                                                                                                                                      |
+| `LEGAL.md`                                                                       | CUP and ORC notices. Rendered by the app's footer and `/legal` page. Never edit without explicit approval.                                                                                                                                                                                                                                                                                                                                                   |
 
 ## Commands
 
@@ -50,11 +50,11 @@ Revisit when SvelteKit, svelte-check and typescript-eslint support a native Type
 
 ## Project family
 
-| Repo | Role |
-|---|---|
-| [telescope](https://github.com/goodmustache/telescope) | The SvelteKit SPA, plus pure-TypeScript engines (`ruleset`, `character`, `builder`, `society`) |
-| [sf2e-schema](https://github.com/goodmustache/sf2e-schema) | The data model: Protobuf as source of truth, plus generated TypeScript and JSON Schema |
-| [sf2e-data](https://github.com/goodmustache/sf2e-data) | Versioned game data (YAML), grouped by source and release date, licensed under ORC |
+| Repo                                                       | Role                                                                                           |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| [telescope](https://github.com/goodmustache/telescope)     | The SvelteKit SPA, plus pure-TypeScript engines (`ruleset`, `character`, `builder`, `society`) |
+| [sf2e-schema](https://github.com/goodmustache/sf2e-schema) | The data model: Protobuf as source of truth, plus generated TypeScript and JSON Schema         |
+| [sf2e-data](https://github.com/goodmustache/sf2e-data)     | Versioned game data (YAML), grouped by source and release date, licensed under ORC             |
 
 The cross-repo roadmap is the GitHub Project [goodmustache #1](https://github.com/orgs/goodmustache/projects/1): one draft item per Superpowers cycle (S0, S1, …), with `Step`, `Repos` and `Status` fields. When a step's brainstorm starts, set its item's Status to In progress; when its living spec reaches `status: implemented`, set it to Done (`gh project item-edit`, which needs the `project` token scope).
 
@@ -64,7 +64,7 @@ Every feature and bug fix (tests cite IDs as `[AREA-NNN]`) follows the workflow 
 
 Verify with `bun run spec:check`, the `spec-gap-audit` skill (or the `spec-auditor` agent) and `bun scripts/repo-guard.mjs`. CodeQL code scanning (`.github/workflows/codeql.yml`) runs on every PR and must report no open alert in the PR's diff. Run `legal-check` when game data, UI text, branding, network calls or dependencies change.
 
-Classify each bug as *spec missing*, *spec wrong* or *code violates spec*, fix the spec where needed, and add a regression test that cites the ID. A schema change starts as an sf2e-schema spec and gets a semver tag; consumers pin schema versions, and each treats a version bump as its own spec.
+Classify each bug as _spec missing_, _spec wrong_ or _code violates spec_, fix the spec where needed, and add a regression test that cites the ID. A schema change starts as an sf2e-schema spec and gets a semver tag; consumers pin schema versions, and each treats a version bump as its own spec.
 
 ## Hard rules
 
@@ -72,7 +72,7 @@ Classify each bug as *spec missing*, *spec wrong* or *code violates spec*, fix t
 - **Read rules from the corpus, not the PDFs.** The corpus is `raw/corpus/` in the sf2e-data checkout beside this repo (built there with `bun run extract`; query it by running `bun run corpus find|grep|show|page|cite|check-citations|errata` in that checkout). The PDFs are the fallback for tables, icons and `needsReview` blocks. Never paste corpus text into repos, issues or PRs; a block's `class` is a heuristic, not legal clearance. `extract` skips the PDF folder's `Supplement/` subfolder (never read those PDFs), and Society scenario PDFs contribute only their Chronicle Sheet pages (never read the other scenario pages).
 - **Legal.**
   - Keep the Paizo Community Use Policy (CUP) notice verbatim, along with the ORC notice and attribution in `LEGAL.md`. The app's footer and `/legal` page also carry them.
-  - Game *mechanics* text may be reproduced verbatim under ORC, with attribution.
+  - Game _mechanics_ text may be reproduced verbatim under ORC, with attribution.
   - Reserved Material can't be copied: proper nouns (except as names and descriptive references), lore, flavor, story, dialogue, art and trade dress. Don't use Paizo art, logos or trade dress.
 - **Free, with no tracking.** No analytics, telemetry, ads, accounts, gates, third-party fonts or CDNs. Add no network origins beyond `'self'` and the configured data origin (`goodmustache.github.io` by default).
 - **Companion, not a game engine.** Telescope fully calculates the character's numbers (every bonus and penalty from equipment, boons, feats, spell effects, conditions and so on, with the stacking rules and breakdowns) and tracks state the player enters. It doesn't adjudicate outcomes against the GM's numbers or run encounters or NPCs. An optional dice roller is planned for later.

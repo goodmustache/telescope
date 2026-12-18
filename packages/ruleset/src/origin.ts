@@ -14,12 +14,17 @@ export function valueOrigin(entry: ResolvedEntity, path: string): Contribution {
   const [head] = fieldsOf(path, "jsonName");
   // The id names the body member even when a patch has cleared the body.
   if (head && BODY_FIELDS.includes(head) && head !== bodyMemberOf(entity.id)) {
-    throw new RangeError(`path \`${path}\` is not in the body of \`${entity.id}\``);
+    throw new RangeError(
+      `path \`${path}\` is not in the body of \`${entity.id}\``,
+    );
   }
   const origin = history.findLast(
     ({ op, paths = [] }) =>
-      op === "define" || op === "replace" || paths.some((p) => pathsOverlap(p, path)),
+      op === "define" ||
+      op === "replace" ||
+      paths.some((p) => pathsOverlap(p, path)),
   );
-  if (origin === undefined) throw new Error(`\`${entity.id}\` has no define or replace`);
+  if (origin === undefined)
+    throw new Error(`\`${entity.id}\` has no define or replace`);
   return origin;
 }

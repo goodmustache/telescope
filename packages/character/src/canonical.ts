@@ -49,7 +49,11 @@ export function picksDocument(picks: readonly Pick[]): JsonValue[] {
 
 function requestDocument(request: RulesetRequest): JsonObject {
   if (Object.hasOwn(request, "pins")) {
-    return { pins: (request as { readonly pins: readonly ReleasePin[] }).pins.map(pinText) };
+    return {
+      pins: (request as { readonly pins: readonly ReleasePin[] }).pins.map(
+        pinText,
+      ),
+    };
   }
   const { sources, excludeSources, asOf } = request as {
     readonly sources: readonly string[];
@@ -58,7 +62,9 @@ function requestDocument(request: RulesetRequest): JsonObject {
   };
   return {
     sources: [...sources],
-    ...(excludeSources === undefined ? {} : { excludeSources: [...excludeSources] }),
+    ...(excludeSources === undefined
+      ? {}
+      : { excludeSources: [...excludeSources] }),
     ...(asOf === undefined ? {} : { asOf }),
   };
 }
@@ -116,7 +122,9 @@ function choiceDocument(c: Choice): JsonObject {
 export function toDocument(file: CharacterFile): JsonObject {
   const details: [string, string][] = [];
   for (const key of [...SINGLE_LINE_DETAILS, ...MULTI_LINE_DETAILS]) {
-    const value = Object.hasOwn(file.details, key) ? file.details[key] : undefined;
+    const value = Object.hasOwn(file.details, key)
+      ? file.details[key]
+      : undefined;
     if (value !== undefined) details.push([key, value]);
   }
   return {
@@ -133,6 +141,8 @@ export function toDocument(file: CharacterFile): JsonObject {
       variants: [...file.ruleset.variants],
     },
     choices: file.choices.toSorted(compareChoices).map(choiceDocument),
-    ...(file.history.length === 0 ? {} : { history: file.history.map(historyDocument) }),
+    ...(file.history.length === 0
+      ? {}
+      : { history: file.history.map(historyDocument) }),
   };
 }

@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Tests for docs/specs/release.md: tests read package.json and bun.lock as committed, because an install that overrides
 // the schema rewrites the working tree's copies before CI's test step (RELEASE-013).
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -71,7 +77,10 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
       "a wrapped reader helper with a body on the next line",
       'import { root } from "./helpers/repo.ts";\nconst read = (p: string) =>\n  readFileSync(join(root, p), "utf8") +\n  "";\nread("package.json");',
     ],
-    ["a path relative to the working directory", 'readFileSync("package.json", "utf8");'],
+    [
+      "a path relative to the working directory",
+      'readFileSync("package.json", "utf8");',
+    ],
     [
       "a copy of the working tree",
       'const REPO = join(import.meta.dirname, "..");\ncpSync(REPO, dir, { recursive: true });',
@@ -303,7 +312,10 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
       "a directory above the root",
       'readFileSync(join(import.meta.dirname, "..", "..", "package.json"));',
     ],
-    ["the test's own directory", 'readFileSync(join(import.meta.dirname, "package.json"));'],
+    [
+      "the test's own directory",
+      'readFileSync(join(import.meta.dirname, "package.json"));',
+    ],
     [
       "a pin-reading script in a temporary directory",
       'const script = join(root, "scripts", "delta.mjs");\nspawnSync(process.execPath, ["--no-env-file", script], { cwd: dir, env: testEnv() });',
@@ -416,14 +428,22 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
     expect(violations(source, "tests/helpers/repo.ts")).toEqual([]);
     expect(violations(source, "tests/helpers/other.ts")).toHaveLength(1);
     expect(
-      violations(`${source}readFileSync(join(root, dir, "bun.lock"));\n`, "tests/helpers/repo.ts"),
+      violations(
+        `${source}readFileSync(join(root, dir, "bun.lock"));\n`,
+        "tests/helpers/repo.ts",
+      ),
     ).toHaveLength(1);
   });
 
   it("[RELEASE-013] pins the body of workspaceManifest, the one reader that joins the root and a directory", () => {
-    const text = readFileSync(join(import.meta.dirname, "helpers", "repo.ts"), "utf8");
+    const text = readFileSync(
+      join(import.meta.dirname, "helpers", "repo.ts"),
+      "utf8",
+    );
     const head = text.indexOf("export function workspaceManifest(");
-    const body = text.slice(head, text.indexOf("\n}\n", head) + 3).replace(/\s+/g, " ");
+    const body = text
+      .slice(head, text.indexOf("\n}\n", head) + 3)
+      .replace(/\s+/g, " ");
     expect(body).toBe(
       'export function workspaceManifest(dir: string): string { return dir === "." ? committedPackageJson(root) : readFileSync(join(root, dir, "package.json"), "utf8"); } ',
     );
@@ -433,7 +453,10 @@ describe("working-tree package.json and bun.lock in every workspace's tests [REL
     const dir = mkdtempSync(join(tmpdir(), "working-copy-"));
     try {
       mkdirSync(join(dir, "tests", "sub"), { recursive: true });
-      writeFileSync(join(dir, "tests", "sub", "a.ts"), 'readFileSync("bun.lock");');
+      writeFileSync(
+        join(dir, "tests", "sub", "a.ts"),
+        'readFileSync("bun.lock");',
+      );
       writeFileSync(join(dir, "tests", "b.ts"), "committedLock(root);");
       expect(scan(["tests"], [".ts"], dir)).toEqual([
         `${join("tests", "sub", "a.ts")}: a path relative to the working directory: \`readFileSync("bun.lock")\``,

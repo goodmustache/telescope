@@ -24,7 +24,9 @@ export function amendTarget(
   const facts = sources.get(sourceId);
   if (facts === undefined || !isAmending(facts.kind)) return undefined;
   const { amends } = facts;
-  return amends !== undefined && amends !== sourceId && sources.has(amends) ? amends : undefined;
+  return amends !== undefined && amends !== sourceId && sources.has(amends)
+    ? amends
+    : undefined;
 }
 
 function factsOf(bundle: ReleaseBundle): SourceFacts {
@@ -45,8 +47,15 @@ function factsOf(bundle: ReleaseBundle): SourceFacts {
 }
 
 /** The ids that `facts` names in `link`. */
-const linked = (facts: SourceFacts, link: (typeof LINKS)[number]): readonly string[] =>
-  link === "amends" ? (facts.amends === undefined ? [] : [facts.amends]) : facts[link];
+const linked = (
+  facts: SourceFacts,
+  link: (typeof LINKS)[number],
+): readonly string[] =>
+  link === "amends"
+    ? facts.amends === undefined
+      ? []
+      : [facts.amends]
+    : facts[link];
 
 /** The relation fields of `facts` in a form that ignores the order of the lists. */
 const relationKey = (facts: SourceFacts): string =>
@@ -71,7 +80,11 @@ export function allowedSupersedes(
 ): boolean {
   if (release.sourceId === target.sourceId) return true;
   const facts = sources.get(target.sourceId);
-  return facts !== undefined && isAmending(facts.kind) && facts.amends === release.sourceId;
+  return (
+    facts !== undefined &&
+    isAmending(facts.kind) &&
+    facts.amends === release.sourceId
+  );
 }
 
 /** The strongly connected groups of more than one source, each sorted, in no set order. */
@@ -135,18 +148,28 @@ export function sourceFacts(bundles: readonly ReleaseBundle[]): {
   const dateOf = (b: ReleaseBundle): string => b.release?.releaseDate ?? "";
   const sources = new Map<string, SourceFacts>();
   const problems: RelationProblem[] = [];
-  const report = (sourceId: string, relation: Relation, message: string): void => {
+  const report = (
+    sourceId: string,
+    relation: Relation,
+    message: string,
+  ): void => {
     problems.push({ sourceId, relation, message });
   };
 
   for (const [sourceId, releases] of bySource) {
-    const sorted = releases.toSorted((a, b) => compareStrings(dateOf(a), dateOf(b)));
+    const sorted = releases.toSorted((a, b) =>
+      compareStrings(dateOf(a), dateOf(b)),
+    );
     const latest = sorted.at(-1)!;
     const facts = factsOf(latest);
     sources.set(sourceId, facts);
-    const differing = sorted.filter((b) => relationKey(factsOf(b)) !== relationKey(facts));
+    const differing = sorted.filter(
+      (b) => relationKey(factsOf(b)) !== relationKey(facts),
+    );
     if (differing.length > 0) {
-      const labels = differing.map((b) => `\`${pinKey({ sourceId, releaseDate: dateOf(b) })}\``);
+      const labels = differing.map(
+        (b) => `\`${pinKey({ sourceId, releaseDate: dateOf(b) })}\``,
+      );
       const latestLabel = pinKey({ sourceId, releaseDate: dateOf(latest) });
       report(
         sourceId,
@@ -159,7 +182,8 @@ export function sourceFacts(bundles: readonly ReleaseBundle[]): {
   const cores = [...sources].filter(([, f]) => f.core).map(([id]) => id);
   if (cores.length > 1) {
     const list = cores.toSorted(compareStrings).join(", ");
-    for (const id of cores) report(id, "core", `is one of several core sources: ${list}`);
+    for (const id of cores)
+      report(id, "core", `is one of several core sources: ${list}`);
   }
 
   const edges = new Map<string, string[]>();
@@ -169,28 +193,52 @@ export function sourceFacts(bundles: readonly ReleaseBundle[]): {
       for (const target of linked(facts, link)) {
         if (target === sourceId) report(sourceId, link, `${link} itself`);
         else if (!sources.has(target)) {
-          report(sourceId, link, `${link} \`${target}\`, which is not in the catalog`);
+          report(
+            sourceId,
+            link,
+            `${link} \`${target}\`, which is not in the catalog`,
+          );
         } else targets.push(target);
       }
     }
     edges.set(sourceId, targets);
     if (facts.core && LINKS.some((link) => linked(facts, link).length > 0)) {
-      report(sourceId, "core", "is the core source but declares requires, amends or revises");
+      report(
+        sourceId,
+        "core",
+        "is the core source but declares requires, amends or revises",
+      );
     }
     if (isAmending(facts.kind) && facts.amends === undefined) {
-      report(sourceId, "amends", "is an errata or FAQ that names no source it amends");
+      report(
+        sourceId,
+        "amends",
+        "is an errata or FAQ that names no source it amends",
+      );
     }
   }
   for (const group of cycles(edges)) {
-    for (const id of group) report(id, "cycle", `relation cycle: ${group.join(", ")}`);
+    for (const id of group)
+      report(id, "cycle", `relation cycle: ${group.join(", ")}`);
   }
 
   for (const bundle of bundles) {
-    const { sourceId = "", releaseDate = "", supersedes = [] } = bundle.release ?? {};
+    const {
+      sourceId = "",
+      releaseDate = "",
+      supersedes = [],
+    } = bundle.release ?? {};
     const release = { sourceId, releaseDate };
-    for (const { sourceId: targetSource, releaseDate: targetDate } of supersedes) {
+    for (const {
+      sourceId: targetSource,
+      releaseDate: targetDate,
+    } of supersedes) {
       const target = { sourceId: targetSource, releaseDate: targetDate };
-      if (!sources.has(targetSource) || allowedSupersedes(release, target, sources)) continue;
+      if (
+        !sources.has(targetSource) ||
+        allowedSupersedes(release, target, sources)
+      )
+        continue;
       report(
         sourceId,
         "supersedes",
@@ -200,7 +248,10 @@ export function sourceFacts(bundles: readonly ReleaseBundle[]): {
   }
 
   const unique = new Map(
-    problems.map((p) => [JSON.stringify([p.sourceId, p.relation, p.message]), p]),
+    problems.map((p) => [
+      JSON.stringify([p.sourceId, p.relation, p.message]),
+      p,
+    ]),
   );
   const sortedProblems = [...unique.values()].toSorted(
     (a, b) =>

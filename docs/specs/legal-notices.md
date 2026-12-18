@@ -2,6 +2,7 @@
 status: implemented
 owner: goodmustache
 ---
+
 # Legal notices
 
 Telescope uses Paizo's trademarks and game mechanics under the Paizo Community Use Policy (CUP) and the ORC License. Both require notices to be visible to users, and the CUP forbids using Paizo's artwork, logos and trade dress. `LEGAL.md` at the repository root is the single source of truth for the notice text; the app shows it in a footer on every page and in full on the Legal page.

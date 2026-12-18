@@ -2,7 +2,11 @@
 // TEXT_ORIGIN_ORIGINAL), resolved with @telescope/ruleset, and character files pinned to them.
 import type { JsonObject } from "@bufbuild/protobuf";
 import type { CharacterFile, Choice } from "@telescope/character";
-import { createCatalog, resolveRuleset, type Ruleset } from "@telescope/ruleset";
+import {
+  createCatalog,
+  resolveRuleset,
+  type Ruleset,
+} from "@telescope/ruleset";
 import { bundle, entity } from "../../../ruleset/src/testing.ts";
 
 export { entity };
@@ -42,14 +46,18 @@ export function baseEntities(): JsonObject[] {
     skill("brawn", "ATTRIBUTE_STRENGTH"),
     skill("finesse", "ATTRIBUTE_DEXTERITY"),
     skill("insight", "ATTRIBUTE_WISDOM"),
-    entity("skill.lore", { skill: { attribute: "ATTRIBUTE_INTELLIGENCE", isLoreTemplate: true } }),
+    entity("skill.lore", {
+      skill: { attribute: "ATTRIBUTE_INTELLIGENCE", isLoreTemplate: true },
+    }),
     entity("trait.fixture"),
     entity("trait.fixture-lineage"),
   ];
 }
 
 /** One v0.9 release bundle of `entities` (default `baseEntities()`). */
-export function fixtureBundle(entities: readonly JsonObject[] = baseEntities()): JsonObject {
+export function fixtureBundle(
+  entities: readonly JsonObject[] = baseEntities(),
+): JsonObject {
   return bundle({
     source: FIXTURE_SOURCE,
     date: FIXTURE_DATE,
@@ -60,7 +68,9 @@ export function fixtureBundle(entities: readonly JsonObject[] = baseEntities()):
 
 /** The ruleset that pins every given bundle (default one `fixtureBundle()`). */
 export function fixtureRuleset(...bundles: JsonObject[]): Ruleset {
-  const catalog = createCatalog(bundles.length === 0 ? [fixtureBundle()] : bundles);
+  const catalog = createCatalog(
+    bundles.length === 0 ? [fixtureBundle()] : bundles,
+  );
   return resolveRuleset(
     catalog,
     catalog.releases.map((r) => r.pin),
@@ -70,7 +80,11 @@ export function fixtureRuleset(...bundles: JsonObject[]): Ruleset {
 /** A character file pinned to `ruleset`, at level 1 unless given, with the given choices and variants. */
 export function fixtureCharacter(
   ruleset: Ruleset,
-  opts: { choices?: readonly Choice[]; level?: number; variants?: readonly string[] } = {},
+  opts: {
+    choices?: readonly Choice[];
+    level?: number;
+    variants?: readonly string[];
+  } = {},
 ): CharacterFile {
   const pins = ruleset.selection.pins;
   return {
@@ -78,7 +92,12 @@ export function fixtureCharacter(
     name: "Fixture",
     level: opts.level ?? 1,
     details: {},
-    ruleset: { request: { pins }, pins, added: [], variants: opts.variants ?? [] },
+    ruleset: {
+      request: { pins },
+      pins,
+      added: [],
+      variants: opts.variants ?? [],
+    },
     choices: opts.choices ?? [],
     history: [],
   };

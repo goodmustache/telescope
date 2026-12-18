@@ -25,12 +25,19 @@ describe("build settings", () => {
       `TELESCOPE_CHANNEL must be empty, delta or semver, got ${escapeForLog("prod")}`,
     ],
     [
-      { BASE_PATH: "/a", SF2E_DATA_URL: "https://x.example/d", TELESCOPE_CHANNEL: "Delta" },
+      {
+        BASE_PATH: "/a",
+        SF2E_DATA_URL: "https://x.example/d",
+        TELESCOPE_CHANNEL: "Delta",
+      },
       `TELESCOPE_CHANNEL must be empty, delta or semver, got ${escapeForLog("Delta")}`,
     ],
-  ])("[RELEASE-011] validates every input before returning: rejects %j", (env, message) => {
-    expect(() => buildSettings(env)).toThrow(new Error(message));
-  });
+  ])(
+    "[RELEASE-011] validates every input before returning: rejects %j",
+    (env, message) => {
+      expect(() => buildSettings(env)).toThrow(new Error(message));
+    },
+  );
 
   it("[RELEASE-011] defaults an empty env to the published site's settings", () => {
     expect(buildSettings({})).toEqual({
@@ -46,22 +53,25 @@ describe("build settings", () => {
     ["semver", "https://x.example/d"],
     ["delta", "https://x.example/d/delta"],
     ["", "https://x.example/d/delta"],
-  ])("[RELEASE-011] TELESCOPE_CHANNEL=%j gives the data base URL %j", (value, dataBase) => {
-    expect(
-      buildSettings({
-        BASE_PATH: "/t",
-        SF2E_DATA_URL: "https://x.example/d/",
-        GITHUB_REPOSITORY: "a/b",
-        TELESCOPE_CHANNEL: value,
-      }),
-    ).toEqual({
-      base: "/t",
-      directives: cspDirectives("https://x.example"),
-      issuesUrl: "https://github.com/a/b/issues",
-      channel: value === "" ? "local" : value,
-      dataBase,
-    });
-  });
+  ])(
+    "[RELEASE-011] TELESCOPE_CHANNEL=%j gives the data base URL %j",
+    (value, dataBase) => {
+      expect(
+        buildSettings({
+          BASE_PATH: "/t",
+          SF2E_DATA_URL: "https://x.example/d/",
+          GITHUB_REPOSITORY: "a/b",
+          TELESCOPE_CHANNEL: value,
+        }),
+      ).toEqual({
+        base: "/t",
+        directives: cspDirectives("https://x.example"),
+        issuesUrl: "https://github.com/a/b/issues",
+        channel: value === "" ? "local" : value,
+        dataBase,
+      });
+    },
+  );
 });
 
 /**
@@ -78,8 +88,12 @@ function valueImports(fileName: string, text: string): string[] {
   );
   const specifiers: string[] = [];
   const visit = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-      if (!node.importClause?.isTypeOnly) specifiers.push(node.moduleSpecifier.text);
+    if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      if (!node.importClause?.isTypeOnly)
+        specifiers.push(node.moduleSpecifier.text);
     } else if (
       ts.isExportDeclaration(node) &&
       node.moduleSpecifier &&
@@ -87,8 +101,12 @@ function valueImports(fileName: string, text: string): string[] {
     ) {
       if (!node.isTypeOnly) specifiers.push(node.moduleSpecifier.text);
     } else if (ts.isImportEqualsDeclaration(node)) {
-      if (!node.isTypeOnly) specifiers.push(node.moduleReference.getText(source));
-    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      if (!node.isTypeOnly)
+        specifiers.push(node.moduleReference.getText(source));
+    } else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword
+    ) {
       specifiers.push(node.arguments[0]?.getText(source) ?? "");
     }
     ts.forEachChild(node, visit);
@@ -110,7 +128,10 @@ describe("value imports of the files the site build copies", () => {
     ['export { b } from "b";', ["b"]],
     ['export * from "b";', ["b"]],
     ['const c = await import("c");', ['"c"']],
-    ['// import { d } from "d";\n/* import "d"; */\nconst s = \'import "d"\';', []],
+    [
+      '// import { d } from "d";\n/* import "d"; */\nconst s = \'import "d"\';',
+      [],
+    ],
   ])("reads the value imports of %j as %j", (text, expected) => {
     expect(valueImports("example.ts", text)).toEqual(expected);
   });

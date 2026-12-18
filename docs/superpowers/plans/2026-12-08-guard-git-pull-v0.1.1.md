@@ -5,6 +5,7 @@
 **Goal:** telescope, sf2e-schema and sf2e-data run guard-git `v0.1.1` from their `guard-git/` subtree, with one PR per host. This closes goodmustache/telescope#21.
 
 **Architecture:**
+
 - The maintainer runs a signed `git subtree pull --squash` of `v0.1.1` in each host's worktree.
 - Each host's drift-check test gains a case that pins the newest of two subtree squashes. This is the follow-up the adoption reviews asked for before the first pull, and it is in telescope#27 and #28.
 - Then each host's checks run, and probes confirm #21's done-when.
@@ -13,6 +14,7 @@
 **Tech Stack:** git subtree, Bun 1.4.5, vitest.
 
 **Spec:**
+
 - telescope `docs/specs/repo-hygiene.md`: REPO-003 and REPO-006.
 - sf2e-schema `docs/specs/schema-tooling.md`: SCHEMA-007 and SCHEMA-009.
 - sf2e-data `docs/specs/data-pipeline.md`: DATA-024.
@@ -32,7 +34,7 @@ No host spec text changes: the hosts' requirements say "guard-git at the subtree
 
 ## Review Focus
 
-1. A host whose `guard-git/` equals the *older* tag's tree, after a second squash names a newer tag, must fail the drift check. Otherwise a reverted pull would pass.
+1. A host whose `guard-git/` equals the _older_ tag's tree, after a second squash names a newer tag, must fail the drift check. Otherwise a reverted pull would pass.
 2. The drift check on the real host passes after the pull. CI fetches github.com.
 3. Smoke tests still refuse a staged PDF through `guard-git/githooks` at `v0.1.1`.
 
@@ -54,24 +56,27 @@ git -C <wt> subtree pull -S --prefix guard-git --squash https://github.com/goodm
 These run after Task 0, one task per host, each in its host's worktree: telescope (Task 1), sf2e-schema (Task 2), sf2e-data (Task 3).
 
 **Files:**
+
 - Test:
   - telescope: `tests/guard-git-drift.test.ts`
   - sf2e-schema and sf2e-data: `test/guard-git-drift.test.ts`
 
 **Interfaces:**
+
 - Reuse each file's existing upstream and host fixture helpers.
 - Extend the fixture upstream so it can carry a second tag `v0.2.0` on a later commit.
 
 - [ ] **Step 1: Write the tests.** Each cites the host's drift ID: REPO-006, SCHEMA-009 or DATA-024.
   - "uses the newest subtree squash": `subtree add` `v0.1.0`, then `subtree pull --squash` `v0.2.0`. The check exits 0.
   - "fails when guard-git/ is the older tag's tree after a newer squash": after the pull to `v0.2.0`, restore `guard-git/` to the `v0.1.0` tree and commit. The check fails with the host's "differs" message.
-- [ ] **Step 2: Record the failure.** Run the test against a copy of the script changed to pick the *oldest* squash, which is `--reverse`, or the last candidate. The second test fails. Paste the result into the report and restore the script.
+- [ ] **Step 2: Record the failure.** Run the test against a copy of the script changed to pick the _oldest_ squash, which is `--reverse`, or the last candidate. The second test fails. Paste the result into the report and restore the script.
 - [ ] **Step 3: Run the host's full checks.**
   - telescope: `guard`, `spec:check`, `lint`, `typecheck`, `test` and `test:e2e`;
   - sf2e-schema: `guard`, `spec:check`, `lint`, `typecheck` and `test`, with `SKIP_BUF_GENERATE=1`;
   - sf2e-data: `guard`, `spec:check`, `lint`, `typecheck` and `test`.
 
   Each must pass.
+
 - [ ] **Step 4: Probe the hook.** Run each case through `guard-git/guard-git.mjs` with `cwd` set to the worktree, and record each exit status:
   - These must exit 2:
     - `env -u X PATH=/tmp git commit -m x`

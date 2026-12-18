@@ -18,8 +18,17 @@ export interface ResourceUrlsInput {
  */
 export function resourceUrls(input: ResourceUrlsInput): string[] {
   const doc =
-    input.html === undefined ? document : new DOMParser().parseFromString(input.html, "text/html");
-  const HINTS = ["preconnect", "dns-prefetch", "preload", "prefetch", "modulepreload", "prerender"];
+    input.html === undefined
+      ? document
+      : new DOMParser().parseFromString(input.html, "text/html");
+  const HINTS = [
+    "preconnect",
+    "dns-prefetch",
+    "preload",
+    "prefetch",
+    "modulepreload",
+    "prerender",
+  ];
   const raw: string[] = [];
   const srcset = (value: string) =>
     value
@@ -52,7 +61,8 @@ export function resourceUrls(input: ResourceUrlsInput): string[] {
   attr("a[ping], area[ping]", "ping");
   for (const el of doc.querySelectorAll("a[rel][href], area[rel][href]")) {
     const rel = (el.getAttribute("rel") ?? "").toLowerCase().split(/\s+/);
-    if (rel.some((token) => HINTS.includes(token))) raw.push(el.getAttribute("href") ?? "");
+    if (rel.some((token) => HINTS.includes(token)))
+      raw.push(el.getAttribute("href") ?? "");
   }
   const urls: string[] = [];
   for (const value of raw) {
@@ -62,7 +72,8 @@ export function resourceUrls(input: ResourceUrlsInput): string[] {
     } catch {
       continue;
     }
-    if (["http:", "https:", "ws:", "wss:", "ftp:"].includes(url.protocol)) urls.push(url.href);
+    if (["http:", "https:", "ws:", "wss:", "ftp:"].includes(url.protocol))
+      urls.push(url.href);
   }
   return urls;
 }

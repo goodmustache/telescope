@@ -1,7 +1,10 @@
 // The statistics and their base parts (BUILD-021, BUILD-024, BUILD-025), and which stats a selector reaches
 // (BUILD-022).
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
-import { type Selector, SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
+import {
+  type Selector,
+  SelectorTarget,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import { attributeName } from "./expr.ts";
 import { compareStrings } from "./keys.ts";
 import type { State } from "./state.ts";
@@ -28,7 +31,13 @@ const SAVES: readonly (readonly [string, Attribute])[] = [
   ["will", "wisdom"],
 ];
 
-const RANKS = ["untrained", "trained", "expert", "master", "legendary"] as const;
+const RANKS = [
+  "untrained",
+  "trained",
+  "expert",
+  "master",
+  "legendary",
+] as const;
 
 /**
  * The proficiency bonus of a trained or better `rank` (1 trained … 4 legendary) at `level`.
@@ -53,7 +62,11 @@ export function proficiencyPart(state: State, key: string): Part {
   let best: { rank: number; source: string; order: number } | undefined;
   for (const t of state.trainings) {
     if (t.selector !== key || t.rank <= 0) continue;
-    if (best === undefined || t.rank > best.rank || (t.rank === best.rank && t.order < best.order))
+    if (
+      best === undefined ||
+      t.rank > best.rank ||
+      (t.rank === best.rank && t.order < best.order)
+    )
       best = t;
   }
   if (best === undefined) return { label: RANKS[0], value: untrainedBonus() };
@@ -111,13 +124,25 @@ export function baseStats(
   const stats: StatBase[] = [];
   const hp: Part[] = [];
   if (ancestry?.body.case === "ancestry")
-    hp.push({ label: "ancestry", value: ancestry.body.value.hp, source: ancestry.id });
+    hp.push({
+      label: "ancestry",
+      value: ancestry.body.value.hp,
+      source: ancestry.id,
+    });
   if (klass?.body.case === "class")
-    hp.push({ label: "class", value: klass.body.value.hpPerLevel, source: klass.id });
+    hp.push({
+      label: "class",
+      value: klass.body.value.hpPerLevel,
+      source: klass.id,
+    });
   hp.push({ label: "constitution", value: state.attributes.constitution });
   stats.push({ id: "hp.max", base: hp, check: false });
 
-  const check = (id: string, attribute: Attribute | undefined, key: string): StatBase => ({
+  const check = (
+    id: string,
+    attribute: Attribute | undefined,
+    key: string,
+  ): StatBase => ({
     id,
     base: [attributePart(state, attribute), proficiencyPart(state, key)],
     check: true,
@@ -130,7 +155,9 @@ export function baseStats(
   });
   const skillIds = skills.map((skill) => {
     const attribute =
-      skill.body.case === "skill" ? attributeName(skill.body.value.attribute) : undefined;
+      skill.body.case === "skill"
+        ? attributeName(skill.body.value.attribute)
+        : undefined;
     stats.push(check(skill.id, attribute, skill.id));
     return skill.id;
   });
@@ -140,8 +167,9 @@ export function baseStats(
     .toSorted((a, b) => compareStrings(a.id, b.id));
   const template = templates[0];
   const loreAttribute =
-    (template?.body.case === "skill" ? attributeName(template.body.value.attribute) : undefined) ??
-    "intelligence";
+    (template?.body.case === "skill"
+      ? attributeName(template.body.value.attribute)
+      : undefined) ?? "intelligence";
   const lores = [
     ...new Set(
       state.trainings
@@ -153,7 +181,11 @@ export function baseStats(
 
   stats.push({
     id: "class-dc",
-    base: [TEN, attributePart(state, state.keyAttribute), proficiencyPart(state, "class-dc")],
+    base: [
+      TEN,
+      attributePart(state, state.keyAttribute),
+      proficiencyPart(state, "class-dc"),
+    ],
     check: false,
   });
   stats.push({
@@ -177,7 +209,13 @@ export function baseStats(
       saves,
       skills: skillIds,
       lores,
-      checks: ["perception", ...saves, ...skillIds, ...lores, ...attributeChecks],
+      checks: [
+        "perception",
+        ...saves,
+        ...skillIds,
+        ...lores,
+        ...attributeChecks,
+      ],
       loreTemplates: new Set(templates.map((t) => t.id)),
     },
   };
@@ -232,9 +270,9 @@ export function reach(
     case SelectorTarget.ALL_CHECKS_AND_DCS:
       return [...index.checks, "class-dc", "ac"];
     case SelectorTarget.ATTRIBUTE_CHECK:
-      return ATTRIBUTES.filter((a) => key === "" || key === `ATTRIBUTE_${a.toUpperCase()}`).map(
-        (a) => `attribute-check.${a}`,
-      );
+      return ATTRIBUTES.filter(
+        (a) => key === "" || key === `ATTRIBUTE_${a.toUpperCase()}`,
+      ).map((a) => `attribute-check.${a}`);
     case SelectorTarget.SPEED:
       return speeds.filter((id) => key === "" || id === key);
     default:

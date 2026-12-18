@@ -26,30 +26,30 @@
 
 ## Requirement IDs (written in Task 0, cited by every later task)
 
-| ID | Covers (design section) |
-|---|---|
-| CHAR-001 | Envelope: `telescope`, `format`, `id` (lowercase UUID v4), `name`, `level` 0–20; strictness (own-key allowlists, finite integers, unknown keys) |
-| CHAR-002 | `ruleset`: request (one of two forms), pins, `added`, variants; pin form; within-file consistency |
-| CHAR-003 | Entity id (MODEL-001), slot, choice `level`, `via`, choice key, one entry per key, no cycles, choice levels ≤ character level |
-| CHAR-004 | Pick kinds and picks rules (non-empty, ordered, no repeat; lore NFC case-insensitive; spell by (spell, rank)) |
-| CHAR-005 | Text rules: `name`, lore topic, `details` single- and multi-line (code points, Cf table, noncharacters, padding) |
-| CHAR-006 | `details` keys and limits |
-| CHAR-007 | `history` record form, `at`, null rules, field values |
-| CHAR-008 | `CharacterFileError`: paths, caps, escaping |
-| CHAR-009 | `readCharacter`: marker, format range, "newer Telescope", migration chain with per-format validate, purity, history migrated |
-| CHAR-010 | Canonical order: choices sorted by (level, key); `toDocument` key order; round trip |
-| CHAR-011 | `newCharacter` (empty selection is an error) |
-| CHAR-012 | `recordChanges` and `trimHistory` |
-| STORE-001 | `parseCharacterYaml`: 1 MiB UTF-8, core schema, unique keys, aliases and tags rejected, `line:column` problems |
-| STORE-002 | `stringifyCharacterYaml`: block style, no wrap, LF, one trailing newline, YAML 1.1/1.2 quoting, `\|-` multi-line |
-| STORE-003 | Keys `telescope:<channel>:character:<id>`; `list`, `load`, `remove`; id/key mismatch fails |
-| STORE-004 | `save`: validate and sort, `replaceUnreadable`, 896 KiB UTF-8 budget with `trimHistory` |
-| STORE-005 | Errors: lazy `localStorage`, `SecurityError`, quota, downgrade never rewrites, last write wins |
-| RELEASE-008 (amend) | `--channel` passed as `TELESCOPE_CHANNEL`; semver data check order and `curl` child |
-| RELEASE-011 (amend) | `TELESCOPE_CHANNEL`; `dataBaseUrl`; `__TELESCOPE_CHANNEL__`, `__SF2E_DATA_BASE__` |
-| RELEASE-016, RELEASE-017 (amend) | env allowlist rows; `curl` network names |
-| LEGAL-005 (new, written in T3 with its tests) | Third-party licences file emitted by the build and linked from `/legal` |
-| REPO-005 (amend) | New globals `__TELESCOPE_CHANNEL__`, `__SF2E_DATA_BASE__`, `__TELESCOPE_LICENSES_URL__` |
+| ID                                            | Covers (design section)                                                                                                                         |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| CHAR-001                                      | Envelope: `telescope`, `format`, `id` (lowercase UUID v4), `name`, `level` 0–20; strictness (own-key allowlists, finite integers, unknown keys) |
+| CHAR-002                                      | `ruleset`: request (one of two forms), pins, `added`, variants; pin form; within-file consistency                                               |
+| CHAR-003                                      | Entity id (MODEL-001), slot, choice `level`, `via`, choice key, one entry per key, no cycles, choice levels ≤ character level                   |
+| CHAR-004                                      | Pick kinds and picks rules (non-empty, ordered, no repeat; lore NFC case-insensitive; spell by (spell, rank))                                   |
+| CHAR-005                                      | Text rules: `name`, lore topic, `details` single- and multi-line (code points, Cf table, noncharacters, padding)                                |
+| CHAR-006                                      | `details` keys and limits                                                                                                                       |
+| CHAR-007                                      | `history` record form, `at`, null rules, field values                                                                                           |
+| CHAR-008                                      | `CharacterFileError`: paths, caps, escaping                                                                                                     |
+| CHAR-009                                      | `readCharacter`: marker, format range, "newer Telescope", migration chain with per-format validate, purity, history migrated                    |
+| CHAR-010                                      | Canonical order: choices sorted by (level, key); `toDocument` key order; round trip                                                             |
+| CHAR-011                                      | `newCharacter` (empty selection is an error)                                                                                                    |
+| CHAR-012                                      | `recordChanges` and `trimHistory`                                                                                                               |
+| STORE-001                                     | `parseCharacterYaml`: 1 MiB UTF-8, core schema, unique keys, aliases and tags rejected, `line:column` problems                                  |
+| STORE-002                                     | `stringifyCharacterYaml`: block style, no wrap, LF, one trailing newline, YAML 1.1/1.2 quoting, `\|-` multi-line                                |
+| STORE-003                                     | Keys `telescope:<channel>:character:<id>`; `list`, `load`, `remove`; id/key mismatch fails                                                      |
+| STORE-004                                     | `save`: validate and sort, `replaceUnreadable`, 896 KiB UTF-8 budget with `trimHistory`                                                         |
+| STORE-005                                     | Errors: lazy `localStorage`, `SecurityError`, quota, downgrade never rewrites, last write wins                                                  |
+| RELEASE-008 (amend)                           | `--channel` passed as `TELESCOPE_CHANNEL`; semver data check order and `curl` child                                                             |
+| RELEASE-011 (amend)                           | `TELESCOPE_CHANNEL`; `dataBaseUrl`; `__TELESCOPE_CHANNEL__`, `__SF2E_DATA_BASE__`                                                               |
+| RELEASE-016, RELEASE-017 (amend)              | env allowlist rows; `curl` network names                                                                                                        |
+| LEGAL-005 (new, written in T3 with its tests) | Third-party licences file emitted by the build and linked from `/legal`                                                                         |
+| REPO-005 (amend)                              | New globals `__TELESCOPE_CHANNEL__`, `__SF2E_DATA_BASE__`, `__TELESCOPE_LICENSES_URL__`                                                         |
 
 ## Lessons from earlier reviews
 
@@ -78,22 +78,22 @@ Every per-task review and T6's pre-PR loop follow these rules.
 
 ## Review Focus
 
-1. **A file hand-edited in a text editor** (tabs, CRLF, BOM, a `|` block with a trailing newline, `age: 25`): read fails with a `line:column` or path problem that names the fix, never a raw exception. *(Tasks 1, 4)*
-2. **Two grants of one repeatable feat at the same level**, each with its own child choice: both entries valid, distinct keys, sorted deterministically, `via` resolves. *(Tasks 1, 2)*
-3. **A save after the device clock went backwards, or after the history filled the budget:** the save succeeds, history stays non-decreasing, whole saves are trimmed. *(Tasks 2, 4)*
-4. **An old build opening a newer file**, and **a corrupt stored entry**: reported, never rewritten unless `replaceUnreadable`. *(Task 4)*
-5. **A semver build whose data site answers with a redirect, HTML, an oversize body or `channel: "delta"`:** the build fails before `bun` runs, with an escaped reason. *(Task 5)*
+1. **A file hand-edited in a text editor** (tabs, CRLF, BOM, a `|` block with a trailing newline, `age: 25`): read fails with a `line:column` or path problem that names the fix, never a raw exception. _(Tasks 1, 4)_
+2. **Two grants of one repeatable feat at the same level**, each with its own child choice: both entries valid, distinct keys, sorted deterministically, `via` resolves. _(Tasks 1, 2)_
+3. **A save after the device clock went backwards, or after the history filled the budget:** the save succeeds, history stays non-decreasing, whole saves are trimmed. _(Tasks 2, 4)_
+4. **An old build opening a newer file**, and **a corrupt stored entry**: reported, never rewritten unless `replaceUnreadable`. _(Task 4)_
+5. **A semver build whose data site answers with a redirect, HTML, an oversize body or `channel: "delta"`:** the build fails before `bun` runs, with an escaped reason. _(Task 5)_
 
 ---
 
 ## Waves
 
-| Wave | Tasks (owned files) | Depends on |
-|---|---|---|
-| 0 | T0 scaffold, types contract and specs (main session) | design |
-| 1 | T1 validator (`packages/character/src/{text,validate}*`) · T2 engine API (`packages/character/src/{read,canonical,history,create,index}*`) · T3 build config: channel, data URL and licence notice (`apps/web/{csp,build-settings,vite.config,playwright.config}*`, `apps/web/src/app.d.ts`, `apps/web/src/routes/legal/+page.svelte`, `apps/web/e2e/legal.test.ts`, `eslint.config.js`, `.oxlintrc.json`, `tests/{env,lint,workflow}.test.ts`, `tests/helpers/env-scan.ts`, `.github/workflows/ci.yml`, `docs/specs/{legal-notices,repo-hygiene}.md`) | T0 |
-| 2 | T4 YAML and store (`apps/web/src/lib/character-{yaml,store}*`) · T5 semver data check (`scripts/{build-site,network-env}.*`, `tests/{site,network-env,release-workflow,env}.test.ts`, `tests/helpers/env-scan.ts`, `docs/versioning.md`) | T1+T2+T3 (T4); T3 (T5) |
-| 3 | T6 living-spec check, spec-gap-audit, legal-check, spec compaction, pre-PR review loop | all |
+| Wave | Tasks (owned files)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Depends on             |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------- |
+| 0    | T0 scaffold, types contract and specs (main session)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | design                 |
+| 1    | T1 validator (`packages/character/src/{text,validate}*`) · T2 engine API (`packages/character/src/{read,canonical,history,create,index}*`) · T3 build config: channel, data URL and licence notice (`apps/web/{csp,build-settings,vite.config,playwright.config}*`, `apps/web/src/app.d.ts`, `apps/web/src/routes/legal/+page.svelte`, `apps/web/e2e/legal.test.ts`, `eslint.config.js`, `.oxlintrc.json`, `tests/{env,lint,workflow}.test.ts`, `tests/helpers/env-scan.ts`, `.github/workflows/ci.yml`, `docs/specs/{legal-notices,repo-hygiene}.md`) | T0                     |
+| 2    | T4 YAML and store (`apps/web/src/lib/character-{yaml,store}*`) · T5 semver data check (`scripts/{build-site,network-env}.*`, `tests/{site,network-env,release-workflow,env}.test.ts`, `tests/helpers/env-scan.ts`, `docs/versioning.md`)                                                                                                                                                                                                                                                                                                               | T1+T2+T3 (T4); T3 (T5) |
+| 3    | T6 living-spec check, spec-gap-audit, legal-check, spec compaction, pre-PR review loop                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | all                    |
 
 Wave 1 tasks own disjoint files and run in parallel. T2 works against the T0 contract stub; its tests that need real validation (round trip, `newCharacter` rejections) are listed in T2 as failing until T1 lands. The main session lands T1's commit before T2's and runs T2's full tests on the result before landing it, so every commit on the branch passes. Wave 2 starts from the merged wave-1 commit; T4 and T5 own disjoint files. Each task's review follows [Review](#review).
 
@@ -104,6 +104,7 @@ Sub-issues of #64: one per task T0–T6, Status Ready, Step and Repos as the car
 ### Task 0: Scaffold, types contract and specs (main session)
 
 **Files:**
+
 - Modify: `packages/character/package.json` (devDependency `"@telescope/ruleset": "workspace:*"`), `apps/web/package.json` (devDependencies `"@telescope/character": "workspace:*"`, `"yaml": "2.9.1"`), `bun.lock`.
 - Create: `packages/character/src/types.ts`, `packages/character/src/validate.ts` (stub), `packages/character/src/types.test.ts`.
 - Modify: `packages/character/src/index.ts`, `packages/character/src/index.test.ts`.
@@ -114,35 +115,105 @@ Sub-issues of #64: one per task T0–T6, Status Ready, Step and Repos as the car
 ```ts
 // types.ts
 export const CURRENT_FORMAT = 1;
-export type Attribute = "strength" | "dexterity" | "constitution" | "intelligence" | "wisdom" | "charisma";
-export type Pick = string | { readonly lore: string } | { readonly attribute: Attribute }
-  | { readonly option: string } | { readonly spell: string; readonly rank: number };
-export interface Choice { readonly slot: string; readonly level: number; readonly via?: string; readonly picks: readonly Pick[] }
-export interface ReleasePin { readonly sourceId: string; readonly releaseDate: string }          // = @telescope/ruleset
-export type AddReason = "supersedes" | "override-target" | "reference" | "earlier-release" | "as-of";
-export interface AddedRelease { readonly pin: ReleasePin; readonly from: ReleasePin; readonly reason: AddReason;
-                                readonly entityId?: string; readonly referrerId?: string }
-export type RulesetRequest = { readonly sources: readonly string[]; readonly asOf?: string } | { readonly pins: readonly ReleasePin[] };
-export interface CharacterRuleset { readonly request: RulesetRequest; readonly pins: readonly ReleasePin[];
-                                    readonly added: readonly AddedRelease[]; readonly variants: readonly string[] }
-export type Details = Readonly<Partial<Record<DetailKey, string>>>;   // DetailKey: the 24 keys in the design
+export type Attribute =
+  | "strength"
+  | "dexterity"
+  | "constitution"
+  | "intelligence"
+  | "wisdom"
+  | "charisma";
+export type Pick =
+  | string
+  | { readonly lore: string }
+  | { readonly attribute: Attribute }
+  | { readonly option: string }
+  | { readonly spell: string; readonly rank: number };
+export interface Choice {
+  readonly slot: string;
+  readonly level: number;
+  readonly via?: string;
+  readonly picks: readonly Pick[];
+}
+export interface ReleasePin {
+  readonly sourceId: string;
+  readonly releaseDate: string;
+} // = @telescope/ruleset
+export type AddReason =
+  "supersedes" | "override-target" | "reference" | "earlier-release" | "as-of";
+export interface AddedRelease {
+  readonly pin: ReleasePin;
+  readonly from: ReleasePin;
+  readonly reason: AddReason;
+  readonly entityId?: string;
+  readonly referrerId?: string;
+}
+export type RulesetRequest =
+  | { readonly sources: readonly string[]; readonly asOf?: string }
+  | { readonly pins: readonly ReleasePin[] };
+export interface CharacterRuleset {
+  readonly request: RulesetRequest;
+  readonly pins: readonly ReleasePin[];
+  readonly added: readonly AddedRelease[];
+  readonly variants: readonly string[];
+}
+export type Details = Readonly<Partial<Record<DetailKey, string>>>; // DetailKey: the 24 keys in the design
 export type HistoryRecord =
-  | { readonly at: string; readonly key: string; readonly before: readonly Pick[] | null; readonly after: readonly Pick[] | null }
-  | { readonly at: string; readonly field: "level"; readonly before: number; readonly after: number }
-  | { readonly at: string; readonly field: "name"; readonly before: string; readonly after: string }
-  | { readonly at: string; readonly field: "ruleset"; readonly before: RulesetSnapshot; readonly after: RulesetSnapshot };
+  | {
+      readonly at: string;
+      readonly key: string;
+      readonly before: readonly Pick[] | null;
+      readonly after: readonly Pick[] | null;
+    }
+  | {
+      readonly at: string;
+      readonly field: "level";
+      readonly before: number;
+      readonly after: number;
+    }
+  | {
+      readonly at: string;
+      readonly field: "name";
+      readonly before: string;
+      readonly after: string;
+    }
+  | {
+      readonly at: string;
+      readonly field: "ruleset";
+      readonly before: RulesetSnapshot;
+      readonly after: RulesetSnapshot;
+    };
 export type RulesetSnapshot = Omit<CharacterRuleset, "added">;
-export interface CharacterFile { readonly id: string; readonly name: string; readonly level: number;
-  readonly details: Details; readonly ruleset: CharacterRuleset; readonly choices: readonly Choice[];
-  readonly history: readonly HistoryRecord[] }
-export interface Problem { readonly path: string; readonly message: string }
-export class CharacterFileError extends Error { readonly problems: readonly Problem[] }
-export type JsonValue = null | boolean | number | string | readonly JsonValue[] | { readonly [k: string]: JsonValue };
+export interface CharacterFile {
+  readonly id: string;
+  readonly name: string;
+  readonly level: number;
+  readonly details: Details;
+  readonly ruleset: CharacterRuleset;
+  readonly choices: readonly Choice[];
+  readonly history: readonly HistoryRecord[];
+}
+export interface Problem {
+  readonly path: string;
+  readonly message: string;
+}
+export class CharacterFileError extends Error {
+  readonly problems: readonly Problem[];
+}
+export type JsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | readonly JsonValue[]
+  | { readonly [k: string]: JsonValue };
 export type JsonObject = { readonly [k: string]: JsonValue };
-export function choiceKey(c: Choice): string;          // `${via}>` (if any) + `${slot}@${level}`
-export function compareStrings(a: string, b: string): number;   // UTF-16 code-unit order
+export function choiceKey(c: Choice): string; // `${via}>` (if any) + `${slot}@${level}`
+export function compareStrings(a: string, b: string): number; // UTF-16 code-unit order
 // validate.ts (contract; T1 replaces the body)
-export function validateV1(doc: unknown): { file?: CharacterFile; problems: Problem[] };  // problems empty ⇔ file set; choices sorted
+export function validateV1(doc: unknown): {
+  file?: CharacterFile;
+  problems: Problem[];
+}; // problems empty ⇔ file set; choices sorted
 ```
 
 In memory, `details` and `history` are always present (empty `{}`/`[]` when absent from the document); `toDocument` omits them when empty, and omits `ruleset.request.asOf` when absent.
@@ -161,10 +232,13 @@ In memory, `details` and `history` are always present (empty `{}`/`[]` when abse
 
 ```ts
 // text.ts
-export function checkText(value: unknown, opts: { max: number; multiline: boolean }): string | undefined; // problem message or undefined
-export const ENTITY_ID: RegExp;   // /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/
-export const SLUG: RegExp;        // /^[a-z][a-z0-9-]*$/
-export function parsePin(s: unknown): ReleasePin | undefined;  // split at last "@"; sourceId non-empty; date /^\d{4}-\d{2}-\d{2}$/
+export function checkText(
+  value: unknown,
+  opts: { max: number; multiline: boolean },
+): string | undefined; // problem message or undefined
+export const ENTITY_ID: RegExp; // /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/
+export const SLUG: RegExp; // /^[a-z][a-z0-9-]*$/
+export function parsePin(s: unknown): ReleasePin | undefined; // split at last "@"; sourceId non-empty; date /^\d{4}-\d{2}-\d{2}$/
 ```
 
 `text.ts` holds a fixed table of Unicode 16.0 `Cf` ranges (generate it once from `UnicodeData.txt` 16.0.0 and paste it with that source named in a comment; do not use `\p{Cf}`).
@@ -192,13 +266,32 @@ export function parsePin(s: unknown): ReleasePin | undefined;  // split at last 
 **Interfaces:** Consumes `validateV1` (T0 stub; real after T1) and T0 types. Produces:
 
 ```ts
-export interface FormatStep { readonly validate: (doc: unknown) => { problems: Problem[] }; readonly migrate: (doc: JsonObject) => JsonObject }
-export interface FormatChain { readonly steps: readonly FormatStep[]; readonly current: (doc: unknown) => { file?: CharacterFile; problems: Problem[] } }
-export function readCharacter(doc: unknown, chain?: FormatChain): CharacterFile;  // default { steps: MIGRATIONS (= []), current: validateV1 }
+export interface FormatStep {
+  readonly validate: (doc: unknown) => { problems: Problem[] };
+  readonly migrate: (doc: JsonObject) => JsonObject;
+}
+export interface FormatChain {
+  readonly steps: readonly FormatStep[];
+  readonly current: (doc: unknown) => {
+    file?: CharacterFile;
+    problems: Problem[];
+  };
+}
+export function readCharacter(doc: unknown, chain?: FormatChain): CharacterFile; // default { steps: MIGRATIONS (= []), current: validateV1 }
 export function toDocument(file: CharacterFile): JsonObject;
-export function newCharacter(init: { id: string; name: string; level: number; request: RulesetRequest;
-  selection: { pins: readonly ReleasePin[]; added: readonly AddedRelease[] }; variants: readonly string[] }): CharacterFile;
-export function recordChanges(before: CharacterFile, after: CharacterFile, at: Date): CharacterFile;
+export function newCharacter(init: {
+  id: string;
+  name: string;
+  level: number;
+  request: RulesetRequest;
+  selection: { pins: readonly ReleasePin[]; added: readonly AddedRelease[] };
+  variants: readonly string[];
+}): CharacterFile;
+export function recordChanges(
+  before: CharacterFile,
+  after: CharacterFile,
+  at: Date,
+): CharacterFile;
 export function trimHistory(file: CharacterFile): CharacterFile;
 ```
 
@@ -243,17 +336,25 @@ Kit 3.4.1's public `$app/paths` exports only `asset`, `resolve` and `match`, so 
 
 ```ts
 export const MAX_FILE_BYTES = 1_048_576;
-export function parseCharacterYaml(text: string): CharacterFile;          // throws CharacterFileError
+export function parseCharacterYaml(text: string): CharacterFile; // throws CharacterFileError
 export function stringifyCharacterYaml(file: CharacterFile): string;
 export const SAVE_BUDGET_BYTES = 917_504;
-export type Entry = { id: string; file: CharacterFile } | { id: string; problems: readonly Problem[] };
+export type Entry =
+  | { id: string; file: CharacterFile }
+  | { id: string; problems: readonly Problem[] };
 export interface CharacterStore {
   list(): { entries: Entry[] } | { error: string };
   load(id: string): Entry | { error: string } | undefined;
-  save(file: CharacterFile, opts?: { replaceUnreadable?: boolean }): { trimmed: number } | { error: string } | { problems: readonly Problem[] };
+  save(
+    file: CharacterFile,
+    opts?: { replaceUnreadable?: boolean },
+  ): { trimmed: number } | { error: string } | { problems: readonly Problem[] };
   remove(id: string): { error?: string };
 }
-export function createCharacterStore(opts?: { channel?: string; storage?: () => Storage }): CharacterStore;
+export function createCharacterStore(opts?: {
+  channel?: string;
+  storage?: () => Storage;
+}): CharacterStore;
 ```
 
 - [ ] `character-yaml.test.ts` `[STORE-001]`: 1 MiB + 1 byte (multi-byte text) rejected before parsing; duplicate key, alias `*a`, anchor+alias, `!!binary`, `!foo`, a YAML syntax error each give a problem whose path is `line:column`; a BOM, CRLF and tabs in plain text behave as `yaml` 1.2 core does and never throw a non-`CharacterFileError`.

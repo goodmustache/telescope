@@ -7,7 +7,9 @@ import { root } from "./helpers/repo.ts";
 import { shellScriptEnvReads } from "./helpers/shell-env.ts";
 
 describe("environment reads of shell scripts [RELEASE-016]", () => {
-  const shellScripts = readdirSync(join(root, "scripts")).filter((f) => f.endsWith(".sh"));
+  const shellScripts = readdirSync(join(root, "scripts")).filter((f) =>
+    f.endsWith(".sh"),
+  );
 
   it("[RELEASE-010] [RELEASE-016] every shell script is checked", () => {
     expect(shellScripts).toContain("setup-claude.sh");
@@ -79,7 +81,10 @@ describe("environment reads of shell scripts [RELEASE-016]", () => {
     ["f() { local X=1; }\necho $X", ["X"]],
     ["f() { local X=1; echo $X; }", []],
     ["f() { X=1; }\nf\necho $X", []],
-    ["function f { declare X=1; }\nfunction g() { typeset -i Y=1; }\necho $X $Y", ["X", "Y"]],
+    [
+      "function f { declare X=1; }\nfunction g() { typeset -i Y=1; }\necho $X $Y",
+      ["X", "Y"],
+    ],
     ["f() {\n  declare -g X=1\n  export Y=1\n  read Z\n}\necho $X $Y $Z", []],
     ["f() ( X=1 )\necho $X", ["X"]],
     ["Y=$(case $1 in a) X=1;; esac; echo $X); echo $X", ["X"]],
@@ -111,7 +116,10 @@ describe("environment reads of shell scripts [RELEASE-016]", () => {
     ["echo $(cat input) X=1; echo $X", ["X"]],
     ["case $1 in a) x=\"$(cat input)\";; esac; echo '$NOPE'", []],
     ["Y=$(case $1 in a) x=\"$(cat input)\";; esac); echo '$NOPE'", []],
-    ["case $1 in\n  a) case $2 in b) x=\"$(cat input)\" ;; esac ;;\nesac\necho '$NOPE'", []],
+    [
+      "case $1 in\n  a) case $2 in b) x=\"$(cat input)\" ;; esac ;;\nesac\necho '$NOPE'",
+      [],
+    ],
     ["echo hi | read Y; echo $Y", ["Y"]],
     ["X=1 | cat; echo $X", ["X"]],
     ["X=1 |& cat; echo $X", ["X"]],
@@ -128,17 +136,30 @@ describe("environment reads of shell scripts [RELEASE-016]", () => {
     ["echo export FOO=1; echo $FOO", ["FOO"]],
     ["echo waiting for HOST; echo $HOST", ["HOST"]],
     ["echo please read TOKEN; echo $TOKEN", ["TOKEN"]],
-    ["echo declare W=1 local X=1 readonly Y=1 typeset Z=1; echo $W $X $Y $Z", ["W", "X", "Y", "Z"]],
+    [
+      "echo declare W=1 local X=1 readonly Y=1 typeset Z=1; echo $W $X $Y $Z",
+      ["W", "X", "Y", "Z"],
+    ],
     ["echo a 2>&1 read X; echo $X", ["X"]],
     ["FOO=1 read Z; echo $Z please read Q; echo $Q", ["Q"]],
-    ["if read A; then ! read B; fi; x && export C=1; echo $A $B $C; echo for D; echo $D", ["D"]],
+    [
+      "if read A; then ! read B; fi; x && export C=1; echo $A $B $C; echo for D; echo $D",
+      ["D"],
+    ],
   ])("[RELEASE-016] the shell scan reads %j", (source, expected) => {
     expect(shellScriptEnvReads(source)).toEqual(expected);
   });
 
-  it.each(shellScripts)("[RELEASE-016] scripts/%s reads only the variables it may", (file) => {
-    const allowed =
-      file === "setup-claude.sh" ? ["BUN_INSTALL", "BUN_INSTALL_GLOBAL_DIR", "HOME", "PATH"] : [];
-    expect(shellScriptEnvReads(readFileSync(join(root, "scripts", file), "utf8"))).toEqual(allowed);
-  });
+  it.each(shellScripts)(
+    "[RELEASE-016] scripts/%s reads only the variables it may",
+    (file) => {
+      const allowed =
+        file === "setup-claude.sh"
+          ? ["BUN_INSTALL", "BUN_INSTALL_GLOBAL_DIR", "HOME", "PATH"]
+          : [];
+      expect(
+        shellScriptEnvReads(readFileSync(join(root, "scripts", file), "utf8")),
+      ).toEqual(allowed);
+    },
+  );
 });

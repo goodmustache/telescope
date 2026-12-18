@@ -4,9 +4,15 @@ import {
   SelectorTarget,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import { describe, expect, it } from "vitest";
-import { compareStrings, loreTopicKey, ownerChoiceKey, trainingKey } from "./keys.ts";
+import {
+  compareStrings,
+  loreTopicKey,
+  ownerChoiceKey,
+  trainingKey,
+} from "./keys.ts";
 
-const selector = (target: SelectorTarget, key = "") => create(SelectorSchema, { target, key });
+const selector = (target: SelectorTarget, key = "") =>
+  create(SelectorSchema, { target, key });
 
 describe("compareStrings", () => {
   it("[BUILD-001] compares by UTF-16 code unit", () => {
@@ -26,20 +32,32 @@ describe("loreTopicKey", () => {
 
 describe("ownerChoiceKey", () => {
   it("[BUILD-003] keys a local choice by its owner instance", () => {
-    expect(ownerChoiceKey({ entityId: "class.fixture" }, "pick")).toBe("class.fixture/pick@1");
-    expect(
-      ownerChoiceKey({ entityId: "feat.twice", via: "character/general-feat-1@1" }, "pick"),
-    ).toBe("character/general-feat-1@1>feat.twice/pick@1");
-    expect(ownerChoiceKey({ entityId: "feat.twice", via: "class.fixture/bonus@1" }, "pick")).toBe(
-      "class.fixture/bonus@1>feat.twice/pick@1",
+    expect(ownerChoiceKey({ entityId: "class.fixture" }, "pick")).toBe(
+      "class.fixture/pick@1",
     );
+    expect(
+      ownerChoiceKey(
+        { entityId: "feat.twice", via: "character/general-feat-1@1" },
+        "pick",
+      ),
+    ).toBe("character/general-feat-1@1>feat.twice/pick@1");
+    expect(
+      ownerChoiceKey(
+        { entityId: "feat.twice", via: "class.fixture/bonus@1" },
+        "pick",
+      ),
+    ).toBe("class.fixture/bonus@1>feat.twice/pick@1");
   });
 });
 
 describe("trainingKey", () => {
   it.each([
     [selector(SelectorTarget.SKILL, "skill.brawn"), undefined, "skill.brawn"],
-    [selector(SelectorTarget.SKILL, "skill.lore"), "Fixture Ships", "lore.fixture ships"],
+    [
+      selector(SelectorTarget.SKILL, "skill.lore"),
+      "Fixture Ships",
+      "lore.fixture ships",
+    ],
     [selector(SelectorTarget.SKILL), undefined, undefined],
     [selector(SelectorTarget.PERCEPTION), undefined, "perception"],
     [selector(SelectorTarget.SAVE, "fortitude"), undefined, "save.fortitude"],

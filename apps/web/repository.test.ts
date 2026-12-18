@@ -19,7 +19,9 @@ describe("GITHUB_REPOSITORY", () => {
     "[RELEASE-011] rejects %j, printed escaped",
     (value) => {
       expect(() => issuesUrl(value)).toThrow(
-        new Error(`GITHUB_REPOSITORY must be owner/name, got ${escapeForLog(value)}`),
+        new Error(
+          `GITHUB_REPOSITORY must be owner/name, got ${escapeForLog(value)}`,
+        ),
       );
     },
   );

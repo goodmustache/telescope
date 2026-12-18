@@ -14,7 +14,10 @@ import type { BuildOptions, BuildProblem, EquipState } from "./types.ts";
  * Rules: Starfinder Player Core › Equipment › Items and Sizes › Wielding Items
  * Modelling choice: `WHILE_EQUIPPED` merges worn, held and carried, so it applies in every listed state (RULING-021).
  */
-export function appliesWhile(activation: Activation, state: EquipState): boolean {
+export function appliesWhile(
+  activation: Activation,
+  state: EquipState,
+): boolean {
   switch (activation) {
     case Activation.WHILE_EQUIPPED:
       return true;
@@ -42,7 +45,10 @@ export function equipmentSources(
     const e = entities.get(item.entityId);
     if (e === undefined) {
       problems.push(
-        dataProblem(item.entityId, `Equipped item ${show(item.entityId)} is not in the ruleset.`),
+        dataProblem(
+          item.entityId,
+          `Equipped item ${show(item.entityId)} is not in the ruleset.`,
+        ),
       );
       continue;
     }
@@ -51,7 +57,9 @@ export function equipmentSources(
       const truth =
         effect.when === undefined
           ? true
-          : evaluate(effect.when, state, Number.POSITIVE_INFINITY, { entityId: e.id });
+          : evaluate(effect.when, state, Number.POSITIVE_INFINITY, {
+              entityId: e.id,
+            });
       sources.push({ effect, source: e.id, truth, unverified: false });
     }
   }

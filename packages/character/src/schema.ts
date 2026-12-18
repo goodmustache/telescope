@@ -28,7 +28,9 @@ export const ENTITY_ID = schemaPattern(EntitySchema.field.id);
 export const SLUG = schemaPattern(ChoiceSetSchema.field.id);
 
 /** A release date's form, `YYYY-MM-DD`, sf2e-schema's `SourceRelease.release_date`. */
-export const RELEASE_DATE = schemaPattern(SourceReleaseSchema.field.releaseDate);
+export const RELEASE_DATE = schemaPattern(
+  SourceReleaseSchema.field.releaseDate,
+);
 
 /** The attributes, in the order of the `Attribute` enum. */
 export const ATTRIBUTES: readonly Attribute[] = AttributeSchema.values

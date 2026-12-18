@@ -27,7 +27,11 @@ export function pickPlacement(choiceKey: string, index: number): Placement {
  * The placement of the `n`th id that effect `effectId` grants; `grantor` is the grantor's placement, or its entity
  * id when it is not a feat. Two placements of one repeatable feat therefore give their grants distinct placements.
  */
-export function grantedPlacement(grantor: Placement, effectId: string, n: number): Placement {
+export function grantedPlacement(
+  grantor: Placement,
+  effectId: string,
+  n: number,
+): Placement {
   return `${grantor}/${effectId}#${n}`;
 }
 
@@ -61,19 +65,31 @@ export function keepPlacement(
   state: State,
   inPool: (featId: string, state: State) => boolean,
 ): true | "situational" | DropReason {
-  if (check.ancestrySlot && check.featId !== undefined && !inPool(check.featId, state)) {
+  if (
+    check.ancestrySlot &&
+    check.featId !== undefined &&
+    !inPool(check.featId, state)
+  ) {
     return "pool";
   }
   if (check.ignorePrerequisites) return true;
-  if (check.predicate === undefined) return check.textOnly ? "situational" : true;
+  if (check.predicate === undefined)
+    return check.textOnly ? "situational" : true;
   if (!isMonotone(check.predicate)) return true;
   const truth = evaluate(check.predicate, state, Infinity, check.owner);
   return truth === false ? check.reason : truth === true ? true : "situational";
 }
 
 /** A `nonMonotone` for `fixedPoint`: a non-monotone prerequisite or `when` read on the final state, else true. */
-export function nonMonotonePlacement(check: PlacementCheck, state: State): Truth {
-  if (check.ignorePrerequisites || check.predicate === undefined || isMonotone(check.predicate)) {
+export function nonMonotonePlacement(
+  check: PlacementCheck,
+  state: State,
+): Truth {
+  if (
+    check.ignorePrerequisites ||
+    check.predicate === undefined ||
+    isMonotone(check.predicate)
+  ) {
     return true;
   }
   return evaluate(check.predicate, state, Infinity, check.owner);
@@ -123,7 +139,10 @@ export const fixedPoint = (
   const kept = new Set([...new Set(placements)].toSorted(compareStrings));
   const dropped = new Map<Placement, DropReason>();
   let passes = 0;
-  let judged: Map<Placement, { state: State; verdict: true | "situational" | DropReason }>;
+  let judged: Map<
+    Placement,
+    { state: State; verdict: true | "situational" | DropReason }
+  >;
   for (;;) {
     passes += 1;
     judged = new Map();
@@ -133,7 +152,8 @@ export const fixedPoint = (
       const state = run(new Set([...kept].filter((q) => !excluded.has(q))));
       const verdict = keep(p, state);
       judged.set(p, { state, verdict });
-      if (verdict !== true && verdict !== "situational") drops.push([p, verdict]);
+      if (verdict !== true && verdict !== "situational")
+        drops.push([p, verdict]);
     }
     if (drops.length === 0) break;
     for (const [p, reason] of drops) {
@@ -146,7 +166,8 @@ export const fixedPoint = (
   for (const [p, { state, verdict }] of judged) {
     const late = nonMonotone(p, state);
     if (late === false) failedOnce.add(p);
-    else if (verdict === "situational" || late === "situational") unverified.add(p);
+    else if (verdict === "situational" || late === "situational")
+      unverified.add(p);
   }
   return { kept, dropped, unverified, failedOnce, passes };
 };

@@ -47,7 +47,8 @@ describe("no analytics or telemetry dependencies", () => {
       const manifest = JSON.parse(workspaceManifest(dir));
       for (const field of DEP_FIELDS) {
         for (const name of Object.keys(manifest[field] ?? {})) {
-          if (isDenied(name)) found.push(`${dir}/package.json ${field}: ${name}`);
+          if (isDenied(name))
+            found.push(`${dir}/package.json ${field}: ${name}`);
         }
       }
     }
@@ -55,10 +56,14 @@ describe("no analytics or telemetry dependencies", () => {
   });
 
   it("[PRIV-003] the lockfile contains no denylisted package, even transitively", () => {
-    const lock = parseBunLock(committedLock(root)) as { packages: Record<string, string[]> };
+    const lock = parseBunLock(committedLock(root)) as {
+      packages: Record<string, string[]>;
+    };
     // Each entry's [0] is name@spec; a nested entry's key is parent/name, so the name comes from the value.
     const names = new Set(
-      Object.values(lock.packages).map(([id = ""]) => id.slice(0, id.indexOf("@", 1))),
+      Object.values(lock.packages).map(([id = ""]) =>
+        id.slice(0, id.indexOf("@", 1)),
+      ),
     );
     expect(names.size).toBeGreaterThan(0);
     expect([...names].filter(isDenied)).toEqual([]);

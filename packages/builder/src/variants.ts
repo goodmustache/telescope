@@ -1,5 +1,8 @@
 // Active variant rules (BUILD-028).
-import { Automation, type Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import {
+  Automation,
+  type Entity,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { compareStrings } from "./keys.ts";
 import { dataProblem, show } from "./slots.ts";
 import type { BuildProblem } from "./types.ts";
@@ -26,7 +29,10 @@ export function activeVariants(
     const e = entities.get(id);
     if (e?.body.case !== "variant") {
       problems.push(
-        dataProblem(id, `Active variant ${show(id)} is not a variant rule of the ruleset.`),
+        dataProblem(
+          id,
+          `Active variant ${show(id)} is not a variant rule of the ruleset.`,
+        ),
       );
       continue;
     }

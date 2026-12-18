@@ -58,22 +58,29 @@ const inRanges = (point: number, ranges: readonly CodePointRange[]): boolean =>
 /** What makes `point` unfit for text, or undefined when it is fit. */
 function badCodePoint(point: number, multiline: boolean): string | undefined {
   if (point === 0x0a) return multiline ? undefined : "a line break";
-  if (point < 0x20 || (point >= 0x7f && point <= 0x9f)) return "a control character";
+  if (point < 0x20 || (point >= 0x7f && point <= 0x9f))
+    return "a control character";
   if (point < 0xad) return undefined;
   if (point >= 0xd800 && point <= 0xdfff) return "a lone surrogate";
-  if (point === 0x2028 || point === 0x2029) return "a line or paragraph separator";
+  if (point === 0x2028 || point === 0x2029)
+    return "a line or paragraph separator";
   if (inRanges(point, FORMAT_CHARACTERS) && !inRanges(point, ALLOWED_FORMAT)) {
     return "an invisible format character";
   }
-  if ((point >= 0xfdd0 && point <= 0xfdef) || (point & 0xfffe) === 0xfffe) return "a noncharacter";
+  if ((point >= 0xfdd0 && point <= 0xfdef) || (point & 0xfffe) === 0xfffe)
+    return "a noncharacter";
   return undefined;
 }
 
 /** `value` written for a problem message: as JSON, or by its kind for a list or an object. */
 export function quote(value: unknown): string {
   if (Array.isArray(value)) return "a list";
-  if (typeof value === "number" && !Number.isFinite(value)) return String(value);
-  if (value === null || ["string", "number", "boolean"].includes(typeof value)) {
+  if (typeof value === "number" && !Number.isFinite(value))
+    return String(value);
+  if (
+    value === null ||
+    ["string", "number", "boolean"].includes(typeof value)
+  ) {
     return JSON.stringify(value);
   }
   return typeof value === "object" ? "an object" : typeof value;
@@ -91,7 +98,8 @@ export function checkText(
   value: unknown,
   opts: { readonly max: number; readonly multiline: boolean },
 ): string | undefined {
-  if (typeof value !== "string") return `must be a string (got ${quote(value)})`;
+  if (typeof value !== "string")
+    return `must be a string (got ${quote(value)})`;
   if (value === "") return "must not be empty";
   let count = 0;
   let bad: string | undefined;
@@ -100,9 +108,11 @@ export function checkText(
     if (bad !== undefined) continue;
     const point = ch.codePointAt(0) ?? 0;
     const what = badCodePoint(point, opts.multiline);
-    if (what !== undefined) bad = `must not contain ${codePointName(point)} (${what})`;
+    if (what !== undefined)
+      bad = `must not contain ${codePointName(point)} (${what})`;
   }
-  if (count > opts.max) return `must be at most ${opts.max} code points (got ${count})`;
+  if (count > opts.max)
+    return `must be at most ${opts.max} code points (got ${count})`;
   if (bad !== undefined) return bad;
   const first = value.codePointAt(0) ?? 0;
   const last = value.codePointAt(value.length - 1) ?? 0;
@@ -118,5 +128,7 @@ export function parsePin(s: unknown): ReleasePin | undefined {
   const at = s.lastIndexOf("@");
   if (at <= 0) return undefined;
   const releaseDate = s.slice(at + 1);
-  return RELEASE_DATE.test(releaseDate) ? { sourceId: s.slice(0, at), releaseDate } : undefined;
+  return RELEASE_DATE.test(releaseDate)
+    ? { sourceId: s.slice(0, at), releaseDate }
+    : undefined;
 }

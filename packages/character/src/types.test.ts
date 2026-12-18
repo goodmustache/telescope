@@ -23,7 +23,10 @@ describe("ruleset types", () => {
 describe("choiceKey", () => {
   it.each([
     [{ slot: "a.b/c", level: 0, picks: [] }, "a.b/c@0"],
-    [{ slot: "a.b/c", level: 0, via: "character/x@2", picks: [] }, "character/x@2>a.b/c@0"],
+    [
+      { slot: "a.b/c", level: 0, via: "character/x@2", picks: [] },
+      "character/x@2>a.b/c@0",
+    ],
   ])("[CHAR-003] the key of %o is %s", (choice, key) => {
     expect(choiceKey(choice)).toBe(key);
   });
@@ -90,8 +93,13 @@ describe("CharacterFileError", () => {
   });
 
   it("[CHAR-008] lists at most the first 1,000 problems in its message", () => {
-    expect(new CharacterFileError(many).message).toBe([TITLE, ...lines].join("\n"));
-    const more = new CharacterFileError([...many, { path: "b", message: "last" }]);
+    expect(new CharacterFileError(many).message).toBe(
+      [TITLE, ...lines].join("\n"),
+    );
+    const more = new CharacterFileError([
+      ...many,
+      { path: "b", message: "last" },
+    ]);
     expect(more.problems).toHaveLength(1001);
     expect(more.problems[1000]).toEqual({ path: "b", message: "last" });
     expect(more.message).toBe([TITLE, ...lines, "and 1 more"].join("\n"));
@@ -109,9 +117,13 @@ describe("CharacterFileError", () => {
   });
 
   it("[CHAR-008] never cuts a line inside a surrogate pair", () => {
-    const split = new CharacterFileError([{ path: "", message: `${"x".repeat(999)}\u{1F600}` }]);
+    const split = new CharacterFileError([
+      { path: "", message: `${"x".repeat(999)}\u{1F600}` },
+    ]);
     expect(split.message).toBe(`${TITLE}\n${"x".repeat(999)}…`);
-    const whole = new CharacterFileError([{ path: "", message: `${"x".repeat(998)}\u{1F600}z` }]);
+    const whole = new CharacterFileError([
+      { path: "", message: `${"x".repeat(998)}\u{1F600}z` },
+    ]);
     expect(whole.message).toBe(`${TITLE}\n${"x".repeat(998)}\u{1F600}…`);
   });
 
@@ -119,9 +131,11 @@ describe("CharacterFileError", () => {
     const error = new CharacterFileError([
       { path: "k", message: "a\nb\u2028c\u001bd\u2029e\ud800f\u0085g" },
     ]);
-    expect(error.message).toBe(`${TITLE}\nk: a\\u000ab\\u2028c\\u001bd\\u2029e\\ud800f\\u0085g`);
-    expect(new CharacterFileError([{ path: "k", message: "\u{1F600}" }]).message).toBe(
-      `${TITLE}\nk: \u{1F600}`,
+    expect(error.message).toBe(
+      `${TITLE}\nk: a\\u000ab\\u2028c\\u001bd\\u2029e\\ud800f\\u0085g`,
     );
+    expect(
+      new CharacterFileError([{ path: "k", message: "\u{1F600}" }]).message,
+    ).toBe(`${TITLE}\nk: \u{1F600}`);
   });
 });

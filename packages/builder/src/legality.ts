@@ -43,9 +43,16 @@ function lineageTraitOf(state: State): string | undefined {
  *
  * Rules: Starfinder Player Core › Ancestries & Backgrounds › Versatile Heritages › Playing a Versatile Heritage › Lineage Feats
  */
-export function isLineageFeat(entity: Entity | undefined, state: State): boolean {
+export function isLineageFeat(
+  entity: Entity | undefined,
+  state: State,
+): boolean {
   const lineage = lineageTraitOf(state);
-  return entity?.body.case === "feat" && lineage !== undefined && traitNames(entity).has(lineage);
+  return (
+    entity?.body.case === "feat" &&
+    lineage !== undefined &&
+    traitNames(entity).has(lineage)
+  );
 }
 
 /**
@@ -58,7 +65,8 @@ export function isLineageFeat(entity: Entity | undefined, state: State): boolean
 function heldBefore(featId: string, key: string, state: State): boolean {
   if (state.fixedFeats?.has(featId) === true) return true;
   for (const [k, picks] of state.choicePicks) {
-    if (picks.includes(featId) && k !== key && compareStrings(k, key) < 0) return true;
+    if (picks.includes(featId) && k !== key && compareStrings(k, key) < 0)
+      return true;
   }
   return false;
 }
@@ -116,10 +124,16 @@ export const checkPicks = (
   const lineageHeld = (featId: string): boolean => {
     const held = new Set([
       ...state.granted.keys(),
-      ...[...state.choicePicks.values()].flat().filter((p) => typeof p === "string"),
+      ...[...state.choicePicks.values()]
+        .flat()
+        .filter((p) => typeof p === "string"),
     ]);
     for (const id of held) {
-      if (id !== featId && isLineage(state.entities.get(id)) && heldBefore(id, choice.key, state))
+      if (
+        id !== featId &&
+        isLineage(state.entities.get(id)) &&
+        heldBefore(id, choice.key, state)
+      )
         return true;
     }
     return false;
@@ -155,7 +169,11 @@ export const checkPicks = (
     }
     const k = pickKey(pick);
     if (taken.has(k)) {
-      report("illegal-pick", index, `Pick ${show(pick)} is repeated in slot ${show(choice.slot)}.`);
+      report(
+        "illegal-pick",
+        index,
+        `Pick ${show(pick)} is repeated in slot ${show(choice.slot)}.`,
+      );
       return;
     }
     if (otherInstances.has(k)) {
@@ -181,7 +199,8 @@ export const checkPicks = (
     }
     if (
       isLineage(feat) &&
-      (lineageHeld(feat?.id ?? "") || legal.some((p) => isLineage(featOf(p, state))))
+      (lineageHeld(feat?.id ?? "") ||
+        legal.some((p) => isLineage(featOf(p, state))))
     ) {
       report(
         "lineage-limit",

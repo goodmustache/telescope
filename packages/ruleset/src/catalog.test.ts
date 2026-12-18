@@ -36,7 +36,9 @@ function expectProblem(bundles: readonly JsonValue[], detail: string): void {
   expect(problemsOf(bundles)[0]).toContain(KEY);
 }
 
-const overriding = (...overrides: JsonObject[]): JsonObject[] => [core({ overrides })];
+const overriding = (...overrides: JsonObject[]): JsonObject[] => [
+  core({ overrides }),
+];
 
 describe("createCatalog result", () => {
   it("[RULESET-001] accepts no bundles", () => {
@@ -50,16 +52,24 @@ describe("createCatalog result", () => {
     const shared = entity("feat.shared");
     const catalog = createCatalog([
       bundle({ source: "late", date: "2031-01-01", entities: [shared] }),
-      core({ entities: [shared, entity("feat.only")], overrides: [remove("feat.other")] }),
+      core({
+        entities: [shared, entity("feat.only")],
+        overrides: [remove("feat.other")],
+      }),
     ]);
     expect(catalog.releases.map((r) => [r.index, r.key, r.pin])).toEqual([
       [0, KEY, { sourceId: "core", releaseDate: DATE }],
       [1, "late@2031-01-01", { sourceId: "late", releaseDate: "2031-01-01" }],
     ]);
-    expect([...catalog.byKey.keys()].toSorted()).toEqual([KEY, "late@2031-01-01"]);
+    expect([...catalog.byKey.keys()].toSorted()).toEqual([
+      KEY,
+      "late@2031-01-01",
+    ]);
     expect(catalog.byKey.get(KEY)).toBe(catalog.releases[0]);
     expect(catalog.releases[0]?.bundle.entities).toHaveLength(2);
-    expect(catalog.definers.get("feat.shared")?.map((r) => r.index)).toEqual([0, 1]);
+    expect(catalog.definers.get("feat.shared")?.map((r) => r.index)).toEqual([
+      0, 1,
+    ]);
     expect(catalog.definers.get("feat.only")?.map((r) => r.index)).toEqual([0]);
     expect(catalog.definers.has("feat.other")).toBe(false);
   });
@@ -72,7 +82,9 @@ describe("createCatalog result", () => {
   });
 
   it("[RULESET-001] accepts proto field names and numeric enums", () => {
-    const { schemaVersion, source, ...rest } = core({ entities: [entity("feat.sample")] });
+    const { schemaVersion, source, ...rest } = core({
+      entities: [entity("feat.sample")],
+    });
     const catalog = createCatalog([
       {
         ...rest,
@@ -80,7 +92,12 @@ describe("createCatalog result", () => {
         source: { ...(source as JsonObject), kind: 1 },
         release: { source_id: "core", release_date: DATE },
         overrides: [
-          { target_id: "feat.sample", op: 2, entity: { id: "feat.sample" }, field_mask: "traits" },
+          {
+            target_id: "feat.sample",
+            op: 2,
+            entity: { id: "feat.sample" },
+            field_mask: "traits",
+          },
         ],
       },
     ]);
@@ -88,13 +105,23 @@ describe("createCatalog result", () => {
   });
 
   it("[RULESET-001] accepts every id prefix", () => {
-    const ids = ["class-feature.sample", "damage-type.sample", "class.sample", "feat.sample.deep"];
-    expect(problemsOf([core({ entities: ids.map((id) => entity(id)) })])).toEqual([]);
+    const ids = [
+      "class-feature.sample",
+      "damage-type.sample",
+      "class.sample",
+      "feat.sample.deep",
+    ];
+    expect(
+      problemsOf([core({ entities: ids.map((id) => entity(id)) })]),
+    ).toEqual([]);
   });
 
   it("[RULESET-011] leaves the JSON as it was", () => {
     const input = [
-      core({ entities: [entity("feat.sample")], overrides: [patch("feat.sample", "traits", {})] }),
+      core({
+        entities: [entity("feat.sample")],
+        overrides: [patch("feat.sample", "traits", {})],
+      }),
     ];
     const before = JSON.stringify(input);
     createCatalog(input);
@@ -111,15 +138,25 @@ describe("createCatalog bundle checks", () => {
     ["a string", "bundle"],
     ["a boolean", true],
     ["an object of wrong types", { source: 1, release: [], entities: {} }],
-    ["null parts", { source: null, release: null, entities: null, overrides: null }],
+    [
+      "null parts",
+      { source: null, release: null, entities: null, overrides: null },
+    ],
     ["a null entity", { ...core(), entities: [null] }],
-    ["a null superseded release", { ...core(), release: { supersedes: [null] } }],
+    [
+      "a null superseded release",
+      { ...core(), release: { supersedes: [null] } },
+    ],
     ["an empty object", {}],
-    ["wrongly typed release parts", { release: { sourceId: 1, releaseDate: {} } }],
+    [
+      "wrongly typed release parts",
+      { release: { sourceId: 1, releaseDate: {} } },
+    ],
   ])("[RULESET-001] rejects %s as a CatalogError", (_, json) => {
     const problems = problemsOf([json]);
     expect(problems).not.toEqual([]);
-    for (const problem of problems) expect(problem).toMatch(/^(bundle #1|core@2030-01-01): /);
+    for (const problem of problems)
+      expect(problem).toMatch(/^(bundle #1|core@2030-01-01): /);
   });
 
   it("[RULESET-001] rejects too deeply nested JSON as a CatalogError", () => {
@@ -138,7 +175,12 @@ describe("createCatalog bundle checks", () => {
   );
 
   it("[RULESET-001] names a bundle that does not parse by the first name it has", () => {
-    const named = { sourceId: "core", source_id: "x", releaseDate: DATE, release_date: "x" };
+    const named = {
+      sourceId: "core",
+      source_id: "x",
+      releaseDate: DATE,
+      release_date: "x",
+    };
     expect(problemsOf([{ release: named }])).toEqual([
       expect.stringMatching(/^core@2030-01-01: cannot decode/),
     ]);
@@ -149,11 +191,14 @@ describe("createCatalog bundle checks", () => {
     [{ release: null }],
     [{ release: { sourceId: "core" } }],
     [{ release: { releaseDate: DATE } }],
-  ])("[RULESET-001] numbers the unparseable bundle without a name %j", (json) => {
-    expect(problemsOf([core(), { ...json, nope: 1 }])).toEqual([
-      expect.stringMatching(/^bundle #2: cannot decode/),
-    ]);
-  });
+  ])(
+    "[RULESET-001] numbers the unparseable bundle without a name %j",
+    (json) => {
+      expect(problemsOf([core(), { ...json, nope: 1 }])).toEqual([
+        expect.stringMatching(/^bundle #2: cannot decode/),
+      ]);
+    },
+  );
 
   it("[RULESET-001] does not call bundles without names repeated", () => {
     const unnamed = coreWith("release", { releaseDate: "" });
@@ -201,16 +246,21 @@ describe("createCatalog bundle checks", () => {
     expectProblem([rest], "schemaVersion");
   });
 
-  it.each(["0.9.0", "0.9.7"])("[RULESET-001] accepts schemaVersion %j", (schemaVersion) => {
-    expect(problemsOf([{ ...core(), schemaVersion }])).toEqual([]);
-  });
+  it.each(["0.9.0", "0.9.7"])(
+    "[RULESET-001] accepts schemaVersion %j",
+    (schemaVersion) => {
+      expect(problemsOf([{ ...core(), schemaVersion }])).toEqual([]);
+    },
+  );
 
   it("[RULESET-001] rejects a missing source", () => {
     expectProblem([{ ...core(), source: null }], "no source");
   });
 
   it("[RULESET-001] rejects a missing release", () => {
-    expect(problemsOf([{ ...core(), release: null }])).toEqual(["bundle #1: no release"]);
+    expect(problemsOf([{ ...core(), release: null }])).toEqual([
+      "bundle #1: no release",
+    ]);
   });
 
   it.each([null, "SOURCE_KIND_UNSPECIFIED", 0, 99, -1])(
@@ -224,49 +274,71 @@ describe("createCatalog bundle checks", () => {
     expectProblem([coreWith("source", { id })], "source.id");
   });
 
-  it.each([null, ""])("[RULESET-001] rejects release.sourceId %j", (sourceId) => {
-    expect(problemsOf([coreWith("release", { sourceId })])).toEqual([
-      expect.stringMatching(/^bundle #1: .*sourceId/),
-    ]);
-  });
+  it.each([null, ""])(
+    "[RULESET-001] rejects release.sourceId %j",
+    (sourceId) => {
+      expect(problemsOf([coreWith("release", { sourceId })])).toEqual([
+        expect.stringMatching(/^bundle #1: .*sourceId/),
+      ]);
+    },
+  );
 
   it("[RULESET-001] rejects a source and release that both lack the source id", () => {
     const { source } = coreWith("source", { id: "" });
-    expect(problemsOf([{ ...coreWith("release", { sourceId: "" }), source: source! }])).toEqual([
+    expect(
+      problemsOf([
+        { ...coreWith("release", { sourceId: "" }), source: source! },
+      ]),
+    ).toEqual([
       expect.stringContaining("source.id"),
       expect.stringContaining("release.sourceId"),
     ]);
   });
 
-  it.each(["2030-1-1", "2030-01-01T00:00", " 2030-01-01", "2030-01-01\n", "20300101", "soon"])(
-    "[RULESET-001] rejects a malformed releaseDate %j",
+  it.each([
+    "2030-1-1",
+    "2030-01-01T00:00",
+    " 2030-01-01",
+    "2030-01-01\n",
+    "20300101",
+    "soon",
+  ])("[RULESET-001] rejects a malformed releaseDate %j", (releaseDate) => {
+    const problems = problemsOf([coreWith("release", { releaseDate })]);
+    expect(problems).toEqual([expect.stringContaining("releaseDate")]);
+    expect(problems[0]).toContain("core@");
+  });
+
+  it.each([null, ""])(
+    "[RULESET-001] rejects a null or empty releaseDate %j",
     (releaseDate) => {
-      const problems = problemsOf([coreWith("release", { releaseDate })]);
-      expect(problems).toEqual([expect.stringContaining("releaseDate")]);
-      expect(problems[0]).toContain("core@");
+      expect(problemsOf([coreWith("release", { releaseDate })])).toEqual([
+        expect.stringMatching(/^bundle #1: .*releaseDate/),
+      ]);
     },
   );
 
-  it.each([null, ""])("[RULESET-001] rejects a null or empty releaseDate %j", (releaseDate) => {
-    expect(problemsOf([coreWith("release", { releaseDate })])).toEqual([
-      expect.stringMatching(/^bundle #1: .*releaseDate/),
-    ]);
-  });
-
   it("[RULESET-001] rejects a repeated release", () => {
-    expectProblem([core(), bundle({ source: "other", date: DATE }), core()], "bundle #3");
+    expectProblem(
+      [core(), bundle({ source: "other", date: DATE }), core()],
+      "bundle #3",
+    );
   });
 
   it("[RULESET-001] rejects an unknown superseded release", () => {
-    expectProblem([core({ supersedes: ["gone@2029-01-01"] })], "gone@2029-01-01");
+    expectProblem(
+      [core({ supersedes: ["gone@2029-01-01"] })],
+      "gone@2029-01-01",
+    );
   });
 
-  it.each<JsonObject>([{}, { sourceId: "core" }, { releaseDate: DATE }, { sourceId: null }])(
-    "[RULESET-001] rejects the incomplete superseded release %j",
-    (ref) => {
-      expectProblem([coreWith("release", { supersedes: [ref] })], "supersedes");
-    },
-  );
+  it.each<JsonObject>([
+    {},
+    { sourceId: "core" },
+    { releaseDate: DATE },
+    { sourceId: null },
+  ])("[RULESET-001] rejects the incomplete superseded release %j", (ref) => {
+    expectProblem([coreWith("release", { supersedes: [ref] })], "supersedes");
+  });
 
   it("[RULESET-001] rejects a supersedes cycle", () => {
     expectProblem(
@@ -279,7 +351,11 @@ describe("createCatalog bundle checks", () => {
   });
 
   it("[RULESET-001] does not call a rejected bundle unknown", () => {
-    const later = bundle({ source: "later", date: "2031-01-01", supersedes: [KEY] });
+    const later = bundle({
+      source: "later",
+      date: "2031-01-01",
+      supersedes: [KEY],
+    });
     expectProblem([later, { ...core(), nope: 1 }], '"nope"');
     expectProblem([later, coreWith("source", { kind: null })], "source.kind");
   });
@@ -291,9 +367,17 @@ describe("createCatalog bundle checks", () => {
         overrides: [remove(""), patch("feat.a", "nope,id", {})],
       }),
       7,
-      bundle({ source: "late", date: "2031-01-01", supersedes: ["gone@2029-01-01"] }),
+      bundle({
+        source: "late",
+        date: "2031-01-01",
+        supersedes: ["gone@2029-01-01"],
+      }),
       {
-        ...bundle({ source: "old", date: DATE, kind: "SOURCE_KIND_UNSPECIFIED" }),
+        ...bundle({
+          source: "old",
+          date: DATE,
+          kind: "SOURCE_KIND_UNSPECIFIED",
+        }),
         schemaVersion: "9",
       },
     ]);
@@ -339,7 +423,9 @@ describe("createCatalog relation facts", () => {
     ]);
     expect(catalog.coreSourceId).toBe("core");
     expect(catalog.sources.get("core")?.core).toBe(true);
-    expect(catalog.relationProblems.map((p) => [p.sourceId, p.relation])).toEqual([
+    expect(
+      catalog.relationProblems.map((p) => [p.sourceId, p.relation]),
+    ).toEqual([
       ["b", "requires"],
       ["b", "revises"],
       ["z", "requires"],
@@ -367,7 +453,10 @@ describe("createCatalog relation facts", () => {
       core(),
       bundle({ source: "late", date: "2031-01-01", supersedes: [KEY] }),
     ]);
-    expect(catalog.releases.map((r) => r.key)).toEqual([KEY, "late@2031-01-01"]);
+    expect(catalog.releases.map((r) => r.key)).toEqual([
+      KEY,
+      "late@2031-01-01",
+    ]);
     expect(catalog.relationProblems).toEqual([
       {
         sourceId: "late",
@@ -379,10 +468,16 @@ describe("createCatalog relation facts", () => {
 
   it("[RULESET-001] a supersedes cycle still throws CatalogError", () => {
     const fix = (supersedes: string[]): JsonObject =>
-      bundle({ source: "fix", date: DATE, kind: "SOURCE_KIND_ERRATA", amends: "core", supersedes });
-    expect(problemsOf([core({ supersedes: [`fix@${DATE}`] }), fix([KEY])])).toEqual([
-      `${KEY}: supersedes cycle: ${KEY}, fix@${DATE}`,
-    ]);
+      bundle({
+        source: "fix",
+        date: DATE,
+        kind: "SOURCE_KIND_ERRATA",
+        amends: "core",
+        supersedes,
+      });
+    expect(
+      problemsOf([core({ supersedes: [`fix@${DATE}`] }), fix([KEY])]),
+    ).toEqual([`${KEY}: supersedes cycle: ${KEY}, fix@${DATE}`]);
     expect(
       problemsOf([
         core({ supersedes: [`other@${DATE}`] }),
@@ -465,8 +560,13 @@ describe("bodyMemberOf", () => {
 
 describe("createCatalog supersedes checks", () => {
   const GONE = "gone@2029-01-01";
-  const gone = (label: string): string => `${label}: supersedes unknown release \`${GONE}\``;
-  const malformed = (label: string, sourceId: string, releaseDate: string): string =>
+  const gone = (label: string): string =>
+    `${label}: supersedes unknown release \`${GONE}\``;
+  const malformed = (
+    label: string,
+    sourceId: string,
+    releaseDate: string,
+  ): string =>
     `${label}: supersedes a malformed reference: sourceId \`${sourceId}\`, releaseDate \`${releaseDate}\``;
   /** `core()` that supersedes `refs`, given as JSON. */
   const superseding = (...refs: JsonObject[]): JsonObject =>
@@ -496,10 +596,9 @@ describe("createCatalog supersedes checks", () => {
     "[RULESET-001] checks a bundle without a name %j",
     (unnamed) => {
       const supersedes = [{ sourceId: "gone", releaseDate: "2029-01-01" }];
-      expect(problemsOf([core(), coreWith("release", { ...unnamed, supersedes })])).toEqual([
-        expect.stringMatching(/^bundle #2: /),
-        gone("bundle #2"),
-      ]);
+      expect(
+        problemsOf([core(), coreWith("release", { ...unnamed, supersedes })]),
+      ).toEqual([expect.stringMatching(/^bundle #2: /), gone("bundle #2")]);
     },
   );
 
@@ -508,15 +607,30 @@ describe("createCatalog supersedes checks", () => {
   });
 
   it("[RULESET-001] finds a release that any bundle names, in any order", () => {
-    const later = bundle({ source: "later", date: "2031-01-01", supersedes: [KEY] });
+    const later = bundle({
+      source: "later",
+      date: "2031-01-01",
+      supersedes: [KEY],
+    });
     const repeated = { ...later, nope: 1 };
     const superseding = core({ supersedes: ["later@2031-01-01"] });
     const unparseable = [
       { release: { sourceId: "core", releaseDate: DATE }, nope: 1 },
       { release: { source_id: "core", release_date: DATE }, nope: 1 },
-      { release: { sourceId: "", source_id: "core", releaseDate: DATE, nope: 1 } },
+      {
+        release: {
+          sourceId: "",
+          source_id: "core",
+          releaseDate: DATE,
+          nope: 1,
+        },
+      },
     ];
-    for (const named of [core(), coreWith("source", { kind: null }), ...unparseable]) {
+    for (const named of [
+      core(),
+      coreWith("source", { kind: null }),
+      ...unparseable,
+    ]) {
       for (const bundles of [
         [named, later],
         [later, named],
@@ -536,7 +650,9 @@ describe("createCatalog supersedes checks", () => {
     const other = (supersedes: string[]): JsonObject =>
       bundle({ source: "other", date: DATE, supersedes });
     const cyclic = core({ supersedes: [`other@${DATE}`] });
-    expect(problemsOf([core(), other([KEY]), cyclic])).toEqual([`${KEY}: repeated by bundle #3`]);
+    expect(problemsOf([core(), other([KEY]), cyclic])).toEqual([
+      `${KEY}: repeated by bundle #3`,
+    ]);
     expect(problemsOf([cyclic, other([KEY]), core()])).toEqual([
       `${KEY}: repeated by bundle #3`,
       `${KEY}: supersedes cycle: ${KEY}, other@${DATE}`,
@@ -550,11 +666,16 @@ describe("createCatalog supersedes checks", () => {
     ["gone", "2029-1-1"],
     ["gone", "2029-01-01\n"],
     ["gone", "x2029-01-01"],
-  ])("[RULESET-001] reports the malformed reference %j@%j once", (sourceId, releaseDate) => {
-    expect(problemsOf([superseding({ sourceId, releaseDate }, { sourceId, releaseDate })])).toEqual(
-      [malformed(KEY, sourceId, releaseDate)],
-    );
-  });
+  ])(
+    "[RULESET-001] reports the malformed reference %j@%j once",
+    (sourceId, releaseDate) => {
+      expect(
+        problemsOf([
+          superseding({ sourceId, releaseDate }, { sourceId, releaseDate }),
+        ]),
+      ).toEqual([malformed(KEY, sourceId, releaseDate)]);
+    },
+  );
 
   // Each pair of names below reads the same when joined with the separator.
   const SEPARATORS = ["", " ", "@", "\0"];
@@ -570,7 +691,11 @@ describe("createCatalog supersedes checks", () => {
             { sourceId: `a${sep}b`, releaseDate: "c" },
           ),
         ]),
-      ).toEqual([malformed(KEY, "a", `b${sep}c`), gone(KEY), malformed(KEY, `a${sep}b`, "c")]);
+      ).toEqual([
+        malformed(KEY, "a", `b${sep}c`),
+        gone(KEY),
+        malformed(KEY, `a${sep}b`, "c"),
+      ]);
     },
   );
 
@@ -580,10 +705,14 @@ describe("createCatalog supersedes checks", () => {
       const source = `a${sep}b`;
       const real = (supersedes: JsonObject[]): JsonObject => {
         const base = bundle({ source, date: DATE });
-        return { ...base, release: { ...(base["release"] as JsonObject), supersedes } };
+        return {
+          ...base,
+          release: { ...(base["release"] as JsonObject), supersedes },
+        };
       };
       const alias = { sourceId: "a", releaseDate: `b${sep}${DATE}` };
-      const bad = (label: string): string => malformed(label, "a", alias.releaseDate);
+      const bad = (label: string): string =>
+        malformed(label, "a", alias.releaseDate);
       expect(problemsOf([real([])])).toEqual([]);
       expect(problemsOf([real([]), superseding(alias)])).toEqual([bad(KEY)]);
       expect(problemsOf([real([alias])])).toEqual([bad(`${source}@${DATE}`)]);
@@ -609,8 +738,15 @@ describe("createCatalog supersedes checks", () => {
         `${KEY}: supersedes unknown release \`${source}@${DATE}\``,
       ]);
       // Reported as malformed, so not also as a cycle.
-      expect(problemsOf([selfAlias])).toEqual([bad, malformed(label, "a", pin.releaseDate)]);
-      expect(problemsOf([alias, alias])).toEqual([bad, bad, `${label}: repeated by bundle #2`]);
+      expect(problemsOf([selfAlias])).toEqual([
+        bad,
+        malformed(label, "a", pin.releaseDate),
+      ]);
+      expect(problemsOf([alias, alias])).toEqual([
+        bad,
+        bad,
+        `${label}: repeated by bundle #2`,
+      ]);
     },
   );
 });
@@ -625,30 +761,43 @@ describe("createCatalog problem counts", () => {
 
   it("[RULESET-001] reports 300,000 problems of one override", () => {
     const mask = Array.from({ length: 300_000 }, () => "nope").join(",");
-    expect(problemsOf(overriding(patch("feat.a", mask, {})))).toHaveLength(300_000);
+    expect(problemsOf(overriding(patch("feat.a", mask, {})))).toHaveLength(
+      300_000,
+    );
   });
 
   it("[RULESET-001] reports 200,000 unknown superseded releases", () => {
-    const supersedes = Array.from({ length: 200_000 }, (_, i) => `gone-${i}@2029-01-01`);
+    const supersedes = Array.from(
+      { length: 200_000 },
+      (_, i) => `gone-${i}@2029-01-01`,
+    );
     expect(problemsOf([core({ supersedes })])).toHaveLength(200_000);
   });
 
   it("[RULESET-001] reports problems too long to list in the message", () => {
     const base = bundle({ source: "s".repeat(1 << 20), date: DATE });
-    const problems = problemsOf([{ ...base, entities: Array.from({ length: 600 }, () => ({})) }]);
+    const problems = problemsOf([
+      { ...base, entities: Array.from({ length: 600 }, () => ({})) },
+    ]);
     expect(problems).toHaveLength(1200);
   });
 });
 
 describe("createCatalog entity checks", () => {
   it.each([null, ""])("[RULESET-001] rejects entity id %j", (id) => {
-    expectProblem([core({ entities: [{ ...entity("feat.sample"), id }] })], "entity #1");
+    expectProblem(
+      [core({ entities: [{ ...entity("feat.sample"), id }] })],
+      "entity #1",
+    );
   });
 
   it("[RULESET-001] rejects an unset entity id", () => {
     const rest = entity("feat.sample");
     delete rest["id"];
-    expectProblem([core({ entities: [entity("feat.other"), rest] })], "entity #2");
+    expectProblem(
+      [core({ entities: [entity("feat.other"), rest] })],
+      "entity #2",
+    );
   });
 
   it("[RULESET-001] reports entities without ids as missing, not as repeated", () => {
@@ -663,7 +812,10 @@ describe("createCatalog entity checks", () => {
 
   it("[RULESET-001] rejects an entity without a body", () => {
     expectProblem([core({ entities: [{ id: "feat.sample" }] })], "no body");
-    expectProblem([core({ entities: [{ ...entity("feat.sample"), feat: null }] })], "no body");
+    expectProblem(
+      [core({ entities: [{ ...entity("feat.sample"), feat: null }] })],
+      "no body",
+    );
   });
 
   it.each([
@@ -683,7 +835,11 @@ describe("createCatalog entity checks", () => {
 
   it("[RULESET-001] rejects a repeated entity id", () => {
     expectProblem(
-      [core({ entities: [entity("feat.a"), entity("feat.b"), entity("feat.a")] })],
+      [
+        core({
+          entities: [entity("feat.a"), entity("feat.b"), entity("feat.a")],
+        }),
+      ],
       "`feat.a`",
     );
   });
@@ -705,19 +861,30 @@ describe("createCatalog override checks", () => {
 
   it("[RULESET-001] accepts an override of an entity of the same bundle", () => {
     expect(
-      problemsOf([core({ entities: [entity("feat.a")], overrides: [remove("feat.a")] })]),
+      problemsOf([
+        core({ entities: [entity("feat.a")], overrides: [remove("feat.a")] }),
+      ]),
     ).toEqual([]);
   });
 
   it.each([null, ""])("[RULESET-001] rejects target id %j", (targetId) => {
     expectProblem(overriding({ ...remove("feat.a"), targetId }), "override #1");
-    expectProblem(overriding({ ...replace("feat.a"), targetId }), "override #1");
-    expectProblem(overriding({ ...patch("feat.a", "feat.level", {}), targetId }), "override #1");
+    expectProblem(
+      overriding({ ...replace("feat.a"), targetId }),
+      "override #1",
+    );
+    expectProblem(
+      overriding({ ...patch("feat.a", "feat.level", {}), targetId }),
+      "override #1",
+    );
   });
 
-  it.each([null, "OVERRIDE_OP_UNSPECIFIED", 0, 4, -1])("[RULESET-001] rejects op %j", (op) => {
-    expectProblem(overriding({ ...remove("feat.a"), op }), "op");
-  });
+  it.each([null, "OVERRIDE_OP_UNSPECIFIED", 0, 4, -1])(
+    "[RULESET-001] rejects op %j",
+    (op) => {
+      expectProblem(overriding({ ...remove("feat.a"), op }), "op");
+    },
+  );
 
   it("[RULESET-001] reports a REPLACE whose entity has neither the target's id nor its body", () => {
     const override = { ...replace("feat.a"), entity: entity("skill.a") };
@@ -739,7 +906,10 @@ describe("createCatalog override checks", () => {
   });
 
   it("[RULESET-001] rejects a repeated override target", () => {
-    expectProblem(overriding(replace("feat.a"), remove("feat.b"), remove("feat.a")), "`feat.a`");
+    expectProblem(
+      overriding(replace("feat.a"), remove("feat.b"), remove("feat.a")),
+      "`feat.a`",
+    );
   });
 
   it("[RULESET-001] reports overrides without targets as missing, not as repeated", () => {
@@ -753,41 +923,73 @@ describe("createCatalog override checks", () => {
     ["REPLACE", replace("feat.a")],
     ["PATCH", patch("feat.a", "traits", {})],
   ])("[RULESET-001] rejects a %s without an entity", (op, override) => {
-    expectProblem(overriding({ ...override, entity: null }), `${op} must carry an entity`);
+    expectProblem(
+      overriding({ ...override, entity: null }),
+      `${op} must carry an entity`,
+    );
   });
 
   it.each([
     ["REPLACE", replace("feat.a")],
     ["PATCH", patch("feat.a", "traits", {})],
-  ])("[RULESET-001] rejects a %s whose entity id is not the target id", (_, override) => {
-    const given = override["entity"] as JsonObject;
-    for (const id of ["feat.b", "", null]) {
-      expectProblem(overriding({ ...override, entity: { ...given, id } }), "entity.id");
-    }
-  });
+  ])(
+    "[RULESET-001] rejects a %s whose entity id is not the target id",
+    (_, override) => {
+      const given = override["entity"] as JsonObject;
+      for (const id of ["feat.b", "", null]) {
+        expectProblem(
+          overriding({ ...override, entity: { ...given, id } }),
+          "entity.id",
+        );
+      }
+    },
+  );
 
   it("[RULESET-001] rejects a REPLACE whose body does not match the target id", () => {
-    expectProblem(overriding({ ...replace("feat.a"), entity: { id: "feat.a" } }), "no body");
+    expectProblem(
+      overriding({ ...replace("feat.a"), entity: { id: "feat.a" } }),
+      "no body",
+    );
     expectProblem(overriding(replace("feat.a", { item: {} })), "item");
     expectProblem(overriding(replace("widget.a", { item: {} })), "item");
   });
 
   it("[RULESET-001] accepts a PATCH entity without a body", () => {
-    expect(problemsOf(overriding(patch("feat.a", "feat.level", {})))).toEqual([]);
+    expect(problemsOf(overriding(patch("feat.a", "feat.level", {})))).toEqual(
+      [],
+    );
   });
 
-  it.each([null, ""])("[RULESET-001] rejects a PATCH with fieldMask %j", (fieldMask) => {
-    expectProblem(overriding({ ...patch("feat.a", "", {}), fieldMask }), "fieldMask");
-  });
+  it.each([null, ""])(
+    "[RULESET-001] rejects a PATCH with fieldMask %j",
+    (fieldMask) => {
+      expectProblem(
+        overriding({ ...patch("feat.a", "", {}), fieldMask }),
+        "fieldMask",
+      );
+    },
+  );
 
-  it.each(["", "traits"])("[RULESET-001] rejects a REPLACE with fieldMask %j", (fieldMask) => {
-    expectProblem(overriding({ ...replace("feat.a"), fieldMask }), "fieldMask");
-  });
+  it.each(["", "traits"])(
+    "[RULESET-001] rejects a REPLACE with fieldMask %j",
+    (fieldMask) => {
+      expectProblem(
+        overriding({ ...replace("feat.a"), fieldMask }),
+        "fieldMask",
+      );
+    },
+  );
 
   it("[RULESET-001] rejects a REMOVE that carries an entity or a fieldMask", () => {
     expectProblem(overriding({ ...remove("feat.a"), entity: {} }), "entity");
-    expectProblem(overriding({ ...remove("feat.a"), fieldMask: "" }), "fieldMask");
-    expectProblem(overriding({ ...remove("feat.a"), fieldMask: "traits" }), "fieldMask");
+    expectProblem(
+      overriding({ ...remove("feat.a"), fieldMask: "" }),
+      "fieldMask",
+    );
+    expectProblem(
+      overriding({ ...remove("feat.a"), fieldMask: "traits" }),
+      "fieldMask",
+    );
   });
 
   it.each([

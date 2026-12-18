@@ -47,6 +47,7 @@
 ### Task 1: Scaffold, `forbidden.mjs`, `log.mjs`, the spec and the spec test
 
 **Files:**
+
 - Create:
   - config: `package.json`, `bunfig.toml`, `tsconfig.json`, `.oxlintrc.json`, `vitest.config.ts`, `.gitignore` (`node_modules/`), `bun.lock` (from `bun install`)
   - repo: `LICENSE`, `README.md` (stub), `.github/workflows/ci.yml`
@@ -55,6 +56,7 @@
 - Test: `test/forbidden.test.ts`, `test/log.test.ts`, `test/spec.test.ts`
 
 **Interfaces:**
+
 - Produces:
   - `forbidden(path: string): boolean`
   - `escapeForLog(text: unknown): string` and `errorForLog(e: unknown): string`, verbatim from telescope `scripts/cli.mjs`, with telescope's `.d.mts` comments
@@ -96,6 +98,7 @@
 ### Task 2: githooks and the fake host
 
 **Files:**
+
 - Create:
   - the hooks: `githooks/pre-commit`, `githooks/reference-transaction`, both mode 755
   - fixtures: `test/fixtures/host/repo-guard.mjs`, `test/fixtures/host/cli.mjs`
@@ -103,6 +106,7 @@
 - Test: `test/githooks.test.ts`, `test/githook-bun-env.test.ts`, `test/bun-stub.test.ts`
 
 **Interfaces:**
+
 - Consumes: Task 1's `forbidden.mjs` and `log.mjs`.
 - Produces:
   - `host(options?: { hooksPath?: string | null }): string`. It returns a temp git repo with:
@@ -132,6 +136,7 @@
 ### Task 3: The hook
 
 **Files:**
+
 - Create: `guard-git.mjs`, from telescope `.claude/hooks/guard-git.mjs`.
 - Test:
   - `test/guard-git.test.ts`: telescope `tests/guard-git.test.ts` lines 1–1531, without the setup-claude describe;
@@ -139,6 +144,7 @@
   - `test/helpers/source.ts`, if those cases need it.
 
 **Interfaces:**
+
 - Consumes:
   - `host()` and `root` (Task 2);
   - `./log.mjs` and `./forbidden.mjs` (Task 1).
@@ -168,6 +174,7 @@
 ### Task 4: Code scans
 
 **Files:**
+
 - Test:
   - `test/scans.test.ts`;
   - `test/helpers/{regexp-scan,env-scan}.ts`, ported from telescope's, scanning `*.mjs`, `githooks/*` and `test/**/*.ts` here.

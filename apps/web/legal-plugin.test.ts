@@ -5,7 +5,10 @@ import type { Connect } from "vite";
 import { describe, expect, it, vi } from "vitest";
 import { legalNotices } from "./legal-plugin.ts";
 
-const REPO_LEGAL = readFileSync(fileURLToPath(new URL("../../LEGAL.md", import.meta.url)), "utf8");
+const REPO_LEGAL = readFileSync(
+  fileURLToPath(new URL("../../LEGAL.md", import.meta.url)),
+  "utf8",
+);
 
 /** What the plugin passes to Rollup's `emitFile` when the bundle is generated. */
 function emitted(plugin: Plugin): unknown[] {
@@ -37,7 +40,10 @@ function devMiddleware(base: string, path?: string): Middleware {
   const use = vi.fn();
   const hook = legalNotices(path).configureServer;
   const handler = typeof hook === "function" ? hook : hook?.handler;
-  void handler?.call({} as never, { config: { base }, middlewares: { use } } as never);
+  void handler?.call(
+    {} as never,
+    { config: { base }, middlewares: { use } } as never,
+  );
   expect(use).toHaveBeenCalledTimes(1);
   return use.mock.calls[0]?.[0] as Middleware;
 }
@@ -57,7 +63,10 @@ function request(middleware: Middleware, url: string, method = "GET") {
 
 describe("legalNotices dev server", () => {
   it("[LEGAL-001] serves the repo-root LEGAL.md at the base as text/markdown", () => {
-    const { res, headers, next } = request(devMiddleware("/telescope/"), "/telescope/LEGAL.md");
+    const { res, headers, next } = request(
+      devMiddleware("/telescope/"),
+      "/telescope/LEGAL.md",
+    );
     expect(res.statusCode).toBe(200);
     expect(headers["content-type"]).toMatch(/^text\/markdown\b/);
     expect(res.end).toHaveBeenCalledWith(REPO_LEGAL);
@@ -71,7 +80,10 @@ describe("legalNotices dev server", () => {
 
   it("[LEGAL-001] ignores a query string and serves the file it was given", () => {
     const path = fileURLToPath(new URL("./package.json", import.meta.url));
-    const { res } = request(devMiddleware("/telescope/", path), "/telescope/LEGAL.md?x=1");
+    const { res } = request(
+      devMiddleware("/telescope/", path),
+      "/telescope/LEGAL.md?x=1",
+    );
     expect(res.end).toHaveBeenCalledWith(readFileSync(path, "utf8"));
   });
 

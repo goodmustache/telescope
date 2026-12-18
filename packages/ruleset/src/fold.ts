@@ -1,5 +1,8 @@
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
-import { type Override, OverrideOp } from "@goodmustache/sf2e-schema/ts/sf2e/v1/override_pb.js";
+import {
+  type Override,
+  OverrideOp,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/override_pb.js";
 import { compareStrings } from "./strings.ts";
 import { applyPatch, toJsonPath } from "./patch.ts";
 import type {
@@ -156,30 +159,48 @@ export function foldReleases(
     }
     const base = target.history;
     if (op === OverrideOp.REMOVE) {
-      const history = [...base, contribution(release.pin, "remove", undefined, override)];
+      const history = [
+        ...base,
+        contribution(release.pin, "remove", undefined, override),
+      ];
       entities.delete(targetId);
       removed.set(targetId, { last: target.entity, history });
     } else if (entity === undefined) {
-      throw new Error(`${release.key}: the override of \`${targetId}\` has no entity`);
+      throw new Error(
+        `${release.key}: the override of \`${targetId}\` has no entity`,
+      );
     } else if (op === OverrideOp.REPLACE) {
-      const history = [...base, contribution(release.pin, "replace", entity, override)];
+      const history = [
+        ...base,
+        contribution(release.pin, "replace", entity, override),
+      ];
       entities.set(targetId, { entity, history });
     } else {
       const mask = fieldMask?.paths ?? [];
       const paths = mask.map(toJsonPath);
-      const history = [...base, contribution(release.pin, "patch", entity, override, paths)];
-      entities.set(targetId, { entity: applyPatch(target.entity, entity, mask), history });
+      const history = [
+        ...base,
+        contribution(release.pin, "patch", entity, override, paths),
+      ];
+      entities.set(targetId, {
+        entity: applyPatch(target.entity, entity, mask),
+        history,
+      });
       patches.push({ release, targetId, paths, base });
     }
   };
 
   for (const release of releases) {
     const { bundle } = release;
-    for (const entity of bundle.entities.toSorted((a, b) => compareStrings(a.id, b.id))) {
+    for (const entity of bundle.entities.toSorted((a, b) =>
+      compareStrings(a.id, b.id),
+    )) {
       define(release, entity);
     }
-    const byTarget = (a: Override, b: Override) => compareStrings(a.targetId, b.targetId);
-    for (const override of bundle.overrides.toSorted(byTarget)) apply(release, override);
+    const byTarget = (a: Override, b: Override) =>
+      compareStrings(a.targetId, b.targetId);
+    for (const override of bundle.overrides.toSorted(byTarget))
+      apply(release, override);
   }
   return { entities, removed, missingTargets, patches, collisions, outOfScope };
 }

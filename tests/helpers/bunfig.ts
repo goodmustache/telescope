@@ -10,5 +10,7 @@ interface BunGlobal {
 
 /** The parsed root `bunfig.toml`. */
 export function rootBunfig(): Record<string, unknown> {
-  return (globalThis as unknown as BunGlobal).Bun.TOML.parse(readFileSync(join(root, "bunfig.toml"), "utf8"));
+  return (globalThis as unknown as BunGlobal).Bun.TOML.parse(
+    readFileSync(join(root, "bunfig.toml"), "utf8"),
+  );
 }

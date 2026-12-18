@@ -9,7 +9,12 @@ import {
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import { ownerChoiceKey, trainingKey } from "./keys.ts";
-import { type FeatStageItem, categoryRank, featStageOrder, slotRank } from "./graph-feats.ts";
+import {
+  type FeatStageItem,
+  categoryRank,
+  featStageOrder,
+  slotRank,
+} from "./graph-feats.ts";
 import {
   characterFeatCategory,
   featCheck,
@@ -19,7 +24,11 @@ import {
 import { checkPicks, isLineageFeat } from "./legality.ts";
 import { traitName } from "./pools.ts";
 import { trainingRank } from "./predicate.ts";
-import { grantedPlacement, type Placement, pickPlacement } from "./prerequisites.ts";
+import {
+  grantedPlacement,
+  type Placement,
+  pickPlacement,
+} from "./prerequisites.ts";
 import {
   CHARACTER,
   characterSlots,
@@ -32,7 +41,13 @@ import {
   show,
   skillPickKey,
 } from "./slots.ts";
-import { type InstanceGrant, instanceKey, type Owner, type State, type Training } from "./state.ts";
+import {
+  type InstanceGrant,
+  instanceKey,
+  type Owner,
+  type State,
+  type Training,
+} from "./state.ts";
 import type { Attribute, BuildProblem, OpenChoice, Pick } from "./types.ts";
 import { worship } from "./worship.ts";
 
@@ -113,9 +128,13 @@ type Exclusions = ReadonlyMap<string, ReadonlyMap<number, BuildProblem>>;
  *
  * Modelling choice: legality is judged on the final level-1 state, as prerequisites are (RULING-007).
  */
-export function runGraph(input: GraphInput, dropped: ReadonlySet<Placement>): GraphRun {
+export function runGraph(
+  input: GraphInput,
+  dropped: ReadonlySet<Placement>,
+): GraphRun {
   let excluded: Exclusions = new Map();
-  const limit = [...input.stored.values()].reduce((n, picks) => n + picks.length, 0) + 1;
+  const limit =
+    [...input.stored.values()].reduce((n, picks) => n + picks.length, 0) + 1;
   for (let i = 0; ; i++) {
     const walk = new Walk(input, dropped, excluded);
     walk.run();
@@ -169,7 +188,10 @@ class Walk {
   private readonly stack: string[] = [];
   private readonly owners = new Set<string>();
   private readonly grants = new Map<string, InstanceGrant>();
-  private readonly byInstance = new Map<string, { owner: Owner; order: number }>();
+  private readonly byInstance = new Map<
+    string,
+    { owner: Owner; order: number }
+  >();
   private readonly fixedFeats = new Set<string>();
   private readonly redundant = new Map<string, readonly string[]>();
   private readonly deferred: FeatStageItem[] = [];
@@ -185,7 +207,9 @@ class Walk {
       level: 1,
       entities: input.entities,
       attributes: input.attributes,
-      ...(input.keyAttribute === undefined ? {} : { keyAttribute: input.keyAttribute }),
+      ...(input.keyAttribute === undefined
+        ? {}
+        : { keyAttribute: input.keyAttribute }),
       granted: this.granted,
       trainings: this.trainings,
       choicePicks: this.choicePicks,
@@ -208,7 +232,8 @@ class Walk {
    * slots and grants right after it (RULING-014).
    */
   run(): void {
-    for (const [key, picks] of this.input.rootPicks) this.choicePicks.set(key, picks);
+    for (const [key, picks] of this.input.rootPicks)
+      this.choicePicks.set(key, picks);
     const divine = this.kept(DIVINE_SKILL);
     if (divine.length > 0) {
       // The divine-skill slot opens only once a granted effect reads it; its picks stand until `recheck` judges them.
@@ -222,10 +247,15 @@ class Walk {
       );
     }
     if (this.input.progression !== undefined) {
-      this.grant(this.input.progression, { entityId: this.input.progression.id }, {});
+      this.grant(
+        this.input.progression,
+        { entityId: this.input.progression.id },
+        {},
+      );
     }
     for (const v of this.input.variants) this.grant(v, { entityId: v.id }, {});
-    for (const name of ["ancestry", "heritage", "background"]) this.grantRoot(name);
+    for (const name of ["ancestry", "heritage", "background"])
+      this.grantRoot(name);
     const { entities: worshipped, patron } = worship(this.state);
     if (patron !== undefined) this.grantRoot(undefined, patron);
     // Rules: Starfinder Player Core › Introduction › Character Creation › Step 10: Finishing Details › Deity
@@ -249,17 +279,30 @@ class Walk {
         return typeof p === "string" ? this.input.entities.get(p) : undefined;
       })();
     if (pick === undefined) return;
-    this.grant(pick, { entityId: pick.id }, { uncommonPick: pick.rarity > Rarity.COMMON });
+    this.grant(
+      pick,
+      { entityId: pick.id },
+      { uncommonPick: pick.rarity > Rarity.COMMON },
+    );
   }
 
   /** Grants one instance of `entity`, opens its slots and applies its effects in list order. */
   private grant(entity: Entity, owner: Owner, opts: GrantOptions): void {
-    const fixedFeat = opts.placement !== undefined && !opts.picked && entity.body.case === "feat";
+    const fixedFeat =
+      opts.placement !== undefined &&
+      !opts.picked &&
+      entity.body.case === "feat";
     const cycle = this.stack.includes(entity.id);
-    if (fixedFeat && !cycle && this.repeatsFixedFeat(entity, opts.grantor)) return;
+    if (fixedFeat && !cycle && this.repeatsFixedFeat(entity, opts.grantor))
+      return;
     if (fixedFeat && opts.placement !== undefined) {
       this.placements.set(opts.placement, {
-        check: featCheck(entity, owner, false, opts.ignorePrerequisites ?? false),
+        check: featCheck(
+          entity,
+          owner,
+          false,
+          opts.ignorePrerequisites ?? false,
+        ),
         featId: entity.id,
       });
       if (this.dropped.has(opts.placement)) return;
@@ -305,7 +348,8 @@ class Walk {
     this.stack.push(entity.id);
     this.openSlots(inst);
     for (const effect of entity.effects) this.applyEffect(inst, effect);
-    if (entity.body.case === "class") this.grantClassParts(inst, entity.body.value);
+    if (entity.body.case === "class")
+      this.grantClassParts(inst, entity.body.value);
     this.stack.pop();
   }
 
@@ -318,7 +362,10 @@ class Walk {
    * Modelling choice: a feat without `repeatable` is taken at most once (RULING-013), and of two fixed grants the
    * first in application order applies.
    */
-  private repeatsFixedFeat(entity: Entity, grantor: string | undefined): boolean {
+  private repeatsFixedFeat(
+    entity: Entity,
+    grantor: string | undefined,
+  ): boolean {
     const by = grantor === undefined ? "" : ` by ${show(grantor)}`;
     let message: string | undefined;
     if (
@@ -330,7 +377,9 @@ class Walk {
     } else if (
       isLineageFeat(entity, this.state) &&
       [...this.fixedFeats].some(
-        (id) => id !== entity.id && isLineageFeat(this.input.entities.get(id), this.state),
+        (id) =>
+          id !== entity.id &&
+          isLineageFeat(this.input.entities.get(id), this.state),
       )
     ) {
       message = `${show(entity.id)} is granted${by} as a second lineage feat; a character has at most one, so this grant gives nothing.`;
@@ -347,7 +396,11 @@ class Walk {
    *
    * Modelling choice: the first instance in application order keeps the plain `via`, so the keys are deterministic.
    */
-  private distinctOwner(entityId: string, owner: Owner, tag: string | undefined): Owner {
+  private distinctOwner(
+    entityId: string,
+    owner: Owner,
+    tag: string | undefined,
+  ): Owner {
     let o = owner;
     if (this.owners.has(instanceKey(o)) && tag !== undefined) {
       const base = owner.via === undefined ? "" : `${owner.via}>`;
@@ -423,9 +476,11 @@ class Walk {
     const problems = r.problems.map((p) =>
       p.pick === undefined ? p : { ...p, pick: kept[p.pick]?.index ?? p.pick },
     );
-    for (const p of this.excluded.get(def.key)?.values() ?? []) problems.push(p);
+    for (const p of this.excluded.get(def.key)?.values() ?? [])
+      problems.push(p);
     let entries: { pick: Pick; index: number }[];
-    if (def.preset !== undefined) entries = r.legal.map((pick, index) => ({ pick, index }));
+    if (def.preset !== undefined)
+      entries = r.legal.map((pick, index) => ({ pick, index }));
     else {
       const bad = new Set(r.problems.map((p) => p.pick));
       entries = kept.filter((_, i) => !bad.has(i));
@@ -452,7 +507,10 @@ class Walk {
     const { entity, owner } = inst;
     const k = effect.kind;
     if (k.case === "attributeBoosts") {
-      if (!this.input.phaseA.has(entity.id) && !this.boostWarned.has(entity.id)) {
+      if (
+        !this.input.phaseA.has(entity.id) &&
+        !this.boostWarned.has(entity.id)
+      ) {
         this.boostWarned.add(entity.id);
         // Modelling choice: at level 1 only the ancestry, heritage, background, class and patron deity boost
         // attributes (RULING-015).
@@ -481,7 +539,9 @@ class Walk {
         break;
       case "grantLanguage":
         for (const id of k.value.fixed) this.addId(id, inst.order);
-        for (const p of this.choicePicks.get(ownerChoiceKey(owner, effect.id)) ?? []) {
+        for (const p of this.choicePicks.get(
+          ownerChoiceKey(owner, effect.id),
+        ) ?? []) {
           if (typeof p === "string") this.addId(p, inst.order);
         }
         break;
@@ -489,17 +549,23 @@ class Walk {
         // Rules: Starfinder Player Core › Feats › Adopted Ancestry
         for (const t of k.value.traits) this.featPoolTraits.add(traitName(t));
         if (k.value.fromChoice !== "") {
-          for (const p of this.choicePicks.get(ownerChoiceKey(owner, k.value.fromChoice)) ?? []) {
-            const a = typeof p === "string" ? this.input.entities.get(p) : undefined;
+          for (const p of this.choicePicks.get(
+            ownerChoiceKey(owner, k.value.fromChoice),
+          ) ?? []) {
+            const a =
+              typeof p === "string" ? this.input.entities.get(p) : undefined;
             if (a?.body.case === "ancestry") {
-              for (const t of a.body.value.featTraits) this.featPoolTraits.add(traitName(t));
+              for (const t of a.body.value.featTraits)
+                this.featPoolTraits.add(traitName(t));
             }
           }
         }
         break;
       case "grantSanctification":
         // Rules: Starfinder Player Core › Introduction › Religion › Deities › Sanctification
-        for (const p of this.choicePicks.get(ownerChoiceKey(owner, effect.id)) ?? []) {
+        for (const p of this.choicePicks.get(
+          ownerChoiceKey(owner, effect.id),
+        ) ?? []) {
           if (
             typeof p === "object" &&
             "option" in p &&
@@ -514,7 +580,12 @@ class Walk {
         if (!this.defs.has(key)) break;
         const run = (): void => this.grantPicks(key, inst, {});
         if (this.featStage) run();
-        else this.deferred.push({ rank: slotRank(inst, k.value.category), key, run });
+        else
+          this.deferred.push({
+            rank: slotRank(inst, k.value.category),
+            key,
+            run,
+          });
         break;
       }
       default:
@@ -539,24 +610,39 @@ class Walk {
     const rank = trainingRank(gp.rank);
     if (rank === undefined) return;
     const push = (selector: string): void => {
-      this.trainings.push({ selector, rank, source: inst.entity.id, order: inst.order });
+      this.trainings.push({
+        selector,
+        rank,
+        source: inst.entity.id,
+        order: inst.order,
+      });
     };
     if (gp.selector?.target !== SelectorTarget.SKILL) {
-      const key = gp.selector === undefined ? undefined : trainingKey(gp.selector);
+      const key =
+        gp.selector === undefined ? undefined : trainingKey(gp.selector);
       if (key !== undefined) push(key);
       return;
     }
     const key = ownerChoiceKey(inst.owner, effect.id);
-    const redundant = redundantSkills(gp, inst.entity, this.state, inst.owner, this.trainings);
+    const redundant = redundantSkills(
+      gp,
+      inst.entity,
+      this.state,
+      inst.owner,
+      this.trainings,
+    );
     this.redundant.set(key, redundant);
-    for (const k of grantedSkills(gp, inst.entity, this.state, inst.owner)) push(k);
+    for (const k of grantedSkills(gp, inst.entity, this.state, inst.owner))
+      push(k);
     if (redundant.length === 0) return;
     if (gp.onRedundant === OnRedundant.CHOOSE_SKILL) {
       // The instance's slots opened before its effects applied, so a training that one of its own earlier effects
       // granted is redundant only now: the slot opens, or takes its count, here.
-      const def = entitySlots(inst.entity.id, this.state, inst.owner.via).defs.find(
-        (d) => d.key === key,
-      );
+      const def = entitySlots(
+        inst.entity.id,
+        this.state,
+        inst.owner.via,
+      ).defs.find((d) => d.key === key);
       if (def !== undefined) {
         this.judge(def);
         this.defs.set(key, def);
@@ -565,7 +651,10 @@ class Walk {
         const k = skillPickKey(p);
         if (k !== undefined) push(k);
       }
-    } else if (gp.onRedundant === OnRedundant.GRANT_ENTITY && gp.redundantGrant !== undefined) {
+    } else if (
+      gp.onRedundant === OnRedundant.GRANT_ENTITY &&
+      gp.redundantGrant !== undefined
+    ) {
       this.grantFrom(inst, effect, gp.redundantGrant);
     }
   }
@@ -582,21 +671,32 @@ class Walk {
         grantor: inst.entity.id,
         parent: inst,
         ...(e.body.case === "feat"
-          ? { placement: grantedPlacement(inst.placement ?? inst.entity.id, effect.id, 0) }
+          ? {
+              placement: grantedPlacement(
+                inst.placement ?? inst.entity.id,
+                effect.id,
+                0,
+              ),
+            }
           : {}),
         ignorePrerequisites: g.ignorePrerequisites,
         effectId: effect.id,
         collisionTag: `${inst.entity.id}/${effect.id}`,
       });
     } else if (g.source.case === "choiceId") {
-      this.grantPicks(ownerChoiceKey(inst.owner, g.source.value), inst, { effectId: effect.id });
+      this.grantPicks(ownerChoiceKey(inst.owner, g.source.value), inst, {
+        effectId: effect.id,
+      });
     }
   }
 
   private missing(grantor: string, id: string): void {
     if (this.input.gaps.has(id)) return;
     this.problems.push(
-      dataProblem(grantor, `${show(grantor)} grants ${show(id)}, which is not in the ruleset.`),
+      dataProblem(
+        grantor,
+        `${show(grantor)} grants ${show(id)}, which is not in the ruleset.`,
+      ),
     );
   }
 
@@ -612,13 +712,21 @@ class Walk {
       if (typeof pick !== "string") return;
       const e = this.input.entities.get(pick);
       if (e === undefined) return;
-      this.grant(e, opts.noVia === true ? { entityId: e.id } : { entityId: e.id, via: key }, {
-        ...(parent === undefined ? {} : { grantor: parent.entity.id, parent }),
-        ...(e.body.case === "feat" ? { placement: pickPlacement(key, indices[i] ?? i) } : {}),
-        picked: true,
-        uncommonPick: e.rarity > Rarity.COMMON,
-        ...(opts.effectId === undefined ? {} : { effectId: opts.effectId }),
-      });
+      this.grant(
+        e,
+        opts.noVia === true ? { entityId: e.id } : { entityId: e.id, via: key },
+        {
+          ...(parent === undefined
+            ? {}
+            : { grantor: parent.entity.id, parent }),
+          ...(e.body.case === "feat"
+            ? { placement: pickPlacement(key, indices[i] ?? i) }
+            : {}),
+          picked: true,
+          uncommonPick: e.rarity > Rarity.COMMON,
+          ...(opts.effectId === undefined ? {} : { effectId: opts.effectId }),
+        },
+      );
     });
   }
 
@@ -636,7 +744,9 @@ class Walk {
   ): void {
     for (const sub of body.subclassSlots) {
       if (sub.level > this.state.level) continue;
-      this.grantPicks(ownerChoiceKey(inst.owner, sub.id), inst, { noVia: true });
+      this.grantPicks(ownerChoiceKey(inst.owner, sub.id), inst, {
+        noVia: true,
+      });
     }
     // Each level-1 class feature has its own placement index, so dropping one feat drops no other.
     let n = 0;
@@ -654,7 +764,11 @@ class Walk {
           parent: inst,
           ...(e.body.case === "feat"
             ? {
-                placement: grantedPlacement(inst.placement ?? inst.entity.id, "advancement", index),
+                placement: grantedPlacement(
+                  inst.placement ?? inst.entity.id,
+                  "advancement",
+                  index,
+                ),
               }
             : {}),
           collisionTag: `${inst.entity.id}/advancement`,
@@ -678,7 +792,9 @@ class Walk {
         rank: categoryRank(category),
         key,
         run: () => {
-          const now = characterSlots(this.state).defs.find((d) => d.key === key);
+          const now = characterSlots(this.state).defs.find(
+            (d) => d.key === key,
+          );
           if (now === undefined) return;
           this.judge(now);
           this.grantPicks(key, undefined, {});
@@ -690,13 +806,16 @@ class Walk {
 
   /** `character/additional-skills`, last in the order: each pick is trained. */
   private runAdditionalSkills(): void {
-    const def = characterSlots(this.state).defs.find((d) => d.key === ADDITIONAL_SKILLS);
+    const def = characterSlots(this.state).defs.find(
+      (d) => d.key === ADDITIONAL_SKILLS,
+    );
     if (def === undefined) return;
     this.judge(def);
     const order = this.order++;
     for (const p of this.choicePicks.get(ADDITIONAL_SKILLS) ?? []) {
       const k = skillPickKey(p);
-      if (k !== undefined) this.trainings.push({ selector: k, rank: 1, source: CHARACTER, order });
+      if (k !== undefined)
+        this.trainings.push({ selector: k, rank: 1, source: CHARACTER, order });
     }
   }
 
@@ -704,7 +823,9 @@ class Walk {
   recheck(): Map<string, Map<number, BuildProblem>> {
     const found = new Map<string, Map<number, BuildProblem>>();
     const keys = [...this.defs.keys()];
-    const divine = characterSlots(this.state).defs.find((d) => d.key === DIVINE_SKILL);
+    const divine = characterSlots(this.state).defs.find(
+      (d) => d.key === DIVINE_SKILL,
+    );
     if (divine !== undefined && this.pickIndex.has(DIVINE_SKILL)) {
       this.defs.set(DIVINE_SKILL, divine);
       keys.push(DIVINE_SKILL);
@@ -721,7 +842,12 @@ class Walk {
       );
       for (const p of r.problems) {
         const index = p.pick === undefined ? undefined : kept[p.pick]?.index;
-        if (index === undefined || !applying.has(index) || p.kind === "orphaned-pick") continue;
+        if (
+          index === undefined ||
+          !applying.has(index) ||
+          p.kind === "orphaned-pick"
+        )
+          continue;
         const m = found.get(key) ?? new Map<number, BuildProblem>();
         m.set(index, { ...p, pick: index });
         found.set(key, m);

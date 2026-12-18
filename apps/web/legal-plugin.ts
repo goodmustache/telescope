@@ -24,7 +24,11 @@ export function legalNotices(path: string = REPO_LEGAL): Plugin {
       });
     },
     generateBundle() {
-      this.emitFile({ type: "asset", fileName: "LEGAL.md", source: readFileSync(path, "utf8") });
+      this.emitFile({
+        type: "asset",
+        fileName: "LEGAL.md",
+        source: readFileSync(path, "utf8"),
+      });
     },
   };
 }

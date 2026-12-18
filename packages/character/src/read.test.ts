@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { type FormatChain, type FormatStep, MIGRATIONS, readCharacter } from "./read.ts";
+import {
+  type FormatChain,
+  type FormatStep,
+  MIGRATIONS,
+  readCharacter,
+} from "./read.ts";
 import {
   CharacterFileError,
   type CharacterFile,
@@ -49,7 +54,10 @@ const FILE: CharacterFile = {
 function passThrough(): { chain: FormatChain; seen: unknown[] } {
   const seen: unknown[] = [];
   return {
-    chain: { steps: [], current: (doc) => (seen.push(doc), { file: FILE, problems: [] }) },
+    chain: {
+      steps: [],
+      current: (doc) => (seen.push(doc), { file: FILE, problems: [] }),
+    },
     seen,
   };
 }
@@ -75,12 +83,29 @@ describe("readCharacter: marker and format", () => {
 
   it.each([
     ["missing", { format: 1 }, "is required"],
-    ["wrong", { telescope: "Character", format: 1 }, 'must be "character" (got "Character")'],
-    ["not a string", { telescope: 1, format: 1 }, 'must be "character" (got 1)'],
-    ["inherited", Object.create({ telescope: "character" }) as object, "is required"],
-  ])("[CHAR-009] rejects a %s marker before looking at the format", (_, doc, message) => {
-    expect(problemsOf(doc, passThrough().chain)).toEqual([{ path: "telescope", message }]);
-  });
+    [
+      "wrong",
+      { telescope: "Character", format: 1 },
+      'must be "character" (got "Character")',
+    ],
+    [
+      "not a string",
+      { telescope: 1, format: 1 },
+      'must be "character" (got 1)',
+    ],
+    [
+      "inherited",
+      Object.create({ telescope: "character" }) as object,
+      "is required",
+    ],
+  ])(
+    "[CHAR-009] rejects a %s marker before looking at the format",
+    (_, doc, message) => {
+      expect(problemsOf(doc, passThrough().chain)).toEqual([
+        { path: "telescope", message },
+      ]);
+    },
+  );
 
   it.each([
     ["missing", undefined, "is required"],
@@ -98,29 +123,40 @@ describe("readCharacter: marker and format", () => {
     ["Infinity", Number.POSITIVE_INFINITY, "Infinity"],
   ])("[CHAR-009] rejects format %s", (_, format, shown) => {
     const doc =
-      format === undefined ? { telescope: "character" } : { telescope: "character", format };
+      format === undefined
+        ? { telescope: "character" }
+        : { telescope: "character", format };
     const message =
-      format === undefined ? "is required" : `must be an integer from 1 to 1 (got ${shown})`;
-    expect(problemsOf(doc, passThrough().chain)).toEqual([{ path: "format", message }]);
+      format === undefined
+        ? "is required"
+        : `must be an integer from 1 to 1 (got ${shown})`;
+    expect(problemsOf(doc, passThrough().chain)).toEqual([
+      { path: "format", message },
+    ]);
   });
 
   it.each([
     [2, "2"],
     [2 ** 31, "2147483648"],
     [2 ** 53, "9007199254740992"],
-  ])("[CHAR-009] says format %d was made by a newer Telescope", (format, shown) => {
-    const { chain, seen } = passThrough();
-    expect(problemsOf({ telescope: "character", format }, chain)).toEqual([
-      {
-        path: "format",
-        message: `made by a newer Telescope (format ${shown}); this build reads up to 1`,
-      },
-    ]);
-    expect(seen).toEqual([]);
-  });
+  ])(
+    "[CHAR-009] says format %d was made by a newer Telescope",
+    (format, shown) => {
+      const { chain, seen } = passThrough();
+      expect(problemsOf({ telescope: "character", format }, chain)).toEqual([
+        {
+          path: "format",
+          message: `made by a newer Telescope (format ${shown}); this build reads up to 1`,
+        },
+      ]);
+      expect(seen).toEqual([]);
+    },
+  );
 
   it("[CHAR-009] names the default chain's newest format", () => {
-    expect(problemsOf({ telescope: "character", format: CURRENT_FORMAT + 1 })).toEqual([
+    expect(
+      problemsOf({ telescope: "character", format: CURRENT_FORMAT + 1 }),
+    ).toEqual([
       {
         path: "format",
         message: `made by a newer Telescope (format ${CURRENT_FORMAT + 1}); this build reads up to ${CURRENT_FORMAT}`,
@@ -128,13 +164,16 @@ describe("readCharacter: marker and format", () => {
     ]);
   });
 
-  it.each([1, 1.0, 1])("[CHAR-009] passes format %d to the current validator", (format) => {
-    const { chain, seen } = passThrough();
-    const doc = { telescope: "character", format };
-    expect(readCharacter(doc, chain)).toBe(FILE);
-    expect(seen).toEqual([doc]);
-    expect(seen[0]).toBe(doc);
-  });
+  it.each([1, 1.0, 1])(
+    "[CHAR-009] passes format %d to the current validator",
+    (format) => {
+      const { chain, seen } = passThrough();
+      const doc = { telescope: "character", format };
+      expect(readCharacter(doc, chain)).toBe(FILE);
+      expect(seen).toEqual([doc]);
+      expect(seen[0]).toBe(doc);
+    },
+  );
 
   it("[CHAR-009] throws the current validator's problems", () => {
     const problems = [
@@ -142,7 +181,9 @@ describe("readCharacter: marker and format", () => {
       { path: "level", message: "second" },
     ];
     const chain: FormatChain = { steps: [], current: () => ({ problems }) };
-    expect(problemsOf({ telescope: "character", format: 1 }, chain)).toEqual(problems);
+    expect(problemsOf({ telescope: "character", format: 1 }, chain)).toEqual(
+      problems,
+    );
   });
 });
 
@@ -154,7 +195,10 @@ type TestDoc = JsonObject & { readonly format: number };
  * renames `choices` to `decisions`. Every validator requires `ok: true` and its own format.
  */
 function testChain(calls: string[]): FormatChain {
-  const step = (from: number, migrate: (doc: TestDoc) => JsonObject): FormatStep => ({
+  const step = (
+    from: number,
+    migrate: (doc: TestDoc) => JsonObject,
+  ): FormatStep => ({
     validate: (doc) => {
       calls.push(`validate ${from}`);
       const d = doc as TestDoc;
@@ -169,7 +213,8 @@ function testChain(calls: string[]): FormatChain {
   });
   const pick = (p: JsonValue): JsonValue =>
     typeof p === "string" && p.startsWith("lore:") ? { lore: p.slice(5) } : p;
-  const picks = (ps: JsonValue): JsonValue => (Array.isArray(ps) ? ps.map(pick) : ps);
+  const picks = (ps: JsonValue): JsonValue =>
+    Array.isArray(ps) ? ps.map(pick) : ps;
   return {
     steps: [
       step(1, (doc) => ({
@@ -197,7 +242,8 @@ function testChain(calls: string[]): FormatChain {
     current: (doc) => {
       calls.push("current");
       const d = doc as TestDoc;
-      if (d.format !== 3) return { problems: [{ path: "format", message: "not 3" }] };
+      if (d.format !== 3)
+        return { problems: [{ path: "format", message: "not 3" }] };
       return { file: { ...FILE, name: JSON.stringify(doc) }, problems: [] };
     },
   };
@@ -207,16 +253,28 @@ const V1: TestDoc = {
   telescope: "character",
   format: 1,
   ok: true,
-  choices: [{ slot: "background.x/lore", picks: ["lore:Spacefaring", "feat.y"] }],
-  history: [{ key: "background.x/lore@1", before: null, after: ["lore:Spacefaring"] }],
+  choices: [
+    { slot: "background.x/lore", picks: ["lore:Spacefaring", "feat.y"] },
+  ],
+  history: [
+    { key: "background.x/lore@1", before: null, after: ["lore:Spacefaring"] },
+  ],
 };
 
 describe("readCharacter: migration chain", () => {
   it("[CHAR-009] reads up to the chain's newest format", () => {
-    expect(problemsOf({ telescope: "character", format: 4 }, testChain([]))).toEqual([
-      { path: "format", message: "made by a newer Telescope (format 4); this build reads up to 3" },
+    expect(
+      problemsOf({ telescope: "character", format: 4 }, testChain([])),
+    ).toEqual([
+      {
+        path: "format",
+        message:
+          "made by a newer Telescope (format 4); this build reads up to 3",
+      },
     ]);
-    expect(problemsOf({ telescope: "character", format: 0 }, testChain([]))).toEqual([
+    expect(
+      problemsOf({ telescope: "character", format: 0 }, testChain([])),
+    ).toEqual([
       { path: "format", message: "must be an integer from 1 to 3 (got 0)" },
     ]);
   });
@@ -224,7 +282,13 @@ describe("readCharacter: migration chain", () => {
   it("[CHAR-009] validates and migrates a format 1 document one step at a time", () => {
     const calls: string[] = [];
     readCharacter(V1, testChain(calls));
-    expect(calls).toEqual(["validate 1", "migrate 1", "validate 2", "migrate 2", "current"]);
+    expect(calls).toEqual([
+      "validate 1",
+      "migrate 1",
+      "validate 2",
+      "migrate 2",
+      "current",
+    ]);
   });
 
   it("[CHAR-009] starts at the document's own format", () => {
@@ -250,12 +314,17 @@ describe("readCharacter: migration chain", () => {
     const [first, second] = chain.steps;
     const broken: FormatChain = {
       steps: [
-        { validate: first!.validate, migrate: (doc) => ({ ...first!.migrate(doc), ok: false }) },
+        {
+          validate: first!.validate,
+          migrate: (doc) => ({ ...first!.migrate(doc), ok: false }),
+        },
         second!,
       ],
       current: chain.current,
     };
-    expect(problemsOf(V1, broken)).toEqual([{ path: "ok", message: "format 2 needs ok" }]);
+    expect(problemsOf(V1, broken)).toEqual([
+      { path: "ok", message: "format 2 needs ok" },
+    ]);
     expect(calls).toEqual(["validate 1", "migrate 1", "validate 2"]);
   });
 
@@ -272,8 +341,19 @@ describe("readCharacter: migration chain", () => {
       telescope: "character",
       format: 3,
       ok: true,
-      decisions: [{ slot: "background.x/lore", picks: [{ lore: "Spacefaring" }, "feat.y"] }],
-      history: [{ key: "background.x/lore@1", before: null, after: [{ lore: "Spacefaring" }] }],
+      decisions: [
+        {
+          slot: "background.x/lore",
+          picks: [{ lore: "Spacefaring" }, "feat.y"],
+        },
+      ],
+      history: [
+        {
+          key: "background.x/lore@1",
+          before: null,
+          after: [{ lore: "Spacefaring" }],
+        },
+      ],
     });
   });
 });
@@ -284,12 +364,21 @@ describe("readCharacter: format 1 to 2", () => {
   const GUIDE = "galaxy-guide@2025-08-01";
   const OLD = "player-core@2024-01-01";
   const ruleset = {
-    request: { sources: ["galaxy-guide", "player-core-errata"], asOf: "2025-12-31" },
+    request: {
+      sources: ["galaxy-guide", "player-core-errata"],
+      asOf: "2025-12-31",
+    },
     pins: [OLD, CORE, ERRATA, GUIDE],
     added: [
       { pin: CORE, from: ERRATA, reason: "supersedes" },
       { pin: OLD, from: CORE, reason: "earlier-release", entityId: "feat.x" },
-      { pin: ERRATA, from: GUIDE, reason: "reference", entityId: "feat.x", referrerId: "feat.y" },
+      {
+        pin: ERRATA,
+        from: GUIDE,
+        reason: "reference",
+        entityId: "feat.x",
+        referrerId: "feat.y",
+      },
       { pin: GUIDE, from: ERRATA, reason: "as-of" },
     ],
     variants: [],
@@ -317,10 +406,15 @@ describe("readCharacter: format 1 to 2", () => {
   };
 
   it("[CHAR-009] a format-1 file migrates: retired added entries dropped, pins and request kept", () => {
-    const input = deepFreeze(JSON.parse(JSON.stringify(FORMAT_1)) as JsonObject);
+    const input = deepFreeze(
+      JSON.parse(JSON.stringify(FORMAT_1)) as JsonObject,
+    );
     const file = readCharacter(input);
     expect(file.ruleset).toEqual({
-      request: { sources: ["galaxy-guide", "player-core-errata"], asOf: "2025-12-31" },
+      request: {
+        sources: ["galaxy-guide", "player-core-errata"],
+        asOf: "2025-12-31",
+      },
       pins: [OLD, CORE, ERRATA, GUIDE].map(pin),
       added: [
         { pin: pin(OLD), from: pin(CORE), reason: "earlier-release" },
@@ -352,8 +446,13 @@ describe("readCharacter: format 1 to 2", () => {
     expect(
       problemsOf({
         ...FORMAT_1,
-        ruleset: { ...ruleset, request: { sources: ["player-core"], excludeSources: ["x"] } },
+        ruleset: {
+          ...ruleset,
+          request: { sources: ["player-core"], excludeSources: ["x"] },
+        },
       }),
-    ).toEqual([{ path: "ruleset.request.excludeSources", message: "is not allowed" }]);
+    ).toEqual([
+      { path: "ruleset.request.excludeSources", message: "is not allowed" },
+    ]);
   });
 });

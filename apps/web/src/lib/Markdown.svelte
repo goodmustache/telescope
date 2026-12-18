@@ -13,7 +13,9 @@
 
 {#each blocks as block, i (i)}
   {#if block.type === "heading"}
-    <svelte:element this={`h${block.level}`}>{@render inline(block.children)}</svelte:element>
+    <svelte:element this={`h${block.level}`}
+      >{@render inline(block.children)}</svelte:element
+    >
   {:else if block.type === "paragraph"}
     <p>{@render inline(block.children)}</p>
   {:else if block.type === "list"}

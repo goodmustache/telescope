@@ -11,7 +11,8 @@ const CI = process.env.CI === "true";
  * unset, and otherwise the validated value, so `BASE_PATH=` tests the empty base (RELEASE-016).
  */
 const ENV_BASE_PATH = process.env.BASE_PATH;
-export const BASE_PATH = ENV_BASE_PATH === undefined ? "/telescope" : basePath(ENV_BASE_PATH);
+export const BASE_PATH =
+  ENV_BASE_PATH === undefined ? "/telescope" : basePath(ENV_BASE_PATH);
 
 /**
  * Playwright starts the web server with its own environment merged into `webServer.env`, so the

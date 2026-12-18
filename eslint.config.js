@@ -15,7 +15,9 @@ const coreRecommended = Object.fromEntries(
 );
 const tsRecommended = Object.assign(
   {},
-  ...tsPlugin.configs["flat/recommended"].filter((config) => !config.files).map((c) => c.rules),
+  ...tsPlugin.configs["flat/recommended"]
+    .filter((config) => !config.files)
+    .map((c) => c.rules),
 );
 
 const TS_FILES = ["**/*.ts", "**/*.mts", "**/*.cts", "**/*.tsx"];

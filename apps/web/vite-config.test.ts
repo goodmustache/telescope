@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { escapeForLog } from "../../scripts/cli.mjs";
 import { cspDirectives } from "./csp.ts";
 
-const INPUTS = ["BASE_PATH", "SF2E_DATA_URL", "GITHUB_REPOSITORY", "TELESCOPE_CHANNEL"] as const;
+const INPUTS = [
+  "BASE_PATH",
+  "SF2E_DATA_URL",
+  "GITHUB_REPOSITORY",
+  "TELESCOPE_CHANNEL",
+] as const;
 
 type Inputs = Partial<Record<(typeof INPUTS)[number], string>>;
 
@@ -25,8 +30,11 @@ async function kitOptions(config: UserConfig) {
   );
   const plugins = resolved.flat(Infinity) as Plugin[];
   const setup = plugins.find((p) => p?.name === "vite-plugin-sveltekit-setup");
-  return (setup!.api as { options: { csp: { directives: unknown }; paths: { base: string } } })
-    .options;
+  return (
+    setup!.api as {
+      options: { csp: { directives: unknown }; paths: { base: string } };
+    }
+  ).options;
 }
 
 afterEach(() => {
@@ -79,14 +87,18 @@ describe("vite.config.ts", () => {
         ),
         __TELESCOPE_CHANNEL__: JSON.stringify(channel),
         __SF2E_DATA_BASE__: JSON.stringify(dataBase),
-        __TELESCOPE_LICENSES_URL__: JSON.stringify(`${base}/third-party-licenses.md`),
+        __TELESCOPE_LICENSES_URL__: JSON.stringify(
+          `${base}/third-party-licenses.md`,
+        ),
       });
     },
   );
 
   it("[LEGAL-005] emits the bundled packages' licences as third-party-licenses.md", async () => {
     const config = await loadConfig({});
-    expect(config.build?.license).toEqual({ fileName: "third-party-licenses.md" });
+    expect(config.build?.license).toEqual({
+      fileName: "third-party-licenses.md",
+    });
   });
 
   it("[LEGAL-001] ships LEGAL.md with the build", async () => {
@@ -119,23 +131,35 @@ describe("vite.config.ts", () => {
       "prod",
       `TELESCOPE_CHANNEL must be empty, delta or semver, got ${escapeForLog("prod")}`,
     ],
-  ])("[RELEASE-011] rejects %s=%j with its message", async (name, value, message) => {
-    await expect(loadConfig({ [name]: value })).rejects.toThrow(new Error(message));
-  });
+  ])(
+    "[RELEASE-011] rejects %s=%j with its message",
+    async (name, value, message) => {
+      await expect(loadConfig({ [name]: value })).rejects.toThrow(
+        new Error(message),
+      );
+    },
+  );
 
   it("[ARCH-002] takes the base path from BASE_PATH", async () => {
-    const kit = await kitOptions(await loadConfig({ BASE_PATH: "/telescope/delta" }));
+    const kit = await kitOptions(
+      await loadConfig({ BASE_PATH: "/telescope/delta" }),
+    );
     expect(kit.paths.base).toBe("/telescope/delta");
   });
 });
 
 describe("Footer.svelte", () => {
-  const footer = readFileSync(join(import.meta.dirname, "src/lib/Footer.svelte"), "utf8");
+  const footer = readFileSync(
+    join(import.meta.dirname, "src/lib/Footer.svelte"),
+    "utf8",
+  );
 
   it("[LEGAL-002] links to the issues URL the build defines", () => {
     const squash = (s: string) => s.replace(/\s+/g, "");
     expect(squash(footer)).toContain(
-      squash('<a href={__TELESCOPE_ISSUES_URL__} rel="noopener noreferrer" target="_blank">'),
+      squash(
+        '<a href={__TELESCOPE_ISSUES_URL__} rel="noopener noreferrer" target="_blank">',
+      ),
     );
   });
 

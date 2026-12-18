@@ -28,7 +28,9 @@ function predicateRefs(predicate: JsonObject): string[] {
 
 /** An `Expr` that reads condition `name`. */
 function reads(name: string): JsonObject {
-  return { ref: { kind: "REF_KIND_CONDITION_VALUE", entityId: `condition.${name}` } };
+  return {
+    ref: { kind: "REF_KIND_CONDITION_VALUE", entityId: `condition.${name}` },
+  };
 }
 
 /** A `Predicate` that tests for feat `name`. */
@@ -36,7 +38,10 @@ function has(name: string): JsonObject {
   return { term: { kind: "TERM_KIND_HAS_ENTITY", value: `feat.${name}` } };
 }
 
-const tb = (markdown: string): JsonObject => ({ origin: "TEXT_ORIGIN_ORIGINAL", markdown });
+const tb = (markdown: string): JsonObject => ({
+  origin: "TEXT_ORIGIN_ORIGINAL",
+  markdown,
+});
 const level: JsonObject = { ref: { kind: "REF_KIND_LEVEL" } };
 const ac: JsonObject = { target: "SELECTOR_TARGET_AC" };
 
@@ -155,9 +160,14 @@ describe("referenceFields", () => {
 });
 
 describe("entityRefs of a body", () => {
-  const CASES: Readonly<Record<string, readonly [body: JsonObject, expected: string[]]>> = {
+  const CASES: Readonly<
+    Record<string, readonly [body: JsonObject, expected: string[]]>
+  > = {
     ancestry: [{ hp: 8, featTraits: ["a", "b"] }, ["trait.a", "trait.b"]],
-    heritage: [{ ancestryId: "ancestry.a", featTraits: ["b"] }, ["ancestry.a", "trait.b"]],
+    heritage: [
+      { ancestryId: "ancestry.a", featTraits: ["b"] },
+      ["ancestry.a", "trait.b"],
+    ],
     background: [{}, []],
     class: [
       {
@@ -166,26 +176,47 @@ describe("entityRefs of a body", () => {
           { level: 1, featureIds: ["class-feature.a", "class-feature.b"] },
           { level: 2, featureIds: ["class-feature.c"] },
         ],
-        subclassSlots: [{ id: "slot", label: "Slot", level: 1, subclassKind: "sample" }],
+        subclassSlots: [
+          { id: "slot", label: "Slot", level: 1, subclassKind: "sample" },
+        ],
         classTrait: "fighter",
       },
-      ["class-feature.a", "class-feature.b", "class-feature.c", "condition.a", "trait.fighter"],
+      [
+        "class-feature.a",
+        "class-feature.b",
+        "class-feature.c",
+        "condition.a",
+        "trait.fighter",
+      ],
     ],
     subclass: [{ classId: "class.a" }, ["class.a"]],
     classFeature: [{ classId: "class.a", level: 1 }, ["class.a"]],
     feat: [
-      { prerequisites: has("a"), prerequisitesText: tb("feat.b"), trigger: tb("feat.c") },
+      {
+        prerequisites: has("a"),
+        prerequisitesText: tb("feat.b"),
+        trigger: tb("feat.c"),
+      },
       ["feat.a"],
     ],
     skill: [{}, []],
-    condition: [{ overrides: ["condition.a", "condition.b"] }, ["condition.a", "condition.b"]],
+    condition: [
+      { overrides: ["condition.a", "condition.b"] },
+      ["condition.a", "condition.b"],
+    ],
     trait: [{}, []],
     progression: [
-      { featSlots: [{ level: 1, category: "FEAT_CATEGORY_CLASS" }], lineageTrait: "a" },
+      {
+        featSlots: [{ level: 1, category: "FEAT_CATEGORY_CLASS" }],
+        lineageTrait: "a",
+      },
       ["trait.a"],
     ],
     variant: [{}, []],
-    spell: [{ traditions: ["tradition.a", "tradition.b"] }, ["tradition.a", "tradition.b"]],
+    spell: [
+      { traditions: ["tradition.a", "tradition.b"] },
+      ["tradition.a", "tradition.b"],
+    ],
     language: [{}, []],
     sense: [{}, []],
     movement: [{}, []],
@@ -227,20 +258,29 @@ describe("entityRefs of a body", () => {
   };
 
   it("[RULESET-009] has a case per body kind", () => {
-    expect(Object.keys(CASES)).toEqual(EntitySchema.oneofs[0]!.fields.map((f) => f.jsonName));
+    expect(Object.keys(CASES)).toEqual(
+      EntitySchema.oneofs[0]!.fields.map((f) => f.jsonName),
+    );
   });
 
-  it.each(Object.entries(CASES))("[RULESET-009] %s", (member, [body, expected]) => {
-    expect(refs({ [member]: body }, `${member}.sample`)).toEqual(expected);
-  });
+  it.each(Object.entries(CASES))(
+    "[RULESET-009] %s",
+    (member, [body, expected]) => {
+      expect(refs({ [member]: body }, `${member}.sample`)).toEqual(expected);
+    },
+  );
 
   it("[RULESET-009] none without a body", () => {
-    expect([...entityRefs(fromJson(EntitySchema, { id: "feat.sample" }))]).toEqual([]);
+    expect([
+      ...entityRefs(fromJson(EntitySchema, { id: "feat.sample" })),
+    ]).toEqual([]);
   });
 });
 
 describe("entityRefs of an effect", () => {
-  const CASES: Readonly<Record<string, readonly [effect: JsonObject, expected: string[]]>> = {
+  const CASES: Readonly<
+    Record<string, readonly [effect: JsonObject, expected: string[]]>
+  > = {
     modifier: [
       {
         selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.a" },
@@ -251,12 +291,20 @@ describe("entityRefs of an effect", () => {
       ["condition.a", "skill.a"],
     ],
     note: [
-      { selector: { target: "SELECTOR_TARGET_SPEED", key: "movement.a" }, text: tb("feat.a") },
+      {
+        selector: { target: "SELECTOR_TARGET_SPEED", key: "movement.a" },
+        text: tb("feat.a"),
+      },
       ["movement.a"],
     ],
     grantEntity: [{ entityId: "feat.a" }, ["feat.a"]],
     choiceSet: [
-      { id: "pick", prompt: "feat.c", count: reads("a"), explicit: { ids: ["feat.a", "feat.b"] } },
+      {
+        id: "pick",
+        prompt: "feat.c",
+        count: reads("a"),
+        explicit: { ids: ["feat.a", "feat.b"] },
+      },
       ["condition.a", "feat.a", "feat.b"],
     ],
     grantProficiency: [
@@ -273,13 +321,19 @@ describe("entityRefs of an effect", () => {
       },
       [],
     ],
-    setSpeed: [{ movementId: "movement.a", value: reads("a") }, ["condition.a", "movement.a"]],
+    setSpeed: [
+      { movementId: "movement.a", value: reads("a") },
+      ["condition.a", "movement.a"],
+    ],
     grantSense: [{ senseId: "sense.a" }, ["sense.a"]],
     grantLanguage: [
       { fixed: ["language.a", "language.b"], choiceCount: reads("a") },
       ["condition.a", "language.a", "language.b"],
     ],
-    resource: [{ id: "pool", max: reads("a"), recharge: "RECHARGE_DAILY" }, ["condition.a"]],
+    resource: [
+      { id: "pool", max: reads("a"), recharge: "RECHARGE_DAILY" },
+      ["condition.a"],
+    ],
     resistance: [
       { damageTypeId: "damage-type.a", value: reads("a") },
       ["condition.a", "damage-type.a"],
@@ -305,16 +359,24 @@ describe("entityRefs of an effect", () => {
     ],
     grantFeatSlot: [{ level: 1, category: "FEAT_CATEGORY_CLASS" }, []],
     grantSanctification: [{}, ["trait.holy", "trait.unholy"]],
-    grantFeatPool: [{ traits: ["a", "b"], fromChoice: "pick" }, ["trait.a", "trait.b"]],
+    grantFeatPool: [
+      { traits: ["a", "b"], fromChoice: "pick" },
+      ["trait.a", "trait.b"],
+    ],
   };
 
   it("[RULESET-009] has a case per effect kind", () => {
-    expect(Object.keys(CASES)).toEqual(EffectSchema.oneofs[0]!.fields.map((f) => f.jsonName));
+    expect(Object.keys(CASES)).toEqual(
+      EffectSchema.oneofs[0]!.fields.map((f) => f.jsonName),
+    );
   });
 
-  it.each(Object.entries(CASES))("[RULESET-009] %s", (kind, [effect, expected]) => {
-    expect(effectRefs({ [kind]: effect })).toEqual(expected);
-  });
+  it.each(Object.entries(CASES))(
+    "[RULESET-009] %s",
+    (kind, [effect, expected]) => {
+      expect(effectRefs({ [kind]: effect })).toEqual(expected);
+    },
+  );
 
   it("[RULESET-009] a choice filter names its tradition, traits and level condition", () => {
     const filter = {
@@ -337,13 +399,21 @@ describe("entityRefs of an effect", () => {
     const presets = [
       {
         choiceId: "pick",
-        picks: { picks: [{ entityId: "skill.a" }, { lore: "feat.b" }, { option: "feat.c" }] },
+        picks: {
+          picks: [
+            { entityId: "skill.a" },
+            { lore: "feat.b" },
+            { option: "feat.c" },
+          ],
+        },
       },
       { choiceId: "other", fromChoice: "pick" },
       { choiceId: "third", deityDivineSkill: true },
     ];
     expect(
-      effectRefs({ grantEntity: { entityId: "feat.a", presets, ignorePrerequisites: true } }),
+      effectRefs({
+        grantEntity: { entityId: "feat.a", presets, ignorePrerequisites: true },
+      }),
     ).toEqual(["feat.a", "skill.a"]);
   });
 
@@ -379,12 +449,21 @@ describe("entityRefs of an effect", () => {
       ],
     };
     expect(
-      effectRefs({ choiceSet: { id: "pick", budget: reads("a"), optional: true, optionList } }),
+      effectRefs({
+        choiceSet: {
+          id: "pick",
+          budget: reads("a"),
+          optional: true,
+          optionList,
+        },
+      }),
     ).toEqual(["condition.a", "feat.a"]);
   });
 
   it("[RULESET-009] an immunity names a condition or a trait", () => {
-    expect(effectRefs({ immunity: { conditionId: "condition.a" } })).toEqual(["condition.a"]);
+    expect(effectRefs({ immunity: { conditionId: "condition.a" } })).toEqual([
+      "condition.a",
+    ]);
     expect(effectRefs({ immunity: { trait: "a" } })).toEqual(["trait.a"]);
   });
 
@@ -393,10 +472,9 @@ describe("entityRefs of an effect", () => {
       activation: "ACTIVATION_PASSIVE",
       grantEntity: { entityId },
     });
-    expect(refs({ effects: [grant("feat.a"), grant("feat.b"), grant("feat.a")] })).toEqual([
-      "feat.a",
-      "feat.b",
-    ]);
+    expect(
+      refs({ effects: [grant("feat.a"), grant("feat.b"), grant("feat.a")] }),
+    ).toEqual(["feat.a", "feat.b"]);
   });
 
   it("[RULESET-009] local ids are not references", () => {
@@ -425,14 +503,16 @@ describe("entityRefs of the envelope", () => {
   });
 
   it("[RULESET-009] an entity may refer to itself", () => {
-    expect(refs({ condition: { overrides: ["condition.a"] } }, "condition.a")).toEqual([
-      "condition.a",
-    ]);
+    expect(
+      refs({ condition: { overrides: ["condition.a"] } }, "condition.a"),
+    ).toEqual(["condition.a"]);
   });
 });
 
 describe("entityRefs of a selector", () => {
-  const TARGETS = SelectorTargetSchema.values.filter((v) => v.number !== 0).map((v) => v.name);
+  const TARGETS = SelectorTargetSchema.values
+    .filter((v) => v.number !== 0)
+    .map((v) => v.name);
   const ENTITY_KEY = [
     "SELECTOR_TARGET_SKILL",
     "SELECTOR_TARGET_STRIKE_ATTACK",
@@ -472,7 +552,9 @@ describe("entityRefs of a selector", () => {
 });
 
 describe("entityRefs of a predicate", () => {
-  const KINDS = TermKindSchema.values.filter((v) => v.number !== 0).map((v) => v.name);
+  const KINDS = TermKindSchema.values
+    .filter((v) => v.number !== 0)
+    .map((v) => v.name);
   const ENTITY_VALUE = [
     "TERM_KIND_SELF_CONDITION",
     "TERM_KIND_HAS_ENTITY",
@@ -493,7 +575,9 @@ describe("entityRefs of a predicate", () => {
       : TRAIT_VALUE.includes(kind)
         ? ["trait.x.a"]
         : [];
-    expect(predicateRefs({ term: { kind, value: "x.a", choiceId: "pick" } })).toEqual(expected);
+    expect(
+      predicateRefs({ term: { kind, value: "x.a", choiceId: "pick" } }),
+    ).toEqual(expected);
   });
 
   it.each(KINDS)("[RULESET-009] no value of %s", (kind) => {
@@ -506,8 +590,19 @@ describe("entityRefs of a predicate", () => {
       predicateRefs({
         all: {
           items: [
-            { term: { kind: "TERM_KIND_CHOICE_OPTION", choiceId: "pick", value: "feat.a" } },
-            { term: { kind: "TERM_KIND_HAS_KIND", entityKind: "ENTITY_KIND_DEITY" } },
+            {
+              term: {
+                kind: "TERM_KIND_CHOICE_OPTION",
+                choiceId: "pick",
+                value: "feat.a",
+              },
+            },
+            {
+              term: {
+                kind: "TERM_KIND_HAS_KIND",
+                entityKind: "ENTITY_KIND_DEITY",
+              },
+            },
           ],
         },
       }),
@@ -529,64 +624,78 @@ describe("entityRefs of a predicate", () => {
   it("[RULESET-009] nested predicates and compared expressions", () => {
     const compare = { lhs: reads("a"), op: "COMPARE_OP_GE", rhs: reads("b") };
     const any = { any: { items: [has("a"), { not: { not: has("b") } }] } };
-    expect(predicateRefs({ all: { items: [any, { compare }, has("c")] } })).toEqual([
-      "condition.a",
-      "condition.b",
-      "feat.a",
-      "feat.b",
-      "feat.c",
-    ]);
+    expect(
+      predicateRefs({ all: { items: [any, { compare }, has("c")] } }),
+    ).toEqual(["condition.a", "condition.b", "feat.a", "feat.b", "feat.c"]);
   });
 });
 
 describe("entityRefs of an expression", () => {
   const modifier = (value: JsonObject): string[] =>
-    effectRefs({ modifier: { selector: ac, bonusType: "BONUS_TYPE_ITEM", value } });
+    effectRefs({
+      modifier: { selector: ac, bonusType: "BONUS_TYPE_ITEM", value },
+    });
 
   it("[RULESET-009] operators and level tables, nested", () => {
     const table = {
       levelTable: {
         entries: [
           { minLevel: 1, value: reads("a") },
-          { minLevel: 5, value: { op: { operator: "OPERATOR_MAX", args: [level, reads("b")] } } },
+          {
+            minLevel: 5,
+            value: {
+              op: { operator: "OPERATOR_MAX", args: [level, reads("b")] },
+            },
+          },
         ],
       },
     };
-    expect(modifier({ op: { operator: "OPERATOR_ADD", args: [reads("c"), table] } })).toEqual([
-      "condition.a",
-      "condition.b",
-      "condition.c",
-    ]);
+    expect(
+      modifier({ op: { operator: "OPERATOR_ADD", args: [reads("c"), table] } }),
+    ).toEqual(["condition.a", "condition.b", "condition.c"]);
   });
 
   it("[RULESET-009] constants and other refs name nothing", () => {
     expect(modifier({ constant: 1 })).toEqual([]);
     expect(modifier(level)).toEqual([]);
-    expect(modifier({ ref: { kind: "REF_KIND_CHOICE", choiceId: "pick" } })).toEqual([]);
+    expect(
+      modifier({ ref: { kind: "REF_KIND_CHOICE", choiceId: "pick" } }),
+    ).toEqual([]);
   });
 });
 
 describe("entityRefs", () => {
   it("[RULESET-009] empty strings are not references", () => {
-    expect(refs({ heritage: { ancestryId: "" } }, "heritage.sample")).toEqual([]);
-    expect(refs({ spell: { traditions: ["", "tradition.a"] } }, "spell.sample")).toEqual([
-      "tradition.a",
-    ]);
+    expect(refs({ heritage: { ancestryId: "" } }, "heritage.sample")).toEqual(
+      [],
+    );
+    expect(
+      refs({ spell: { traditions: ["", "tradition.a"] } }, "spell.sample"),
+    ).toEqual(["tradition.a"]);
     expect(refs({ traits: [{ name: "" }] })).toEqual([]);
     expect(effectRefs({ immunity: { trait: "" } })).toEqual([]);
-    expect(refs({ ancestry: { featTraits: [""] } }, "ancestry.sample")).toEqual([]);
-    expect(refs({ progression: { lineageTrait: "" } }, "progression.sample")).toEqual([]);
+    expect(refs({ ancestry: { featTraits: [""] } }, "ancestry.sample")).toEqual(
+      [],
+    );
+    expect(
+      refs({ progression: { lineageTrait: "" } }, "progression.sample"),
+    ).toEqual([]);
     expect(refs({ class: { classTrait: "" } }, "class.sample")).toEqual([]);
     expect(effectRefs({ grantFeatPool: { traits: [""] } })).toEqual([]);
     expect(
-      effectRefs({ choiceSet: { filter: { kind: "ENTITY_KIND_FEAT", traits: [""] } } }),
+      effectRefs({
+        choiceSet: { filter: { kind: "ENTITY_KIND_FEAT", traits: [""] } },
+      }),
     ).toEqual([]);
   });
 
   it("[RULESET-011] does not change the entity", () => {
     const given = fromJson(
       EntitySchema,
-      entity("feat.sample", { feat: { prerequisites: has("a") }, traits: [{ name: "a" }] }),
+      entity("feat.sample", {
+        feat: { prerequisites: has("a") },
+        traits: [{ name: "a" }],
+      }),
     );
     const before = clone(EntitySchema, given);
     entityRefs(given);

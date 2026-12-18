@@ -32,6 +32,7 @@
 ### Task 1: Adopt sf2e-schema v0.9.0
 
 **Files:**
+
 - Modify: `packages/{builder,character,ruleset}/package.json` (pin `#v0.9.0`), `bun.lock`
 - Modify: `packages/builder/src/graph-placements.ts:40`, `packages/builder/src/pipeline.ts:107,109`
 - Tests: `packages/builder/src/pipeline.test.ts:565-573`, `packages/builder/src/graph.test.ts:875`, `packages/ruleset/src/patch.test.ts:30-34,229,267`, `packages/ruleset/src/refs.test.ts:175,250,440-447`, `packages/ruleset/src/catalog.test.ts:204`
@@ -60,6 +61,7 @@
 ### Task 2: Scenario attribution and the no-JS notice
 
 **Files:**
+
 - Modify: `LEGAL.md:23-24,38`, `apps/web/src/app.html`, `apps/web/e2e/legal.test.ts`, `docs/specs/legal-notices.md` (LEGAL-001)
 
 - [ ] **Step 1: Write a failing test.** In `apps/web/e2e/legal.test.ts`, add `[LEGAL-001] with JavaScript off, the page shows the CUP notice verbatim`.
@@ -80,10 +82,12 @@
 ### Task 3: CUP notice in release notes; full repo-guard notice list
 
 **Files:**
+
 - Modify: `.github/workflows/publish.yml` (top-level `env`, delta `release create` :286, semver notes :521-593), the gh stub in `tests/helpers/` (record the release body), `tests/publish.test.ts`, `tests/workflow.test.ts`, `docs/specs/release.md` (RELEASE-003)
 - Modify: `scripts/repo-guard.mjs:110`, `tests/log-escape.test.ts:131-160`, `docs/specs/repo-hygiene.md` (REPO-002)
 
 **Interfaces:**
+
 - Produces: `env.CUP_NOTICE` in `publish.yml`: LEGAL.md's CUP paragraph, the one starting "Telescope uses trademarks", verbatim. The release body has three parts, in order:
   1. the CHANGELOG section (semver), or the existing delta text;
   2. a blank line, `$CUP_NOTICE`, a blank line, and `Legal notices: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/<built commit>/LEGAL.md`;

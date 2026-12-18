@@ -23,7 +23,11 @@ export const FULL: CharacterFile = {
     variants: ["variant.free-archetype"],
   },
   choices: [
-    { slot: "ancestry.android/free-boost", level: 1, picks: [{ attribute: "strength" }] },
+    {
+      slot: "ancestry.android/free-boost",
+      level: 1,
+      picks: [{ attribute: "strength" }],
+    },
     { slot: "background.x/lore", level: 1, picks: [{ lore: "yes" }] },
     { slot: "character/ancestry", level: 1, picks: ["ancestry.android"] },
     {
@@ -34,7 +38,11 @@ export const FULL: CharacterFile = {
         { spell: "spell.x", rank: 2 },
       ],
     },
-    { slot: "character/skill-feat", level: 2, picks: ["feat.terrain-expertise"] },
+    {
+      slot: "character/skill-feat",
+      level: 2,
+      picks: ["feat.terrain-expertise"],
+    },
     {
       slot: "feat.terrain-expertise/terrain",
       level: 2,
@@ -56,7 +64,12 @@ export const FULL: CharacterFile = {
       after: null,
     },
     { at: "2026-12-20T09:00:00Z", field: "level", before: 2, after: 3 },
-    { at: "2026-12-20T09:00:00Z", field: "name", before: "Kir", after: "Kira \u00e9\u{1F680}" },
+    {
+      at: "2026-12-20T09:00:00Z",
+      field: "name",
+      before: "Kir",
+      after: "Kira \u00e9\u{1F680}",
+    },
     {
       at: "2026-12-21T00:00:00Z",
       field: "ruleset",

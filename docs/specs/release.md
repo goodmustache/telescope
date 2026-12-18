@@ -2,23 +2,25 @@
 status: implemented
 owner: goodmustache
 ---
+
 # Releases and tooling
 
 Every push to `main` publishes the **delta** channel, and a push that changes `version` in the root `package.json`, never to below the highest merged release tag, publishes the **semver** channel. `.github/workflows/publish.yml` publishes both with no manual step. Each channel has a GitHub Release and a place on the repository's one Pages site: semver at the root, delta under `/delta/`. Forks publish the same way under their own name.
 
-| Script | Role |
-|---|---|
-| `scripts/release.mjs` | versions |
-| `scripts/delta.mjs` | when to rebuild delta |
+| Script                                                 | Role                                                 |
+| ------------------------------------------------------ | ---------------------------------------------------- |
+| `scripts/release.mjs`                                  | versions                                             |
+| `scripts/delta.mjs`                                    | when to rebuild delta                                |
 | `scripts/upstream-request.mjs`, `scripts/upstream.mjs` | resolving and installing `@goodmustache/sf2e-schema` |
-| `scripts/build-site.mjs` | a channel's site |
-| `scripts/pages.mjs` | assembling the two sites |
+| `scripts/build-site.mjs`                               | a channel's site                                     |
+| `scripts/pages.mjs`                                    | assembling the two sites                             |
 
 The repository's scripts, hooks and tests treat every value they did not write as untrusted: they print it so that it can't start a workflow command or break a log line, build regular expressions from it only through an escape, and run child processes with an environment they build themselves. Shared helpers live in `scripts/cli.mjs`; the scans live in `tests/log-escape.test.ts`, `tests/regexp.test.ts` and `tests/env.test.ts`.
 
 In the messages below, `<value>` stands for the value printed through `escapeForLog` (RELEASE-009), and a script's error is printed as `<script>: <message>`, where `<script>` is the file name without `.mjs`.
 
 ## Requirements
+
 - **[RELEASE-001]** `bun run release:check` runs in the required CI job. V is `version` in the root `package.json` and T is the highest `vX.Y.Z` tag, compared numerically. V must be exactly `X.Y.Z` without leading zeros. It passes when V equals T, or when V is `0.0.0` and there is no T. When V is above T, or there is no T, `CHANGELOG.md` must have a non-empty section for V. It fails when V is below T or when `git tag` fails. A malformed V fails with `version <value> is not X.Y.Z without leading zeros`, and a missing section with `CHANGELOG.md has no section for version <value>`.
 - **[RELEASE-002]** A push to `main` releases V only if V differs from the version at the commit before the push and V is not `0.0.0`. A `before` commit that is all zeros, or whose root `package.json` has no version, counts as `0.0.0`; one that isn't an ancestor of the pushed commit, as after a force-push, fails planning with `before <value> is not an ancestor of HEAD, so main was force-pushed. A manual semver run of publish.yml releases the version if it has no tag`. When V doesn't differ, isn't `0.0.0` and is above every release tag, planning prints `::warning::vV has no tag, and this push doesn't change the version. If no run is publishing it, a manual semver run of publish.yml releases it`. When V differs and `vV` is already at another commit C, planning prints `::warning::vV is already released at C, so this push releases nothing` and releases nothing. When V differs and isn't `0.0.0`, planning also fails if V is below the highest release tag reachable from the pushed commit; tags elsewhere don't matter. A manual semver run fails when V is `0.0.0`, with `version 0.0.0 is unreleased`; otherwise it releases V when `vV` has no tag (subject to RELEASE-001), and otherwise rebuilds the highest tag, which must contain `scripts/release.mjs` (otherwise it fails with `<value> does not contain scripts/release.mjs`). A release that isn't a rebuild is created only if its commit is on `main` at that time; otherwise publishing fails.
 - **[RELEASE-003]** Release notes start with the version's `CHANGELOG.md` section: the text after the `## X.Y.Z` heading, up to the next `## X.Y.Z` heading. Generated notes since the highest release tag below the version follow, unless there is none. That tag is looked up when the release is published. A release is marked latest only if no higher version is published at that time. Release notes also carry the Community Use Policy notice (`CUP_NOTICE` in `publish.yml`, equal to the paragraph under `## Paizo Community Use Policy` in `LEGAL.md`) and a link to `LEGAL.md` at the built commit. Semver notes run: CHANGELOG section, notice and link, generated notes. Delta notes are fixed text, then the notice and link, set on every publish, not only at creation.
@@ -87,47 +89,48 @@ In the messages below, `<value>` stands for the value printed through `escapeFor
   - calls of a function exported from `scripts/*.mjs` that takes `env` as a positional parameter (declared in `scripts/*.d.mts`) without passing one. Every `scripts/*.d.mts` declares `env` as required (`env`, never `env?`), so `tsrs` rejects a call that omits an `env` inside an options object.
 
   Every `process.execPath` spawn passes `--no-env-file` first, and a fake's `#!${process.execPath}` shebang carries it, so a `.env` file in a child's working directory can't change what runs; a scan test enforces both. `writeBunStub` makes the shim for fakes a planted-config test can start: it unsets the four `BUN_RUNTIME_VARIABLES` (`BUN_OPTIONS`, `BUN_INSPECT`, `BUN_INSPECT_PRELOAD`, `BUN_INSPECT_CONNECT_TO`) and hands them over as `STUB_*`. The root `bunfig.toml`'s `env = false` keeps `.env` files out of the repository's own Bun runs, and its `[install] linker = "isolated"` gives each package only the dependencies it declares, as the schema install's `--linker isolated` does (RELEASE-013).
+
 - **[RELEASE-016]** Outside tests, code under `scripts/` and `apps/web/*.ts`, and also the tests `apps/web/e2e/privacy.test.ts` and `apps/web/e2e/legal.test.ts`, reads the environment only as `process.env.<NAME>` for a name in an exact allowlist, and no code passes the whole `process.env` as an argument or a default value: a `main` reads each name it needs and passes an object built from those names. Code compares an env flag only to an exact string (so `CI=false` is not true). The allowlist is:
 
-  | Files | Names |
-  |---|---|
-  | `apps/web/vite.config.ts` | `BASE_PATH`, `CI`, `PATH`, `HOME`, `SF2E_DATA_URL`, `GITHUB_REPOSITORY`, `TELESCOPE_CHANNEL` |
-  | every other `apps/web/*.ts` | `BASE_PATH`, `CI`, `PATH`, `HOME` |
-  | `apps/web/e2e/privacy.test.ts`, `apps/web/e2e/legal.test.ts` | `SF2E_DATA_URL`, `GITHUB_REPOSITORY` |
-  | `scripts/repo-guard.mjs` | `GIT_DIR`, `GIT_INDEX_FILE`, `GIT_WORK_TREE`, which git sets for a hook |
-  | `scripts/delta.mjs` | `GH_REPO`, `GH_TOKEN`, `SF2E_SCHEMA_REPO` |
-  | `scripts/upstream.mjs` | `BUN_INSTALL`, `DO_NOT_TRACK`, `GH_TOKEN`, `GITHUB_ACTIONS`, `SF2E_SCHEMA_REPO`, `SF2E_SCHEMA_VERSION` |
-  | `scripts/pages.mjs` | `GH_REPO`, `GH_TOKEN` |
-  | `scripts/network-env.mjs` | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `http_proxy`, `https_proxy`, `no_proxy`, `ALL_PROXY`, `all_proxy`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CURL_CA_BUNDLE`, `GH_HOST`, `GH_ENTERPRISE_TOKEN`, `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH` |
-  | `scripts/build-site.mjs` | `BUN_INSTALL`, `DO_NOT_TRACK`, `GITHUB_REPOSITORY`, `SF2E_DATA_URL` |
-  | every file under `scripts/` | `PATH`, `HOME`, where a script passes them to a child |
-  | `scripts/setup-claude.sh` | `BUN_INSTALL_GLOBAL_DIR`, `BUN_INSTALL`, `PATH`, `HOME` |
+  | Files                                                        | Names                                                                                                                                                                                                                                                      |
+  | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `apps/web/vite.config.ts`                                    | `BASE_PATH`, `CI`, `PATH`, `HOME`, `SF2E_DATA_URL`, `GITHUB_REPOSITORY`, `TELESCOPE_CHANNEL`                                                                                                                                                               |
+  | every other `apps/web/*.ts`                                  | `BASE_PATH`, `CI`, `PATH`, `HOME`                                                                                                                                                                                                                          |
+  | `apps/web/e2e/privacy.test.ts`, `apps/web/e2e/legal.test.ts` | `SF2E_DATA_URL`, `GITHUB_REPOSITORY`                                                                                                                                                                                                                       |
+  | `scripts/repo-guard.mjs`                                     | `GIT_DIR`, `GIT_INDEX_FILE`, `GIT_WORK_TREE`, which git sets for a hook                                                                                                                                                                                    |
+  | `scripts/delta.mjs`                                          | `GH_REPO`, `GH_TOKEN`, `SF2E_SCHEMA_REPO`                                                                                                                                                                                                                  |
+  | `scripts/upstream.mjs`                                       | `BUN_INSTALL`, `DO_NOT_TRACK`, `GH_TOKEN`, `GITHUB_ACTIONS`, `SF2E_SCHEMA_REPO`, `SF2E_SCHEMA_VERSION`                                                                                                                                                     |
+  | `scripts/pages.mjs`                                          | `GH_REPO`, `GH_TOKEN`                                                                                                                                                                                                                                      |
+  | `scripts/network-env.mjs`                                    | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `http_proxy`, `https_proxy`, `no_proxy`, `ALL_PROXY`, `all_proxy`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CURL_CA_BUNDLE`, `GH_HOST`, `GH_ENTERPRISE_TOKEN`, `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH` |
+  | `scripts/build-site.mjs`                                     | `BUN_INSTALL`, `DO_NOT_TRACK`, `GITHUB_REPOSITORY`, `SF2E_DATA_URL`                                                                                                                                                                                        |
+  | every file under `scripts/`                                  | `PATH`, `HOME`, where a script passes them to a child                                                                                                                                                                                                      |
+  | `scripts/setup-claude.sh`                                    | `BUN_INSTALL_GLOBAL_DIR`, `BUN_INSTALL`, `PATH`, `HOME`                                                                                                                                                                                                    |
 
   In a `scripts/*.sh` file, a read is each `$NAME`, `${NAME…}`, `${#NAME}`, `${!NAME}`, name inside `(( ))` or `$(( ))` and `NAME+=`, for a name other than `_`, outside comments, single-quoted and `$'…'` text, escaped characters and the body of a here-document whose delimiter word has a quote or backslash (`<<'EOF'`, `<<"EOF"`, `<<\EOF`), unless an assignment of that name is in effect where the read occurs. The body of a here-document with an unquoted delimiter (`<<EOF`, or `<<-EOF`, which strips leading tabs) reads like double-quoted text, in which `'`, `"` and `#` are plain characters, and nothing in a here-document's body assigns.
   - An assignment counts only as a whole command (`NAME=value`, `NAME[i]=value` or `NAME+=value`, several in a row, which a comment may follow, also as the first command of a `case` arm), as such a word after `local`, `export`, `readonly`, `declare` or `typeset` (a bare name there, as in `export NAME`, assigns nothing), or as a name after `read` or `for`. Each of those words counts only where a command starts (at the start of a line, after `;`, `&`, `|` or `(`, after a reserved word such as `then` or `do` or a `{`, after a `case` pattern's `)`, or after the `NAME=value` words that start a command), so `echo read NAME` assigns nothing, and a `NAME=value` before a command word or as an argument assigns nothing. A read in an assignment's own value, as in `NAME=${NAME:-default}`, counts.
   - An assignment is in effect from its end to whichever comes first of the closing paren of the innermost `( )` or `$( )` around it, the end of its element of a pipeline of two or more commands (joined by `|` or `|&`, not `||`) and the end of a list item run with `&` (not the `&` of `&&`, `;&`, `<&`, `>&` or `&>`), since those run in a subshell, or to the end of the script if there is none (`(( ))` and `$(( ))` are not subshells, and the parens of a pattern of `case WORD in … esac`, nested or inside `$( )`, are not matched). One under `local`, or under `declare` or `typeset` without `-g`, inside a function body (`name() { … }`, `function name { … }` or `function name() { … }`) is in effect only to the end of that body.
   - A `$NAME` or `${NAME}` in the text of a string or template literal (not a regex) of the code under that rule counts as a read; in `apps/web/playwright.config.ts` it may name only the six `webServer` names.
   - `apps/web/playwright.config.ts` reads `process.env.BASE_PATH` (the `apps/web/*.ts` row of the table above): unset, the base is `/telescope`; set, even to the empty string, it is `basePath(value)` (RELEASE-011), so `BASE_PATH=` runs the e2e suite under the empty base. That one value is the `BASE_PATH` in `webServer.env`, the path of `baseURL` and `webServer.url`, and the base the e2e tests import. `reuseExistingServer` is `false`, so a run never tests a server built for another base.
+
 - **[RELEASE-017]** Each child process gets its own `env`, built from the names below.
 
-  | Child | Gets |
-  |---|---|
-  | `gh` | `PATH`, `HOME`, `GH_REPO` and `GH_TOKEN` as its script reads them |
-  | `bun` | `PATH`, `HOME`, and `BUN_INSTALL` and `DO_NOT_TRACK` when set; never `GH_TOKEN`, `BUN_OPTIONS` or a `BUN_INSPECT*` variable |
-  | `git`, `tar` | `PATH`, `HOME` only |
-  | `git` of `scripts/guard-git-drift.mjs` | `PATH`, `GIT_NO_REPLACE_OBJECTS=1` and `GIT_TERMINAL_PROMPT=0` instead, so no user git configuration and no credential prompt |
-  | `git` of `scripts/repo-guard.mjs` | also `GIT_DIR`, `GIT_INDEX_FILE` and `GIT_WORK_TREE` when set, and `GIT_NO_REPLACE_OBJECTS=1` |
-  | `bun` child of `scripts/build-site.mjs` | also `DO_NOT_TRACK` when set, and `TELESCOPE_CHANNEL` |
-  | `curl` child of `scripts/build-site.mjs` | `PATH`, `HOME` and its network variables only |
-  | Playwright's `webServer` | only `PATH`, `HOME`, `BASE_PATH`, `SF2E_DATA_URL`, `GITHUB_REPOSITORY` and `TELESCOPE_CHANNEL` |
-
+  | Child                                    | Gets                                                                                                                          |
+  | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+  | `gh`                                     | `PATH`, `HOME`, `GH_REPO` and `GH_TOKEN` as its script reads them                                                             |
+  | `bun`                                    | `PATH`, `HOME`, and `BUN_INSTALL` and `DO_NOT_TRACK` when set; never `GH_TOKEN`, `BUN_OPTIONS` or a `BUN_INSPECT*` variable   |
+  | `git`, `tar`                             | `PATH`, `HOME` only                                                                                                           |
+  | `git` of `scripts/guard-git-drift.mjs`   | `PATH`, `GIT_NO_REPLACE_OBJECTS=1` and `GIT_TERMINAL_PROMPT=0` instead, so no user git configuration and no credential prompt |
+  | `git` of `scripts/repo-guard.mjs`        | also `GIT_DIR`, `GIT_INDEX_FILE` and `GIT_WORK_TREE` when set, and `GIT_NO_REPLACE_OBJECTS=1`                                 |
+  | `bun` child of `scripts/build-site.mjs`  | also `DO_NOT_TRACK` when set, and `TELESCOPE_CHANNEL`                                                                         |
+  | `curl` child of `scripts/build-site.mjs` | `PATH`, `HOME` and its network variables only                                                                                 |
+  | Playwright's `webServer`                 | only `PATH`, `HOME`, `BASE_PATH`, `SF2E_DATA_URL`, `GITHUB_REPOSITORY` and `TELESCOPE_CHANNEL`                                |
   - A child process that reaches the network also gets, when set, `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `http_proxy`, `https_proxy` and `no_proxy`, so it works behind a proxy, and the variables its own tool reads for a CA and host:
 
-    | Tool | Extra variables |
-    |---|---|
-    | `gh` | `SSL_CERT_FILE`, `SSL_CERT_DIR` (its CA), `GH_HOST` (the host it talks to), `GH_ENTERPRISE_TOKEN` (read instead of `GH_TOKEN` for a GitHub Enterprise Server host) |
-    | the schema's `bun install` | `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS` (its CA) |
-    | `curl` of `scripts/build-site.mjs` | `ALL_PROXY`, `all_proxy`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CURL_CA_BUNDLE` (its CA) |
-    | `git` of `scripts/guard-git-drift.mjs`, which fetches | `ALL_PROXY`, `all_proxy` (read by its libcurl), `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH` (git ignores `SSL_CERT_FILE` and `SSL_CERT_DIR`) |
+    | Tool                                                  | Extra variables                                                                                                                                                    |
+    | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+    | `gh`                                                  | `SSL_CERT_FILE`, `SSL_CERT_DIR` (its CA), `GH_HOST` (the host it talks to), `GH_ENTERPRISE_TOKEN` (read instead of `GH_TOKEN` for a GitHub Enterprise Server host) |
+    | the schema's `bun install`                            | `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_EXTRA_CA_CERTS` (its CA)                                                                                                    |
+    | `curl` of `scripts/build-site.mjs`                    | `ALL_PROXY`, `all_proxy`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CURL_CA_BUNDLE` (its CA)                                                                               |
+    | `git` of `scripts/guard-git-drift.mjs`, which fetches | `ALL_PROXY`, `all_proxy` (read by its libcurl), `GIT_SSL_CAINFO`, `GIT_SSL_CAPATH` (git ignores `SSL_CERT_FILE` and `SSL_CERT_DIR`)                                |
 
     `scripts/network-env.mjs` names them once per tool and is the only script that reads them, and no other child process gets them.

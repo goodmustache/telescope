@@ -39,7 +39,13 @@ export interface SourceFacts {
 
 /** The relation that a `RelationProblem` concerns. */
 export type Relation =
-  "core" | "requires" | "amends" | "revises" | "supersedes" | "cycle" | "mismatch";
+  | "core"
+  | "requires"
+  | "amends"
+  | "revises"
+  | "supersedes"
+  | "cycle"
+  | "mismatch";
 
 /** A mistake in the sources' relations, which resolution reports instead of throwing. */
 export interface RelationProblem {
@@ -108,7 +114,8 @@ export interface RemovedEntity {
 
 /** A release's problem with an entity. */
 export interface EntityGap {
-  readonly kind: "override-target" | "patch-base" | "reference" | "collision" | "scope";
+  readonly kind:
+    "override-target" | "patch-base" | "reference" | "collision" | "scope";
   readonly pin: ReleasePin;
   /** The missing, patched, colliding or out-of-scope entity. */
   readonly entityId: string;
@@ -151,7 +158,11 @@ function messageOf(title: string, problems: readonly string[]): string {
     .slice(0, MAX_LISTED)
     .map((p) => (p.length > MAX_SHOWN ? `${p.slice(0, MAX_SHOWN)}…` : p));
   const leftOut = problems.length - listed.length;
-  return [`${title}:`, ...listed, ...(leftOut > 0 ? [`and ${leftOut} more`] : [])].join("\n");
+  return [
+    `${title}:`,
+    ...listed,
+    ...(leftOut > 0 ? [`and ${leftOut} more`] : []),
+  ].join("\n");
 }
 
 /** The published bundles do not form a valid catalog. */

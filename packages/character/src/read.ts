@@ -18,11 +18,18 @@ export interface FormatStep {
 /** Every format a build reads: `steps[f - 1]` is format `f`, and `current` validates format `steps.length + 1`. */
 export interface FormatChain {
   readonly steps: readonly FormatStep[];
-  readonly current: (doc: unknown) => { file?: CharacterFile; problems: Problem[] };
+  readonly current: (doc: unknown) => {
+    file?: CharacterFile;
+    problems: Problem[];
+  };
 }
 
 /** The reasons format 1 has and format 2 doesn't. */
-const RETIRED_REASONS: readonly JsonValue[] = ["supersedes", "override-target", "reference"];
+const RETIRED_REASONS: readonly JsonValue[] = [
+  "supersedes",
+  "override-target",
+  "reference",
+];
 
 /**
  * Format 1 to 2 (CHAR-009): keeps `request` and `pins`, drops the `added` entries whose reason is retired, and drops
@@ -35,12 +42,18 @@ function migrateV1(doc: JsonObject): JsonObject {
   const ruleset = doc["ruleset"] as JsonObject;
   const added = (ruleset["added"] as readonly JsonObject[])
     .filter((a) => !RETIRED_REASONS.includes(a["reason"] ?? null))
-    .map((a) => ({ pin: a["pin"] ?? null, from: a["from"] ?? null, reason: a["reason"] ?? null }));
+    .map((a) => ({
+      pin: a["pin"] ?? null,
+      from: a["from"] ?? null,
+      reason: a["reason"] ?? null,
+    }));
   return { ...doc, format: 2, ruleset: { ...ruleset, added } };
 }
 
 /** The steps from each superseded format; `CURRENT_FORMAT` is `MIGRATIONS.length + 1`. */
-export const MIGRATIONS: readonly FormatStep[] = [{ validate: validateV1, migrate: migrateV1 }];
+export const MIGRATIONS: readonly FormatStep[] = [
+  { validate: validateV1, migrate: migrateV1 },
+];
 
 const CHAIN: FormatChain = { steps: MIGRATIONS, current: validateV2 };
 
@@ -53,18 +66,25 @@ function fail(path: string, message: string): never {
  * and migrates the document one format at a time, and validates the result. Throws `CharacterFileError` with every
  * problem the failing validator found.
  */
-export function readCharacter(doc: unknown, chain: FormatChain = CHAIN): CharacterFile {
+export function readCharacter(
+  doc: unknown,
+  chain: FormatChain = CHAIN,
+): CharacterFile {
   if (typeof doc !== "object" || doc === null || Array.isArray(doc)) {
     fail("", `must be an object (got ${quote(doc)})`);
   }
   if (!Object.hasOwn(doc, "telescope")) fail("telescope", "is required");
   const telescope = (doc as JsonObject)["telescope"];
-  if (telescope !== "character") fail("telescope", `must be "character" (got ${quote(telescope)})`);
+  if (telescope !== "character")
+    fail("telescope", `must be "character" (got ${quote(telescope)})`);
   if (!Object.hasOwn(doc, "format")) fail("format", "is required");
   const format = (doc as JsonObject)["format"];
   const newest = chain.steps.length + 1;
   if (typeof format !== "number" || !Number.isInteger(format) || format < 1) {
-    fail("format", `must be an integer from 1 to ${newest} (got ${quote(format)})`);
+    fail(
+      "format",
+      `must be an integer from 1 to ${newest} (got ${quote(format)})`,
+    );
   }
   if (format > newest) {
     fail(
@@ -79,6 +99,7 @@ export function readCharacter(doc: unknown, chain: FormatChain = CHAIN): Charact
     current = step.migrate(current);
   }
   const { file, problems } = chain.current(current);
-  if (file === undefined || problems.length > 0) throw new CharacterFileError(problems);
+  if (file === undefined || problems.length > 0)
+    throw new CharacterFileError(problems);
   return file;
 }

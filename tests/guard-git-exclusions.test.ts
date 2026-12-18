@@ -77,7 +77,7 @@ describe("guard-git/ is skipped by the host [REPO-006]", () => {
     expect(readFileSync(join(root, "eslint.config.js"), "utf8")).toContain('"guard-git/",');
   });
 
-  it("[REPO-006] tsc includes nothing of guard-git/", () => {
+  it("[REPO-006] tsrs includes nothing of guard-git/", () => {
     const tsconfig = JSON.parse(readFileSync(join(root, "tsconfig.json"), "utf8")) as {
       include: string[];
     };

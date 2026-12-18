@@ -86,7 +86,7 @@ describe("Dependabot configuration", () => {
       "bun-minor-and-patch",
     ]);
     expect(entry("bun")?.groups).toEqual({
-      oxlint: { patterns: ["oxlint", "oxlint-tsgolint"], "update-types": ALL },
+      oxlint: { patterns: ["oxlint", "tsrs"], "update-types": ALL },
       "typescript-eslint": {
         patterns: ["@typescript-eslint/eslint-plugin", "@typescript-eslint/parser"],
         "update-types": ALL,
@@ -104,7 +104,6 @@ describe("Dependabot configuration", () => {
       { "dependency-name": "@goodmustache/sf2e-schema" },
       { "dependency-name": "@bufbuild/*", "update-types": ["version-update:semver-major"] },
       { "dependency-name": "typescript" },
-      { "dependency-name": "typescript7" },
     ]);
     expect(entry("github-actions")?.ignore).toBeUndefined();
   });

@@ -7,7 +7,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsrs --noEmit -p tsconfig.json",
     "test": "vitest run"
   },
   "dependencies": {
@@ -17,7 +17,7 @@
   "devDependencies": {
     "@telescope/character": "workspace:*",
     "@telescope/ruleset": "workspace:*",
-    "typescript": "7.0.2",
+    "tsrs": "7.1.0-rc.5",
     "vitest": "5.1.2"
   }
 }

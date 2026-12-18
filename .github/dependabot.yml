@@ -16,7 +16,7 @@ updates:
       # exact packages; a new @typescript-eslint/ or @bufbuild/ dependency joins its group. The lint tests name the
       # oxlint and typescript-eslint versions, and CLAUDE.md the oxlint ones, so their updates come in PRs of their own.
       oxlint:
-        patterns: [oxlint, oxlint-tsgolint]
+        patterns: [oxlint, tsrs]
         update-types: [major, minor, patch]
       typescript-eslint:
         patterns: ["@typescript-eslint/eslint-plugin", "@typescript-eslint/parser"]
@@ -32,9 +32,8 @@ updates:
       # The schema's generated code is built for one protobuf-es major, so a major comes with a schema bump.
       - dependency-name: "@bufbuild/*"
         update-types: ["version-update:semver-major"]
-      # TypeScript 6 stays below 6.1 for typescript-eslint, and the TypeScript 7 alias is set by hand.
+      # TypeScript 6 stays below 6.1 for typescript-eslint.
       - dependency-name: typescript
-      - dependency-name: typescript7
   - package-ecosystem: github-actions
     directory: /
     schedule:

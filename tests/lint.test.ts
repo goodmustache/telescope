@@ -17,6 +17,7 @@ import { builtinRules } from "eslint/use-at-your-own-risk";
 import tsPlugin from "@typescript-eslint/eslint-plugin";
 import sveltePlugin from "eslint-plugin-svelte";
 import { testEnv } from "./helpers/env.ts";
+import { manifestViolations } from "./helpers/manifest.ts";
 import { isSubtree, root, trackedFiles, workspaceManifest } from "./helpers/repo.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 
@@ -116,7 +117,7 @@ const optionRules = (rules: Record<string, unknown>): string[] =>
 /** Rules configured with options. Each needs a behavioural test below. */
 const WITH_OPTIONS = ["no-irregular-whitespace", "no-restricted-imports", "no-unused-vars"];
 
-/** Oxlint through `bun run`, so the third-party `tsgolint` launcher (`#!/usr/bin/env node`) gets `bun run`'s node link. */
+/** Oxlint through `bun run`, so the third-party `tsrs-lint` launcher (`#!/usr/bin/env node`) gets `bun run`'s node link. */
 function oxlint(cwd: string, args: string[]) {
   return spawnSync(process.execPath, ["--no-env-file", "run", "--bun", "oxlint", ...args], {
     cwd,
@@ -148,7 +149,8 @@ describe("Oxlint", () => {
   it("[REPO-005] the lint dependencies are exact and the ESLint presets are gone", () => {
     const dev = pkg.devDependencies;
     expect(dev["oxlint"]).toBe("1.97.0");
-    expect(dev["oxlint-tsgolint"]).toBe("7.0.2009");
+    expect(dev["tsrs"]).toBe("7.1.0-rc.5");
+    expect(dev).not.toHaveProperty("oxlint-tsgolint");
     expect(dev["@typescript-eslint/parser"]).toBe("8.75.0");
     expect(dev["@typescript-eslint/eslint-plugin"]).toBe("8.75.0");
     expect(dev["eslint"]).toBe("10.16.0");
@@ -156,6 +158,73 @@ describe("Oxlint", () => {
     expect(dev["globals"]).toBe("17.15.0");
     expect(dev).not.toHaveProperty("@eslint/js");
     expect(dev).not.toHaveProperty("typescript-eslint");
+  });
+
+  it("[REPO-005] no tracked package.json outside guard-git/ names oxlint-tsgolint or typescript other than as an exact 6.x.y", () => {
+    const manifests = trackedFiles().filter(
+      (f) => !isSubtree(f) && (f === "package.json" || f.endsWith("/package.json")),
+    );
+    expect(manifests).toContain("package.json");
+    for (const file of manifests) {
+      const m = JSON.parse(readFileSync(join(root, file), "utf8")) as Record<string, unknown>;
+      expect(manifestViolations(m), file).toEqual([]);
+    }
+  });
+
+  it("[REPO-005] the manifest rule rejects every other form of typescript 7 and oxlint-tsgolint", () => {
+    const bad: Record<string, unknown>[] = [
+      { dependencies: { typescript: "7.0.2" } },
+      { devDependencies: { typescript: ">=6" } },
+      { devDependencies: { typescript: "*" } },
+      { devDependencies: { typescript: "^6.0.3" } },
+      { peerDependencies: { typescript: "6" } },
+      { optionalDependencies: { typescript: "latest" } },
+      { devDependencies: { typescript7: "npm:typescript@7.0.2" } },
+      { devDependencies: { foo: "npm:typescript@6.0.3" } },
+      { overrides: { typescript: "7.0.2" } },
+      { overrides: { foo: { typescript: "^7" } } },
+      { resolutions: { "foo/typescript": "7.0.2" } },
+      { resolutions: { "typescript@^5": "7.0.2" } },
+      { catalog: { typescript: "7.0.2" } },
+      { catalogs: { next: { typescript: "7.0.2" } } },
+      { workspaces: { packages: ["a"], catalog: { typescript: "7.0.2" } } },
+      { workspaces: { catalogs: { next: { typescript: "^6" } } } },
+      { devDependencies: { "oxlint-tsgolint": "7.0.2009" } },
+      { overrides: { "oxlint-tsgolint": "7.0.2009" } },
+      { catalog: { "oxlint-tsgolint": "7.0.2009" } },
+      { devDependencies: { tsgolint: "npm:oxlint-tsgolint@7.0.2009" } },
+      { overrides: { typescript: { ".": "7.0.2" } } },
+      { overrides: { typescript: { ".": "6.0.3" } } },
+      { devDependencies: { foo: "npm:typescript" } },
+      { devDependencies: { foo: "npm:oxlint-tsgolint" } },
+      { overrides: { "foo>typescript": "7.0.2" } },
+      { overrides: { "oxlint-tsgolint": { ".": "1.0.0" } } },
+      { overrides: { foo: { "oxlint-tsgolint": "6.0.3" } } },
+    ];
+    for (const m of bad) expect(manifestViolations(m), JSON.stringify(m)).not.toEqual([]);
+    expect(
+      manifestViolations({
+        devDependencies: { typescript: "6.0.3", tsrs: "7.1.0-rc.5" },
+        overrides: { typescript: "6.0.3" },
+        workspaces: ["apps/*"],
+      }),
+    ).toEqual([]);
+  });
+
+  it("[REPO-005] every engine package pins tsrs at the root's exact version and type-checks with it", () => {
+    const rootTsrs = pkg.devDependencies["tsrs"];
+    expect(rootTsrs).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
+    for (const dir of ["builder", "character", "ruleset", "society"]) {
+      const m = JSON.parse(workspaceManifest(`packages/${dir}`)) as {
+        scripts: Record<string, string>;
+        devDependencies: Record<string, string>;
+      };
+      expect(m.devDependencies["tsrs"], dir).toBe(rootTsrs);
+      expect(m.scripts["typecheck"], dir).toBe("tsrs --noEmit -p tsconfig.json");
+    }
+    expect(pkg.scripts["typecheck"]).toBe(
+      "bun run --filter '*' --if-present typecheck && tsrs --noEmit -p tsconfig.json",
+    );
   });
 
   it("[REPO-005] the config turns on correctness, the TypeScript plugin and the type-aware rules", () => {

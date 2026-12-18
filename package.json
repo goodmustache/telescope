@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "bun --filter @telescope/web dev",
     "build": "bun run --filter '*' --if-present build",
-    "typecheck": "bun run --filter '*' --if-present typecheck && bun node_modules/typescript7/bin/tsc -p tsconfig.json",
+    "typecheck": "bun run --filter '*' --if-present typecheck && tsrs --noEmit -p tsconfig.json",
     "lint": "bun --filter @telescope/web prepare && oxlint --type-aware && eslint . && prettier --check .",
     "format": "prettier --write . && oxlint --fix && eslint . --fix",
     "test": "bun run --filter '*' --if-present test && bun --bun vitest run",
@@ -27,12 +27,11 @@
     "eslint-plugin-svelte": "3.24.1",
     "globals": "17.15.0",
     "oxlint": "1.97.0",
-    "oxlint-tsgolint": "7.0.2009",
     "prettier": "3.10.2",
     "prettier-plugin-svelte": "4.2.0",
     "svelte": "5.60.2",
+    "tsrs": "7.1.0-rc.5",
     "typescript": "6.0.3",
-    "typescript7": "npm:typescript@7.0.2",
     "vitest": "5.1.2",
     "yaml": "2.9.1"
   },

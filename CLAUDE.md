@@ -43,7 +43,7 @@ Two channels, delta (every push to `main`) and semver (a push that changes `vers
 tsrs (`tsrs` type-checks, `tsrs-lint` is Oxlint's type-aware backend) has its own JavaScript API (`./sync`, `./async`) but doesn't provide the `typescript` package, whose compiler API SvelteKit 3 (`typescript ^6` peer), svelte-check (`^5 || ^6`) and typescript-eslint (`<6.1`) all import, so:
 
 - **Engine packages** depend on `tsrs`; their `typecheck` is `tsrs --noEmit -p tsconfig.json`.
-- **Root** depends on `tsrs` and on `typescript@6` (resolved by `@typescript-eslint/parser` and `svelte-check`). `bun run typecheck` checks `tests/` with `tsrs --noEmit -p tsconfig.json`. No `package.json` outside `guard-git/` depends on `typescript@7` or `oxlint-tsgolint`.
+- **Root** depends on `tsrs` and on `typescript@6` (resolved by `@typescript-eslint/parser` and `svelte-check`; `tests/architecture.test.ts` parses the engine files with it). `bun run typecheck` checks `tests/` with `tsrs --noEmit -p tsconfig.json`. No `package.json` outside `guard-git/` depends on `typescript@7` or `oxlint-tsgolint`.
 - **apps/web** depends on `typescript@6`; it is type-checked by `svelte-check`, which uses TS 6.
 
 Revisit when SvelteKit, svelte-check and typescript-eslint support a native TypeScript's API (typescript-eslint already has an optional `@typescript/native` peer for 7.1+).

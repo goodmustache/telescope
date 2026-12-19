@@ -83,4 +83,4 @@ Changing the Pages URL (a custom domain or a repository rename) leaves both publ
 3. Bug fixes are classified first (spec missing, spec wrong, or code violates spec) and get a regression test that cites the requirement ID.
 4. Where the books are silent, ambiguous or in conflict, or the project deviates from them on purpose, add or update an entry in the [rulings log](docs/rulings.md) with the spec change, before code. It is the single record of rulings against the official rules for telescope, sf2e-schema and sf2e-data.
 
-See [docs/specs/README.md](docs/specs/README.md) for the spec conventions, the [roadmap Project](https://github.com/orgs/goodmustache/projects/1) for what is planned, and [CLAUDE.md](CLAUDE.md) for the rules Claude Code follows in this repo.
+See [docs/workflow.md](docs/workflow.md) for how work goes from a roadmap card to a merged pull request, [docs/specs/README.md](docs/specs/README.md) for the spec conventions, the [roadmap Project](https://github.com/orgs/goodmustache/projects/1) for what is planned, and [CLAUDE.md](CLAUDE.md) for the rules Claude Code follows in this repo.

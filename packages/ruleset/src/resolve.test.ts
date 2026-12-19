@@ -267,6 +267,18 @@ describe("gaps", () => {
     expect(gaps([withTrait], "core@2031-01-01")).toEqual([]);
   });
 
+  it("[RULESET-009] an item id in a weapon match is a reference", () => {
+    const upgrade = entity("item.a", {
+      item: { upgradesApplyTo: [{ itemIds: ["item.b", "item.missing"] }] },
+    });
+    const body = release("core@2031-01-01", {
+      entities: [upgrade, entity("item.b")],
+    });
+    expect(gaps([body], "core@2031-01-01")).toEqual([
+      "reference core@2031-01-01 item.missing item.a",
+    ]);
+  });
+
   it("[RULESET-006] reports a reference whose definer's entity was removed", () => {
     const book = release("book@2033-01-01", {
       entities: [referring("feat.b", "feat.a")],

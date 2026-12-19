@@ -58,6 +58,8 @@ describe("referenceFields", () => {
   // model.md "Reference closure" names each of these by its JSON key. The one
   // closure key missing here is `targetId`, which is on Override, not Entity.
   const FIELDS: Readonly<Record<string, string>> = {
+    "ArmorMatch.itemIds": "itemIds",
+    "BuiltIn.itemId": "itemId",
     "ChoiceFilter.traditionId": "traditionId",
     "ClassAdvancement.featureIds": "featureIds",
     "ClassFeatureBody.classId": "classId",
@@ -65,39 +67,58 @@ describe("referenceFields", () => {
     "DamageAdjustment.damageTypeId": "damageTypeId",
     "DeityBody.divineSkillIds": "divineSkillIds",
     "EntityIdList.ids": "explicit.ids",
+    "ExtraDamage.damageTypeId": "damageTypeId",
     "GrantEntity.entityId": "entityId",
     "GrantLanguage.fixed": "grantLanguage.fixed",
+    "GrantPlace.itemId": "itemId",
     "GrantSense.senseId": "senseId",
     "GrantSpellcasting.spellIds": "spellIds",
     "GrantSpellcasting.traditionId": "traditionId",
     "HeritageBody.ancestryId": "ancestryId",
     "Immunity.conditionId": "conditionId",
     "Immunity.damageTypeId": "damageTypeId",
+    "ItemBody.baseItemId": "baseItemId",
+    "ItemMatch.hasInstalledIds": "hasInstalledIds",
+    "ItemMatch.itemIds": "itemIds",
+    "ModifyItem.damageTypeId": "damageTypeId",
+    "ModifyItem.groupId": "groupId",
     "PresetPick.entityId": "entityId",
+    "ProgressionBody.unarmedAttackIds": "unarmedAttackIds",
     "Ref.entityId": "entityId",
     "SetSpeed.movementId": "movementId",
     "SpellBody.traditions": "traditions",
     "SubclassBody.classId": "classId",
     "WeaponDamage.damageTypeId": "damageTypeId",
+    "WeaponMatch.damageTypeIds": "damageTypeIds",
+    "WeaponMatch.groupIds": "groupIds",
+    "WeaponMatch.itemIds": "itemIds",
+    "WeaponMode.groupId": "groupId",
     "WeaponStats.groupId": "groupId",
   };
   const CLOSURE_KEYS = [
     "ancestryId",
+    "baseItemId",
     "classId",
     "conditionId",
     "damageTypeId",
+    "damageTypeIds",
     "divineSkillIds",
     "entityId",
     "explicit.ids",
     "featureIds",
     "grantLanguage.fixed",
     "groupId",
+    "groupIds",
+    "hasInstalledIds",
+    "itemId",
+    "itemIds",
     "movementId",
     "overrides",
     "senseId",
     "spellIds",
     "traditionId",
     "traditions",
+    "unarmedAttackIds",
   ];
 
   it("[RULESET-009] lists the fields with the entity-id pattern, without Entity.id", () => {
@@ -108,28 +129,45 @@ describe("referenceFields", () => {
     expect([...new Set(Object.values(FIELDS))].sort()).toEqual(CLOSURE_KEYS);
   });
 
-  it("[RULESET-009] leaves out only local and source ids", () => {
+  it("[RULESET-009] leaves out only local slugs and source ids", () => {
     const listed = new Set(referenceFields());
     const others = reachableFields()
-      .filter((f) => /(^id|Ids?)$/.test(f.jsonName))
+      .filter(
+        (f) =>
+          f.message === undefined &&
+          /(^id|^slot|Ids?|Choice|^exclusiveGroups)$/.test(f.jsonName),
+      )
       .map((f) => `${f.parent.name}.${f.jsonName}`)
       .filter((name) => !listed.has(name));
     expect(others.sort()).toEqual([
+      "BuiltIn.id",
+      "ChoiceFilter.matchesChoice",
       "ChoiceOption.id",
       "ChoicePreset.choiceId",
+      "ChoicePreset.fromChoice",
       "ChoiceSet.id",
       "Effect.id",
       "Effect.toggleId",
       "Entity.id",
       "GrantEntity.choiceId",
+      "GrantFeatPool.fromChoice",
+      "GrantPlace.slot",
       "GrantProficiency.choiceId",
       "GrantSpellcasting.choiceIds",
       "GrantSpellcasting.id",
+      "ItemBody.exclusiveGroups",
+      "ModifyItem.traitsChoice",
       "Provenance.sourceId",
       "Ref.choiceId",
       "Resource.id",
+      "Slot.id",
       "SubclassSlot.id",
       "Term.choiceId",
+      "WeaponConfig.damageTypeChoice",
+      "WeaponConfig.groupChoice",
+      "WeaponConfig.traitsChoice",
+      "WeaponMatch.fromChoice",
+      "WeaponMode.id",
     ]);
   });
 
@@ -138,16 +176,25 @@ describe("referenceFields", () => {
       .filter((f) => /[tT]raits?$/.test(f.jsonName))
       .map((f) => `${f.parent.name}.${f.jsonName}`)
       .sort();
-    // Handled in `conventionRefs` as `trait.<name>`; `Entity.traits` through each `Trait.name`.
+    // Handled in `conventionRefs` as `trait.<name>`; a field of `Trait` messages through each `Trait.name`.
     const HANDLED = [
       "AncestryBody.featTraits",
+      "ArmorMatch.traits",
       "ChoiceFilter.traits",
+      "ChoiceOption.trait",
       "ClassBody.classTrait",
       "Entity.traits",
       "GrantFeatPool.traits",
       "HeritageBody.featTraits",
       "Immunity.trait",
+      "ItemMatch.traits",
+      "ItemVariant.traits",
+      "ModifyItem.addTraits",
+      "ModifyItem.removeTraits",
       "ProgressionBody.lineageTrait",
+      "Slot.occupantTraits",
+      "WeaponMatch.traits",
+      "WeaponMode.traits",
     ];
     // The `trait` body member holds a `TraitBody`, not a trait name.
     const EXCLUDED = ["Entity.trait"];
@@ -209,8 +256,9 @@ describe("entityRefs of a body", () => {
       {
         featSlots: [{ level: 1, category: "FEAT_CATEGORY_CLASS" }],
         lineageTrait: "a",
+        unarmedAttackIds: ["item.a", "item.b"],
       },
-      ["trait.a"],
+      ["item.a", "item.b", "trait.a"],
     ],
     variant: [{}, []],
     spell: [
@@ -230,12 +278,77 @@ describe("entityRefs of a body", () => {
           category: "WEAPON_CATEGORY_SIMPLE",
           groupId: "weapon-group.a",
           damage: { dice: 1, die: 6, damageTypeId: "damage-type.a" },
+          modes: [
+            {
+              id: "mode",
+              label: "Mode",
+              groupId: "weapon-group.b",
+              damage: { dice: 1, die: 4, damageTypeId: "damage-type.b" },
+              traits: [{ name: "a" }],
+              when: has("a"),
+            },
+          ],
+          launches: { items: { itemIds: ["item.a"] } },
         },
-        armor: { category: "ARMOR_CATEGORY_LIGHT" },
+        armor: {
+          category: "ARMOR_CATEGORY_LIGHT",
+          allowedBeside: { itemIds: ["item.b"], traits: [{ name: "b" }] },
+        },
         shield: { hardness: 3 },
-        variants: [{ grade: "ITEM_GRADE_TACTICAL", level: 2 }],
+        variants: [
+          {
+            grade: "ITEM_GRADE_TACTICAL",
+            level: 2,
+            traits: [{ name: "c" }],
+            builtIn: [{ id: "part", itemId: "item.c" }],
+          },
+        ],
+        slots: [
+          {
+            id: "slot",
+            kind: "SLOT_KIND_STORAGE",
+            accepts: [{ hasInstalledIds: ["item.d"] }],
+            occupantTraits: [{ name: "d" }],
+          },
+        ],
+        installHost: [{ itemIds: ["item.e"], traits: [{ name: "e" }] }],
+        exclusiveGroups: ["group"],
+        upgradesApplyTo: [
+          {
+            itemIds: ["item.f"],
+            groupIds: ["weapon-group.c"],
+            damageTypeIds: ["damage-type.c"],
+            traits: [{ name: "f" }],
+          },
+        ],
+        builtIn: [{ id: "part", itemId: "item.g" }],
+        baseItemId: "item.h",
+        strikeWhen: has("b"),
       },
-      ["damage-type.a", "weapon-group.a"],
+      [
+        "damage-type.a",
+        "damage-type.b",
+        "damage-type.c",
+        "feat.a",
+        "feat.b",
+        "item.a",
+        "item.b",
+        "item.c",
+        "item.d",
+        "item.e",
+        "item.f",
+        "item.g",
+        "item.h",
+        "trait.a",
+        "trait.b",
+        "trait.c",
+        "trait.d",
+        "trait.e",
+        "trait.f",
+        "weapon-group.a",
+        "weapon-group.b",
+        "weapon-group.c",
+      ],
     ],
     deity: [
       {
@@ -363,6 +476,59 @@ describe("entityRefs of an effect", () => {
       { traits: ["a", "b"], fromChoice: "pick" },
       ["trait.a", "trait.b"],
     ],
+    grantSlot: [
+      {
+        slot: { id: "slot", kind: "SLOT_KIND_STORAGE" },
+        items: { itemIds: ["item.a"] },
+      },
+      ["item.a"],
+    ],
+    modifyItem: [
+      {
+        items: { weapon: [{ itemIds: ["item.a"], fromChoice: "pick" }] },
+        removeTraits: [{ name: "a" }],
+        addTraits: [{ name: "b", value: "10" }],
+        traitsChoice: "pick",
+        damageTypeId: "damage-type.a",
+        groupId: "weapon-group.a",
+        extraDamage: [{ value: reads("a"), damageTypeId: "damage-type.b" }],
+        strikeWhen: has("a"),
+      },
+      [
+        "condition.a",
+        "damage-type.a",
+        "damage-type.b",
+        "feat.a",
+        "item.a",
+        "trait.a",
+        "trait.b",
+        "weapon-group.a",
+      ],
+    ],
+    weaponFamiliarity: [
+      { weapon: [{ traits: [{ name: "a" }] }, { itemIds: ["item.a"] }] },
+      ["item.a", "trait.a"],
+    ],
+    armorFamiliarity: [
+      { armor: [{ traits: [{ name: "a" }] }, { itemIds: ["item.a"] }] },
+      ["item.a", "trait.a"],
+    ],
+    mirrorProficiency: [
+      {
+        from: {
+          target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+          key: "WEAPON_CATEGORY_SIMPLE",
+        },
+        to: {
+          target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+          weapon: { itemIds: ["item.a"] },
+        },
+      },
+      ["item.a"],
+    ],
+    grantHands: [{ add: 2 }, []],
+    setSize: [{ size: "SIZE_SMALL" }, []],
+    armorStrength: [{ penaltyAlternatives: ["ATTRIBUTE_CONSTITUTION"] }, []],
   };
 
   it("[RULESET-009] has a case per effect kind", () => {
@@ -393,6 +559,46 @@ describe("entityRefs of an effect", () => {
       "trait.a",
       "trait.b",
     ]);
+  });
+
+  it("[RULESET-009] a choice filter names its item match, and an option its trait", () => {
+    expect(
+      effectRefs({
+        choiceSet: {
+          id: "pick",
+          filter: {
+            kind: "ENTITY_KIND_ITEM",
+            item: { itemIds: ["item.a"], traits: [{ name: "a" }] },
+          },
+        },
+      }),
+    ).toEqual(["item.a", "trait.a"]);
+    expect(
+      effectRefs({
+        choiceSet: {
+          id: "pick",
+          optionList: {
+            options: [{ id: "one", label: "One", trait: { name: "b" } }],
+          },
+        },
+      }),
+    ).toEqual(["trait.b"]);
+  });
+
+  it("[RULESET-009] a granted item names its host, not its slot or the choices that configure it", () => {
+    expect(
+      effectRefs({
+        grantEntity: {
+          entityId: "item.a",
+          place: { itemId: "item.b", slot: "slot" },
+          weaponConfig: {
+            damageTypeChoice: "type",
+            groupChoice: "group",
+            traitsChoice: "traits",
+          },
+        },
+      }),
+    ).toEqual(["item.a", "item.b"]);
   });
 
   it("[RULESET-009] a preset names its picked entities, not its choice ids or text picks", () => {
@@ -551,6 +757,24 @@ describe("entityRefs of a selector", () => {
   });
 });
 
+describe("entityRefs of a selector's match", () => {
+  it.each([
+    ["SELECTOR_TARGET_STRIKE_ATTACK", "weapon"],
+    ["SELECTOR_TARGET_ARMOR_PROFICIENCY", "armor"],
+  ])("[RULESET-009] %s by %s", (target, member) => {
+    expect(
+      effectRefs({
+        modifier: {
+          selector: {
+            target,
+            [member]: { itemIds: ["item.a"], traits: [{ name: "a" }] },
+          },
+        },
+      }),
+    ).toEqual(["item.a", "trait.a"]);
+  });
+});
+
 describe("entityRefs of a predicate", () => {
   const KINDS = TermKindSchema.values
     .filter((v) => v.number !== 0)
@@ -607,6 +831,17 @@ describe("entityRefs of a predicate", () => {
         },
       }),
     ).toEqual([]);
+  });
+
+  it("[RULESET-009] a gear term's item match", () => {
+    expect(
+      predicateRefs({
+        term: {
+          kind: "TERM_KIND_GEAR",
+          items: { itemIds: ["item.a"], traits: [{ name: "a" }] },
+        },
+      }),
+    ).toEqual(["item.a", "trait.a"]);
   });
 
   it("[RULESET-009] a proficiency term's selector", () => {

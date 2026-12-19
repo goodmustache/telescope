@@ -42,7 +42,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@bufbuild/protobuf": "^2.17.0",
-        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.9.0",
+        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.10.0",
       },
       "devDependencies": {
         "@telescope/character": "workspace:*",
@@ -56,7 +56,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@bufbuild/protobuf": "^2.17.0",
-        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.9.0",
+        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.10.0",
       },
       "devDependencies": {
         "@telescope/ruleset": "workspace:*",
@@ -69,7 +69,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@bufbuild/protobuf": "^2.17.0",
-        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.9.0",
+        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.10.0",
       },
       "devDependencies": {
         "tsrs": "7.1.0-rc.5",
@@ -106,7 +106,7 @@
 
     "@eslint/plugin-kit": ["@eslint/plugin-kit@0.7.3", "", { "dependencies": { "@eslint/core": "1.2.1", "levn": "0.4.1" } }, "sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q=="],
 
-    "@goodmustache/sf2e-schema": ["@goodmustache/sf2e-schema@github:goodmustache/sf2e-schema#af5d7bd", { "dependencies": { "@bufbuild/protobuf": "^2.17.0" } }, "goodmustache-sf2e-schema-af5d7bd", "sha512-Ecpg+dE5HnqeyRELnvjLDtNkXHT16tlh+Lj7siHDb/7HbJAs56wC9R/ScRfmURwGcUg7fCo7SKYA3lDoswuJGg=="],
+    "@goodmustache/sf2e-schema": ["@goodmustache/sf2e-schema@github:goodmustache/sf2e-schema#de38a4c", { "dependencies": { "@bufbuild/protobuf": "^2.17.0" } }, "goodmustache-sf2e-schema-de38a4c", "sha512-+fLPDW/pNPxjO67HPpvsciAe964E3UX8t8iV7QYIU1JNr8MwEnR1qoVDLJyuBArehsNRFhNwxEvJDuDHftewwQ=="],
 
     "@humanfs/core": ["@humanfs/core@0.19.2", "", { "dependencies": { "@humanfs/types": "0.15.0" } }, "sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA=="],
 
@@ -549,10 +549,6 @@
     "@eslint-community/eslint-utils/eslint-visitor-keys": ["eslint-visitor-keys@3.4.3", "", {}, "sha512-wpc+LXeiyiisxPlEkUzU6svyS1frIO3Mgxj1fdy7Pm8Ygzguax2N3Fa/D/ag1WqbOprdI+uY6wMUl8/a2G+iag=="],
 
     "@sveltejs/kit/magic-string": ["magic-string@1.4.5", "", { "dependencies": { "@jridgewell/sourcemap-codec": "1.6.0" } }, "sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w=="],
-
-    "@telescope/character/@goodmustache/sf2e-schema": ["@goodmustache/sf2e-schema@github:goodmustache/sf2e-schema#af5d7bd", { "dependencies": { "@bufbuild/protobuf": "^2.17.0" } }, "goodmustache-sf2e-schema-af5d7bd", "sha512-Ecpg+dE5HnqeyRELnvjLDtNkXHT16tlh+Lj7siHDb/7HbJAs56wC9R/ScRfmURwGcUg7fCo7SKYA3lDoswuJGg=="],
-
-    "@telescope/ruleset/@goodmustache/sf2e-schema": ["@goodmustache/sf2e-schema@github:goodmustache/sf2e-schema#af5d7bd", { "dependencies": { "@bufbuild/protobuf": "^2.17.0" } }, "goodmustache-sf2e-schema-af5d7bd", "sha512-Ecpg+dE5HnqeyRELnvjLDtNkXHT16tlh+Lj7siHDb/7HbJAs56wC9R/ScRfmURwGcUg7fCo7SKYA3lDoswuJGg=="],
 
     "@vitest/mocker/magic-string": ["magic-string@1.4.5", "", { "dependencies": { "@jridgewell/sourcemap-codec": "1.6.0" } }, "sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w=="],
 

@@ -78,7 +78,7 @@ export function remove(id: string): JsonObject {
 
 /**
  * A release bundle. `kind` is a `SourceKind` JSON name (default
- * `SOURCE_KIND_RULEBOOK`), `schemaVersion` defaults to `0.9.0`, and
+ * `SOURCE_KIND_RULEBOOK`), `schemaVersion` defaults to `0.10.0`, and
  * `supersedes` lists `sourceId@releaseDate`. The source's relation fields
  * (`core`, `requires`, `amends`, `revises`) are set only when given.
  * Entities and REPLACE overrides get this release's provenance, under any
@@ -101,7 +101,7 @@ export function bundle(opts: {
     source,
     date,
     kind = "SOURCE_KIND_RULEBOOK",
-    schemaVersion = "0.9.0",
+    schemaVersion = "0.10.0",
   } = opts;
   const relations: JsonObject = {};
   for (const field of ["core", "requires", "amends", "revises"] as const) {

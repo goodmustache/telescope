@@ -636,6 +636,11 @@ describe("Oxlint", () => {
     "@telescope/web",
     "@telescope/web/src/lib/x.ts",
     "../../../apps/web/src/x.ts",
+    "node",
+    "node/fs",
+    "@types/node",
+    "@types/node/fs",
+    "../../../node_modules/@types/node/index.d.ts",
   ])("[ARCH-001] Oxlint fails an engine file that imports %s", (module) => {
     const res = lintEngineFile(
       `import { x } from "${module}";\nexport const y = x;\n`,
@@ -650,6 +655,7 @@ describe("Oxlint", () => {
       'export const x: unknown = await import("svelte");\n',
       "no-restricted-imports",
     ],
+    ['import "node";\n', "no-restricted-imports"],
     ['export const x: unknown = require("./x.ts");\n', "no-require-imports"],
   ])("[ARCH-001] Oxlint fails an engine file with %j", (source, rule) => {
     const res = lintEngineFile(source);

@@ -1,15 +1,24 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { testEnv } from "./helpers/env.ts";
 import { root, trackedUnder, workspaceDirs } from "./helpers/repo.ts";
+import { removeTempDirs, tempDir } from "./helpers/temp.ts";
+
+// Tests here start processes, which can take seconds on a slow CI runner.
+vi.setConfig({ testTimeout: 30_000 });
+
+afterAll(removeTempDirs);
 
 const ENGINES = workspaceDirs()
   .filter((d) => d.startsWith("packages/"))
   .map((d) => d.slice("packages/".length));
 
 // Import specifiers an engine package must never use: Svelte, SvelteKit,
-// app-only aliases, the app package, and anything reaching into apps/.
+// app-only aliases, the app package, anything reaching into apps/, and the
+// Node types, which declare globals such as fetch and localStorage.
 const FORBIDDEN = [
   /^svelte(\/|$)/,
   /^@sveltejs\//,
@@ -18,6 +27,8 @@ const FORBIDDEN = [
   /^#lib(\/|$)/,
   /^@telescope\/web(\/|$)/,
   /(^|\/)apps\//,
+  /^node(\/|$)/,
+  /(^|\/)@types\/node(\/|$)/,
 ];
 
 /** The node that names the module when `node` imports one; null for an `import()` or `require()` without an argument. */
@@ -38,7 +49,7 @@ function moduleOf(node: ts.Node): ts.Node | null | undefined {
   return undefined;
 }
 
-/** The forbidden modules `source` imports or references, each import whose module is not a fixed string, and each `lib` directive, which would add types such as the DOM's to the whole package. */
+/** The forbidden modules `source` imports, each import whose module is not a fixed string, and each reference directive, which can add types such as the DOM's or Node's to the whole package. */
 function importProblems(source: string): string[] {
   const problems: string[] = [];
   const visit = (node: ts.Node): void => {
@@ -51,14 +62,42 @@ function importProblems(source: string): string[] {
   };
   const file = ts.createSourceFile("engine.ts", source, ts.ScriptTarget.Latest);
   visit(file);
-  for (const { fileName } of file.libReferenceDirectives)
-    problems.push(`a lib directive for ${fileName}`);
-  for (const { fileName } of [
-    ...file.typeReferenceDirectives,
-    ...file.referencedFiles,
-  ])
-    if (FORBIDDEN.some((re) => re.test(fileName))) problems.push(fileName);
+  for (const [kind, references] of [
+    ["lib", file.libReferenceDirectives],
+    ["types", file.typeReferenceDirectives],
+    ["path", file.referencedFiles],
+  ] as const)
+    for (const { fileName } of references)
+      problems.push(`a ${kind} directive for ${fileName}`);
   return problems;
+}
+
+/** The Node, DOM and web worker type files that `tsrs` loads for the `tsconfig.json` in `dir`. */
+function browserTypeFiles(dir: string): string[] {
+  const res = spawnSync(
+    process.execPath,
+    [
+      "--no-env-file",
+      "run",
+      "--bun",
+      join(root, "node_modules", ".bin", "tsrs"),
+      "--noEmit",
+      "-p",
+      "tsconfig.json",
+      "--listFilesOnly",
+    ],
+    {
+      cwd: dir,
+      encoding: "utf8",
+      env: testEnv({ HOME: process.env["HOME"] }),
+    },
+  );
+  expect(res.status, res.stdout + res.stderr).toBe(0);
+  const files = res.stdout.split(/\r?\n/);
+  expect(files.some((f) => f.endsWith("/lib.es2024.d.ts"))).toBe(true);
+  return files.filter((f) =>
+    /\/@types\/node\/|\/lib\.(dom|webworker)\./.test(f),
+  );
 }
 
 type Manifest = Record<string, Record<string, string> | undefined>;
@@ -133,6 +172,11 @@ describe("engine package boundaries", () => {
     "@telescope/web",
     "@telescope/web/src/lib/x.ts",
     "../../apps/web/src/lib/x.ts",
+    "node",
+    "node/fs",
+    "@types/node",
+    "@types/node/fs",
+    "../../../node_modules/@types/node/index.d.ts",
   ])("[ARCH-001] the import scan forbids %s", (module) => {
     expect(importProblems(`import { x } from "${module}";`)).toEqual([module]);
   });
@@ -158,11 +202,9 @@ describe("engine package boundaries", () => {
 
   it.each([
     ['/// <reference lib="dom" />', "a lib directive for dom"],
-    ['/// <reference types="svelte" />', "svelte"],
-    [
-      '/// <reference path="../../../apps/web/src/app.d.ts" />',
-      "../../../apps/web/src/app.d.ts",
-    ],
+    ['/// <reference types="node" />', "a types directive for node"],
+    ['/// <reference types="vitest" />', "a types directive for vitest"],
+    ['/// <reference path="./x.d.ts" />', "a path directive for ./x.d.ts"],
   ])(
     "[ARCH-001] the import scan rejects the directive %s",
     (source, problem) => {
@@ -192,7 +234,8 @@ describe("engine package boundaries", () => {
     'import { x } from "./svelte.ts";',
     'import { x } from "#library";',
     'import { x } from "@telescope/ruleset";',
-    '/// <reference types="node" />',
+    'import { x } from "node:fs";',
+    'import { x } from "./node";',
     'import { x } from "@bufbuild/protobuf";',
     "const x = 1;\nexport { x };",
     'await import("./x.ts");',
@@ -204,15 +247,47 @@ describe("engine package boundaries", () => {
   });
 
   it.each(ENGINES)(
-    "[ARCH-001] engine packages compile without DOM types %j",
+    "[ARCH-001] engine packages compile without DOM or Node types %j",
     (pkg) => {
       const tsconfig = JSON.parse(
         readFileSync(join(root, "packages", pkg, "tsconfig.json"), "utf8"),
       );
       const lib: string[] = tsconfig.compilerOptions.lib;
       expect(lib.map((l) => l.toLowerCase())).toEqual(["es2024"]);
+      expect(tsconfig.compilerOptions.types).toEqual([]);
     },
   );
+
+  it.each(ENGINES)(
+    "[ARCH-001] type-checking an engine package loads no Node, DOM or web worker types %j",
+    (pkg) => {
+      expect(browserTypeFiles(join(root, "packages", pkg))).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["@types/node", 'import "vitest/config";', ["ES2024"]],
+    ["lib.dom.", "export {};", ["ES2024", "DOM"]],
+    ["lib.webworker.", "export {};", ["ES2024", "WebWorker"]],
+  ])("[ARCH-001] the type file check finds %s types", (name, source, lib) => {
+    const dir = tempDir("engine-");
+    symlinkSync(
+      join(root, "packages", "society", "node_modules"),
+      join(dir, "node_modules"),
+    );
+    writeFileSync(join(dir, "x.ts"), `${source}\n`);
+    writeFileSync(
+      join(dir, "tsconfig.json"),
+      JSON.stringify({
+        extends: join(root, "tsconfig.base.json"),
+        compilerOptions: { lib, types: [] },
+        include: ["*.ts"],
+      }),
+    );
+    const found = browserTypeFiles(dir);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.filter((f) => !f.includes(name))).toEqual([]);
+  });
 
   it.each(ENGINES)(
     "[ARCH-001] engine packages have only the allowed runtime dependencies %j",

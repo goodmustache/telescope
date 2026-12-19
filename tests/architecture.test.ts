@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { root, trackedUnder, workspaceDirs } from "./helpers/repo.ts";
 
@@ -8,21 +9,56 @@ const ENGINES = workspaceDirs()
   .map((d) => d.slice("packages/".length));
 
 // Import specifiers an engine package must never use: Svelte, SvelteKit,
-// app-only aliases, and anything reaching into apps/.
+// app-only aliases, the app package, and anything reaching into apps/.
 const FORBIDDEN = [
   /^svelte(\/|$)/,
   /^@sveltejs\//,
   /^\$app\//,
   /^\$lib(\/|$)/,
-  /^#lib\//,
+  /^#lib(\/|$)/,
+  /^@telescope\/web(\/|$)/,
   /(^|\/)apps\//,
 ];
 
-const SPECIFIER =
-  /(?:import|export)\s+(?:type\s+)?(?:[^'"]*?\s+from\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
+/** The node that names the module when `node` imports one; null for an `import()` or `require()` without an argument. */
+function moduleOf(node: ts.Node): ts.Node | null | undefined {
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
+    return node.moduleSpecifier;
+  if (ts.isExternalModuleReference(node)) return node.expression;
+  if (ts.isImportTypeNode(node))
+    return ts.isLiteralTypeNode(node.argument)
+      ? node.argument.literal
+      : node.argument;
+  if (
+    ts.isCallExpression(node) &&
+    (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+  )
+    return node.arguments[0] ?? null;
+  return undefined;
+}
 
-function specifiers(source: string): string[] {
-  return [...source.matchAll(SPECIFIER)].map((m) => m[1] ?? m[2] ?? "");
+/** The forbidden modules `source` imports or references, each import whose module is not a fixed string, and each `lib` directive, which would add types such as the DOM's to the whole package. */
+function importProblems(source: string): string[] {
+  const problems: string[] = [];
+  const visit = (node: ts.Node): void => {
+    const module = moduleOf(node);
+    if (module === null || (module && !ts.isStringLiteralLike(module)))
+      problems.push("an import whose module is not a fixed string");
+    else if (module && FORBIDDEN.some((re) => re.test(module.text)))
+      problems.push(module.text);
+    ts.forEachChild(node, visit);
+  };
+  const file = ts.createSourceFile("engine.ts", source, ts.ScriptTarget.Latest);
+  visit(file);
+  for (const { fileName } of file.libReferenceDirectives)
+    problems.push(`a lib directive for ${fileName}`);
+  for (const { fileName } of [
+    ...file.typeReferenceDirectives,
+    ...file.referencedFiles,
+  ])
+    if (FORBIDDEN.some((re) => re.test(fileName))) problems.push(fileName);
+  return problems;
 }
 
 type Manifest = Record<string, Record<string, string> | undefined>;
@@ -71,31 +107,100 @@ describe("engine package boundaries", () => {
     ]);
   });
 
-  it("[ARCH-001] engine sources import no Svelte, SvelteKit or app code", () => {
+  it("[ARCH-001] engine files import no Svelte, SvelteKit or app code", () => {
     const violations: string[] = [];
     for (const pkg of ENGINES) {
-      for (const file of trackedUnder(`packages/${pkg}/src`)) {
+      for (const file of trackedUnder(`packages/${pkg}`)) {
         if (!/\.[cm]?[jt]s$/.test(file)) continue;
-        for (const spec of specifiers(readFileSync(join(root, file), "utf8"))) {
-          if (FORBIDDEN.some((re) => re.test(spec)))
-            violations.push(`${file}: ${spec}`);
-        }
+        for (const problem of importProblems(
+          readFileSync(join(root, file), "utf8"),
+        ))
+          violations.push(`${file}: ${problem}`);
       }
     }
     expect(violations).toEqual([]);
   });
 
-  it("[ARCH-001] the forbidden-import scan detects violations", () => {
-    const sample = [
-      'import { mount } from "svelte";',
-      'import { goto } from "$app/navigation";',
-      'export { x } from "../../apps/web/src/lib/x.ts";',
-      'const m = await import("@sveltejs/kit");',
-    ].join("\n");
-    const hits = specifiers(sample).filter((s) =>
-      FORBIDDEN.some((re) => re.test(s)),
-    );
-    expect(hits).toHaveLength(4);
+  it.each([
+    "svelte",
+    "svelte/store",
+    "@sveltejs/kit",
+    "$app/navigation",
+    "$lib",
+    "$lib/x",
+    "#lib",
+    "#lib/x",
+    "@telescope/web",
+    "@telescope/web/src/lib/x.ts",
+    "../../apps/web/src/lib/x.ts",
+  ])("[ARCH-001] the import scan forbids %s", (module) => {
+    expect(importProblems(`import { x } from "${module}";`)).toEqual([module]);
+  });
+
+  it.each([
+    'import "svelte";',
+    "import x from 'svelte';",
+    'import type { X } from "svelte";',
+    'import {\n  a,\n  b,\n} from "svelte";',
+    'export { x } from "svelte";',
+    'export * from "svelte";',
+    'import x = require("svelte");',
+    'type X = import("svelte").X;',
+    'const x = await import("svelte");',
+    "const x = await import(`svelte`);",
+    'const x = await import(/* why */ "svelte", { with: {} });',
+    'const x = require("svelte");',
+    "const x = require(`svelte`);",
+    'function f() {\n  return () => require("svelte");\n}',
+  ])("[ARCH-001] the import scan finds the module in %j", (source) => {
+    expect(importProblems(source)).toEqual(["svelte"]);
+  });
+
+  it.each([
+    ['/// <reference lib="dom" />', "a lib directive for dom"],
+    ['/// <reference types="svelte" />', "svelte"],
+    [
+      '/// <reference path="../../../apps/web/src/app.d.ts" />',
+      "../../../apps/web/src/app.d.ts",
+    ],
+  ])(
+    "[ARCH-001] the import scan rejects the directive %s",
+    (source, problem) => {
+      expect(importProblems(`${source}\nexport const x = 1;\n`)).toEqual([
+        problem,
+      ]);
+    },
+  );
+
+  it.each([
+    "await import(name);",
+    "await import(`svelte/${name}`);",
+    'await import("sve" + "lte");',
+    "require(name);",
+    "require(`svelte/${name}`);",
+    "require();",
+  ])(
+    "[ARCH-001] the import scan rejects a module that is not a fixed string in %j",
+    (source) => {
+      expect(importProblems(source)).toEqual([
+        "an import whose module is not a fixed string",
+      ]);
+    },
+  );
+
+  it.each([
+    'import { x } from "./svelte.ts";',
+    'import { x } from "#library";',
+    'import { x } from "@telescope/ruleset";',
+    '/// <reference types="node" />',
+    'import { x } from "@bufbuild/protobuf";',
+    "const x = 1;\nexport { x };",
+    'await import("./x.ts");',
+    '// import { mount } from "svelte";',
+    "const s = 'import { mount } from \"svelte\"';",
+    'loader.require("svelte");',
+  ])("[ARCH-001] the import scan accepts %j", (source) => {
+    expect(importProblems(source)).toEqual([]);
   });
 
   it.each(ENGINES)(

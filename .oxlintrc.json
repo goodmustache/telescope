@@ -161,14 +161,14 @@
       }
     },
     {
-      "files": ["packages/*/src/**"],
+      "files": ["packages/**"],
       "rules": {
         "no-restricted-imports": [
           "error",
           {
             "patterns": [
               {
-                "regex": "^(svelte(/.*)?|@sveltejs/.*|\\$app/.*|\\$lib(/.*)?|#lib/.*)$",
+                "regex": "^(svelte(/.*)?|@sveltejs/.*|\\$app/.*|\\$lib(/.*)?|#lib(/.*)?|@telescope/web(/.*)?)$",
                 "message": "Engine packages must not depend on Svelte, SvelteKit or app code."
               },
               {

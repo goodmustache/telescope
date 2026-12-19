@@ -616,26 +616,61 @@ describe("Oxlint", () => {
     expect(res.stdout).toContain("no-floating-promises");
   });
 
-  it("[ARCH-001] Oxlint fails an engine file that imports svelte or app code", () => {
+  const ENGINE_DIR = join("packages", "fixture", "src");
+  const lintEngineFile = (source: string, engineDir = ENGINE_DIR) => {
     const dir = oxlintDir();
-    const src = join(dir, "packages", "fixture", "src");
-    mkdirSync(src, { recursive: true });
-    writeFileSync(
-      join(src, "svelte-import.ts"),
-      'import { mount } from "svelte";\nexport const m = mount;\n',
+    mkdirSync(join(dir, engineDir), { recursive: true });
+    writeFileSync(join(dir, engineDir, "x.ts"), source);
+    return oxlint(dir, [join(engineDir, "x.ts")]);
+  };
+
+  it.each([
+    "svelte",
+    "svelte/store",
+    "@sveltejs/kit",
+    "$app/navigation",
+    "$lib",
+    "$lib/x",
+    "#lib",
+    "#lib/x",
+    "@telescope/web",
+    "@telescope/web/src/lib/x.ts",
+    "../../../apps/web/src/x.ts",
+  ])("[ARCH-001] Oxlint fails an engine file that imports %s", (module) => {
+    const res = lintEngineFile(
+      `import { x } from "${module}";\nexport const y = x;\n`,
     );
-    writeFileSync(
-      join(src, "lib-import.ts"),
-      'import { x } from "#lib/x";\nexport const y = x;\n',
+    expect(res.status, res.stdout + res.stderr).toBe(1);
+    expect(res.stdout).toContain("no-restricted-imports");
+  });
+
+  it.each([
+    ['export { x } from "svelte";\n', "no-restricted-imports"],
+    [
+      'export const x: unknown = await import("svelte");\n',
+      "no-restricted-imports",
+    ],
+    ['export const x: unknown = require("./x.ts");\n', "no-require-imports"],
+  ])("[ARCH-001] Oxlint fails an engine file with %j", (source, rule) => {
+    const res = lintEngineFile(source);
+    expect(res.status, res.stdout + res.stderr).toBe(1);
+    expect(res.stdout).toContain(rule);
+  });
+
+  it("[ARCH-001] Oxlint checks engine files outside src/", () => {
+    const res = lintEngineFile(
+      'import { x } from "svelte";\nexport const y = x;\n',
+      join("packages", "fixture", "test", "fixtures"),
     );
-    writeFileSync(join(src, "clean.ts"), "export const z = 1;\n");
-    for (const file of ["svelte-import.ts", "lib-import.ts"]) {
-      const res = oxlint(dir, [join("packages", "fixture", "src", file)]);
-      expect(res.status, res.stdout + res.stderr).toBe(1);
-      expect(res.stdout, file).toContain("no-restricted-imports");
-    }
-    const clean = oxlint(dir, [join("packages", "fixture", "src", "clean.ts")]);
-    expect(clean.status, clean.stdout + clean.stderr).toBe(0);
+    expect(res.status, res.stdout + res.stderr).toBe(1);
+    expect(res.stdout).toContain("no-restricted-imports");
+  });
+
+  it("[ARCH-001] Oxlint accepts an engine file that imports another engine", () => {
+    const res = lintEngineFile(
+      'import { x } from "@telescope/ruleset";\nexport const y = x;\n',
+    );
+    expect(res.status, res.stdout + res.stderr).toBe(0);
   });
 });
 

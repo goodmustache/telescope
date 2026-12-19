@@ -11,11 +11,12 @@ import {
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import type { Expr } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
 import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
-import { evalExpr } from "./expr.ts";
+import { handsAt, sizeAt } from "./body.ts";
+import { evalExpr, readsHands } from "./expr.ts";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
 import type { Truth } from "./predicate.ts";
 import { type Candidate, stack } from "./stacking.ts";
-import type { Owner, State } from "./state.ts";
+import { instanceOrder, type Owner, type State } from "./state.ts";
 import { baseStats, derivedDcBase, reach } from "./stats.ts";
 import type {
   Attribute,
@@ -46,7 +47,7 @@ export interface SheetExtras {
   readonly attributes: Readonly<Record<Attribute, AttributeValue>>;
   /** False when an active variant is not fully automated (BUILD-028). */
   readonly reliable: boolean;
-  /** The picked ancestry, for its `hp` and `size`. */
+  /** The picked ancestry, for its `hp`. */
   readonly ancestry?: Entity;
   /** The picked class, for its `hpPerLevel`. */
   readonly class?: Entity;
@@ -67,7 +68,11 @@ interface Line extends Candidate {
   readonly unverified: boolean;
 }
 
-type Value = { value: number } | { situational: true } | undefined;
+/** An effect's value; `unverified` when its source is, or when it reads hands that an unverified source gives. */
+type Value =
+  | { value: number; unverified: boolean }
+  | { situational: true; unverified: boolean }
+  | undefined;
 
 /**
  * Computes every stat with its breakdown, and collects the other effects, from the applied sources. A source whose
@@ -87,8 +92,17 @@ export const computeSheet: (
   ]);
   const value = (e: Expr | undefined, s: ModifierSource): Value => {
     if (e === undefined) return undefined;
-    const r = evalExpr(e, state, ownerOf(s));
-    return "error" in r ? undefined : r;
+    const owner = ownerOf(s);
+    const before = instanceOrder(state, owner);
+    const r = evalExpr(e, state, owner, undefined, before);
+    if ("error" in r) return undefined;
+    const unverified =
+      s.unverified ||
+      (readsHands(e, state) &&
+        handsAt(state, before).parts.some((p) =>
+          unverifiedSources.has(p.source),
+        ));
+    return { ...r, unverified };
   };
   const situational = (s: ModifierSource): boolean =>
     s.truth === "situational" || s.effect.activation === Activation.TOGGLED;
@@ -136,7 +150,7 @@ export const computeSheet: (
       source: s.source,
       effectId: s.effect.id,
       situational: situational(s) || !("value" in v),
-      unverified: s.unverified,
+      unverified: v.unverified,
     };
     if (kind.value.selector?.target === SelectorTarget.INITIATIVE) {
       // Modelling choice: initiative is a Perception or skill check, so its modifiers are notes there (RULING-017).
@@ -165,11 +179,15 @@ export const computeSheet: (
       source: s.source,
       effectId: s.effect.id,
       situational: true,
-      unverified: s.unverified,
+      unverified: v.unverified,
     });
   }
 
-  const finish = (id: string, base: readonly Part[]): Stat => {
+  const finish = (
+    id: string,
+    base: readonly Part[],
+    unverified = false,
+  ): Stat => {
     const own = lines.get(id) ?? [];
     const modifiers = stack(own);
     const applied = own.filter((_, i) => modifiers[i]?.status === "applied");
@@ -180,9 +198,11 @@ export const computeSheet: (
       modifiers,
       notes: notes.get(id) ?? [],
       unverified:
+        unverified ||
         base.some(
           (p) => p.source !== undefined && unverifiedSources.has(p.source),
-        ) || applied.some((l) => l.unverified),
+        ) ||
+        applied.some((l) => l.unverified),
     };
   };
 
@@ -230,6 +250,7 @@ export const computeSheet: (
         b === undefined
           ? [{ label: "speed", value: 0 }]
           : [{ label: "speed", value: b.value, source: b.source.source }],
+        b?.unverified,
       ),
       situationalOnly: b === undefined,
     });
@@ -268,11 +289,12 @@ export const computeSheet: (
           s.effect.kind.value.id,
           s,
           max !== undefined && "value" in max ? max.value : undefined,
+          max?.unverified,
         ),
       ];
     }),
     traits: [...state.selfTraits].toSorted(compareStrings),
-    ...sizeOf(extras.ancestry),
+    ...sizeName(sizeAt(state)),
     notes: sheetNotes,
     spellcasting: collect(alwaysOn, (s) =>
       s.effect.kind.case === "grantSpellcasting"
@@ -343,6 +365,12 @@ function initiativeNote(line: Line): string {
   return `Initiative: ${sign}${line.value} ${line.bonusType} from ${line.source} (${line.effectId})${tail}`;
 }
 
+interface SpeedBase {
+  readonly value: number;
+  readonly unverified: boolean;
+  readonly source: ModifierSource;
+}
+
 /**
  * The highest `setSpeed` per movement id; the first in application order wins a tie.
  *
@@ -352,8 +380,8 @@ function initiativeNote(line: Line): string {
 function collectSpeeds(
   sources: readonly ModifierSource[],
   value: (e: Expr | undefined, s: ModifierSource) => Value,
-): Map<string, { value: number; source: ModifierSource }> {
-  const speeds = new Map<string, { value: number; source: ModifierSource }>();
+): Map<string, SpeedBase> {
+  const speeds = new Map<string, SpeedBase>();
   for (const s of sources) {
     if (s.effect.kind.case !== "setSpeed") continue;
     const v = value(s.effect.kind.value.value, s);
@@ -361,7 +389,7 @@ function collectSpeeds(
     const id = s.effect.kind.value.movementId;
     const current = speeds.get(id);
     if (current === undefined || v.value > current.value)
-      speeds.set(id, { value: v.value, source: s });
+      speeds.set(id, { ...v, source: s });
   }
   return speeds;
 }
@@ -389,7 +417,7 @@ function highestPerType(
         id,
         value: v.value,
         source: s.source,
-        unverified: s.unverified,
+        unverified: v.unverified,
       });
   }
   return [...best.values()].toSorted((a, b) => compareStrings(a.id, b.id));
@@ -422,9 +450,7 @@ function languages(state: State, s: ModifierSource): Granted[] {
 /**
  * Rules: Starfinder Player Core › Ancestries & Backgrounds › Ancestry Entries › Size
  */
-function sizeOf(ancestry: Entity | undefined): { size?: string } {
-  if (ancestry?.body.case !== "ancestry") return {};
-  const size = ancestry.body.value.size;
+function sizeName(size: Size): { size?: string } {
   const name = size === Size.UNSPECIFIED ? undefined : Size[size];
   return name === undefined ? {} : { size: name.toLowerCase() };
 }

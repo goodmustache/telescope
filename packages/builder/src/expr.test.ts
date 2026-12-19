@@ -191,6 +191,28 @@ describe("evalExpr", () => {
     ).toEqual({ situational: true });
   });
 
+  it("[BUILD-027] a hands ref is the number of hands, before `before` when it is given; free hands are situational", () => {
+    const hands = expr({ ref: { kind: "REF_KIND_HANDS" } });
+    const state = {
+      ...makeState(),
+      hands: [{ value: 2, source: "feat.sample", order: 1, holdOnly: false }],
+    };
+    expect(evalExpr(hands, state, owner)).toEqual({ value: 4 });
+    expect(evalExpr(hands, state, owner, undefined, 1)).toEqual({ value: 2 });
+    expect(
+      evalExpr(
+        expr(op("ADD", { ref: { kind: "REF_KIND_HANDS" } })),
+        state,
+        owner,
+        undefined,
+        1,
+      ),
+    ).toEqual({ value: 2 });
+    expect(
+      evalExpr(expr({ ref: { kind: "REF_KIND_FREE_HANDS" } }), state, owner),
+    ).toEqual({ situational: true });
+  });
+
   it("[BUILD-027] an error wins over situational", () => {
     const e = expr(
       op(

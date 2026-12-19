@@ -161,7 +161,7 @@ export interface Sheet {
   readonly immunities: readonly Granted[];
   readonly resources: readonly Granted[];
   readonly traits: readonly string[];
-  /** The ancestry's `Size` name, lowercased without its prefix (`medium`). */
+  /** The character's `Size` name (BUILD-032), lowercased without its prefix (`medium`). */
   readonly size?: string;
   readonly notes: readonly Granted[];
   readonly spellcasting: readonly Granted[];

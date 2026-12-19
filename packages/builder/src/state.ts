@@ -1,6 +1,7 @@
 // The shared engine state: the build assembles it; attributes, predicates, prerequisites, the pipeline and the
 // slot and legality checks read it.
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import type { HandPart, SizeChange } from "./body.ts";
 import type {
   ArmorFamiliarityEntry,
   GearTraining,
@@ -106,6 +107,10 @@ export interface State {
   readonly armorFamiliarity?: readonly ArmorFamiliarityEntry[];
   /** The proficiencies that follow another one's rank. */
   readonly mirrors?: readonly Mirror[];
+  /** What the applied `SetSize` effects changed the size to (BUILD-032); `sizeAt` gives the size. */
+  readonly sizes?: readonly SizeChange[];
+  /** What the applied `GrantHands` effects gave (BUILD-032); `handsAt` adds the ancestry's hands. */
+  readonly hands?: readonly HandPart[];
 }
 
 /** The grant that gave one instance: the granting instance, and the granting effect's id. */

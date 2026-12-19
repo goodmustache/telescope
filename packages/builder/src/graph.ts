@@ -8,6 +8,12 @@ import {
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
+import {
+  changedSize,
+  type HandPart,
+  handPart,
+  type SizeChange,
+} from "./body.ts";
 import { ownerChoiceKey, trainingKey } from "./keys.ts";
 import {
   type FeatStageItem,
@@ -185,6 +191,8 @@ class Walk {
   private readonly weaponFamiliarity: WeaponFamiliarityEntry[] = [];
   private readonly armorFamiliarity: ArmorFamiliarityEntry[] = [];
   private readonly mirrors: Mirror[] = [];
+  private readonly sizes: SizeChange[] = [];
+  private readonly hands: HandPart[] = [];
   private readonly choicePicks = new Map<string, readonly Pick[]>();
   private readonly grantedIds = new Map<string, number>();
   private readonly selfTraits = new Set<string>();
@@ -237,6 +245,8 @@ class Walk {
       weaponFamiliarity: this.weaponFamiliarity,
       armorFamiliarity: this.armorFamiliarity,
       mirrors: this.mirrors,
+      sizes: this.sizes,
+      hands: this.hands,
     };
   }
 
@@ -303,7 +313,11 @@ class Walk {
     );
   }
 
-  /** Grants one instance of `entity`, opens its slots and applies its effects in list order. */
+  /**
+   * Grants one instance of `entity`, opens its slots and applies its effects in two groups, each in list order: the
+   * grants (`isGrant`) come last, so a granted entity reads what the other effects give wherever its grant is listed
+   * (BUILD-002, BUILD-020).
+   */
   private grant(entity: Entity, owner: Owner, opts: GrantOptions): void {
     const fixedFeat =
       opts.placement !== undefined &&
@@ -364,7 +378,10 @@ class Walk {
     this.addTraits(entity);
     this.stack.push(entity.id);
     this.openSlots(inst);
-    for (const effect of entity.effects) this.applyEffect(inst, effect);
+    for (const effect of entity.effects)
+      if (!isGrant(effect)) this.applyEffect(inst, effect);
+    for (const effect of entity.effects)
+      if (isGrant(effect)) this.applyEffect(inst, effect);
     if (entity.body.case === "class")
       this.grantClassParts(inst, entity.body.value);
     this.stack.pop();
@@ -562,6 +579,17 @@ class Walk {
           classFeaturesOnly,
           ...given,
         });
+        break;
+      }
+      case "setSize": {
+        const size = changedSize(this.state, k.value);
+        if (size !== undefined)
+          this.sizes.push({ size, source: entity.id, order: inst.order });
+        break;
+      }
+      case "grantHands": {
+        const part = handPart(k.value, entity.id, inst.order);
+        if (part !== undefined) this.hands.push(part);
         break;
       }
       case "grantEntity":
@@ -934,6 +962,26 @@ class Walk {
       problems,
       placements: this.placements,
     };
+  }
+}
+
+/**
+ * Whether `effect` applies among its entity's grants: it grants entities or the picks of a feat slot, or it trains
+ * skills or mirrors a rank to one, since list order decides which skill training is redundant (BUILD-014).
+ *
+ * Modelling choice: within each group, effects apply in list order (RULING-014).
+ */
+function isGrant({ kind }: Effect): boolean {
+  switch (kind.case) {
+    case "grantEntity":
+    case "grantFeatSlot":
+      return true;
+    case "grantProficiency":
+      return kind.value.selector?.target === SelectorTarget.SKILL;
+    case "mirrorProficiency":
+      return kind.value.to?.target === SelectorTarget.SKILL;
+    default:
+      return false;
   }
 }
 

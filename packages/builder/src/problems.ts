@@ -6,7 +6,7 @@ import type { Gap, Selection } from "@telescope/ruleset";
 import { evalExpr } from "./expr.ts";
 import { compareStrings } from "./keys.ts";
 import { dataProblem, show } from "./slots.ts";
-import type { Owner, State } from "./state.ts";
+import { instanceOrder, type Owner, type State } from "./state.ts";
 import type { BuildProblem } from "./types.ts";
 
 /** The longest message a problem carries (BUILD-030). */
@@ -194,11 +194,12 @@ function valueExprs(effect: Effect): Expr[] {
   }
 }
 
-/** The first error of a `Compare` inside `p`, evaluated on `state` for `owner`. */
+/** The first error of a `Compare` inside `p`, evaluated on `state` for `owner` as `evaluate` reads it. */
 function compareError(
   p: Predicate | undefined,
   state: State,
   owner: Owner,
+  before: number,
 ): string | undefined {
   if (p === undefined) return undefined;
   const t = p.test;
@@ -206,16 +207,16 @@ function compareError(
     case "all":
     case "any":
       for (const q of t.value.items) {
-        const e = compareError(q, state, owner);
+        const e = compareError(q, state, owner, before);
         if (e !== undefined) return e;
       }
       return undefined;
     case "not":
-      return compareError(t.value, state, owner);
+      return compareError(t.value, state, owner, before);
     case "compare":
       for (const side of [t.value.lhs, t.value.rhs]) {
         if (side === undefined) continue;
-        const r = evalExpr(side, state, owner);
+        const r = evalExpr(side, state, owner, undefined, before);
         if ("error" in r) return r.error;
       }
       return undefined;
@@ -245,9 +246,10 @@ export function expressionProblems(
 ): BuildProblem[] {
   const out: BuildProblem[] = [];
   for (const { entity, owner } of instances) {
+    const before = instanceOrder(state, owner);
     for (const effect of entity.effects) {
       for (const e of valueExprs(effect)) {
-        const r = evalExpr(e, state, owner);
+        const r = evalExpr(e, state, owner, undefined, before);
         if ("error" in r) {
           out.push(
             dataProblem(
@@ -257,7 +259,7 @@ export function expressionProblems(
           );
         }
       }
-      const err = compareError(effect.when, state, owner);
+      const err = compareError(effect.when, state, owner, before);
       if (err !== undefined) {
         out.push(
           dataProblem(
@@ -269,7 +271,7 @@ export function expressionProblems(
     }
   }
   for (const { featId, predicate, owner } of prerequisites) {
-    const err = compareError(predicate, state, owner);
+    const err = compareError(predicate, state, owner, Number.POSITIVE_INFINITY);
     if (err !== undefined) {
       out.push(
         dataProblem(

@@ -17,7 +17,10 @@ import {
   weaponTraining,
 } from "../test/fixtures/training.ts";
 import { evaluate, isMonotone, trainingRank, type Truth } from "./predicate.ts";
-import { ProficiencyRank } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+import {
+  ProficiencyRank,
+  Size,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { Owner, State, Training } from "./state.ts";
 import type { Pick } from "./types.ts";
 
@@ -99,6 +102,40 @@ describe("predicate terms [BUILD-020]", () => {
     ).toBe(true);
     expect(at(term("HAS_ENTITY", { value: "feat.a" }), state, 3)).toBe(false);
     expect(at(term("HAS_ENTITY", { value: "feat.a" }), state, 4)).toBe(true);
+  });
+
+  it("[BUILD-020] SIZE reads the size before `before`, and is situational without a size on either side", () => {
+    const small = term("SIZE", { size: "SIZE_SMALL" });
+    const state: State = {
+      ...makeState(),
+      sizes: [
+        { size: Size.SMALL, source: "feat.a", order: 1 },
+        { size: Size.LARGE, source: "feat.b", order: 2 },
+      ],
+    };
+    expect(at(small, state)).toBe(false);
+    expect(at(small, state, 2)).toBe(true);
+    expect(at(small, state, 1)).toBe("situational");
+    expect(at(small, makeState())).toBe("situational");
+    expect(at(term("SIZE"), state)).toBe("situational");
+    expect(isMonotone(small)).toBe(false);
+  });
+
+  it("[BUILD-020] a Compare over hands reads the hands before `before`", () => {
+    const three = pred({
+      compare: {
+        lhs: { ref: { kind: "REF_KIND_HANDS" } },
+        op: "COMPARE_OP_GE",
+        rhs: { constant: 3 },
+      },
+    });
+    const state: State = {
+      ...makeState(),
+      hands: [{ value: 2, source: "feat.a", order: 1, holdOnly: false }],
+    };
+    expect(at(three, state)).toBe(true);
+    expect(at(three, state, 1)).toBe(false);
+    expect(isMonotone(three)).toBe(false);
   });
 
   it("[BUILD-020] HAS_KIND is true when any granted entity is of the kind; a philosophy is not a deity", () => {

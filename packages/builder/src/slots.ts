@@ -177,7 +177,7 @@ export function evalCount(
   counting?: string,
 ): { value: number } | { problem: string } {
   if (e === undefined) return { value: fallback };
-  const r = evalExpr(e, state, owner, counting);
+  const r = evalExpr(e, state, owner, counting, instanceOrder(state, owner));
   if ("value" in r) return { value: r.value };
   if ("situational" in r)
     return { problem: "depends on a value that is not known at build" };

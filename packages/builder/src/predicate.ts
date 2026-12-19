@@ -2,6 +2,7 @@
 import {
   EntityKind,
   ProficiencyRank,
+  Size,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import {
   CompareOp,
@@ -13,6 +14,7 @@ import {
   type Expr,
   RefKind,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
+import { sizeAt } from "./body.ts";
 import { evalExpr } from "./expr.ts";
 import { ownerChoiceKey, trainingKey } from "./keys.ts";
 import type { Owner, State } from "./state.ts";
@@ -22,7 +24,7 @@ export type Truth = true | false | "situational";
 
 /**
  * Evaluates `p` on `state`. `before` is the application-order index for before-state terms (`HAS_ENTITY`,
- * `PROFICIENCY_AT_LEAST`): they see only entries with a smaller `order`. Final-state reads pass `Infinity`.
+ * `PROFICIENCY_AT_LEAST`, `SIZE` and a hands ref): they see only entries with a smaller `order`. Final-state reads pass `Infinity`.
  * `owner` is the instance that carries `p`: a `CHOICE_EQUALS` or `CHOICE_OPTION` term reads
  * `state.choicePicks` at `ownerChoiceKey(owner, term.choiceId)`.
  *
@@ -51,8 +53,20 @@ export const evaluate = (
     case "term":
       return evaluateTerm(p.test.value, state, before, owner);
     case "compare": {
-      const lhs = evalExpr(p.test.value.lhs ?? missing, state, owner);
-      const rhs = evalExpr(p.test.value.rhs ?? missing, state, owner);
+      const lhs = evalExpr(
+        p.test.value.lhs ?? missing,
+        state,
+        owner,
+        undefined,
+        before,
+      );
+      const rhs = evalExpr(
+        p.test.value.rhs ?? missing,
+        state,
+        owner,
+        undefined,
+        before,
+      );
       if (!("value" in lhs) || !("value" in rhs)) return "situational";
       return compare(lhs.value, p.test.value.op, rhs.value);
     }
@@ -154,6 +168,12 @@ function evaluateTerm(
           "option" in pick &&
           pick.option === term.value,
       );
+    case TermKind.SIZE: {
+      const size = sizeAt(state, before);
+      return term.size === Size.UNSPECIFIED || size === Size.UNSPECIFIED
+        ? "situational"
+        : size === term.size;
+    }
     default:
       // SELF_CONDITION, TOGGLE_ACTIVE, the effect, action, item and target trait terms, weapon group and category,
       // and armor category depend on the moment of play, not on the build.

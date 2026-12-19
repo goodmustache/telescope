@@ -1533,6 +1533,25 @@ describe("weapon and armor proficiency", () => {
     ).toEqual([["skill", 1, false]]);
   });
 
+  it("[BUILD-014] a skill grant before a mirror that trains the skill opens none", () => {
+    const b = withFeats([
+      trainSkill("train", "skill.finesse", "ON_REDUNDANT_CHOOSE_SKILL"),
+      {
+        id: "mirror",
+        activation: PASSIVE,
+        mirrorProficiency: {
+          from: {
+            target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+            weapon: martial,
+          },
+          to: { target: "SELECTOR_TARGET_SKILL", key: "skill.finesse" },
+        },
+      },
+      grant("weapons", "WEAPON", { weapon: martial }),
+    ]);
+    expect(b.choices.filter((c) => c.slot === "feat.first/train")).toEqual([]);
+  });
+
   it("[BUILD-031] a mirror with `class_features_only` ignores a feat's rank", () => {
     const mirrored = (classFeaturesOnly: boolean) =>
       withFeats([

@@ -11,7 +11,7 @@ import {
   existsSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { ESLint } from "eslint";
 import { builtinRules } from "eslint/use-at-your-own-risk";
 import tsPlugin from "@typescript-eslint/eslint-plugin";
@@ -28,6 +28,9 @@ import {
 import { rootBunfig } from "./helpers/bunfig.ts";
 import { packageJsonWithOverride } from "../scripts/upstream.mjs";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
+
+// Tests here start processes, which can take seconds on a slow CI runner.
+vi.setConfig({ testTimeout: 30_000 });
 
 afterAll(removeTempDirs);
 

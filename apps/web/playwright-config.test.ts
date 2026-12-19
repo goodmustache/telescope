@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { escapeForLog } from "../../scripts/cli.mjs";
 import { testEnv } from "../../tests/helpers/env.ts";
 
+// Tests here start processes, which can take seconds on a slow CI runner.
+vi.setConfig({ testTimeout: 30_000 });
+
 type Server = {
   command: string;
   env: Record<string, string>;

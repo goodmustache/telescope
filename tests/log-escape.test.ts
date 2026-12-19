@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { delimiter, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { errorForLog, escapeForLog } from "../scripts/cli.mjs";
 import { testEnv } from "./helpers/env.ts";
 import { wording } from "./helpers/wording.ts";
@@ -32,6 +32,9 @@ import {
   type GitObject,
 } from "./helpers/workflow.ts";
 import { readdirSync } from "node:fs";
+
+// Tests here start processes, which can take seconds on a slow CI runner.
+vi.setConfig({ testTimeout: 30_000 });
 
 const HOSTILE = "h\n::error::x##[error]y";
 

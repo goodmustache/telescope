@@ -2,7 +2,7 @@
 // Tests for docs/specs/release.md (RELEASE-017): the proxy, CA and host variables each network tool gets.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NETWORK_TEST_ENV, networkNames, testEnv } from "./helpers/env.ts";
 import { root } from "./helpers/repo.ts";
 import {
@@ -12,6 +12,9 @@ import {
   gitEnv,
   NETWORK_NAMES,
 } from "../scripts/network-env.mjs";
+
+// Tests here start processes, which can take seconds on a slow CI runner.
+vi.setConfig({ testTimeout: 30_000 });
 
 const script = join(root, "scripts", "network-env.mjs");
 const only = (names: readonly string[]) =>

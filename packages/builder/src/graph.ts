@@ -48,6 +48,15 @@ import {
   type State,
   type Training,
 } from "./state.ts";
+import {
+  type ArmorFamiliarityEntry,
+  type GearTraining,
+  gearSelector,
+  hasBadGearTerm,
+  keyedTrainings,
+  type Mirror,
+  type WeaponFamiliarityEntry,
+} from "./training.ts";
 import type { Attribute, BuildProblem, OpenChoice, Pick } from "./types.ts";
 import { worship } from "./worship.ts";
 
@@ -172,6 +181,10 @@ class Walk {
     { entity: Entity; grantor?: string; order: number; via?: string }
   >();
   private readonly trainings: Training[] = [];
+  private readonly gearTrainings: GearTraining[] = [];
+  private readonly weaponFamiliarity: WeaponFamiliarityEntry[] = [];
+  private readonly armorFamiliarity: ArmorFamiliarityEntry[] = [];
+  private readonly mirrors: Mirror[] = [];
   private readonly choicePicks = new Map<string, readonly Pick[]>();
   private readonly grantedIds = new Map<string, number>();
   private readonly selfTraits = new Set<string>();
@@ -220,6 +233,10 @@ class Walk {
       fixedFeats: this.fixedFeats,
       instances: this.byInstance,
       redundant: this.redundant,
+      gearTrainings: this.gearTrainings,
+      weaponFamiliarity: this.weaponFamiliarity,
+      armorFamiliarity: this.armorFamiliarity,
+      mirrors: this.mirrors,
     };
   }
 
@@ -524,10 +541,29 @@ class Walk {
       return;
     }
     if (!effectApplies(effect, this.state, owner)) return;
+    const given = { source: entity.id, order: inst.order, owner };
     switch (k.case) {
       case "grantProficiency":
         this.train(inst, effect, k.value);
         break;
+      case "weaponFamiliarity":
+        this.weaponFamiliarity.push({ matches: k.value.weapon, ...given });
+        break;
+      case "armorFamiliarity":
+        this.armorFamiliarity.push({ matches: k.value.armor, ...given });
+        break;
+      case "mirrorProficiency": {
+        const { from, to, minRank, classFeaturesOnly } = k.value;
+        if (from === undefined || to === undefined) break;
+        this.mirrors.push({
+          from,
+          to,
+          minRank: trainingRank(minRank) ?? 1,
+          classFeaturesOnly,
+          ...given,
+        });
+        break;
+      }
       case "grantEntity":
         this.grantFrom(inst, effect, k.value);
         break;
@@ -617,6 +653,18 @@ class Walk {
         order: inst.order,
       });
     };
+    const gear =
+      gp.selector === undefined ? undefined : gearSelector(gp.selector);
+    if (gear !== undefined) {
+      this.gearTrainings.push({
+        ...gear,
+        rank,
+        source: inst.entity.id,
+        order: inst.order,
+        owner: inst.owner,
+      });
+      return;
+    }
     if (gp.selector?.target !== SelectorTarget.SKILL) {
       const key =
         gp.selector === undefined ? undefined : trainingKey(gp.selector);
@@ -629,7 +677,7 @@ class Walk {
       inst.entity,
       this.state,
       inst.owner,
-      this.trainings,
+      keyedTrainings(this.state),
     );
     this.redundant.set(key, redundant);
     for (const k of grantedSkills(gp, inst.entity, this.state, inst.owner))
@@ -856,9 +904,29 @@ class Walk {
     return found;
   }
 
+  /** One problem for each entity the run reached, a dropped feat included, that holds a term BUILD-020 rejects. */
+  private badGearTerms(): BuildProblem[] {
+    const reached = new Map<string, Entity>();
+    for (const { entity } of this.instances) reached.set(entity.id, entity);
+    for (const { featId } of this.placements.values()) {
+      const feat =
+        featId === undefined ? undefined : this.input.entities.get(featId);
+      if (feat !== undefined) reached.set(feat.id, feat);
+    }
+    return [...reached.values()]
+      .filter(hasBadGearTerm)
+      .map(({ id }) =>
+        dataProblem(
+          id,
+          `${show(id)} has a weapon or armor proficiency condition that does not name only categories or only items, so it is never met.`,
+        ),
+      );
+  }
+
   result(): GraphRun {
     const problems = [...this.problems];
     for (const ps of this.keyProblems.values()) problems.push(...ps);
+    problems.push(...this.badGearTerms());
     return {
       state: this.state,
       instances: this.instances,

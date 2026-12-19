@@ -16,6 +16,7 @@ import {
 import { evalExpr } from "./expr.ts";
 import { ownerChoiceKey, trainingKey } from "./keys.ts";
 import type { Owner, State } from "./state.ts";
+import { gearProficiencyAtLeast, keyedTrainings } from "./training.ts";
 
 export type Truth = true | false | "situational";
 
@@ -134,11 +135,12 @@ function evaluateTerm(
       const wanted = trainingRank(term.rank);
       if (wanted === undefined) return "situational";
       if (wanted === 0) return true;
-      const key =
-        term.selector === undefined ? undefined : trainingKey(term.selector);
-      if (key === undefined) return false;
-      return state.trainings.some(
-        (t) => t.selector === key && t.order < before && t.rank >= wanted,
+      if (term.selector === undefined) return false;
+      const gear = gearProficiencyAtLeast(state, term.selector, wanted, before);
+      if (gear !== undefined) return gear;
+      const key = trainingKey(term.selector);
+      return keyedTrainings(state, before).some(
+        (t) => t.selector === key && t.rank >= wanted,
       );
     }
     case TermKind.CHOICE_EQUALS:

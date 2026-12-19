@@ -1,6 +1,12 @@
 // The shared engine state: the build assembles it; attributes, predicates, prerequisites, the pipeline and the
 // slot and legality checks read it.
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import type {
+  ArmorFamiliarityEntry,
+  GearTraining,
+  Mirror,
+  WeaponFamiliarityEntry,
+} from "./training.ts";
 import type { Attribute, Pick } from "./types.ts";
 
 /**
@@ -92,6 +98,14 @@ export interface State {
    * in.
    */
   readonly redundant?: ReadonlyMap<string, readonly string[]>;
+  /** Weapon and armor proficiency, keyed by what an item is (BUILD-031); `trainings` holds every other one. */
+  readonly gearTrainings?: readonly GearTraining[];
+  /** The weapons whose rank is read one category lower. */
+  readonly weaponFamiliarity?: readonly WeaponFamiliarityEntry[];
+  /** The armor whose rank is read one category lower. */
+  readonly armorFamiliarity?: readonly ArmorFamiliarityEntry[];
+  /** The proficiencies that follow another one's rank. */
+  readonly mirrors?: readonly Mirror[];
 }
 
 /** The grant that gave one instance: the granting instance, and the granting effect's id. */

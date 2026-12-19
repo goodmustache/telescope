@@ -15,6 +15,7 @@ import {
 import { entity } from "../test/fixtures/index.ts";
 import type { ModifierSource } from "./pipeline.ts";
 import type { State, Training } from "./state.ts";
+import type { GearTraining } from "./training.ts";
 import type { Attribute, AttributeValue, Pick } from "./types.ts";
 
 export const ent = (id: string, extra: JsonObject = {}): Entity =>
@@ -93,6 +94,7 @@ export function makeState(
     attributes?: Partial<Record<Attribute, number>>;
     keyAttribute?: Attribute;
     trainings?: readonly Training[];
+    gearTrainings?: readonly GearTraining[];
     choicePicks?: ReadonlyMap<string, readonly Pick[]>;
     selfTraits?: readonly string[];
   } = {},
@@ -113,6 +115,9 @@ export function makeState(
       ),
     ),
     trainings: over.trainings ?? [],
+    ...(over.gearTrainings === undefined
+      ? {}
+      : { gearTrainings: over.gearTrainings }),
     choicePicks: over.choicePicks ?? new Map(),
     grantedIds: new Map(),
     selfTraits: new Set(over.selfTraits ?? []),

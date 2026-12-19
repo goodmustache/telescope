@@ -1,11 +1,21 @@
 import { fromJson, type JsonObject } from "@bufbuild/protobuf";
-import { EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import {
+  type Entity,
+  EntitySchema,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import {
   type Predicate,
   PredicateSchema,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
 import { describe, expect, it } from "vitest";
 import { entity } from "../test/fixtures/index.ts";
+import {
+  armorTraining,
+  type GearState,
+  mirror,
+  weaponFamiliarity,
+  weaponTraining,
+} from "../test/fixtures/training.ts";
 import { evaluate, isMonotone, trainingRank, type Truth } from "./predicate.ts";
 import { ProficiencyRank } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { Owner, State, Training } from "./state.ts";
@@ -31,11 +41,13 @@ function makeState(
     choicePicks?: readonly [string, readonly Pick[]][];
     selfTraits?: readonly string[];
     strength?: number;
+    entities?: readonly Entity[];
+    gear?: GearState;
   } = {},
 ): State {
   return {
     level: 1,
-    entities: new Map(),
+    entities: new Map((opts.entities ?? []).map((e) => [e.id, e])),
     attributes: {
       strength: opts.strength ?? 0,
       dexterity: 0,
@@ -54,6 +66,7 @@ function makeState(
     grantedIds: new Map(opts.grantedIds ?? []),
     selfTraits: new Set(opts.selfTraits ?? []),
     featPoolTraits: new Set(),
+    ...opts.gear,
   };
 }
 
@@ -189,6 +202,206 @@ describe("predicate terms [BUILD-020]", () => {
     expect(
       at(term("PROFICIENCY_AT_LEAST", { selector: perception }), trained),
     ).toBe("situational");
+  });
+
+  describe("on weapon and armor proficiency", () => {
+    const MARTIAL = { categories: ["WEAPON_CATEGORY_MARTIAL"] };
+    const ADVANCED = { categories: ["WEAPON_CATEGORY_ADVANCED"] };
+    const atLeast = (selector: JsonObject, rank = "TRAINED") =>
+      term("PROFICIENCY_AT_LEAST", {
+        selector,
+        rank: `PROFICIENCY_RANK_${rank}`,
+      });
+    const weapon = (match: JsonObject, rank?: string) =>
+      atLeast(
+        { target: "SELECTOR_TARGET_WEAPON_PROFICIENCY", weapon: match },
+        rank,
+      );
+    const armor = (match: JsonObject, rank?: string) =>
+      atLeast(
+        { target: "SELECTOR_TARGET_ARMOR_PROFICIENCY", armor: match },
+        rank,
+      );
+    const keyed = (target: string, key: string) =>
+      atLeast({ target: `SELECTOR_TARGET_${target}_PROFICIENCY`, key });
+    const laser = ent("item.laser", {
+      traits: [{ name: "tech" }],
+      item: {
+        hands: 2,
+        weapon: {
+          category: "WEAPON_CATEGORY_ADVANCED",
+          groupId: "weapon-group.laser",
+          range: 60,
+        },
+      },
+    });
+
+    it("[BUILD-020] categories are met by one training on categories alone", () => {
+      const having = (...matches: JsonObject[]) =>
+        makeState({
+          gear: { gearTrainings: matches.map((m) => weaponTraining(m, 2)) },
+        });
+      const both = {
+        categories: ["WEAPON_CATEGORY_MARTIAL", "WEAPON_CATEGORY_ADVANCED"],
+      };
+      expect(at(weapon(MARTIAL), having(MARTIAL))).toBe(true);
+      expect(at(weapon(MARTIAL, "EXPERT"), having(MARTIAL))).toBe(true);
+      expect(at(weapon(MARTIAL, "MASTER"), having(MARTIAL))).toBe(false);
+      expect(
+        at(
+          weapon(MARTIAL),
+          having({ ...MARTIAL, traits: [{ name: "analog" }] }),
+        ),
+      ).toBe(false);
+      expect(at(weapon(both), having(both))).toBe(true);
+      expect(at(weapon(both), having(MARTIAL, ADVANCED))).toBe(false);
+    });
+
+    it("[BUILD-020] a key is the same term as its one category", () => {
+      const state = makeState({
+        gear: {
+          gearTrainings: [
+            weaponTraining(MARTIAL, 1),
+            armorTraining({ categories: ["ARMOR_CATEGORY_LIGHT"] }, 1),
+          ],
+        },
+      });
+      expect(at(keyed("WEAPON", "WEAPON_CATEGORY_MARTIAL"), state)).toBe(true);
+      expect(at(keyed("WEAPON", "WEAPON_CATEGORY_SIMPLE"), state)).toBe(false);
+      expect(at(keyed("ARMOR", "ARMOR_CATEGORY_LIGHT"), state)).toBe(true);
+    });
+
+    it("[BUILD-020] a term that names neither only categories nor only item ids is false", () => {
+      const state = makeState({
+        entities: [laser],
+        gear: {
+          gearTrainings: [
+            weaponTraining({ includeUnarmed: true }, 4),
+            armorTraining({}, 4),
+          ],
+        },
+      });
+      const traits = [{ name: "tech" }];
+      for (const bad of [
+        weapon({}),
+        weapon({ traits }),
+        weapon({ ...MARTIAL, traits }),
+        weapon({ ...MARTIAL, itemIds: ["item.laser"] }),
+        weapon({ ...MARTIAL, includeUnarmed: true }),
+        armor({ categories: ["ARMOR_CATEGORY_LIGHT"], removable: true }),
+        keyed("WEAPON", "WEAPON_CATEGORY_ODD"),
+        keyed("WEAPON", "WEAPON_CATEGORY_UNSPECIFIED"),
+        atLeast({ target: "SELECTOR_TARGET_ARMOR_PROFICIENCY" }),
+      ])
+        expect(at(bad, state)).toBe(false);
+    });
+
+    it("[BUILD-020] a field that restricts nothing leaves a term as it is", () => {
+      const state = makeState({
+        entities: [laser],
+        gear: {
+          gearTrainings: [weaponTraining({}, 1), armorTraining({}, 1)],
+        },
+      });
+      const light = { categories: ["ARMOR_CATEGORY_LIGHT"] };
+      for (const term of [
+        weapon({ ...MARTIAL, hands: 0 }),
+        weapon({ ...MARTIAL, traitsMatch: "TRAIT_MODE_ANY" }),
+        weapon({ itemIds: ["item.laser"], hands: 0, host: false }),
+        armor({ ...light, removable: false }),
+      ])
+        expect(at(term, state)).toBe(true);
+    });
+
+    it("[BUILD-020] item ids read the rank at each mode's own range", () => {
+      const having = (range: string, modeRange: number) =>
+        at(
+          weapon({ itemIds: ["item.staff"] }),
+          makeState({
+            entities: [
+              ent("item.staff", {
+                item: {
+                  weapon: {
+                    category: "WEAPON_CATEGORY_MARTIAL",
+                    modes: [{ id: "shot", label: "Shot", range: modeRange }],
+                  },
+                },
+              }),
+            ],
+            gear: {
+              gearTrainings: [
+                weaponTraining(
+                  { ...MARTIAL, range: `WEAPON_RANGE_${range}` },
+                  1,
+                ),
+              ],
+            },
+          }),
+        );
+      expect(having("RANGED", 60)).toBe(true);
+      expect(having("RANGED", 0)).toBe(false);
+      expect(having("MELEE", 60)).toBe(true);
+    });
+
+    it("[BUILD-020] item ids read the rank with every item listed", () => {
+      const suit = ent("item.suit", {
+        item: { armor: { category: "ARMOR_CATEGORY_HEAVY" } },
+      });
+      const state = makeState({
+        entities: [laser, suit, ent("feat.a")],
+        gear: {
+          gearTrainings: [
+            weaponTraining({ ...ADVANCED, range: "WEAPON_RANGE_RANGED" }, 1),
+            armorTraining({}, 1),
+          ],
+        },
+      });
+      expect(at(weapon({ itemIds: ["item.laser"] }), state)).toBe(true);
+      expect(at(weapon(ADVANCED), state)).toBe(false);
+      expect(at(armor({ itemIds: ["item.suit"] }), state)).toBe(true);
+      for (const id of ["item.gone", "item.suit", "feat.a"])
+        expect(at(weapon({ itemIds: ["item.laser", id] }), state)).toBe(false);
+      expect(at(armor({ itemIds: ["item.laser"] }), state)).toBe(false);
+    });
+
+    it("[BUILD-020] trainings, familiarity and mirrors at or after `before` aren't seen", () => {
+      const state = makeState({
+        entities: [laser],
+        gear: {
+          gearTrainings: [weaponTraining(MARTIAL, 1, { order: 2 })],
+          weaponFamiliarity: [weaponFamiliarity({}, { order: 4 })],
+          mirrors: [
+            mirror(
+              { target: "WEAPON_PROFICIENCY", weapon: MARTIAL },
+              { target: "ARMOR_PROFICIENCY", key: "ARMOR_CATEGORY_HEAVY" },
+              { order: 6 },
+            ),
+          ],
+        },
+      });
+      const seenFrom = (p: Predicate) =>
+        [0, 1, 2, 3, 4, 5, 6, 7].find((before) => at(p, state, before));
+      expect(seenFrom(weapon(MARTIAL))).toBe(3);
+      expect(seenFrom(weapon({ itemIds: ["item.laser"] }))).toBe(5);
+      expect(seenFrom(keyed("ARMOR", "ARMOR_CATEGORY_HEAVY"))).toBe(7);
+    });
+
+    it("[BUILD-020] a mirror counts for a statistic a string key selects", () => {
+      const state = makeState({
+        gear: {
+          gearTrainings: [weaponTraining(MARTIAL, 2)],
+          mirrors: [
+            mirror(
+              { target: "WEAPON_PROFICIENCY", weapon: MARTIAL },
+              { target: "CLASS_DC" },
+            ),
+          ],
+        },
+      });
+      const dc = atLeast({ target: "SELECTOR_TARGET_CLASS_DC" }, "EXPERT");
+      expect(at(dc, state)).toBe(true);
+      expect(at(dc, state, 5)).toBe(false);
+    });
   });
 
   it("[BUILD-020] CHOICE_EQUALS and CHOICE_OPTION read the owner's choice by its choice key", () => {

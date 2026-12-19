@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { armorTraining } from "../test/fixtures/training.ts";
 import {
   computeSheet,
   type ModifierSource,
@@ -67,9 +68,11 @@ function sampleState(
       train("save.reflex", 1, "class.sample"),
       train("save.will", 2, "class.sample"),
       train("class-dc", 1, "class.sample"),
-      train("armor-proficiency.ARMOR_CATEGORY_UNARMORED", 1, "class.sample"),
       train("skill.insight", 1, "background.sample", 1),
       train("lore.spacefaring", 1, "background.sample", 1),
+    ],
+    gearTrainings: [
+      armorTraining({ categories: ["ARMOR_CATEGORY_UNARMORED"] }, 1),
     ],
     ...over,
   });

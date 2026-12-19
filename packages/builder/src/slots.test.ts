@@ -8,6 +8,7 @@ import {
   openCharacterSlots,
   openSlotsFor,
 } from "./slots.ts";
+import { mirror } from "../test/fixtures/training.ts";
 import { type StateInput, testState } from "./slots.testing.ts";
 import type { OpenChoice, Pick } from "./types.ts";
 import { worship } from "./worship.ts";
@@ -631,6 +632,34 @@ describe("skill slots", () => {
     ).toMatchObject({ count: 0, complete: true });
   });
 
+  it("[BUILD-013] additional skills refuse a skill a mirror trains, their own pick of it included", () => {
+    const s = {
+      ...testState({
+        entities: common(),
+        picks: {
+          "character/class@1": ["class.fixture"],
+          "character/additional-skills@1": ["skill.brawn"],
+        },
+        trainings: [
+          { selector: "class-dc", rank: 1, source: "class.sample", order: 1 },
+          { selector: "skill.brawn", rank: 1, source: "character", order: 9 },
+        ],
+      }),
+      mirrors: [
+        mirror(
+          { target: "CLASS_DC" },
+          { target: "SKILL", key: "skill.brawn" },
+          { source: "character" },
+        ),
+      ],
+    };
+    const choice = must(
+      byKey(openCharacterSlots(s), "character/additional-skills@1"),
+    );
+    expect(choice.options).toEqual(["skill.finesse", "skill.insight"]);
+    expect(checkPicks(choice, ["skill.brawn"], s).legal).toEqual([]);
+  });
+
   it("[BUILD-013] additional skills refuse an already-trained skill or Lore, but not their own picks' trainings", () => {
     const s = testState({
       entities: common(),
@@ -969,6 +998,44 @@ describe("skill slots", () => {
       'Pick {"lore":"Piloting"} is not legal in slot "background.both/train": the slot takes a skill.',
       'Pick "skill.finesse" is not legal in slot "background.both/train": the slot takes a Lore topic.',
     ]);
+  });
+
+  it("[BUILD-014] a rank a mirror gives makes a later grant redundant, not an earlier one", () => {
+    const trainer = entity("background.trainer", {
+      background: {},
+      effects: [
+        {
+          id: "train",
+          activation: PASSIVE,
+          grantProficiency: {
+            selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.finesse" },
+            rank: "PROFICIENCY_RANK_TRAINED",
+            onRedundant: "ON_REDUNDANT_CHOOSE_SKILL",
+          },
+        },
+      ],
+    });
+    const opened = (mirrorOrder: number) =>
+      openSlotsFor("background.trainer", {
+        ...testState({
+          entities: [...common(), trainer],
+          granted: { "background.trainer": { order: 3 } },
+          trainings: [
+            { selector: "class-dc", rank: 1, source: "class.sample", order: 1 },
+          ],
+        }),
+        mirrors: [
+          mirror(
+            { target: "CLASS_DC" },
+            { target: "SKILL", key: "skill.finesse" },
+            { order: mirrorOrder },
+          ),
+        ],
+      }).map((c) => [c.key, c.options]);
+    expect(opened(2)).toEqual([
+      ["background.trainer/train@1", ["skill.brawn", "skill.insight"]],
+    ]);
+    expect(opened(4)).toEqual([]);
   });
 
   it("[BUILD-014] a redundant Lore is replaced only by a Lore topic", () => {

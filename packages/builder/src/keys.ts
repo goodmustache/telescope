@@ -26,8 +26,9 @@ export function ownerChoiceKey(owner: Owner, choiceId: string): string {
 /**
  * The training key of a proficiency `selector` (BUILD-024): a skill's entity id (`skill.<x>`); `lore.<topic>` for a
  * Lore, given its topic; otherwise the target's name lowercased with `-` for `_` (`perception`, `class-dc`), followed
- * by `.<key>` when the selector has a key (`save.fortitude`, `armor-proficiency.ARMOR_CATEGORY_UNARMORED`). A skill
- * selector without a key or topic names no single skill (the skill comes from a choice or the deity), so it has none.
+ * by `.<key>` when the selector has a key (`save.fortitude`). A skill selector without a key or topic names no single
+ * skill (the skill comes from a choice or the deity), so it has none; neither does weapon or armor proficiency, which a
+ * match selects (BUILD-031).
  */
 export function trainingKey(
   selector: Selector,
@@ -38,7 +39,12 @@ export function trainingKey(
     return selector.key === "" ? undefined : selector.key;
   }
   const name = SelectorTarget[selector.target];
-  if (name === undefined || selector.target === SelectorTarget.UNSPECIFIED)
+  if (
+    name === undefined ||
+    selector.target === SelectorTarget.UNSPECIFIED ||
+    selector.target === SelectorTarget.WEAPON_PROFICIENCY ||
+    selector.target === SelectorTarget.ARMOR_PROFICIENCY
+  )
     return undefined;
   const target = name.toLowerCase().replaceAll("_", "-");
   return selector.key === "" ? target : `${target}.${selector.key}`;

@@ -25,6 +25,7 @@ import { inFeatPool, traitNames } from "./pools.ts";
 import { evaluate, trainingRank } from "./predicate.ts";
 import { characterSlots } from "./slots-character.ts";
 import { choiceSetDef, type Preset, presetsFor } from "./slots-choice.ts";
+import { keyedTrainings } from "./training.ts";
 import {
   instanceOrder,
   type Owner,
@@ -225,7 +226,7 @@ export function skillPickKey(pick: Pick): string | undefined {
 /**
  * The training keys already trained, without the trainings the slot's own picks gave. A training is the slot's own
  * when its source is the slot's grantor, its key is one of the slot's picks, and the grantor does not train that key
- * otherwise (`direct`, the keys the grantor's own skill grants train).
+ * otherwise (`direct`, the keys the grantor's own skill grants train). One a mirror gives is never the slot's own.
  */
 function trainedByOthers(
   state: State,
@@ -238,12 +239,14 @@ function trainedByOthers(
       .map(skillPickKey)
       .filter((k) => k !== undefined),
   );
+  const granted = new Set(state.trainings);
   return new Set(
-    state.trainings
+    keyedTrainings(state)
       .filter(
         (t) =>
           t.rank > 0 &&
           !(
+            granted.has(t) &&
             t.source === grantor &&
             own.has(t.selector) &&
             !direct.has(t.selector)
@@ -494,13 +497,7 @@ function redundantDef(
   const order = instanceOrder(state, owner);
   const redundant =
     state.redundant?.get(ownerChoiceKey(owner, effect.id)) ??
-    redundantSkills(
-      gp,
-      entity,
-      state,
-      owner,
-      state.trainings.filter((t) => t.order < order),
-    );
+    redundantSkills(gp, entity, state, owner, keyedTrainings(state, order));
   if (redundant.length === 0) return undefined;
   const lore = redundant.filter((k) => k.startsWith("lore.")).length;
   const skills = redundant.length - lore;

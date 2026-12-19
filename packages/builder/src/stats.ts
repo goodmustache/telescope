@@ -8,6 +8,7 @@ import {
 import { attributeName } from "./expr.ts";
 import { compareStrings } from "./keys.ts";
 import type { State } from "./state.ts";
+import { armorRank, keyedTrainings, type RankWith } from "./training.ts";
 import type { Attribute, Part } from "./types.ts";
 
 /** The attributes in the order the sheet lists their checks. */
@@ -57,10 +58,10 @@ export function untrainedBonus(): number {
   return 0;
 }
 
-/** The proficiency part for the training key `key`: the highest granted rank, from its first grant in order. */
+/** The proficiency part for the training key `key`: the highest rank, from its first grant in order. */
 export function proficiencyPart(state: State, key: string): Part {
   let best: { rank: number; source: string; order: number } | undefined;
-  for (const t of state.trainings) {
+  for (const t of keyedTrainings(state)) {
     if (t.selector !== key || t.rank <= 0) continue;
     if (
       best === undefined ||
@@ -69,12 +70,17 @@ export function proficiencyPart(state: State, key: string): Part {
     )
       best = t;
   }
-  if (best === undefined) return { label: RANKS[0], value: untrainedBonus() };
-  const rank = Math.min(best.rank, RANKS.length - 1);
+  return rankPart(state, best ?? { rank: 0 });
+}
+
+/** The proficiency part of a rank. */
+function rankPart(state: State, given: RankWith): Part {
+  if (given.rank <= 0) return { label: RANKS[0], value: untrainedBonus() };
+  const rank = Math.min(given.rank, RANKS.length - 1);
   return {
     label: RANKS[rank] ?? RANKS[0],
     value: proficiencyBonus(rank, state.level),
-    source: best.source,
+    ...(given.source === undefined ? {} : { source: given.source }),
   };
 }
 
@@ -172,7 +178,7 @@ export function baseStats(
       : undefined) ?? "intelligence";
   const lores = [
     ...new Set(
-      state.trainings
+      keyedTrainings(state)
         .filter((t) => t.rank > 0 && t.selector.startsWith("lore."))
         .map((t) => t.selector),
     ),
@@ -193,7 +199,7 @@ export function baseStats(
     base: [
       TEN,
       attributePart(state, "dexterity"),
-      proficiencyPart(state, "armor-proficiency.ARMOR_CATEGORY_UNARMORED"),
+      rankPart(state, armorRank(state, undefined)),
     ],
     check: false,
   });

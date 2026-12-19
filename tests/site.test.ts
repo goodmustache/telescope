@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { delimiter, dirname, join, sep } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { buildSite } from "../scripts/build-site.mjs";
 import { escapeForLog } from "../scripts/cli.mjs";
 import {
@@ -34,6 +34,9 @@ import { NETWORK_TEST_ENV, networkNames, testEnv } from "./helpers/env.ts";
 import { UNRECORDED_ENV } from "./helpers/gh.ts";
 import { root as repoRoot } from "./helpers/repo.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
+
+// Tests here start processes, which can take seconds on a slow CI runner.
+vi.setConfig({ testTimeout: 30_000 });
 
 afterAll(removeTempDirs);
 

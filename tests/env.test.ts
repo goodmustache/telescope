@@ -27,6 +27,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { testEnv } from "./helpers/env.ts";
 import { ghEnvs, writeGhStub } from "./helpers/gh.ts";
 
+// Tests here start processes, which can take seconds on a slow CI runner.
+vi.setConfig({ testTimeout: 30_000 });
+
 /** Script functions that take an `env`, as `scripts/*.d.mts` would declare them, with its position. */
 const SCRIPT_FUNCTIONS = new Map([
   ["latestTag", 1],

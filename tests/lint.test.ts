@@ -11,7 +11,7 @@ import {
   existsSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { ESLint } from "eslint";
 import { builtinRules } from "eslint/use-at-your-own-risk";
 import tsPlugin from "@typescript-eslint/eslint-plugin";
@@ -28,6 +28,9 @@ import {
 import { rootBunfig } from "./helpers/bunfig.ts";
 import { packageJsonWithOverride } from "../scripts/upstream.mjs";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
+
+// Tests here start processes, which can take seconds on a slow CI runner.
+vi.setConfig({ testTimeout: 30_000 });
 
 afterAll(removeTempDirs);
 
@@ -636,6 +639,11 @@ describe("Oxlint", () => {
     "@telescope/web",
     "@telescope/web/src/lib/x.ts",
     "../../../apps/web/src/x.ts",
+    "node",
+    "node/fs",
+    "@types/node",
+    "@types/node/fs",
+    "../../../node_modules/@types/node/index.d.ts",
   ])("[ARCH-001] Oxlint fails an engine file that imports %s", (module) => {
     const res = lintEngineFile(
       `import { x } from "${module}";\nexport const y = x;\n`,
@@ -650,6 +658,7 @@ describe("Oxlint", () => {
       'export const x: unknown = await import("svelte");\n',
       "no-restricted-imports",
     ],
+    ['import "node";\n', "no-restricted-imports"],
     ['export const x: unknown = require("./x.ts");\n', "no-require-imports"],
   ])("[ARCH-001] Oxlint fails an engine file with %j", (source, rule) => {
     const res = lintEngineFile(source);

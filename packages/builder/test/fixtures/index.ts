@@ -99,6 +99,10 @@ export function fixtureCharacter(
       variants: opts.variants ?? [],
     },
     choices: opts.choices ?? [],
+    inventory: [],
+    grantedGear: [],
+    credits: [],
+    hands: undefined,
     history: [],
   };
 }

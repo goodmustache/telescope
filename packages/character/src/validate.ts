@@ -1,16 +1,30 @@
-import { ATTRIBUTES, ENTITY_ID, RELEASE_DATE, SLUG } from "./schema.ts";
+import {
+  ATTRIBUTES,
+  ENTITY_ID,
+  GRADES,
+  RELEASE_DATE,
+  SIZES,
+  SLUG,
+} from "./schema.ts";
 import { checkText, parsePin, quote } from "./text.ts";
 import {
+  ACQUIRED,
   type AddedRelease,
   type AddReason,
-  type Attribute,
   type CharacterFile,
   type CharacterRuleset,
   type Choice,
   choiceKey,
   compareStrings,
+  type CreditEntry,
+  type CustomItem,
   type DetailKey,
+  type GrantedGearEntry,
   type HistoryRecord,
+  type InventoryEntry,
+  ITEM_STATES,
+  type Material,
+  MATERIAL_GRADES,
   MULTI_LINE_DETAILS,
   type Pick,
   type Problem,
@@ -43,6 +57,31 @@ const MIN_LEVEL = 0;
  */
 const MAX_SPELL_RANK = 10;
 
+/**
+ * The most purchase units of one inventory entry, and the most Bulk of a custom item (CHAR-013).
+ *
+ * Modelling choice: the rules give no maximum; the bounds only reject a mistyped number
+ */
+const MAX_QUANTITY = 10_000;
+const MAX_BULK = 100;
+
+/**
+ * The most credits of a custom item's price or of one `credits` entry, either way (CHAR-013, CHAR-015).
+ *
+ * Modelling choice: the rules give no maximum; the bound only rejects a mistyped number
+ */
+const MAX_CREDITS = 10_000_000;
+
+/**
+ * The most hands a file can set (CHAR-015).
+ *
+ * Modelling choice: the rules give no maximum; the bound only rejects a mistyped number
+ */
+const MAX_HANDS = 20;
+
+/** The words an `in` or an address uses, so no inventory id may be one (CHAR-013). */
+const RESERVED_IDS = ["body", "none", "granted", "companion"];
+
 const UUID_V4 =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const UTC_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/;
@@ -50,19 +89,59 @@ const KEY_LEVEL = /^(?:0|[1-9]\d?)$/;
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /** The character file formats this build validates (CHAR-009). */
-type Format = 1 | 2;
+type Format = 1 | 2 | 3;
+
+/** The reasons of formats 2 and 3. */
+const CURRENT_REASONS = [
+  "core",
+  "requires",
+  "amend-target",
+  "errata",
+  "earlier-release",
+  "as-of",
+];
 
 /** The reasons each format accepts (CHAR-002, CHAR-009). */
 const REASONS: Readonly<Record<Format, readonly string[]>> = {
   1: ["supersedes", "override-target", "reference", "earlier-release", "as-of"],
-  2: ["core", "requires", "amend-target", "errata", "earlier-release", "as-of"],
+  2: CURRENT_REASONS,
+  3: CURRENT_REASONS,
 };
-const PICK_KINDS = ["lore", "attribute", "option", "spell"] as const;
 
-const SHAPE =
+type PickKind = "lore" | "attribute" | "option" | "owned" | "spell";
+
+/** The kinds of object pick before gear. */
+const UNGEARED_KINDS: readonly PickKind[] = [
+  "lore",
+  "attribute",
+  "option",
+  "spell",
+];
+const UNGEARED_SHAPE =
   "must be an entity id, {lore}, {attribute}, {option} or {spell, rank}";
+
+/** The kinds of object pick each format accepts (CHAR-004, CHAR-009), and the message for anything else. */
+const PICKS: Readonly<
+  Record<Format, { kinds: readonly PickKind[]; shape: string }>
+> = {
+  1: { kinds: UNGEARED_KINDS, shape: UNGEARED_SHAPE },
+  2: { kinds: UNGEARED_KINDS, shape: UNGEARED_SHAPE },
+  3: {
+    kinds: ["lore", "attribute", "option", "owned", "spell"],
+    shape:
+      "must be an entity id, {lore}, {attribute}, {option}, {owned} or {spell, rank}",
+  },
+};
+
+/** The keys that format 3 adds to a document (CHAR-009). */
+const GEAR_KEYS = ["inventory", "grantedGear", "credits", "hands"];
+
+const PLACE_FORM =
+  'must be an inventory id, a granted or built-in address, "body", "none" or "companion:<id>"';
 const SLOT_FORM =
   'must be "<grantor>/<choice id>" with "character" or an entity id and a slug';
+const VIA_FORM =
+  'must be one or more choice keys "<grantor>/<choice id>@<level>" joined by ">"';
 const PIN_FORM = 'must be a pin "<source id>@<YYYY-MM-DD>"';
 
 /** `path` followed by `key`: `.key` for an identifier, `["..."]` (JSON) otherwise (CHAR-008). */
@@ -85,6 +164,43 @@ const isInt = (v: unknown, min: number, max: number): v is number =>
 
 /** -0 as 0, so that a level or rank of -0 reads as 0 (CHAR-001). */
 const zero = (n: number): number => n + 0;
+
+const isInventoryId = (text: string): boolean =>
+  SLUG.test(text) && !RESERVED_IDS.includes(text);
+
+/** Whether `text` is `granted:<entity id>`, alone or with `@` and a choice key or an entity id (CHAR-014). */
+function isGranted(text: string): boolean {
+  const prefix = "granted:";
+  if (!text.startsWith(prefix)) return false;
+  const rest = text.slice(prefix.length);
+  const at = rest.indexOf("@");
+  if (at === -1) return ENTITY_ID.test(rest);
+  const via = rest.slice(at + 1);
+  return (
+    ENTITY_ID.test(rest.slice(0, at)) && (ENTITY_ID.test(via) || isKey(via))
+  );
+}
+
+/** Whether `text` is a granted address, or a built-in one: a host followed by `+<slug>` per part (CHAR-014). */
+function isAddress(text: string): boolean {
+  const [host = "", ...parts] = text.split("+");
+  return (
+    (isGranted(host) || (parts.length > 0 && isInventoryId(host))) &&
+    parts.every((part) => SLUG.test(part))
+  );
+}
+
+/** Whether `text` says where an item can be (CHAR-013). */
+function isPlace(text: string): boolean {
+  const companion = "companion:";
+  return (
+    text === "body" ||
+    text === "none" ||
+    isInventoryId(text) ||
+    isAddress(text) ||
+    (text.startsWith(companion) && SLUG.test(text.slice(companion.length)))
+  );
+}
 
 /** Collects problems while one document is checked. */
 class Checker {
@@ -173,6 +289,52 @@ class Checker {
   entityId(value: unknown, path: string): string | undefined {
     if (typeof value === "string" && ENTITY_ID.test(value)) return value;
     this.add(path, `must be an entity id (got ${quote(value)})`);
+    return undefined;
+  }
+
+  /** A string that `test` accepts; `form` says what it must be. */
+  matching(
+    value: unknown,
+    path: string,
+    test: (text: string) => boolean,
+    form: string,
+  ): string | undefined {
+    if (typeof value === "string" && test(value)) return value;
+    this.add(path, `${form} (got ${quote(value)})`);
+    return undefined;
+  }
+
+  slug(value: unknown, path: string): string | undefined {
+    return this.matching(value, path, (t) => SLUG.test(t), "must be a slug");
+  }
+
+  oneOf<T extends string>(
+    value: unknown,
+    path: string,
+    names: readonly T[],
+  ): T | undefined {
+    const name = names.find((n) => n === value);
+    if (name === undefined)
+      this.add(
+        path,
+        `must be one of ${names.join(", ")} (got ${quote(value)})`,
+      );
+    return name;
+  }
+
+  bool(value: unknown, path: string): boolean | undefined {
+    if (typeof value === "boolean") return value;
+    this.add(path, `must be true or false (got ${quote(value)})`);
+    return undefined;
+  }
+
+  inventoryId(value: unknown, path: string): string | undefined {
+    const id = this.slug(value, path);
+    if (id === undefined || isInventoryId(id)) return id;
+    this.add(
+      path,
+      `must not be body, none, granted or companion (got ${quote(id)})`,
+    );
     return undefined;
   }
 
@@ -490,18 +652,19 @@ class Checker {
     value: unknown,
     path: string,
   ): { pick: Pick; identity: string } | undefined {
+    const { kinds, shape } = PICKS[this.format];
     if (typeof value === "string") {
       if (ENTITY_ID.test(value))
         return { pick: value, identity: `id ${value}` };
-      this.add(path, `${SHAPE} (got ${quote(value)})`);
+      this.add(path, `${shape} (got ${quote(value)})`);
       return undefined;
     }
-    const kinds = isObject(value)
-      ? PICK_KINDS.filter((k) => Object.hasOwn(value, k))
+    const used = isObject(value)
+      ? kinds.filter((k) => Object.hasOwn(value, k))
       : [];
-    const kind = kinds.length === 1 ? kinds[0] : undefined;
+    const kind = used.length === 1 ? used[0] : undefined;
     if (!isObject(value) || kind === undefined) {
-      this.add(path, `${SHAPE} (got ${quote(value)})`);
+      this.add(path, `${shape} (got ${quote(value)})`);
       return undefined;
     }
     const start = this.count;
@@ -519,23 +682,17 @@ class Checker {
         };
       }
     } else if (kind === "attribute") {
-      if (ATTRIBUTES.includes(v as Attribute)) {
-        result = {
-          pick: { attribute: v as Attribute },
-          identity: `attribute ${String(v)}`,
-        };
-      } else {
-        this.add(
-          at,
-          `must be one of ${ATTRIBUTES.join(", ")} (got ${quote(v)})`,
-        );
-      }
+      const attribute = this.oneOf(v, at, ATTRIBUTES);
+      if (attribute !== undefined)
+        result = { pick: { attribute }, identity: `attribute ${attribute}` };
     } else if (kind === "option") {
-      if (typeof v === "string" && SLUG.test(v)) {
-        result = { pick: { option: v }, identity: `option ${v}` };
-      } else {
-        this.add(at, `must be a slug (got ${quote(v)})`);
-      }
+      const option = this.slug(v, at);
+      if (option !== undefined)
+        result = { pick: { option }, identity: `option ${option}` };
+    } else if (kind === "owned") {
+      const owned = this.inventoryId(v, at);
+      if (owned !== undefined)
+        result = { pick: { owned }, identity: `owned ${owned}` };
     } else {
       const spell = this.entityId(v, at);
       const rank = Object.hasOwn(value, "rank")
@@ -593,8 +750,11 @@ class Checker {
     let via: string | undefined;
     if (Object.hasOwn(o, "via")) {
       const v = own(o, "via");
-      if (typeof v === "string") via = v;
-      else this.add(child(path, "via"), `must be a string (got ${quote(v)})`);
+      if (typeof v !== "string")
+        this.add(child(path, "via"), `must be a string (got ${quote(v)})`);
+      else if (!isKey(v))
+        this.add(child(path, "via"), `${VIA_FORM} (got ${quote(v)})`);
+      else via = v;
     }
     const picks = Object.hasOwn(o, "picks")
       ? this.picks(own(o, "picks"), child(path, "picks"))
@@ -613,10 +773,9 @@ class Checker {
   }
 
   /**
-   * The choices (CHAR-003). Checks across entries run over the entries that pass their own checks. A `via` is
-   * resolved against every entry's key, malformed ones included, and only when every key is known, so a malformed
-   * entry gives only its own problems. A key ends with its own `via`, so a key is longer than the key it names and
-   * following `via` can never return to an entry.
+   * The choices (CHAR-003). The checks of keys and levels run over the entries that pass their own checks. A `via` may
+   * end in a grant, which no entry has as its key, so whether it names an open choice is left to the builder. A key
+   * starts with its own `via`, so it is the longer one and following `via` can never return to an entry.
    */
   choices(
     value: unknown,
@@ -627,13 +786,6 @@ class Checker {
     const list = this.list(value, path, false);
     if (list === undefined) return undefined;
     const checked = list.map((entry, i) => this.choice(entry, item(path, i)));
-    const keys = new Set<string>();
-    let allKeysKnown = true;
-    for (const entry of list) {
-      const key = rawKey(entry);
-      if (key === undefined) allKeysKnown = false;
-      else keys.add(key);
-    }
     const seen = new Set<string>();
     const choices: Choice[] = [];
     checked.forEach((c, i) => {
@@ -645,12 +797,6 @@ class Checker {
         return;
       }
       seen.add(key);
-      if (c.via !== undefined && allKeysKnown && !keys.has(c.via)) {
-        this.add(
-          child(at, "via"),
-          `must be the key of another entry (got ${quote(c.via)})`,
-        );
-      }
       if (level !== undefined && c.level > level) {
         this.add(
           child(at, "level"),
@@ -663,6 +809,235 @@ class Checker {
     return choices.sort(
       (a, b) => a.level - b.level || compareStrings(choiceKey(a), choiceKey(b)),
     );
+  }
+
+  /** `{ [key]: value }` as `check` reads it, or an empty object when `key` is absent or its value is wrong. */
+  optional<K extends string, T>(
+    o: Obj,
+    path: string,
+    key: K,
+    check: (value: unknown, path: string) => T | undefined,
+  ): { [P in K]?: T } {
+    if (!Object.hasOwn(o, key)) return {};
+    const value = check(own(o, key), child(path, key));
+    return (value === undefined ? {} : { [key]: value }) as { [P in K]?: T };
+  }
+
+  material(value: unknown, path: string): Material | undefined {
+    const o = this.object(value, path, ["id", "grade"], ["id", "grade"]);
+    if (o === undefined) return undefined;
+    const { id } = this.optional(o, path, "id", (v, p) => this.entityId(v, p));
+    const { grade } = this.optional(o, path, "grade", (v, p) =>
+      this.oneOf(v, p, MATERIAL_GRADES),
+    );
+    return id === undefined || grade === undefined ? undefined : { id, grade };
+  }
+
+  bulk(value: unknown, path: string): number | "L" | undefined {
+    if (value === "L") return value;
+    if (isInt(value, 0, MAX_BULK)) return zero(value);
+    this.add(
+      path,
+      `must be an integer from 0 to ${MAX_BULK} or "L" (got ${quote(value)})`,
+    );
+    return undefined;
+  }
+
+  slugs(value: unknown, path: string): string[] | undefined {
+    const start = this.count;
+    const slugs: string[] = [];
+    this.list(value, path, false)?.forEach((entry, i) => {
+      const slug = this.slug(entry, item(path, i));
+      if (slug !== undefined) slugs.push(slug);
+    });
+    return this.count === start ? slugs : undefined;
+  }
+
+  /** An item that has no entity (CHAR-013). Whether a slot kind exists is for the builder to judge. */
+  custom(value: unknown, path: string): CustomItem | undefined {
+    const o = this.object(
+      value,
+      path,
+      ["name", "bulk", "price", "installsInto", "note"],
+      ["name"],
+    );
+    if (o === undefined) return undefined;
+    const { name } = this.optional(o, path, "name", (v, p) =>
+      this.text(v, p, 200),
+    );
+    const rest = {
+      ...this.optional(o, path, "bulk", (v, p) => this.bulk(v, p)),
+      ...this.optional(o, path, "price", (v, p) =>
+        this.int(v, p, 0, MAX_CREDITS),
+      ),
+      ...this.optional(o, path, "installsInto", (v, p) => this.slugs(v, p)),
+      ...this.optional(o, path, "note", (v, p) => this.text(v, p, 5000, true)),
+    };
+    return name === undefined ? undefined : { name, ...rest };
+  }
+
+  /** Where an item is and how it is carried: the keys CHAR-013 and CHAR-014 share. */
+  placement(
+    o: Obj,
+    path: string,
+  ): globalThis.Pick<GrantedGearEntry, "state" | "invested" | "in" | "slot"> {
+    return {
+      ...this.optional(o, path, "state", (v, p) =>
+        this.oneOf(v, p, ITEM_STATES),
+      ),
+      ...this.optional(o, path, "invested", (v, p) => this.bool(v, p)),
+      ...this.optional(o, path, "in", (v, p) =>
+        this.matching(v, p, isPlace, PLACE_FORM),
+      ),
+      ...this.optional(o, path, "slot", (v, p) => this.slug(v, p)),
+    };
+  }
+
+  /** One inventory entry, checked on its own (CHAR-013). */
+  inventoryEntry(
+    value: unknown,
+    path: string,
+    level: number | undefined,
+  ): InventoryEntry | undefined {
+    const start = this.count;
+    const o = this.object(
+      value,
+      path,
+      [
+        "id",
+        "item",
+        "custom",
+        "quantity",
+        "state",
+        "invested",
+        "in",
+        "slot",
+        "grade",
+        "size",
+        "material",
+        "shoddy",
+        "acquired",
+        "choices",
+      ],
+      ["id"],
+    );
+    if (o === undefined) return undefined;
+    const has = (key: string): boolean => Object.hasOwn(o, key);
+    if (has("item") && has("custom"))
+      this.add(path, "must have either item or custom, not both");
+    else if (!has("item") && !has("custom"))
+      this.add(path, "must have item or custom");
+    if (!has("state")) {
+      if (!has("in")) this.add(child(path, "state"), "is required without in");
+      else if (own(o, "in") === "none")
+        this.add(child(path, "state"), "is required with in: none");
+    }
+    const { id } = this.optional(o, path, "id", (v, p) =>
+      this.inventoryId(v, p),
+    );
+    const rest = {
+      ...this.optional(o, path, "item", (v, p) => this.entityId(v, p)),
+      ...this.optional(o, path, "custom", (v, p) => this.custom(v, p)),
+      ...this.optional(o, path, "quantity", (v, p) =>
+        this.int(v, p, 1, MAX_QUANTITY),
+      ),
+      ...this.placement(o, path),
+      ...this.optional(o, path, "grade", (v, p) => this.oneOf(v, p, GRADES)),
+      ...this.optional(o, path, "size", (v, p) => this.oneOf(v, p, SIZES)),
+      ...this.optional(o, path, "material", (v, p) => this.material(v, p)),
+      ...this.optional(o, path, "shoddy", (v, p) => this.bool(v, p)),
+      ...this.optional(o, path, "acquired", (v, p) =>
+        this.oneOf(v, p, ACQUIRED),
+      ),
+      ...this.optional(o, path, "choices", (v, p) => this.choices(v, p, level)),
+    };
+    return this.count !== start || id === undefined
+      ? undefined
+      : { id, ...rest };
+  }
+
+  /** One granted gear entry, checked on its own (CHAR-014). */
+  grantedEntry(
+    value: unknown,
+    path: string,
+    level: number | undefined,
+  ): GrantedGearEntry | undefined {
+    const start = this.count;
+    const o = this.object(
+      value,
+      path,
+      [
+        "of",
+        "state",
+        "invested",
+        "in",
+        "slot",
+        "item",
+        "grade",
+        "material",
+        "acquired",
+        "choices",
+      ],
+      ["of"],
+    );
+    if (o === undefined) return undefined;
+    const { of } = this.optional(o, path, "of", (v, p) =>
+      this.matching(v, p, isAddress, "must be a granted or built-in address"),
+    );
+    const rest = {
+      ...this.placement(o, path),
+      ...this.optional(o, path, "item", (v, p) => this.entityId(v, p)),
+      ...this.optional(o, path, "grade", (v, p) => this.oneOf(v, p, GRADES)),
+      ...this.optional(o, path, "material", (v, p) => this.material(v, p)),
+      ...this.optional(o, path, "acquired", (v, p) =>
+        this.oneOf(v, p, ACQUIRED),
+      ),
+      ...this.optional(o, path, "choices", (v, p) => this.choices(v, p, level)),
+    };
+    return this.count !== start || of === undefined
+      ? undefined
+      : { of, ...rest };
+  }
+
+  /** A list whose valid entries differ in `key`; `check` reads one entry. */
+  uniqueBy<K extends string, T extends { readonly [P in K]: string }>(
+    value: unknown,
+    path: string,
+    key: K,
+    check: (entry: unknown, path: string) => T | undefined,
+  ): T[] | undefined {
+    const start = this.count;
+    const entries: T[] = [];
+    const seen = new Set<string>();
+    this.list(value, path, false)?.forEach((raw, i) => {
+      const at = item(path, i);
+      const entry = check(raw, at);
+      if (entry === undefined) return;
+      if (seen.has(entry[key]))
+        this.add(child(at, key), `repeats ${quote(entry[key])}`);
+      seen.add(entry[key]);
+      entries.push(entry);
+    });
+    return this.count === start ? entries : undefined;
+  }
+
+  credits(value: unknown, path: string): CreditEntry[] | undefined {
+    const start = this.count;
+    const credits: CreditEntry[] = [];
+    this.list(value, path, false)?.forEach((raw, i) => {
+      const at = item(path, i);
+      const o = this.object(raw, at, ["amount", "note"], ["amount", "note"]);
+      if (o === undefined) return;
+      const { amount } = this.optional(o, at, "amount", (v, p) =>
+        this.int(v, p, -MAX_CREDITS, MAX_CREDITS),
+      );
+      const { note } = this.optional(o, at, "note", (v, p) =>
+        this.text(v, p, 200),
+      );
+      if (amount !== undefined && note !== undefined)
+        credits.push({ amount, note });
+    });
+    return this.count === start ? credits : undefined;
   }
 
   details(
@@ -860,27 +1235,6 @@ function isKey(key: string): boolean {
   });
 }
 
-/** The key an entry would have, malformed or not; undefined when its key-forming fields are not even typed right. */
-function rawKey(entry: unknown): string | undefined {
-  if (!isObject(entry)) return undefined;
-  const slot = own(entry, "slot");
-  const level = own(entry, "level");
-  const via = own(entry, "via");
-  if (
-    typeof slot !== "string" ||
-    typeof level !== "number" ||
-    !Number.isFinite(level)
-  )
-    return undefined;
-  if (via !== undefined && typeof via !== "string") return undefined;
-  return choiceKey({
-    slot,
-    level: zero(level),
-    ...(via === undefined ? {} : { via }),
-    picks: [],
-  });
-}
-
 const DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 /** Whether `text` is `YYYY-MM-DDTHH:MM:SSZ` naming a real time, seconds 00 to 59. */
@@ -901,7 +1255,7 @@ function isUtcTime(text: string): boolean {
 }
 
 /**
- * Validates a document of `format` (CHAR-001 to CHAR-007, CHAR-009). `problems` is empty exactly when `file` is set;
+ * Validates a document of `format` (CHAR-001 to CHAR-007, CHAR-009, CHAR-013 to CHAR-015). `problems` is empty exactly when `file` is set;
  * the file's choices are sorted by (level, key) (CHAR-010). Reads only own keys, never throws on JSON-shaped input,
  * never changes its input, and builds the file from allowlisted keys only.
  */
@@ -922,12 +1276,14 @@ function validate(
       "details",
       "ruleset",
       "choices",
+      ...(format === 3 ? GEAR_KEYS : []),
       "history",
     ],
     ["telescope", "format", "id", "name", "level", "ruleset", "choices"],
   );
   if (o === undefined) return { problems: c.problems };
   const has = (key: string): boolean => Object.hasOwn(o, key);
+  const hasGear = (key: string): boolean => format === 3 && has(key);
   if (has("telescope") && own(o, "telescope") !== "character") {
     c.add(
       "telescope",
@@ -954,6 +1310,22 @@ function validate(
   const choices = has("choices")
     ? c.choices(own(o, "choices"), "choices", level)
     : undefined;
+  const inventory = hasGear("inventory")
+    ? c.uniqueBy(own(o, "inventory"), "inventory", "id", (v, p) =>
+        c.inventoryEntry(v, p, level),
+      )
+    : [];
+  const grantedGear = hasGear("grantedGear")
+    ? c.uniqueBy(own(o, "grantedGear"), "grantedGear", "of", (v, p) =>
+        c.grantedEntry(v, p, level),
+      )
+    : [];
+  const credits = hasGear("credits")
+    ? c.credits(own(o, "credits"), "credits")
+    : [];
+  const hands = hasGear("hands")
+    ? c.int(own(o, "hands"), "hands", 0, MAX_HANDS)
+    : undefined;
   const history = has("history") ? c.history(own(o, "history"), "history") : [];
   if (
     c.count > 0 ||
@@ -963,12 +1335,27 @@ function validate(
     details === undefined ||
     ruleset === undefined ||
     choices === undefined ||
+    inventory === undefined ||
+    grantedGear === undefined ||
+    credits === undefined ||
     history === undefined
   ) {
     return { problems: c.problems };
   }
   return {
-    file: { id, name, level, details, ruleset, choices, history },
+    file: {
+      id,
+      name,
+      level,
+      details,
+      ruleset,
+      choices,
+      inventory,
+      grantedGear,
+      credits,
+      hands,
+      history,
+    },
     problems: [],
   };
 }
@@ -978,10 +1365,15 @@ export function validateV1(doc: unknown): { problems: Problem[] } {
   return { problems: validate(doc, 1).problems };
 }
 
-/** Validates a format-2 document, the current format (CHAR-001 to CHAR-007). */
-export function validateV2(doc: unknown): {
+/** Validates a format-2 document (CHAR-009): its problems only, as `validateV1`. */
+export function validateV2(doc: unknown): { problems: Problem[] } {
+  return { problems: validate(doc, 2).problems };
+}
+
+/** Validates a format-3 document, the current format (CHAR-001 to CHAR-007, CHAR-013 to CHAR-015). */
+export function validateV3(doc: unknown): {
   file?: CharacterFile;
   problems: Problem[];
 } {
-  return validate(doc, 2);
+  return validate(doc, 3);
 }

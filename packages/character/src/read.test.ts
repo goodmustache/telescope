@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { toDocument } from "./canonical.ts";
 import {
   type FormatChain,
   type FormatStep,
@@ -47,6 +48,10 @@ const FILE: CharacterFile = {
     variants: [],
   },
   choices: [],
+  inventory: [],
+  grantedGear: [],
+  credits: [],
+  hands: undefined,
   history: [],
 };
 
@@ -63,9 +68,9 @@ function passThrough(): { chain: FormatChain; seen: unknown[] } {
 }
 
 describe("readCharacter: marker and format", () => {
-  it("[CHAR-009] has one migration step, from format 1", () => {
-    expect(MIGRATIONS).toHaveLength(1);
-    expect(CURRENT_FORMAT).toBe(2);
+  it("[CHAR-009] has a migration step from each older format", () => {
+    expect(MIGRATIONS).toHaveLength(2);
+    expect(CURRENT_FORMAT).toBe(3);
     expect(CURRENT_FORMAT).toBe(MIGRATIONS.length + 1);
   });
 
@@ -440,6 +445,44 @@ describe("readCharacter: format 1 to 2", () => {
         ],
       },
     });
+  });
+
+  it.each([1, 2])(
+    "[CHAR-009] a format-%i file reads with empty gear, and saves as format 3",
+    (format) => {
+      const doc = {
+        ...FORMAT_1,
+        format,
+        ruleset: { ...ruleset, added: [] },
+      };
+      const file = readCharacter(doc);
+      expect(file).toMatchObject({
+        inventory: [],
+        grantedGear: [],
+        credits: [],
+      });
+      expect(Object.hasOwn(file, "hands")).toBe(true);
+      expect(file.hands).toBeUndefined();
+      const saved = toDocument(file);
+      expect(saved).toEqual({ ...doc, format: 3 });
+      expect(toDocument(readCharacter(saved))).toEqual(saved);
+    },
+  );
+
+  it("[CHAR-009] the format 2 step changes only the format", () => {
+    const doc = deepFreeze({ ...FORMAT_1, format: 2 });
+    expect(MIGRATIONS[1]!.migrate(doc)).toEqual({ ...doc, format: 3 });
+  });
+
+  it("[CHAR-009] a format-2 file with gear is checked by format 2's rules", () => {
+    expect(
+      problemsOf({
+        ...FORMAT_1,
+        format: 2,
+        ruleset: { ...ruleset, added: [] },
+        inventory: [],
+      }),
+    ).toEqual([{ path: "inventory", message: "is not allowed" }]);
   });
 
   it("[CHAR-009] a format-1 file is checked by format 1's rules", () => {

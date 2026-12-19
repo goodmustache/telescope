@@ -9,7 +9,7 @@ import {
 } from "./types.ts";
 
 /**
- * A new character with the completed selection and no choices or history (CHAR-011). The file goes through
+ * A new character with the completed selection and no choices, gear or history (CHAR-011). The file goes through
  * `readCharacter`, so any invalid value fails as reading it would. An empty selection fails on its own: a character
  * needs data, and the caller tells the player.
  */
@@ -39,6 +39,10 @@ export function newCharacter(init: {
         variants: init.variants,
       },
       choices: [],
+      inventory: [],
+      grantedGear: [],
+      credits: [],
+      hands: undefined,
       history: [],
     }),
   );

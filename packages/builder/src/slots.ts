@@ -85,6 +85,7 @@ export function pickKey(pick: Pick): string {
   if ("lore" in pick) return `lore:${loreTopicKey(pick.lore)}`;
   if ("attribute" in pick) return `attribute:${pick.attribute}`;
   if ("option" in pick) return `option:${pick.option}`;
+  if ("owned" in pick) return `owned:${pick.owned}`;
   return `spell:${pick.spell}@${pick.rank}`;
 }
 

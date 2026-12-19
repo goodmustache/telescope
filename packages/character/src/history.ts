@@ -122,6 +122,10 @@ function fields(file: CharacterFile): CharacterFile {
     details: file.details,
     ruleset: file.ruleset,
     choices: file.choices,
+    inventory: file.inventory,
+    grantedGear: file.grantedGear,
+    credits: file.credits,
+    hands: file.hands,
     history: file.history,
   };
 }

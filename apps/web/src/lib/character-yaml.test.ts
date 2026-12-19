@@ -388,13 +388,13 @@ describe("parseCharacterYaml", () => {
   it("[STORE-001] reads a document of a newer format as CHAR-009 says", () => {
     expect(
       problemsOf(() =>
-        parseCharacterYaml(CANONICAL.replace("format: 2", "format: 3")),
+        parseCharacterYaml(CANONICAL.replace("format: 3", "format: 4")),
       ),
     ).toEqual([
       {
         path: "format",
         message:
-          "made by a newer Telescope (format 3); this build reads up to 2",
+          "made by a newer Telescope (format 4); this build reads up to 3",
       },
     ]);
   });

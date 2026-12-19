@@ -14,6 +14,7 @@ describe("@telescope/character", () => {
       "trimHistory",
       "validateV1",
       "validateV2",
+      "validateV3",
     ]);
   });
 });

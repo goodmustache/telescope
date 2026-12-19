@@ -6,7 +6,7 @@ import {
   type JsonValue,
   type Problem,
 } from "./types.ts";
-import { validateV1, validateV2 } from "./validate.ts";
+import { validateV1, validateV2, validateV3 } from "./validate.ts";
 
 /** One superseded format: its own validator, and the step that takes a valid document of it to the next format. */
 export interface FormatStep {
@@ -50,12 +50,18 @@ function migrateV1(doc: JsonObject): JsonObject {
   return { ...doc, format: 2, ruleset: { ...ruleset, added } };
 }
 
+/** Format 2 to 3 (CHAR-009): format 3 only adds keys and a pick kind, so every other key stays as it is. */
+function migrateV2(doc: JsonObject): JsonObject {
+  return { ...doc, format: 3 };
+}
+
 /** The steps from each superseded format; `CURRENT_FORMAT` is `MIGRATIONS.length + 1`. */
 export const MIGRATIONS: readonly FormatStep[] = [
   { validate: validateV1, migrate: migrateV1 },
+  { validate: validateV2, migrate: migrateV2 },
 ];
 
-const CHAIN: FormatChain = { steps: MIGRATIONS, current: validateV2 };
+const CHAIN: FormatChain = { steps: MIGRATIONS, current: validateV3 };
 
 function fail(path: string, message: string): never {
   throw new CharacterFileError([{ path, message }]);

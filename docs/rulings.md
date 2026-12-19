@@ -8,7 +8,7 @@ This log is the project's single record of rulings against the official rules, f
 
 **Entry format:** a `### RULING-NNN` heading holding only the ID, a title line, then `Question`, `Official text` (quoted mechanics from the Starfinder books attributed in [LEGAL.md](../LEGAL.md), with book and page; other sources are cited and summarised, never quoted), `Status` (`rules-silent`, `ambiguous`, `sources-conflict` or `deviation`), `Ruling`, `Decided by` (the user, or a recorded default, with the date), `Evidence searched`, `Implemented in` (requirement IDs) and `Revisit when`.
 
-**Standard sources**, searched for every entry below on 2026-12-12 unless an entry says otherwise:
+**Standard sources**, searched for RULING-001 to RULING-027 on 2026-12-12 unless an entry says otherwise:
 
 - Starfinder Player Core Errata and Starfinder Player Core FAQ, Paizo, updated 2026-01-14, <https://paizo.com/starfinder/faq>
 - Starfinder Galaxy Guide Errata, Paizo, updated 2025-12-29, <https://paizo.com/starfinder/faq>
@@ -16,6 +16,13 @@ This log is the project's single record of rulings against the official rules, f
 - Archives of Nethys, Starfinder Second Edition rules reference, accessed 2026-12-12, <https://2e.aonsrd.com>
 - Paizo community forums, accessed 2026-12-12, <https://paizo.com/community/forums>
 - Pathfinder Player Core and Pathfinder GM Core (Paizo, 2023), the Pathfinder Second Edition Remaster rules, where the Starfinder text is the same, through Archives of Nethys, Pathfinder Second Edition rules reference, accessed 2026-12-12, <https://2e.aonprd.com>
+
+**Gear sources**, for RULING-028 to RULING-060 and for buying gear in RULING-012, searched on 2026-12-19:
+
+- For every entry: the Player Core errata and FAQ, the Galaxy Guide errata and the Winter 2025 errata post listed above
+- Only for an entry that names it, the online check: Paizo's FAQ and errata page, accessed 2026-12-19, <https://paizo.com/starfinder/faq>, which has Second Edition entries only for Player Core and Galaxy Guide; the Paizo community forums, accessed 2026-12-19, <https://paizo.com/community/forums>; and Archives of Nethys, accessed 2026-12-19, <https://2e.aonsrd.com>
+- For RULING-028 to RULING-060, the Pathfinder Remaster rules, except on the Starfinder-only questions below: Archives of Nethys, accessed 2026-12-19, <https://2e.aonprd.com>, read through page summaries and not checked word for word; and Paizo's Pathfinder FAQ and errata page, accessed 2026-12-19, <https://paizo.com/pathfinder/faq>, searched for unarmored, explorer's clothing, Bulk, bulwark, familiarity, prerequisite, items made for Tiny or Large, and the reinforcing rune. Paizo's page settles none of these questions. An entry says what was found. Nothing that answers RULING-032, 041, 046, 047, 048 or 054 was found
+- No Pathfinder text was searched for the Starfinder-only questions: RULING-033 to 036, 038 to 040, 043, 052, 053 and 056. For RULING-056, that leaves out any general Pathfinder rule on the cost of granted items
 
 ### RULING-001
 
@@ -164,13 +171,13 @@ Backgrounds that read the character's deity require a deity.
 
 Access to uncommon options is not checked; such picks stand, flagged unverified.
 
-- **Question:** Does the builder enforce access to uncommon ancestries, languages and other options?
-- **Official text:** "Uncommon options are available only to those who have special training, grew up in a certain culture, or come from a particular part of the galaxy. This can be explained with an "Access" entry, explaining criteria for characters to choose it as a common option." (Starfinder Player Core p. 11). "A character hailing from one of the worlds listed automatically has access to that language." (Starfinder Player Core p. 97).
+- **Question:** Does the builder enforce access to uncommon ancestries, languages, gear and other options?
+- **Official text:** "Uncommon options are available only to those who have special training, grew up in a certain culture, or come from a particular part of the galaxy. This can be explained with an "Access" entry, explaining criteria for characters to choose it as a common option." (Starfinder Player Core p. 11). "A character hailing from one of the worlds listed automatically has access to that language." (Starfinder Player Core p. 97). "Items with an uncommon rarity can be purchased only if you have special access from abilities you selected during character creation or your GM gives you permission to purchase them." (Starfinder Player Core p. 233).
 - **Status:** deviation
-- **Ruling:** Access is not modelled: a legal-in-every-other-way uncommon pick stands and is flagged unverified, never rejected, since access depends on criteria and GM permission the file does not record.
-- **Decided by:** default, no official answer found (2026-12-12)
-- **Evidence searched:** Standard sources: access is criteria-based (Access entries, home world) or the GM's call.
-- **Implemented in:** BUILD-017, BUILD-026.
+- **Ruling:** Access is not modelled: a legal-in-every-other-way uncommon pick stands and is flagged unverified, never rejected, since access depends on criteria and GM permission the file does not record. This covers buying gear. A filter that names a rarity still limits the picks, as with "Choose an uncommon simple or martial weapon" (Starfinder Galactic Ancestries p. 9).
+- **Decided by:** default, no official answer found (2026-12-12); buying gear: recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Standard sources: access is criteria-based (Access entries, home world) or the GM's call. Gear sources, for buying gear: no entry on access.
+- **Implemented in:** BUILD-017, BUILD-026, BUILD-035, BUILD-039; MODEL-057 (rarity filters).
 - **Revisit when:** the character file records access (home world, GM permissions).
 
 ### RULING-013
@@ -279,16 +286,16 @@ A versatile heritage with no ancestry is open to every ancestry.
 
 ### RULING-021
 
-`ACTIVATION_WHILE_EQUIPPED` covers an item worn, held or otherwise carried.
+`ACTIVATION_WHILE_EQUIPPED` covers an item worn, held, implanted or otherwise carried.
 
 - **Question:** When is an effect that works "while equipped" active, given that the books distinguish how an item is carried?
-- **Official text:** "A character carries items in three ways: held, worn, and stowed. Held items are in your hands" … "Worn items are tucked into pockets, belt pouches, bandoliers, weapon sheaths, and so forth" … "Stowed items are in a backpack or a similar container" (Starfinder Player Core p. 234).
+- **Official text:** "A character carries items in three ways: held, worn, and stowed. Held items are in your hands" … "Worn items are tucked into pockets, belt pouches, bandoliers, weapon sheaths, and so forth" … "Stowed items are in a backpack or a similar container" (Starfinder Player Core p. 234). "While you hold your personal trinket, you gain a +1 circumstance bonus on saving throws" (Starfinder Galactic Ancestries p. 96).
 - **Status:** deviation
-- **Ruling:** One activation merges the carrying states: a `WHILE_EQUIPPED` effect applies when its item is worn, held, carried, invested or wielded. An effect that needs a narrower state uses `WHILE_INVESTED` or `WHILE_WIELDED`; other distinctions are not modelled.
-- **Decided by:** user (design approval, 2026-12-12)
-- **Evidence searched:** Standard sources: no ruling.
-- **Implemented in:** sf2e-schema `ACTIVATION_WHILE_EQUIPPED` annotation; BUILD-029.
-- **Revisit when:** data needs an effect active in only one carrying state (gear and inventory).
+- **Ruling:** One activation merges the carrying states: a `WHILE_EQUIPPED` effect applies when its item is worn, held, carried, implanted, invested or wielded, so in every state but `elsewhere`. An item that is `elsewhere` is still owned but isn't on the character: it has no Bulk, takes no hand or slot, gives no Strike and has no effect. An effect that needs a narrower state uses `WHILE_HELD` (held or wielded), `WHILE_INVESTED` or `WHILE_WIELDED`. For any other state, the effect stays `WHILE_EQUIPPED` and its `when` has a `GEAR` term that names the item itself in `item_ids`, the effect's grade in `grades` if the item has grades, and the state in `states`. An armor upgrade's effect needs the upgrade `worn` this way: the upgrade takes its armor's state, so it does nothing while the armor is only carried, and one in a body slot that stands for armor is `worn` with no host (Starfinder Player Core pp. 43, 268).
+- **Decided by:** user (design approval, 2026-12-12); `WHILE_HELD`, implanted items, the `GEAR` term and `elsewhere`: recorded default (2026-12-19)
+- **Evidence searched:** Standard sources: no ruling. No search is recorded for `WHILE_HELD`, implanted items, the `GEAR` term or `elsewhere`.
+- **Implemented in:** sf2e-schema `ACTIVATION_WHILE_EQUIPPED`, `ACTIVATION_WHILE_HELD` and `ITEM_STATE_ELSEWHERE` annotations; MODEL-057, MODEL-062, BUILD-029, BUILD-037.
+- **Revisit when:** data needs to tell a stowed item from any other carried one.
 
 ### RULING-022
 
@@ -367,3 +374,432 @@ Galactic Ancestries' versions of six Player Core feats are separate feats.
 - **Evidence searched:** standard sources (searched 2026-12-13).
 - **Implemented in:** sf2e-data (ids of the Galactic Ancestries feats); the collision check (DATA) confirms no shared id.
 - **Revisit when:** errata to either book changes one of the six feats.
+
+### RULING-028
+
+Finesse uses the better of Strength and Dexterity for the attack.
+
+- **Question:** Which attribute does the sheet show for an attack with a finesse weapon, when the player may choose?
+- **Official text:** "If you're using a weapon or attack with the finesse trait, then you can use your Dexterity modifier instead." and "(or optionally Dexterity modifier for a finesse weapon)" (Starfinder Player Core p. 394).
+- **Status:** ambiguous
+- **Ruling:** The attack modifier uses whichever of the two modifiers is higher, since the choice is the player's and nothing favors the lower one. Damage isn't affected.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on choosing the attribute. Pathfinder doesn't settle it: Dexterity is optional for a finesse attack roll and damage still uses Strength, which agrees on damage, but nothing says which modifier to show (Pathfinder Player Core p. 282, <https://2e.aonprd.com/Traits.aspx?ID=602>; p. 402, <https://2e.aonprd.com/Rules.aspx?ID=2288>).
+- **Implemented in:** BUILD-042.
+- **Revisit when:** a rule makes the lower attribute the better choice for a finesse attack.
+
+### RULING-029
+
+Unarmed attacks are matched by category and left out of weapon effects unless an effect names them.
+
+- **Question:** Does an effect on weapons also reach unarmed attacks?
+- **Official text:** "However, unarmed attacks aren't weapons, and effects and abilities that work with weapons never work with unarmed attacks unless they specifically say so." (Starfinder Player Core p. 253). "Any trait that refers to a "weapon" can also apply to an unarmed attack that has that trait." (Starfinder Player Core p. 255).
+- **Status:** sources-conflict
+- **Ruling:** An effect reaches unarmed attacks only when its match names the unarmed category. A match with no category means every weapon and no unarmed attack. The sentence on p. 255 is about how a trait on the attack itself works, not about effects that look for weapons. Attacks are matched by category and not by an unarmed trait, because the attacks on Player Core pp. 68 and 78 print no such trait.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no entry reconciles the two pages. Pathfinder supports the ruling on effects that look for weapons, but makes the same two statements and doesn't reconcile them (Pathfinder Player Core p. 275, <https://2e.aonprd.com/Rules.aspx?ID=2186> and <https://2e.aonprd.com/Rules.aspx?ID=2191>).
+- **Implemented in:** MODEL-051, BUILD-031, BUILD-042.
+- **Revisit when:** errata or a FAQ changes Player Core p. 253 or 255.
+
+### RULING-030
+
+A thrown Strike is ranged, so a thrown analog or tech weapon is a gun.
+
+- **Question:** Does an effect on guns apply to a melee weapon with the analog or tech trait when it is thrown?
+- **Official text:** "Gun: Any ranged weapon with the analog or tech trait." (Starfinder Player Core p. 132). "You can throw this weapon as a ranged attack; it's a ranged weapon when thrown." (Starfinder Player Core p. 258).
+- **Status:** ambiguous
+- **Ruling:** Yes, for the thrown Strike only. The weapon is ranged while thrown, which makes it a gun under p. 132. Its melee Strike is not a gun's.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on thrown weapons as guns. Pathfinder supports only the premise, that a thrown weapon is a ranged weapon while thrown (Pathfinder Player Core p. 283, <https://2e.aonprd.com/Traits.aspx?ID=711>); "gun" is a Starfinder term.
+- **Implemented in:** MODEL-051, BUILD-042.
+- **Revisit when:** errata or a FAQ narrows the definition of a gun.
+
+### RULING-031
+
+Ranged unarmed attacks add no Strength to damage.
+
+- **Question:** Does a ranged unarmed attack add the Strength modifier to damage, as unarmed attacks do, or not, as ranged attacks do?
+- **Official text:** "Damage rolls for melee weapons and unarmed attacks typically add your Strength attribute modifier." and "Damage rolls for ranged weapons typically don't add an attribute modifier" (Starfinder Player Core p. 398). "Melee damage roll = damage die of weapon or unarmed attack + Strength modifier + bonuses + penalties" and "Ranged damage roll = damage die of weapon (+ Strength modifier for a thrown weapon or half Strength modifier for a propulsive weapon) + bonuses + penalties" (Starfinder Player Core p. 398). "You can Strike with your fist or another body part, calculating your attack and damage rolls in the same way you would with a weapon." (Starfinder Player Core p. 253). Player Core p. 68 gives a "ranged unarmed attack".
+- **Status:** ambiguous
+- **Ruling:** No Strength is added. Both sentences say "typically", and the range of the attack decides: an unarmed attack's damage is worked out as a weapon's is, and the ranged formula has no Strength. A trait on the attack that adds Strength still does.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on damage of ranged unarmed attacks. Pathfinder doesn't settle it: it has the same formulas and the same ambiguity (Pathfinder Player Core p. 406, <https://2e.aonprd.com/Rules.aspx?ID=2301> and <https://2e.aonprd.com/Rules.aspx?ID=2302>), and Seedpod, a ranged unarmed attack, doesn't mention Strength (Pathfinder Player Core p. 68, <https://2e.aonprd.com/Feats.aspx?ID=4497>). Sprite's Spark settles nothing: its pre-Remaster text says that no ability modifier is added (Pathfinder Ancestry Guide p. 130, <https://2e.aonprd.com/Feats.aspx?ID=2635&NoRedirect=1>), and the Remastered feat doesn't say so (Pathfinder Feybound p. 83, <https://2e.aonprd.com/Feats.aspx?ID=2635>).
+- **Implemented in:** BUILD-042.
+- **Revisit when:** errata or a FAQ gives the damage of a ranged unarmed attack.
+
+### RULING-032
+
+Familiarity and the professional trait don't stack.
+
+- **Question:** When weapon familiarity and the professional trait both treat a weapon as an easier category, do they lower it twice?
+- **Official text:** "for the purpose of determining your proficiency, you treat it as a simple weapon" (Starfinder Player Core p. 69). "For purposes of proficiency, you treat this martial weapon as a simple weapon or this advanced weapon as a martial weapon, up to your proficiency with the listed skill (if higher than your normal proficiency for this weapon)." (Starfinder Player Core p. 256).
+- **Status:** rules-silent
+- **Ruling:** A weapon moves one category at most. The rank is the best of the weapon's own, the one familiarity gives and the one professional gives, each worked out from the printed category; the professional one is capped at the rank in the listed skill.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on combining the two.
+- **Implemented in:** MODEL-060, BUILD-031.
+- **Revisit when:** errata or a FAQ combines category changes, or a rule prints a change of two categories.
+
+### RULING-033
+
+Modifiers to Strike damage don't reach area attacks; the damage the weapon itself gives does.
+
+- **Question:** Which damage effects apply to Area Fire and Auto-Fire?
+- **Official text:** "The damage roll for a Strike uses the damage die of the weapon or unarmed attack, plus any modifiers, bonuses, and penalties you have to damage. If you're using a type of attack other than a Strike, such as a spell attack or Grapple action, you calculate damage differently (or not at all)." (Starfinder Player Core p. 410). "Any creature in the area takes weapon damage" (Starfinder Player Core p. 255). "A kickback weapon deals 1 additional damage with all attacks." (Starfinder Player Core p. 256).
+- **Status:** ambiguous
+- **Ruling:** An area attack deals the damage the weapon itself gives: its dice, the extra dice it has from its grade, traits or upgrades, and the 1 additional damage of the kickback trait. A modifier worded for Strikes doesn't apply, because an area attack isn't a Strike. An effect worded for area attacks does. A damage effect worded for weapons, which names neither Strikes nor area attacks, isn't decided here: every such effect is left to S8. Examples are weapon specialization, "2 additional damage with weapons and unarmed attacks in which you're an expert" (Starfinder Player Core p. 107), and Undead Slayer, "a +1 circumstance bonus to damage with weapons and unarmed attacks against undead creatures" (Starfinder Galaxy Guide p. 165).
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: the Player Core FAQ has the boost trait's damage apply in an area attack, and counts a failed save as a hit for reactions; neither says what happens to Strike modifiers.
+- **Implemented in:** MODEL-052, BUILD-043.
+- **Revisit when:** errata or a FAQ says which damage modifiers an area attack uses.
+
+### RULING-034
+
+A melee weapon's Area Fire adds no Strength to damage.
+
+- **Question:** When a melee weapon gains the area trait and makes an Area Fire, does its damage add the Strength modifier?
+- **Official text:** "If you're using a type of attack other than a Strike, such as a spell attack or Grapple action, you calculate damage differently (or not at all)." (Starfinder Player Core p. 410). Against: "Damage rolls for melee weapons and unarmed attacks typically add your Strength attribute modifier." (Starfinder Player Core p. 398). A melee weapon gains the trait from an effect such as "Your weapon gains the area (burst 5 feet) and unwieldy traits until the end of the turn." (Starfinder Player Core p. 155).
+- **Status:** ambiguous
+- **Ruling:** Strength is not added. This is the project's reading, which no page prints: the attack turns into a ranged one, where Strength takes no part. It concerns damage only; an effect that matches melee weapons still applies to the weapon.
+- **Decided by:** user (2026-12-19)
+- **Evidence searched:** Gear sources: the Player Core Errata (p. 153) and FAQ cover where a melee area attack is centered, not its damage.
+- **Implemented in:** BUILD-043.
+- **Revisit when:** errata or a FAQ gives the damage of a melee weapon's area attack.
+
+### RULING-035
+
+A launched grenade uses the launcher's range, tracking and actions, and the grenade's everything else.
+
+- **Question:** When a grenade is fired from a launcher, which statistics come from the launcher?
+- **Official text:** "Grenades can be launched from grenade launchers, instead of thrown, using the grenade launcher's range instead of the usual range of 70 feet." (Starfinder Player Core p. 281). "This grenade launcher has a range of 30 feet and the tracking +1 trait." (Starfinder Player Core p. 275). The grenade launcher activates with two actions (Starfinder Player Core p. 281), the undermounted one with one (p. 275) and a grenade with one (p. 280).
+- **Status:** ambiguous
+- **Ruling:** The launcher gives the range, the tracking bonus and the number of actions. The grenade gives the area, damage, traits and other effects.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: the Player Core FAQ only keeps grenades and launchers out of the soldier's primary fire.
+- **Implemented in:** MODEL-053, BUILD-043.
+- **Revisit when:** errata or a FAQ says which statistics a launched grenade uses.
+
+### RULING-036
+
+A Striker operative is expert in simple guns and trained in martial guns.
+
+- **Question:** Which weapon ranks does the Striker specialization leave an operative with?
+- **Official text:** "You have expert proficiency with one-handed melee weapons and unarmed attacks with the agile or finesse traits instead of with martial guns." (Starfinder Player Core p. 129). The class prints "Expert in simple guns" and "Expert in martial guns" (Starfinder Player Core p. 127).
+- **Status:** sources-conflict
+- **Ruling:** The printed text holds: the specialization swaps the expert rank in martial guns for the listed melee and unarmed attacks, and leaves the expert rank in simple guns. The expert grant in martial guns sits on a level-1 class feature whose condition excludes Striker. On the class itself it would apply before the specialization is known.
+- **Decided by:** user (2026-12-19)
+- **Evidence searched:** Gear sources: the Winter 2025 Errata post says the Striker was buffed, but the Player Core Errata has no Striker text.
+- **Implemented in:** MODEL-052, MODEL-060, BUILD-031.
+- **Revisit when:** the Player Core Errata gains a Striker entry.
+
+### RULING-037
+
+Armor check and Speed penalties are untyped.
+
+- **Question:** What type are the penalties armor gives to skill checks and Speed?
+- **Official text:** "While wearing your armor, you take this penalty to Strength- and Dexterity-based skill checks, except for those that have the attack trait." and "While wearing armor, you take the penalty listed in this entry to your Speed" (Starfinder Player Core p. 245). "Unlike bonuses, penalties can also be untyped" (Starfinder Player Core p. 393).
+- **Status:** rules-silent
+- **Ruling:** Both are untyped, since p. 245 names no type, so they add to every other penalty.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on the type of armor penalties. Pathfinder doesn't settle it, but is consistent with the ruling: its check penalty names no type either (Pathfinder Player Core p. 271, <https://2e.aonprd.com/Rules.aspx?ID=2173>), and untyped penalties all add up (Pathfinder Player Core p. 400, <https://2e.aonprd.com/Rules.aspx?ID=2278>).
+- **Implemented in:** BUILD-041.
+- **Revisit when:** errata or a book gives armor penalties a type.
+
+### RULING-038
+
+Walking Armory's Constitution meets the armor threshold for penalties; its Bulk cut needs Strength, with any bonus that counts toward the requirement.
+
+- **Question:** Does using Constitution in place of Strength also count as already meeting the Strength requirement, which reduces the armor's Bulk?
+- **Official text:** "When determining your Strength for using armor, you can instead choose to use your Constitution modifier. If you already meet the Strength requirement for the armor you're wearing, reduce that armor's Bulk by 1 (to a minimum of 1)." (Starfinder Player Core p. 153). "If you don't meet the armor's required Strength score, this penalty increases to be equal to the armor's check penalty if it's worse." (Starfinder Player Core p. 245). "You treat your Strength modifier as 2 higher for the purposes of meeting the Strength requirements of armor." (Starfinder Tech Core p. 27, Thresher frame).
+- **Status:** ambiguous
+- **Ruling:** Constitution can meet the threshold for the check penalty, the Speed penalty and the ponderous trait. The Bulk cut applies only when the Strength modifier meets it: "already" means without the substitution. A bonus that itself says it counts toward armor's Strength requirements, as the Thresher frame's does, counts for the Bulk cut too.
+- **Decided by:** user (2026-12-19); bonus: recorded default (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on Walking Armory.
+- **Implemented in:** MODEL-060, BUILD-041, BUILD-044.
+- **Revisit when:** errata or a FAQ addresses Walking Armory.
+
+### RULING-039
+
+A solar weapon uses a hand unless it has the free-hand trait; a dormant one uses none and has no Strike.
+
+- **Question:** Does a manifested solar weapon take up a hand, and how does the sheet show one that isn't manifested?
+- **Official text:** "When manifesting your weapon, it appears in a free hand of your choice. If it has the free-hand trait, it can manifest in any hand." (Starfinder Player Core p. 141). "You can also manifest any of your solar manifestations if they're currently dormant and if you have the free hands to use them." (Starfinder Player Core p. 140).
+- **Status:** ambiguous
+- **Ruling:** A manifested solar weapon uses one hand, or none with the free-hand trait. The state `carried` means dormant: it frees the hand and hides the Strike.
+- **Decided by:** user (2026-12-19)
+- **Evidence searched:** Gear sources: the Player Core FAQ says a solar weapon can be dropped and must then be manifested again, and that a character may have more than three manifestations; it doesn't say how many hands one uses.
+- **Implemented in:** MODEL-057, CHAR-014, BUILD-037, BUILD-040, BUILD-042.
+- **Revisit when:** errata or a FAQ says how many hands a solar weapon uses.
+
+### RULING-040
+
+Plated Vesk scales have no Speed penalty and negligible Bulk, and they give the AC under a flight suit.
+
+- **Question:** What are the Speed penalty and Bulk of the Plated Vesk's scales, and which armor gives AC when a flight suit is worn over them?
+- **Official text:** "Your scales count as medium armor in the plate armor group. They grant a +3 item bonus to AC, have a Dex cap of +1, a check penalty of –2, and a Strength threshold of +3, and have the comfort and exposed traits." and "You can wear a flight suit, but you can't wear other armor." (Starfinder Player Core p. 75).
+- **Status:** rules-silent
+- **Ruling:** The page lists neither a Speed penalty nor Bulk, so there is none of either. With a flight suit on, the item bonus, Dexterity cap and proficiency come from the scales.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on the Plated Vesk.
+- **Implemented in:** MODEL-054, BUILD-041, BUILD-044.
+- **Revisit when:** errata or a FAQ gives the scales a Speed penalty or Bulk.
+
+### RULING-041
+
+Armor Ace gives no bulwark to armor that can't be removed, nor to a flight suit.
+
+- **Question:** Can Armor Ace give the bulwark trait to armor that is part of the body, such as Plated Vesk scales?
+- **Official text:** "When donning armor, you can grant it the bulwark trait until you remove it." (Starfinder Player Core p. 76). "your own plate scales or worn armor" (Starfinder Player Core p. 77). Against: "Your scales count as medium armor" (Starfinder Player Core p. 75).
+- **Status:** ambiguous
+- **Ruling:** No. The trait comes with donning, and such armor is never donned; p. 77 also names the scales apart from worn armor. Armor Ace needs light, medium or heavy armor (RULING-042), so armor of the unarmored category, such as a flight suit, doesn't gain it either, worn alone or over the scales.
+- **Decided by:** user (2026-12-19); armor of the unarmored category: recorded default (2026-12-19)
+- **Evidence searched:** Gear sources, with the online check on this question: no official answer. For leaving out the unarmored category: the times to don armor cover only light, medium and heavy armor (Starfinder Player Core p. 244). Against: the standardized trait, which the unarmored rescue suit has, speaks of "Donning this armor" (Starfinder Tech Core pp. 88, 90).
+- **Implemented in:** MODEL-051, MODEL-059, BUILD-036.
+- **Revisit when:** errata or a FAQ addresses Armor Ace or the Plated Vesk.
+
+### RULING-042
+
+A character in armor of the unarmored category is unarmored.
+
+- **Question:** Is a character in a flight suit, or other armor of the unarmored category, unarmored?
+- **Official text:** "Use your proficiency bonus for the category (light, medium, or heavy) or the specific type of armor you're wearing. If you're not wearing armor, use your proficiency in unarmored defense." (Starfinder Player Core p. 396), which leaves unarmored out of the categories of armor being worn. "The Armor table (page 248) provides the statistics for the various forms of protection without wearing armor and for suits of armor that can be purchased and worn, organized by category." (Starfinder Player Core p. 245); the table's unarmored section has two rows, No armor and Flight Suit (Starfinder Player Core p. 248). Light Armor Expertise pairs "light or no armor" with this: "Your proficiency ranks for light armor and unarmored defense increase to expert." (Starfinder Player Core pp. 107, 131). Against: "The armor's category—unarmored, light armor, medium armor, or heavy armor—indicates which proficiency bonus you use while wearing the armor." (Starfinder Player Core p. 245), which makes unarmored a category of armor that is worn. Also against: "While wearing armor, you take the penalty listed in this entry to your Speed" (Starfinder Player Core p. 245), and armor upgrades "function only when installed in armor you're wearing properly" (Starfinder Player Core p. 268), though armor of the unarmored category can have a Speed penalty or an upgrade slot (Starfinder Tech Core p. 90).
+- **Status:** ambiguous
+- **Ruling:** Yes. A character is unarmored when no armor counts for AC, or when the armor that counts is in the unarmored category, so `UNARMORED` modifiers apply in both cases. "Wearing armor" means light, medium or heavy armor. A flight suit over armor that counts for AC, such as a Plated Vesk's scales, leaves the character armored. Armor of the unarmored category uses the rank in unarmored defense. Armor's own statistics, such as its check penalty and Speed penalty, its traits and its installed upgrades always apply while it is worn, whatever its category, as with the rescue suit's penalties and the upgrade slot of a Drifter's jacket (Starfinder Tech Core p. 90). The meaning of "wearing armor" decides only what other effects and rules ask for. An effect that asks for the armor's category reads the suit as unarmored, as with "as long as you're wearing light armor or no armor" (Starfinder Galaxy Guide p. 132).
+- **Decided by:** user (2026-12-19); the armor's own statistics, traits and upgrades: recorded default (2026-12-19)
+- **Evidence searched:** For the ruling: Pathfinder treats a wearer of explorer's clothing as unarmored, by implication. Mountain Stance (Pathfinder Player Core 2 p. 118, <https://2e.aonprd.com/Feats.aspx?ID=5980>) and Animal Skin (Pathfinder Player Core 2 p. 78, <https://2e.aonprd.com/Feats.aspx?ID=5824>) both require the character to be unarmored, yet add their AC bonus to armor potency runes on explorer's clothing. The Advanced Player's Guide errata, which is pre-Remaster, rewords Scales of the Dragon the same way and says that this matches the errata to Animal Skin and Mountain Stance, so the wording of the three abilities is deliberate (<https://paizo.com/pathfinder/faq>). Pathfinder also has the sentence that speaks against the ruling, that the category gives the proficiency used while wearing the armor (Pathfinder Player Core p. 271, <https://2e.aonprd.com/Rules.aspx?ID=2166>). Yet it puts explorer's clothing in the unarmored category, with the flight suit's statistics, and says that it isn't armor (Pathfinder Player Core p. 273, <https://2e.aonprd.com/Armor.aspx?ID=39>), so there the sentence doesn't make its wearer armored. Against it: the flight suit's entry has no sentence that it isn't armor (Starfinder Player Core p. 246), and Pathfinder names an Unarmored Defense table apart from the armor table (Pathfinder Player Core p. 271) while Starfinder has both in one (Starfinder Player Core p. 245), so Starfinder may differ on purpose. No Pathfinder page read states a rule for every item of the category. Starfinder's natural armor has wording that can be read as counting the flight suit as armor: "You can wear a flight suit, but you can't wear other armor." (Starfinder Player Core p. 75; Starfinder Galactic Ancestries pp. 19, 101, 200; p. 194 says the same of a flight suit worn over an exoskeleton), and "You can wear flight suits, but no other armor." (Starfinder Galactic Ancestries p. 197). This doesn't settle it, since "other" can also mean other than the character's own plates or shell. Nor does the Player Core FAQ, which says Shielding Skin doesn't stack with armor and is meant for unarmored characters, without mentioning armor of the unarmored category.
+- **Implemented in:** sf2e-schema `SELECTOR_TARGET_UNARMORED` annotation; MODEL-051, MODEL-059, MODEL-062, BUILD-041.
+- **Revisit when:** errata or a FAQ says whether armor of the unarmored category counts as wearing armor.
+
+### RULING-043
+
+The hands an installed weapon uses come from the slot it is installed in.
+
+- **Question:** How many hands does a weapon take when it is installed in another item or in the body?
+- **Official text:** "You're always wielding a weapon installed in your weapon mount." (Starfinder Tech Core p. 18). "You can deploy the installed weapon with an Interact action, allowing you to wield it in one hand while holding the briefcase." (Starfinder Absalom Station p. 121).
+- **Status:** ambiguous
+- **Ruling:** The slot states the number, whatever the weapon prints: 0 for the weapon mount and 1 for the assault briefcase. The briefcase's one hand is besides the hand that holds the briefcase, so firing its weapon takes two. The sentence can also be read as one hand for both.
+- **Decided by:** user (2026-12-19)
+- **Evidence searched:** Gear sources, with the online check on the briefcase's second hand: no official answer.
+- **Implemented in:** MODEL-056, BUILD-034, BUILD-040.
+- **Revisit when:** errata or a FAQ gives the hands for either item.
+
+### RULING-044
+
+Bulk for other sizes follows the tables on Player Core p. 235, not its text.
+
+- **Question:** How does Bulk change for a character who isn't Small or Medium, when the page's tables and text disagree?
+- **Official text:** "Because the way that a creature treats Bulk and the Bulk of gear sized for it scale the same way, Tiny or Large (or larger) creatures can usually wear and carry about the same amount of gear as a Medium creature." (Starfinder Player Core p. 235). The Bulk Conversions and Differently Sized Items tables on the same page don't give that result for light items.
+- **Status:** sources-conflict
+- **Ruling:** The tables apply as printed: an item's Bulk changes with the size it is made for, and the character then counts that Bulk by their own size. The sentence is a summary ("usually", "about") and changes no number.
+- **Decided by:** user (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on p. 235. Pathfinder's Items and Sizes (Pathfinder Player Core p. 270, <https://2e.aonprd.com/Rules.aspx?ID=2163>) has the same tables and doesn't settle the conflict with the sentence.
+- **Implemented in:** BUILD-044.
+- **Revisit when:** errata or a FAQ changes Player Core p. 235.
+
+### RULING-045
+
+A light item counts as 1/2 Bulk for a Tiny character.
+
+- **Question:** How much Bulk is a light item to a Tiny character?
+- **Official text:** "A Tiny creature doesn't treat any items as having negligible Bulk." and "One made for a Tiny creature still costs 20 credits (due to its intricacy) and has 1/2 Bulk (rounding down to light Bulk)." (Starfinder Player Core p. 235).
+- **Status:** rules-silent
+- **Ruling:** A light item is 1/2 Bulk. The tables give it no value for a Tiny creature, and 1/2 is what the page's example gives a 1-Bulk weapon made for a Tiny creature before rounding it to light.
+- **Decided by:** user (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on p. 235. Pathfinder's Items and Sizes (Pathfinder Player Core p. 270, <https://2e.aonprd.com/Rules.aspx?ID=2163>) doesn't settle it: its tables give a light item no value for a Tiny creature either, and its example is the same.
+- **Implemented in:** BUILD-044.
+- **Revisit when:** errata or a FAQ gives light items a value for Tiny creatures.
+
+### RULING-046
+
+A container's capacity follows its own size; the Bulk it ignores follows the character's.
+
+- **Question:** How do a container's two Bulk numbers change when the container or the character isn't Small or Medium?
+- **Official text:** "A container holds up to 4 Bulk and the first 2 Bulk of those items don't count against your Bulk limits." (Starfinder Player Core p. 238). Player Core p. 235 covers only creatures and items.
+- **Status:** rules-silent
+- **Ruling:** A container made for another size holds what a creature of that size would count as its capacity. A Large backpack holds 8 Bulk, or 89 ordinary 1-Bulk items, since a Large creature counts each as light and ten make 1 Bulk. The Bulk it ignores is counted at the character's size, because p. 238 sets it against "your Bulk limits". A slot in the body isn't made for a size and keeps its printed numbers.
+- **Decided by:** user (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on containers and size.
+- **Implemented in:** MODEL-056, BUILD-034, BUILD-044.
+- **Revisit when:** errata or a FAQ covers containers of other sizes.
+
+### RULING-047
+
+A Bulk threshold in a rule compares the item's printed Bulk.
+
+- **Question:** When a rule depends on an item's Bulk, does the size the item is made for change the comparison?
+- **Official text:** "While using your hands to wield any weapon or device whose Bulk is 2 or higher, you are clumsy 1." (Starfinder Galaxy Guide p. 137). "However, each of the telekinetic hands can wield only items of 1 Bulk or less." (Starfinder Galaxy Guide p. 141). Against: "A weapon's Bulk is increased or decreased if it's sized for creatures that aren't Small or Medium size, following the rules on page 235." (Starfinder Player Core p. 254).
+- **Status:** ambiguous
+- **Ruling:** The printed Bulk counts, whatever size the item is made for and without the 1 Bulk armor adds when carried. A Large character's own knife still counts as light.
+- **Decided by:** user (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on Bulk thresholds and size.
+- **Implemented in:** MODEL-051, MODEL-060, BUILD-040.
+- **Revisit when:** errata or a FAQ says which Bulk a threshold compares.
+
+### RULING-048
+
+Parts of the body with negligible Bulk count nothing, even for a Tiny character.
+
+- **Question:** A Tiny character counts negligible items as light. Does that include unarmed attacks, implanted augmentations and armor that can't be removed?
+- **Official text:** "A Tiny creature doesn't treat any items as having negligible Bulk." (Starfinder Player Core p. 235). "An unarmed attack uses your body rather than a manufactured weapon." (Starfinder Player Core p. 258). "Once installed, they become part of your body" (Starfinder Player Core p. 288).
+- **Status:** rules-silent
+- **Ruling:** No. They are part of the body and not carried, so when their Bulk is negligible they add nothing at any size.
+- **Decided by:** user (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on the Bulk of body parts.
+- **Implemented in:** BUILD-044.
+- **Revisit when:** a book gives an implanted augmentation or natural armor Bulk for Tiny characters.
+
+### RULING-049
+
+Armor's extra Bulk when carried and Walking Armory's cut apply before the change for size.
+
+- **Question:** In what order do changes to armor's Bulk apply when the armor is made for another size?
+- **Official text:** "A suit of armor that's carried usually has 1 more Bulk than what's listed here (or 1 Bulk total for armor of light Bulk). An armor's Bulk is increased or decreased if it's sized for creatures that aren't Small or Medium in size, following the rules on page 235." (Starfinder Player Core p. 245).
+- **Status:** ambiguous
+- **Ruling:** The 1 Bulk for being carried is added, or Walking Armory's 1 Bulk removed, first; the result then changes for size. That is the order p. 245 states them in. It can also be read as resizing the listed Bulk first.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on the order. Pathfinder doesn't settle it: it has the same two sentences in the same order and states no order of operations (Pathfinder Player Core p. 271, <https://2e.aonprd.com/Rules.aspx?ID=2176>).
+- **Implemented in:** BUILD-044.
+- **Revisit when:** errata or a FAQ gives the order.
+
+### RULING-050
+
+A container inside another counts toward the outer one's capacity with everything in it.
+
+- **Question:** Does the Bulk an inner container ignores also stay out of the outer container's capacity, and where does the content of an extradimensional space count?
+- **Official text:** "A container holds up to 4 Bulk and the first 2 Bulk of those items don't count against your Bulk limits." (Starfinder Player Core p. 238). "it creates a circular portal to an extradimensional pocket space. The space's capacity depends on the device's type." (Starfinder Player Core p. 284). What a living hologram stores in its core doesn't add to the core's Bulk (Starfinder Tech Core p. 9). Against: the null-space pocket "allows the user to stow a single item of 2 Bulk or less into an extradimensional space", and its Bulk is "(bulk of weapon)" (Starfinder Absalom Station p. 122). "An extradimensional effect placed inside another extradimensional space ceases to function until it's removed." (Starfinder Player Core p. 447).
+- **Status:** ambiguous
+- **Ruling:** The outer container counts the inner one and all its content, since the Bulk a container ignores is only for the character's limits. What is in an extradimensional space counts only toward that space's own capacity; Tech Core p. 9 says so for one such space, and Player Core p. 284 doesn't say for the null space chamber. An item whose own entry gives its Bulk by its contents follows that entry, the specific rule over the general one: what is in a null-space pocket counts for the wearer. An extradimensional space in the body (Starfinder Galactic Ancestries pp. 53, 161) follows the general rule: its content counts only there. A space inside another one stops working (Player Core p. 447); the builder doesn't check this and counts the inner space as if it worked.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on nested containers. Pathfinder supports the ruling on extradimensional spaces, by one item's rule: a spacious pouch keeps its Bulk whatever it holds (Pathfinder GM Core p. 276, <https://2e.aonprd.com/Equipment.aspx?ID=3032>). It doesn't settle nested containers: its backpack's entry says nothing on them (Pathfinder Player Core p. 287, <https://2e.aonprd.com/Equipment.aspx?ID=2704>).
+- **Implemented in:** MODEL-056, BUILD-034, BUILD-044.
+- **Revisit when:** errata or a FAQ covers nested containers or the Bulk of extradimensional content.
+
+### RULING-051
+
+Each item's changed Bulk is rounded down, and fractions of light items are added up before the total is rounded down.
+
+- **Question:** Where is Bulk rounded when an item, a container or a limit gives a fraction?
+- **Official text:** "Always round down unless otherwise specified." (Starfinder Player Core p. 391). "Ten light items count as 1 Bulk, and you round down fractions (so 9 light items count as 0 Bulk, and 11 light items count as 1 Bulk)." (Starfinder Player Core p. 234). "An item that would have its Bulk reduced below 1 has light Bulk." (Starfinder Player Core p. 235).
+- **Status:** ambiguous
+- **Ruling:** The general rule applies to each item's changed Bulk, the Bulk a container ignores, the two Bulk limits and the total. An item with a numeric Bulk whose changed Bulk is below 1 is light, not 0; a light item made for a Tiny creature is negligible, as the table on page 235 gives. Fractions of light items are added up before the total is rounded. Pages 234 and 235 state rounding only for light items.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on rounding Bulk. Pathfinder is consistent with the ruling, but doesn't settle where to round: it has the same rules on light items, on rounding down by default and on items reduced below 1 Bulk (Pathfinder Player Core p. 269, <https://2e.aonprd.com/Rules.aspx?ID=2155>; p. 398, <https://2e.aonprd.com/Rules.aspx?ID=2266>; p. 270, <https://2e.aonprd.com/Rules.aspx?ID=2163>).
+- **Implemented in:** BUILD-044.
+- **Revisit when:** errata or a FAQ says where Bulk is rounded.
+
+### RULING-052
+
+A size limit the ancestry has already passed changes nothing.
+
+- **Question:** Does "no smaller than Small" make a Tiny ancestry Small?
+- **Official text:** "You're one size smaller than your ancestry but no smaller than Small." (Starfinder Galactic Ancestries p. 217).
+- **Status:** ambiguous
+- **Ruling:** No. The limit stops the change at Small and doesn't raise a size that is already below it, so a Tiny ancestry stays Tiny.
+- **Decided by:** recorded default, no official answer found (2026-12-19)
+- **Evidence searched:** Gear sources, with the online check on p. 217: no official answer.
+- **Implemented in:** MODEL-060, BUILD-032.
+- **Revisit when:** errata or a FAQ addresses Galactic Ancestries p. 217.
+
+### RULING-053
+
+A cut to worn armor's Bulk never raises light armor to 1 Bulk.
+
+- **Question:** Does Walking Armory's "minimum of 1" change armor of light Bulk?
+- **Official text:** "reduce that armor's Bulk by 1 (to a minimum of 1)" (Starfinder Player Core p. 153).
+- **Status:** ambiguous
+- **Ruling:** No. The rule reduces Bulk, so armor already below 1 Bulk keeps its own.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on Walking Armory.
+- **Implemented in:** MODEL-060, BUILD-044.
+- **Revisit when:** errata or a FAQ addresses Walking Armory.
+
+### RULING-054
+
+Installed items count toward Bulk unless their slot includes them.
+
+- **Question:** Does an upgrade or weapon installed in another item add its own Bulk?
+- **Official text:** "Usage installed in armor; Bulk 1" (Starfinder Player Core p. 268). "Usage installed in a weapon with the kickback trait; Bulk 1" (Starfinder Player Core p. 272). "Bulk 2 (including installed weapon)" (Starfinder Absalom Station p. 121).
+- **Status:** ambiguous
+- **Ruling:** Yes. Player Core prints a Bulk for items that only exist installed, and the assault briefcase states its exception. Data marks the slots that include their content.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on the Bulk of installed items.
+- **Implemented in:** MODEL-056, BUILD-044.
+- **Revisit when:** errata or a FAQ says whether installed items add Bulk.
+
+### RULING-055
+
+A Huge or Gargantuan item always costs 4 or 8 times its price, except for a material's own price.
+
+- **Question:** Which items made for a Huge or Gargantuan creature keep their listed price?
+- **Official text:** "Higher-level magic and tech items that cost significantly more than 8 times the cost of a mundane item use their listed Price regardless of size. Precious materials, however, have a Price based on the Bulk of the item" (Starfinder Player Core p. 235).
+- **Status:** deviation
+- **Ruling:** The multiplier applies to every item, including the costly magic and tech items the page exempts: it prints no threshold for "significantly more" and doesn't say which mundane item to compare. A precious material's price follows the item's Bulk and isn't multiplied.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on p. 235 or a threshold. Pathfinder's Items and Sizes (Pathfinder Player Core p. 270, <https://2e.aonprd.com/Rules.aspx?ID=2163>) doesn't settle the threshold: it exempts costly higher-level magic items too and prints none, so the ruling departs from its text as it does from Starfinder's. It supports the ruling on precious materials, whose price follows the item's changed Bulk.
+- **Implemented in:** BUILD-039.
+- **Revisit when:** errata or a FAQ gives a threshold.
+
+### RULING-056
+
+Granted items are free unless the rule charges for them; an upgrade costs the difference.
+
+- **Question:** What does an item granted by a feat, class feature or background cost, and what does improving it cost?
+- **Official text:** "You don't need to pay the credits to purchase this starting weapon" (Starfinder Tech Core p. 18). "You gain an augmentation at no cost." (Starfinder Galaxy Guide p. 156). "You can improve the grade of this augmentation as normal by paying the difference in credits between its current grade and the intended grade." (Starfinder Tech Core p. 27). "When you swap out the augmentation, you must pay the difference between the original and new augmentation each time you upgrade." (Starfinder Player Core p. 216).
+- **Status:** rules-silent
+- **Ruling:** No page gives a general rule, so the printed cases set it. A granted item costs nothing unless its rule says otherwise, and raising its grade costs the difference in price. Where a rule also makes the upgrades free, the player enters them as found.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: the Player Core Errata includes installation in an augmentation's price; no entry on the cost of granted items.
+- **Implemented in:** MODEL-057, CHAR-014, BUILD-039.
+- **Revisit when:** errata or a book gives a general rule for the cost of granted items.
+
+### RULING-057
+
+Bought and found items never meet prerequisites; a granted item can, unless its effect is temporary or depends on gear.
+
+- **Question:** Can something an item gives, such as a proficiency, meet the prerequisite of a feat or other option?
+- **Official text:** "Since this proficiency is temporary, you can't use it as a prerequisite for a skill increase or a permanent character option like a feat." (Starfinder Tech Core p. 115, memory expansion). "Since the feat is temporary, you can't use it as a prerequisite for a permanent character option like another feat." (Starfinder Tech Core p. 118, forceful evolution).
+- **Status:** ambiguous
+- **Ruling:** Tech Core says it of two augmentations, because what they give is temporary, however the augmentation was obtained; no page gives a rule for other items. An item that was bought or found can be lost or sold, so all it gives counts as temporary and meets no prerequisite. An item granted by a character option comes with that option, so what it always gives can meet one, with two exceptions. (a) An effect that depends on the character's gear doesn't: one of an item the file replaces, of a grade variant with its own effects, of an item that is `elsewhere` or on a companion, or behind a loadout term. The builder works those out after it has checked prerequisites. (b) An effect whose own text says it can't be a prerequisite doesn't, such as those two. Data enters it as `WHILE_EQUIPPED`, not `PASSIVE`, and no `WHILE_EQUIPPED`, `WHILE_HELD`, `WHILE_WIELDED` or `WHILE_INVESTED` effect meets one.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no general rule on items and prerequisites. Pathfinder supports only exception (b), and through a feat, not an item: the temporary proficiency from Ancestral Longevity can't meet a prerequisite for a permanent option (Pathfinder Player Core p. 48, <https://2e.aonprd.com/Feats.aspx?ID=4405>). No general rule on items was found.
+- **Implemented in:** sf2e-schema `ACTIVATION_PASSIVE` annotation; MODEL-062, BUILD-037.
+- **Revisit when:** errata or a book says when an item meets a prerequisite.
+
+### RULING-058
+
+Clumsy from an oversized weapon is shown as a note and changes no number.
+
+- **Question:** Does the sheet apply the clumsy condition to a character who wields a weapon made for a larger creature?
+- **Official text:** "In most cases, Small or Medium creatures can wield a Large weapon, though it's unwieldy, giving them the clumsy 1 condition" (Starfinder Player Core p. 235).
+- **Status:** deviation
+- **Ruling:** The builder doesn't track conditions, so it names the condition in a note on the attack and leaves the statistics unchanged.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on oversized weapons. The rule itself is clear. Pathfinder's Items and Sizes (Pathfinder Player Core p. 270, <https://2e.aonprd.com/Rules.aspx?ID=2163>) supports the rule, with the same condition for an oversized weapon; showing it as a note is this project's choice.
+- **Implemented in:** BUILD-042.
+- **Revisit when:** the sheet applies conditions.
+
+### RULING-059
+
+Shields take no armor or weapon upgrades.
+
+- **Question:** Can upgrades be installed in a shield?
+- **Official text:** "A shield can't have armor or weapon upgrades added to it." (Starfinder Player Core p. 250). Against: "Armor, shields and weapons gain more upgrade slots as they improve." (Starfinder Player Core p. 236). "While the upgrades in Player Core are exclusively for armor and weapons, you can design bespoke upgrades that apply to other items when necessary." … "only armor and weapons can get additional upgrade slots" (Starfinder GM Core p. 137). The battlement trait: "The included weapon can be improved like other weapon and have weapon upgrades installed but starts with 0 upgrade slots." (Starfinder Tech Core p. 92).
+- **Status:** sources-conflict
+- **Ruling:** The specific rule on p. 250 wins: a shield has no upgrade slots at any grade. A shield that is itself installed as an armor or weapon upgrade isn't affected, and neither is a weapon built into a shield, as with the battlement trait: it has its own upgrade slots. The optional conversion of archaic shields on GM Core p. 252 is not modelled.
+- **Decided by:** user (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on shield upgrades. Pathfinder supports the ruling through runes, its nearest equivalent of upgrades: a shield can't have weapon, armor or property runes, only the reinforcing rune made for shields (Pathfinder GM Core p. 224, <https://2e.aonprd.com/Rules.aspx?ID=3161>; p. 232, <https://2e.aonprd.com/Rules.aspx?ID=3173>), and an attached shield boss or shield spikes can have runes (Pathfinder Player Core p. 274, <https://2e.aonprd.com/Rules.aspx?ID=2185>).
+- **Implemented in:** MODEL-054, MODEL-056, BUILD-034.
+- **Revisit when:** errata changes Player Core p. 236 or 250, or a book prints an upgrade for shields.
+
+### RULING-060
+
+A prerequisite that reads the character's gear isn't checked; the pick stands and is flagged as unverified.
+
+- **Question:** How is a prerequisite judged that depends on the items a character has on, the category of their armor or their free hands?
+- **Official text:** "Prerequisites You have no augmentations that count against your augmentation limit." (Starfinder Galactic Ancestries p. 74, At Home In My Body).
+- **Status:** deviation
+- **Ruling:** The builder judges prerequisites before it works out the loadout, and the loadout can change at any time, while the pick is permanent. So a gear term, an armor category term or a comparison that reads free hands is neither met nor failed in a prerequisite. The pick stands, flagged as unverified, and the player checks it. If another part of the prerequisite is enough to fail it, the pick still fails. No page read says what happens to a feat when a change of gear breaks its prerequisite; the books say it only of retraining (Starfinder Player Core p. 433).
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+- **Evidence searched:** Gear sources: no entry on prerequisites that read gear; the only prerequisites they correct are those of two dedication feats and Ready for Trouble (Starfinder Galaxy Guide p. 120), and none of the three reads gear. In the corpus, At Home In My Body is the only such prerequisite found. Pathfinder doesn't settle it: it has the same retraining rule (Pathfinder Player Core p. 440, <https://2e.aonprd.com/Rules.aspx?ID=2447>), and no prerequisite that reads worn or wielded items was found. The online check found no official answer: the community forums have only players' opinions, which are split (<https://paizo.com/threads/rzs43uks>), and the Archives of Nethys pages on retraining (<https://2e.aonsrd.com/rules/496-retraining>) and the implant limit (<https://2e.aonsrd.com/rules/270-implant-limit>) don't say. Paizo's Starfinder FAQ and errata page, searched for "prerequisite" on 2026-12-19, has no Second Edition entry on losing a prerequisite or on one that reads gear.
+- **Implemented in:** sf2e-schema `TERM_KIND_GEAR`, `TERM_KIND_ARMOR_CATEGORY` and `REF_KIND_FREE_HANDS` annotations; MODEL-062, BUILD-020, BUILD-037.
+- **Revisit when:** errata or a book says when such a prerequisite must hold, or the builder judges prerequisites after the loadout.

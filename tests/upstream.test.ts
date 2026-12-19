@@ -837,7 +837,7 @@ describe("assertLocked", () => {
 
   it("[RELEASE-014] passes the lock Dependabot wrote for telescope, with copies for @telescope/character and @telescope/ruleset", () => {
     const real = `["@goodmustache/sf2e-schema@github:goodmustache/sf2e-schema#bfb9e79", { "dependencies": { "@bufbuild/protobuf": "^2.17.0" } }, "goodmustache-sf2e-schema-bfb9e79", "sha512-S/UCuYXpe2dR5sHGXzBVTrWEWx8xDJNc9h+Oge9TgPI86VaLl7qWsLIa4p3JY6K8jT0k6ZhUyVJVfsGWIXGNTQ=="]`;
-    const workspaces = `{${["builder", "character", "ruleset"].map((w) => `"packages/${w}":{"name":"@telescope/${w}","dependencies":{"@goodmustache/sf2e-schema":"github:goodmustache/sf2e-schema#v0.9.0"}}`).join(",")}}`;
+    const workspaces = `{${["builder", "character", "ruleset"].map((w) => `"packages/${w}":{"name":"@telescope/${w}","dependencies":{"@goodmustache/sf2e-schema":"github:goodmustache/sf2e-schema#v0.10.0"}}`).join(",")}}`;
     const text = lock(
       workspaces,
       `{"@goodmustache/sf2e-schema":${real},"@telescope/character/@goodmustache/sf2e-schema":${real},"@telescope/ruleset/@goodmustache/sf2e-schema":${real},}`,

@@ -51,6 +51,9 @@ import {
 } from "./helpers/workflow.ts";
 
 vi.setConfig({ testTimeout: 30_000 });
+/** The agents guard-git ships; `.claude/agents/` links to each. */
+const sharedAgents = readdirSync(join(root, "guard-git/agents")).sort();
+
 afterAll(removeTempDirs);
 
 const WORKFLOWS = trackedUnder(".github/workflows").map((f) =>
@@ -281,13 +284,25 @@ describe("settings [REPO-008]", () => {
   it.each([
     "Edit(guard-git/**)",
     "Edit(.claude/skills/spec-gap-audit/**)",
-    "Edit(.claude/agents/spec-auditor.md)",
     "Edit(scripts/repo-guard.mjs)",
     "Edit(scripts/cli.mjs)",
+    "Edit(LEGAL.md)",
+    "Edit(LICENSE)",
+    "Edit(NOTICE)",
     "Edit(.claude/settings.json)",
-  ])("[REPO-008] asks before Claude edits the guard: %s", (rule) => {
-    expect(permissions.ask).toContain(rule);
-  });
+  ])(
+    "[REPO-008] asks before Claude edits the guard or a legal file: %s",
+    (rule) => {
+      expect(permissions.ask).toContain(rule);
+    },
+  );
+
+  it.each(sharedAgents)(
+    "[REPO-008] asks before Claude edits guard-git's agent %s through its link",
+    (agent) => {
+      expect(permissions.ask).toContain(`Edit(.claude/agents/${agent})`);
+    },
+  );
 
   it.each([
     "Bash(git diff *--output*)",
@@ -552,19 +567,20 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-009]", () =
     );
   });
 
-  it("[REPO-009] the skill and the agent are committed symbolic links into guard-git/", () => {
+  it("[REPO-009] the skill and every agent guard-git ships are committed symbolic links into guard-git/", () => {
     const links = [
       [
         ".claude/skills/spec-gap-audit",
         "../../guard-git/skills/spec-gap-audit",
         "SKILL.md",
       ],
-      [
-        ".claude/agents/spec-auditor.md",
-        "../../guard-git/agents/spec-auditor.md",
+      ...sharedAgents.map((agent) => [
+        `.claude/agents/${agent}`,
+        `../../guard-git/agents/${agent}`,
         "",
-      ],
-    ] as const;
+      ]),
+    ] as [string, string, string][];
+    expect(sharedAgents).toContain("spec-auditor.md");
     for (const [link, target, inner] of links) {
       const staged = spawnSync("git", ["ls-files", "-s", "--", link], {
         cwd: root,

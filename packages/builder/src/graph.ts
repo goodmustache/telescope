@@ -151,7 +151,8 @@ type Exclusions = ReadonlyMap<string, ReadonlyMap<number, BuildProblem>>;
 /**
  * Runs phase B with `dropped` placements left out. A choice is judged when the walk opens it, against the state so
  * far; a pick that the final state then refuses (a duplicate or lineage feat held by a choice whose key sorts first,
- * a repeat across instances) is excluded and the walk reruns, until the final state refuses no applying pick.
+ * a repeat across instances, a skill something later trains) is excluded and the walk reruns, until the final state
+ * refuses no applying pick.
  * Exclusions only grow, so this ends within one rerun per stored pick.
  *
  * Modelling choice: legality is judged on the final level-1 state, as prerequisites are (RULING-007).
@@ -267,6 +268,10 @@ class Walk {
   readonly copies = new Map<string, GrantedCopy>();
   /** What tells the copies of one item apart: `copyKey` of every copy a later grant merges into. */
   private readonly copyKeys = new Set<string>();
+  /** The walk has granted everything, so `state` is final. */
+  private finished = false;
+  /** The state of a rerun without one skill pick, by the pick's stored place. */
+  private readonly withoutPick = new Map<string, State>();
 
   constructor(
     private readonly input: GraphInput,
@@ -302,6 +307,8 @@ class Walk {
       ...(input.fileHands === undefined ? {} : { fileHands: input.fileHands }),
       copies: this.copies,
       gaps: input.gaps,
+      withoutSkillPick: (key, training) =>
+        this.finished ? this.withoutSkillPick(key, training) : undefined,
       ...(input.owned === undefined ? {} : { owned: input.owned }),
     };
   }
@@ -352,6 +359,7 @@ class Walk {
     this.grantRoot("class");
     this.runFeatStage();
     this.runAdditionalSkills();
+    this.finished = true;
   }
 
   private grantRoot(name: string | undefined, entity?: Entity): void {
@@ -613,16 +621,51 @@ class Walk {
     }
     const live = new Set(result.defs.map((d) => d.key));
     for (const key of seen) {
-      if (live.has(key)) continue;
-      this.choicePicks.delete(key);
-      this.defs.delete(key);
-      this.keyProblems.delete(key);
-      this.pickIndex.delete(key);
+      if (!live.has(key)) this.closeSlot(key);
     }
     for (const def of result.defs) this.defs.set(def.key, def);
     this.problems.push(...result.problems);
     for (const { key } of result.problems)
       if (key !== undefined) this.faulty.add(key);
+  }
+
+  /**
+   * Opens or closes the slot that conditional `effect` of `inst` gives, when its step comes, on what the effects
+   * before it gave (BUILD-002). A choice set opens before every effect, and `train` opens a replacement slot.
+   */
+  private updateSlot({ entity, owner }: Instance, effect: Effect): void {
+    const kind = effect.kind.case;
+    const replaces = kind === "grantProficiency";
+    if (
+      effect.when === undefined ||
+      !(
+        replaces ||
+        kind === "grantFeatSlot" ||
+        kind === "grantLanguage" ||
+        kind === "grantSanctification"
+      )
+    )
+      return;
+    const key = ownerChoiceKey(owner, effect.id);
+    const open = this.defs.has(key);
+    if (replaces && !open) return;
+    const { defs, problems } = entitySlots(entity.id, this.state, owner.via);
+    const def = defs.find((d) => d.key === key);
+    if (def === undefined) {
+      if (open) this.closeSlot(key);
+    } else if (!open) this.judge(def);
+    for (const p of problems) {
+      if (p.key !== key || this.faulty.has(key)) continue;
+      this.problems.push(p);
+      this.faulty.add(key);
+    }
+  }
+
+  private closeSlot(key: string): void {
+    this.choicePicks.delete(key);
+    this.defs.delete(key);
+    this.keyProblems.delete(key);
+    this.pickIndex.delete(key);
   }
 
   /** The stored picks of `key` that no earlier rerun excluded, with their stored index. */
@@ -640,6 +683,7 @@ class Walk {
       choiceOf(def),
       kept.map((e) => e.pick),
       { ...this.state, ranksPending: true },
+      kept.map((e) => e.index),
     );
     const problems = r.problems.map((p) =>
       p.pick === undefined ? p : { ...p, pick: kept[p.pick]?.index ?? p.pick },
@@ -706,6 +750,7 @@ class Walk {
   ): void {
     const { entity, owner } = inst;
     const k = effect.kind;
+    this.updateSlot(inst, effect);
     if (!effectApplies(effect, this.state, owner)) return;
     const given = { source: entity.id, order: inst.order, owner };
     switch (k.case) {
@@ -827,12 +872,13 @@ class Walk {
   ): void {
     const rank = trainingRank(gp.rank);
     if (rank === undefined) return;
-    const push = (selector: string): void => {
+    const push = (selector: string, choice?: string): void => {
       this.trainings.push({
         selector,
         rank,
         source: inst.entity.id,
         order: inst.order,
+        ...(choice === undefined ? {} : { choice }),
       });
     };
     const gear =
@@ -879,7 +925,7 @@ class Walk {
       }
       for (const p of this.choicePicks.get(key) ?? []) {
         const k = skillPickKey(p);
-        if (k !== undefined) push(k);
+        if (k !== undefined) push(k, key);
       }
     } else if (
       gp.onRedundant === OnRedundant.GRANT_ENTITY &&
@@ -1053,12 +1099,84 @@ class Walk {
     for (const p of this.choicePicks.get(ADDITIONAL_SKILLS) ?? []) {
       const k = skillPickKey(p);
       if (k !== undefined)
-        this.trainings.push({ selector: k, rank: 1, source: CHARACTER, order });
+        this.trainings.push({
+          selector: k,
+          rank: 1,
+          source: CHARACTER,
+          order,
+          choice: ADDITIONAL_SKILLS,
+        });
     }
   }
 
-  /** The applying picks the final state refuses, by key and stored index, with the problem it gives. */
+  /** The stored index of the applying pick of skill slot `key` that gives `training`. */
+  private skillPickIndex(key: string, training: string): number | undefined {
+    const at = (this.choicePicks.get(key) ?? []).findIndex(
+      (p) => skillPickKey(p) === training,
+    );
+    return this.pickIndex.get(key)?.[at];
+  }
+
+  /**
+   * `State.withoutSkillPick` on the final state, by running the walk again. The other stored picks that do not apply
+   * stay out of the rerun: a pick refused because of this one must not come back and refuse it. The additional skills
+   * need no rerun: they are the walk's last step, so nothing the graph grants can read them.
+   */
+  private withoutSkillPick(key: string, training: string): State | undefined {
+    if (key === ADDITIONAL_SKILLS) return undefined;
+    const index = this.skillPickIndex(key, training);
+    if (index === undefined) return undefined;
+    const place = `${index}:${key}`;
+    let without = this.withoutPick.get(place);
+    if (without === undefined) {
+      const refused: BuildProblem = {
+        kind: "illegal-pick",
+        severity: "error",
+        key,
+        pick: index,
+        message: "",
+      };
+      const excluded = new Map(
+        [...this.input.stored].map(([k, picks]) => {
+          const applying = this.pickIndex.get(k) ?? [];
+          const out = picks
+            .map((_, i) => i)
+            .filter((i) => !applying.includes(i) || (k === key && i === index));
+          return [k, new Map(out.map((i) => [i, refused]))];
+        }),
+      );
+      without = settledWalk(this.input, this.dropped, excluded).state;
+      this.withoutPick.set(place, without);
+    }
+    return without;
+  }
+
+  /**
+   * The applying picks the final state refuses, by key and stored index, with the problem it gives. Picks of skill
+   * slots come last and one at a time, the latest in application order first: leaving one out can make the others
+   * legal (BUILD-014).
+   */
   recheck(): Map<string, Map<number, BuildProblem>> {
+    const refused = this.refusedPicks();
+    const given = this.trainings.flatMap(({ choice, selector }) =>
+      choice === undefined ? [] : [{ key: choice, selector }],
+    );
+    const skillSlots = new Set(given.map(({ key }) => key));
+    const others = new Map(
+      [...refused].filter(([key]) => !skillSlots.has(key)),
+    );
+    if (others.size > 0) return others;
+    for (const { key, selector } of given.toReversed()) {
+      const index = this.skillPickIndex(key, selector);
+      const problem =
+        index === undefined ? undefined : refused.get(key)?.get(index);
+      if (index !== undefined && problem !== undefined)
+        return new Map([[key, new Map([[index, problem]])]]);
+    }
+    return new Map();
+  }
+
+  private refusedPicks(): Map<string, Map<number, BuildProblem>> {
     const found = new Map<string, Map<number, BuildProblem>>();
     const keys = [...this.defs.keys()];
     const divine = characterSlots(this.state).defs.find(
@@ -1077,6 +1195,7 @@ class Walk {
         choiceOf(def),
         kept.map((e) => e.pick),
         this.state,
+        kept.map((e) => e.index),
       );
       for (const p of r.problems) {
         const index = p.pick === undefined ? undefined : kept[p.pick]?.index;

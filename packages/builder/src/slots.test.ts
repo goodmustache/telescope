@@ -630,6 +630,13 @@ describe("skill slots", () => {
         byKey(openCharacterSlots(intel(-5)), "character/additional-skills@1"),
       ),
     ).toMatchObject({ count: 0, complete: true });
+    const none = intel(-5);
+    const closed = must(
+      byKey(openCharacterSlots(none), "character/additional-skills@1"),
+    );
+    expect(
+      checkPicks(closed, ["skill.brawn"], none).problems.map((p) => p.kind),
+    ).toEqual(["too-many-picks"]);
   });
 
   it("[BUILD-013] additional skills refuse a skill a mirror trains, their own pick of it included", () => {
@@ -680,7 +687,13 @@ describe("skill slots", () => {
           source: "background.fixture",
           order: 3,
         },
-        { selector: "skill.insight", rank: 1, source: "character", order: 9 },
+        {
+          selector: "skill.insight",
+          rank: 1,
+          source: "character",
+          order: 9,
+          choice: "character/additional-skills@1",
+        },
       ],
     });
     const choice = must(
@@ -861,6 +874,7 @@ describe("skill slots", () => {
           rank: 1,
           source: "background.two",
           order: 3,
+          choice: "background.two/a@1",
         },
       ],
     });
@@ -869,6 +883,53 @@ describe("skill slots", () => {
     );
     expect(mine.options).toEqual(["skill.insight"]);
     expect(checkPicks(mine, ["skill.insight"], own).problems).toEqual([]);
+  });
+
+  it("[BUILD-014] a skill another slot of the same grantor gives is already trained", () => {
+    const both = entity("background.both", {
+      background: {},
+      effects: ["a", "b"].map((id) => ({
+        id,
+        activation: PASSIVE,
+        grantProficiency: {
+          selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.brawn" },
+          rank: "PROFICIENCY_RANK_TRAINED",
+          onRedundant: "ON_REDUNDANT_CHOOSE_SKILL",
+        },
+      })),
+    });
+    const given = (choice: string) => ({
+      selector: "skill.insight",
+      rank: 1,
+      source: "background.both",
+      order: 3,
+      choice,
+    });
+    const s = testState({
+      entities: [...common(), both],
+      granted: { "background.both": { order: 3 } },
+      picks: {
+        "background.both/a@1": ["skill.insight"],
+        "background.both/b@1": ["skill.insight"],
+      },
+      trainings: [
+        {
+          selector: "skill.brawn",
+          rank: 1,
+          source: "ancestry.fixture",
+          order: 1,
+        },
+        given("background.both/a@1"),
+        given("background.both/b@1"),
+      ],
+    });
+    for (const id of ["a", "b"]) {
+      const slot = must(
+        byKey(openSlotsFor("background.both", s), `background.both/${id}@1`),
+      );
+      expect(slot.options).toEqual(["skill.finesse"]);
+      expect(checkPicks(slot, ["skill.insight"], s).legal).toEqual([]);
+    }
   });
 
   it("[BUILD-014] a skill grant of the grantor that does not apply leaves its skill open to the replacement", () => {
@@ -914,6 +975,7 @@ describe("skill slots", () => {
           rank: 1,
           source: "background.toggled",
           order: 3,
+          choice: "background.toggled/a@1",
         },
       ],
     });

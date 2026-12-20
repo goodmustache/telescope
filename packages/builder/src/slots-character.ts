@@ -198,11 +198,9 @@ function characterDefs(state: State, problems: BuildProblem[]): SlotDef[] {
     } else {
       const count = Math.max(0, n.value + state.attributes.intelligence);
       defs.push(
-        untrainedSkillDef(
-          state,
-          { ...characterBase("additional-skills"), count },
-          { skills: true, lore: true },
-        ),
+        untrainedSkillDef(state, characterBase("additional-skills"), {
+          either: count,
+        }),
       );
     }
   }

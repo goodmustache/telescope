@@ -232,51 +232,67 @@ export function skillPickKey(pick: Pick): string | undefined {
   return undefined;
 }
 
+const isLoreKey = (key: string): boolean => key.startsWith("lore.");
+
+/** The places of a skill slot: any number that take either kind, or a number of each kind, the skills' first. */
+type SkillPlaces =
+  | { readonly either: number }
+  | { readonly skills: number; readonly lore: number };
+
 /**
- * The training keys already trained, without the trainings the slot's own picks gave. A training is the slot's own
- * when its source is the slot's grantor, its key is one of the slot's picks, and the grantor does not train that key
- * otherwise (`direct`, the keys the grantor's own skill grants train). One a mirror gives is never the slot's own.
+ * Whether slot `key` can take a training key because nothing else trains it: the one rule behind the slot's options
+ * and its legality (BUILD-014). A key the slot holds is judged without its own pick; another one with the picks the
+ * slot holds while a place is free, else in place of one of them. The function reads `state` once, so it is made anew
+ * for each reading.
  */
-function trainedByOthers(
+function untrainedIn(
   state: State,
-  grantor: string,
   key: string,
-  direct: ReadonlySet<string>,
-): Set<string> {
-  const own = new Set(
-    (state.choicePicks.get(key) ?? [])
-      .map(skillPickKey)
-      .filter((k) => k !== undefined),
-  );
-  const granted = new Set(state.trainings);
-  return new Set(
-    keyedTrainings(state)
-      .filter(
-        (t) =>
-          t.rank > 0 &&
-          !(
-            granted.has(t) &&
-            t.source === grantor &&
-            own.has(t.selector) &&
-            !direct.has(t.selector)
-          ),
-      )
-      .map((t) => t.selector),
-  );
+  places: SkillPlaces,
+): (training: string) => boolean {
+  const held = (state.choicePicks.get(key) ?? [])
+    .map(skillPickKey)
+    .filter((k) => k !== undefined);
+  const trained = new Map<string | undefined, ReadonlySet<string>>();
+  /** What is trained without the held pick `own`, or with every pick. */
+  const trainedWithout = (own?: string): ReadonlySet<string> => {
+    let keys = trained.get(own);
+    if (keys === undefined) {
+      const seen =
+        own === undefined
+          ? state
+          : (state.withoutSkillPick?.(key, own) ?? {
+              ...state,
+              trainings: state.trainings.filter(
+                (t) => t.choice !== key || t.selector !== own,
+              ),
+            });
+      keys = new Set(
+        keyedTrainings(seen)
+          .filter((t) => t.rank > 0)
+          .map((t) => t.selector),
+      );
+      trained.set(own, keys);
+    }
+    return keys;
+  };
+  return (training) => {
+    if (held.includes(training)) return !trainedWithout(training).has(training);
+    const lore = isLoreKey(training);
+    const [rivals, room] =
+      "either" in places
+        ? [held, places.either]
+        : [
+            held.filter((k) => isLoreKey(k) === lore),
+            lore ? places.lore : places.skills,
+          ];
+    return rivals.length === 0 || rivals.length < room
+      ? !trainedWithout().has(training)
+      : rivals.some((own) => !trainedWithout(own).has(training));
+  };
 }
 
-/** What a skill slot's pick may be: a skill, a `{ lore }` topic, or either. */
-interface SkillAllow {
-  readonly skills: boolean;
-  readonly lore: boolean;
-}
-
-/**
- * A slot taking skills or Lore topics not already trained (BUILD-013, BUILD-014). `allow` is what the slot takes as a
- * whole; `allowAt` narrows it per stored position. `direct` lists the keys the grantor trains through its own skill
- * grants, which stay trained even when a pick names them. The options leave out every rank a mirror gives by the time
- * they are read, since the slot refuses it whether the mirror applies before or after the slot opens.
- */
+/** A slot taking skills or Lore topics not already trained (BUILD-013, BUILD-014). */
 export function untrainedSkillDef(
   state: State,
   base: {
@@ -284,37 +300,35 @@ export function untrainedSkillDef(
     slot: string;
     via?: string;
     grantor: string;
-    count: number;
   },
-  allow: SkillAllow,
-  allowAt: (index: number) => SkillAllow = () => allow,
-  direct: ReadonlySet<string> = new Set(),
+  places: SkillPlaces,
 ): SlotDef {
-  const trained = trainedByOthers(state, base.grantor, base.key, direct);
+  const either = "either" in places;
+  const takes = {
+    skills: either || places.skills > 0,
+    lore: either || places.lore > 0,
+  };
   return {
     ...base,
-    kind: allow.skills ? "skill" : "lore",
+    count: either ? places.either : places.skills + places.lore,
+    kind: takes.skills ? "skill" : "lore",
     optional: false,
-    freeLore: allow.lore,
+    freeLore: takes.lore,
     loreTopics: [],
     distinctAcrossInstances: false,
     cost: () => 1,
     options: () => {
-      if (!allow.skills) return [];
-      const granted = new Set(state.trainings);
-      const mirrored = new Set(
-        keyedTrainings(state)
-          .filter((t) => t.rank > 0 && !granted.has(t))
-          .map((t) => t.selector),
-      );
+      if (!takes.skills) return [];
+      const untrained = untrainedIn(state, base.key, places);
       return entitiesOfKind(state, EntityKind.SKILL)
-        .filter(
-          (e) => isSkillEntity(e) && !trained.has(e.id) && !mirrored.has(e.id),
-        )
+        .filter((e) => isSkillEntity(e) && untrained(e.id))
         .map((e) => e.id);
     },
     accept: (pick, index) => {
-      const at = allowAt(index);
+      const at =
+        !either && takes.skills && takes.lore
+          ? { skills: index < places.skills, lore: index >= places.skills }
+          : takes;
       if (typeof pick === "string") {
         if (!at.skills) return "the slot takes a Lore topic";
         if (!isSkillEntity(state.entities.get(pick)))
@@ -325,9 +339,9 @@ export function untrainedSkillDef(
           : "the slot takes a skill";
       }
       const k = skillPickKey(pick);
-      return k !== undefined && trained.has(k)
-        ? "it is already trained"
-        : undefined;
+      return k === undefined || untrainedIn(state, base.key, places)(k)
+        ? undefined
+        : "it is already trained";
     },
   };
 }
@@ -502,8 +516,7 @@ export function redundantSkills(
  * Rules: Starfinder Player Core › Skills
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 7: Record Class Details
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Initial Proficiencies
- * Modelling choice: the replacement is mandatory and a Lore is replaced only by a Lore (RULING-001); a skill the
- * grantor trains through any of its applying skill grants counts as already trained.
+ * Modelling choice: the replacement is mandatory and a Lore is replaced only by a Lore (RULING-001).
  */
 function redundantDef(
   effect: Effect,
@@ -517,18 +530,7 @@ function redundantDef(
     state.redundant?.get(ownerChoiceKey(owner, effect.id)) ??
     redundantSkills(gp, entity, state, owner, keyedTrainings(state, order));
   if (redundant.length === 0) return undefined;
-  const lore = redundant.filter((k) => k.startsWith("lore.")).length;
-  const skills = redundant.length - lore;
-  const direct = new Set<string>();
-  for (const e of entity.effects) {
-    if (
-      e.kind.case === "grantProficiency" &&
-      e.kind.value.selector?.target === SelectorTarget.SKILL &&
-      effectApplies(e, state, owner)
-    )
-      for (const k of grantedSkills(e.kind.value, entity, state, owner))
-        direct.add(k);
-  }
+  const lore = redundant.filter(isLoreKey).length;
   return untrainedSkillDef(
     state,
     {
@@ -536,11 +538,8 @@ function redundantDef(
       slot: `${entity.id}/${effect.id}`,
       ...(owner.via === undefined ? {} : { via: owner.via }),
       grantor: entity.id,
-      count: redundant.length,
     },
-    { skills: skills > 0, lore: lore > 0 },
-    (index) => ({ skills: index < skills, lore: index >= skills }),
-    direct,
+    { skills: redundant.length - lore, lore },
   );
 }
 

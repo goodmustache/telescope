@@ -23,6 +23,8 @@ export interface Training {
   readonly rank: number;
   readonly source: string;
   readonly order: number;
+  /** The key of the skill slot whose pick gave it (BUILD-013, BUILD-014); unset for any other training. */
+  readonly choice?: string;
 }
 
 /**
@@ -133,6 +135,15 @@ export interface State {
   readonly owned?: ReadonlyMap<string, OwnedEntry>;
   /** The graph is still granting: a choice's `minRank` waits for the final state (BUILD-016). */
   readonly ranksPending?: boolean;
+  /**
+   * The state without the pick of skill slot `key` that gives the training `training`, and without what the graph
+   * grants only because of that pick (BUILD-014). Undefined when leaving out that training is enough: while the
+   * graph is still granting, and for a pick that nothing granted can read.
+   */
+  readonly withoutSkillPick?: (
+    key: string,
+    training: string,
+  ) => State | undefined;
 }
 
 /** An inventory entry: its item, or why it has none the rules know. */

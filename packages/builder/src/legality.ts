@@ -81,7 +81,7 @@ function heldBefore(featId: string, key: string, state: State): boolean {
  * Splits the stored `picks` of `choice` into the legal ones that apply and one problem per other pick. A picked
  * entity's kind, traits, rarity and level are read from `state.entities`. Option `when` is judged in the fixed point
  * (`prerequisites.ts`), never here. A choice a preset fills applies the preset's picks, and every stored pick is
- * `illegal-pick`.
+ * `illegal-pick`. `stored` gives the stored positions of `picks` when some are left out.
  *
  * Rules: Starfinder Player Core › Ancestries & Backgrounds › Versatile Heritages › Playing a Versatile Heritage › Lineage Feats
  * Modelling choice: a feat without `repeatable` is taken at most once (RULING-013).
@@ -91,9 +91,10 @@ export const checkPicks = (
   choice: OpenChoice,
   picks: readonly Pick[],
   state: State,
+  stored?: readonly number[],
 ): { legal: Pick[]; problems: BuildProblem[] } => {
   const def = defOf(choice, state);
-  if (def !== undefined) return judgePicks(def, picks, state);
+  if (def !== undefined) return judgePicks(def, picks, state, stored);
   const { problems, report } = reporter(choice.key, picks);
   picks.forEach((p, i) =>
     report(
@@ -127,6 +128,7 @@ export function judgePicks(
   def: SlotDef,
   picks: readonly Pick[],
   state: State,
+  stored?: readonly number[],
 ): { legal: Pick[]; problems: BuildProblem[] } {
   const { problems, report } = reporter(def.key, picks);
   if (def.preset !== undefined) {
@@ -185,7 +187,7 @@ export function judgePicks(
         `Pick ${show(pick)} of slot ${show(def.slot)} is not in the inventory.`,
       );
     if (absent !== undefined) return;
-    const reason = def.accept(pick, index);
+    const reason = def.accept(pick, stored?.[index] ?? index);
     if (reason !== undefined) {
       report(
         "illegal-pick",

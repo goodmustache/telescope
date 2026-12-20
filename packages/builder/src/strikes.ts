@@ -17,23 +17,25 @@ import {
   readyAttacks,
 } from "./attacks.ts";
 import { sizeAt } from "./body.ts";
-import type { EffectDamage } from "./effective.ts";
+import {
+  asMelee,
+  type EffectDamage,
+  type EffectiveMode,
+  hostReach,
+  type HostReach,
+  valueError,
+  valueProblem,
+} from "./effective.ts";
 import { evalExpr } from "./expr.ts";
 import type { Gear } from "./gear.ts";
 import type { EvalContext } from "./loadout.ts";
-import {
-  type AttackView,
-  attackViews,
-  type MatchContext,
-  weaponMatches,
-} from "./match.ts";
-import { type Address, ownerOf } from "./owned.ts";
+import { type MatchContext, weaponMatches } from "./match.ts";
+import type { Address } from "./owned.ts";
 import { computeStat, type ModifierSource, type OwnLine } from "./pipeline.ts";
 import { traitName } from "./pools.ts";
 import { evaluate, itemOf, picksAt, type Truth } from "./predicate.ts";
 import { expressionProblems } from "./problems.ts";
-import { dataProblem, show } from "./slots.ts";
-import type { Owner, State } from "./state.ts";
+import { instanceOrder, type Owner, type State } from "./state.ts";
 import { attributePart, rankPart } from "./stats.ts";
 import { weaponRank } from "./training.ts";
 import type { BuildProblem, DamagePart, Part, Strike } from "./types.ts";
@@ -123,7 +125,7 @@ function strikeOf(run: Run, attack: ReadyAttack): Strike {
   const itemId = placed.entity?.id ?? "";
   const name = placed.entity?.name || itemId;
   const reaching = sourcesOf(run, attack);
-  const twoHandDie = twoHandDieOf(attack);
+  const { twoHandDie } = mode;
   return {
     item: placed.address,
     itemId,
@@ -150,7 +152,7 @@ function strikeOf(run: Run, attack: ReadyAttack): Strike {
         damage === undefined ? [] : reaching.damage,
         gear.state,
         () => true,
-        damage === undefined ? [] : damageLines(attack),
+        damage === undefined ? [] : damageLines(gear, attack),
         run.doubted,
       ),
       extra: mode.extraDamage.flatMap((d) => extraPart(run, attack, d)),
@@ -162,12 +164,32 @@ function strikeOf(run: Run, attack: ReadyAttack): Strike {
     ...(mode.range === undefined ? {} : { rangeIncrement: mode.range }),
     situational: attackTruth(gear, attack) === "situational",
     unverified: mode.unverified,
-    notes: [...item.notes, ...sizeNotes(gear, attack)],
+    notes: [
+      ...item.notes,
+      ...sizeNotes(gear, attack),
+      ...freeHandNotes(attack),
+    ],
   };
 }
 
 const has = ({ mode }: ReadyAttack, trait: string): boolean =>
   mode.traits.some((t) => traitName(t.name) === trait);
+
+/** The value of a trait of the mode, empty when it has none, and unset without the trait. */
+export const valueOf = (
+  { traits }: Pick<EffectiveMode, "traits">,
+  trait: string,
+): string | undefined => traits.find((t) => traitName(t.name) === trait)?.value;
+
+/** The number that a trait's value starts with. */
+export function numberIn(value: string): number | undefined {
+  const digits = /^\+?(\d+)/.exec(value)?.[1];
+  return digits === undefined ? undefined : Number(digits);
+}
+
+/** Whether the item is itself unverified, and so each line of its own statistics. */
+const isDoubted = (gear: Gear, { item }: ReadyAttack): boolean =>
+  gear.unverifiedItems.has(item.placed.address);
 
 /**
  * The attribute and the proficiency.
@@ -195,6 +217,7 @@ function attackBase(gear: Gear, attack: ReadyAttack): readonly Part[] {
  * Rules: Starfinder Player Core › Equipment › Weapons › Damage Rolls
  * Rules: Starfinder Player Core › Playing the Game › Damage Rolls › Step 1: Roll Damage Dice
  * Modelling choice: a ranged unarmed attack adds no Strength unless it is thrown (RULING-031).
+ * Modelling choice: propulsive halves a negative Strength modifier too, rounding down (RULING-063).
  */
 function damageBase({ state }: Gear, attack: ReadyAttack): readonly Part[] {
   const strength = attributePart(state, "strength");
@@ -214,21 +237,47 @@ const mapOf = (attack: ReadyAttack): readonly [number, number] =>
   has(attack, "agile") ? [-4, -8] : [-5, -10];
 
 /**
+ * The item bonus of the weapon's tracking, to a Strike's attack and to the DC of an area attack.
+ *
+ * Rules: Starfinder Player Core › Equipment › Weapons › Attack Rolls
+ * Rules: Starfinder Player Core › Equipment › Weapons › Weapon Traits
+ */
+export function trackingLines(
+  gear: Gear,
+  attack: ReadyAttack,
+): readonly OwnLine[] {
+  const { item, mode } = attack;
+  const value = numberIn(valueOf(mode, "tracking") ?? "") ?? 0;
+  return value === 0
+    ? []
+    : [
+        {
+          value,
+          bonusType: "item",
+          source: item.placed.entity?.id ?? "",
+          effectId: "item:tracking",
+          status: "applied",
+          unverified: isDoubted(gear, attack),
+        },
+      ];
+}
+
+/**
  * Rules: Starfinder Player Core › Equipment › Shoddy Items
  */
 export const shoddyLines = (
   gear: Gear,
-  { item: { placed } }: ReadyAttack,
+  attack: ReadyAttack,
 ): readonly OwnLine[] =>
-  placed.shoddy
+  attack.item.placed.shoddy
     ? [
         {
           value: -2,
           bonusType: "item",
-          source: placed.entity?.id ?? "",
+          source: attack.item.placed.entity?.id ?? "",
           effectId: "item:shoddy",
           status: "applied",
-          unverified: gear.unverifiedItems.has(placed.address),
+          unverified: isDoubted(gear, attack),
         },
       ]
     : [];
@@ -255,9 +304,10 @@ function attackLines(gear: Gear, attack: ReadyAttack): readonly OwnLine[] {
     source,
     effectId: `item:${statistic}`,
     status,
-    unverified: mode.unverified,
+    unverified: isDoubted(gear, attack),
   });
   return [
+    ...trackingLines(gear, attack),
     ...shoddyLines(gear, attack),
     ...(has(attack, "kickback") &&
     !mode.ignoresKickback &&
@@ -275,7 +325,10 @@ function attackLines(gear: Gear, attack: ReadyAttack): readonly OwnLine[] {
  *
  * Rules: Starfinder Player Core › Equipment › Weapons › Weapon Traits
  */
-export const damageLines = (attack: ReadyAttack): readonly OwnLine[] =>
+export const damageLines = (
+  gear: Gear,
+  attack: ReadyAttack,
+): readonly OwnLine[] =>
   has(attack, "kickback")
     ? [
         {
@@ -284,26 +337,18 @@ export const damageLines = (attack: ReadyAttack): readonly OwnLine[] =>
           source: attack.item.placed.entity?.id ?? "",
           effectId: "item:kickback",
           status: "applied",
-          unverified: attack.mode.unverified,
+          unverified: isDoubted(gear, attack),
         },
       ]
     : [];
 
 /**
- * Rules: Starfinder Player Core › Equipment › Weapons › Weapon Traits
- */
-function twoHandDieOf({ mode }: ReadyAttack): number | undefined {
-  const value = mode.traits.find(
-    (t) => traitName(t.name) === "two-hand",
-  )?.value;
-  const die = /^d([1-9]\d*)$/.exec(value ?? "")?.[1];
-  return die === undefined ? undefined : Number(die);
-}
-
-/**
  * Rules: Starfinder Player Core › Equipment › Items and Sizes
  */
-function sizeNotes({ state }: Gear, { item, view }: ReadyAttack): string[] {
+export function sizeNotes(
+  { state }: Gear,
+  { item, view }: ReadyAttack,
+): string[] {
   const { placed } = item;
   const size = sizeAt(state);
   return placed.size === Size.LARGE &&
@@ -313,6 +358,25 @@ function sizeNotes({ state }: Gear, { item, view }: ReadyAttack): string[] {
     ? ["Wielding this Large weapon makes you clumsy 1."]
     : [];
 }
+
+/**
+ * The free-hand note, and for an unarmed attack that needs one hand, a fist or other grasping appendage, that it
+ * generally works like a free-hand weapon.
+ *
+ * Rules: Starfinder Player Core › Equipment › Weapons › Weapon Traits
+ */
+const freeHandNotes = (attack: ReadyAttack): string[] => {
+  if (has(attack, "free-hand"))
+    return [
+      "This free-hand weapon can attack only while its hand wields and uses nothing else, and each hand has at most one free-hand weapon.",
+    ];
+  return attack.view.category === WeaponCategory.UNARMED &&
+    attack.item.body.hands === 1
+    ? [
+        "This attack generally works like a free-hand weapon, so its hand must hold nothing else.",
+      ]
+    : [];
+};
 
 // ---- The effects that reach a Strike -----------------------------------------------------------------------------
 
@@ -339,7 +403,7 @@ const DAMAGE_TARGETS: ReadonlySet<SelectorTarget> = new Set([
 
 /** The modifiers and notes for Strikes, each with what it reaches. */
 function strikeSources(gear: Gear): readonly StrikeSource[] {
-  const reachOfHost = hostReach(gear);
+  const reachOfHost = hostReach(gear.loadout.entries, gear.state);
   return gear.sources.flatMap((source) => {
     const { kind } = source.effect;
     if (kind.case !== "modifier" && kind.case !== "note") return [];
@@ -364,7 +428,7 @@ function strikeSources(gear: Gear): readonly StrikeSource[] {
   });
 }
 
-const ownerAt = (entityId: string, via: string | undefined): Owner => ({
+export const ownerAt = (entityId: string, via: string | undefined): Owner => ({
   entityId,
   ...(via === undefined ? {} : { via }),
 });
@@ -396,11 +460,11 @@ function reachOf(
 }
 
 /** Whether the match takes an attack; `host` is what the effect's own item is installed in, or what that affects. */
-function matching(
+export function matching(
   { state, loadout }: Gear,
   match: WeaponMatch,
   owner: Owner,
-  reachOfHost: (host: Address) => ReadonlySet<Address>,
+  reachOfHost: HostReach,
 ): Reach {
   const host = itemOf(owner, state, loadout.entries)?.item.host;
   const picks: MatchContext["picks"] = (id) => picksAt(state, owner, id);
@@ -423,66 +487,20 @@ function matching(
   };
 }
 
-/** By the address of a host, the items that the upgrades in it affect besides it. */
-function hostReach({
-  state,
-  loadout: { entries },
-}: Gear): (host: Address) => ReadonlySet<Address> {
-  const cache = new Map<Address, ReadonlySet<Address>>();
-  return (host) => {
-    const known = cache.get(host);
-    if (known !== undefined) return known;
-    const entry = entries.get(host);
-    const matches = entry?.view.body.upgradesApplyTo ?? [];
-    const found = new Set<Address>();
-    if (entry !== undefined && matches.length > 0) {
-      const owner = ownerOf(entry.item, state);
-      const context: MatchContext = {
-        characterLevel: state.level,
-        picks: (id) => picksAt(state, owner, id),
-      };
-      for (const [address, { view }] of entries)
-        if (
-          attackViews(view).some((a) =>
-            (a.category === WeaponCategory.UNARMED ? asMelee(a) : [a]).some(
-              (seen) => matches.some((m) => weaponMatches(m, seen, context)),
-            ),
-          )
-        )
-          found.add(address);
-    }
-    cache.set(host, found);
-    return found;
-  };
-}
-
-/**
- * An unarmed attack as a match of an upgrade that affects it sees it: without a category, or as an unarmed one.
- *
- * Rules: Starfinder Player Core › Equipment › Magic Items › Specific Magic Items › Hardlight Handwraps
- */
-const asMelee = (attack: AttackView): readonly AttackView[] =>
-  [WeaponCategory.UNSPECIFIED, WeaponCategory.UNARMED].map((category) => ({
-    ...attack,
-    category,
-    groupId: "weapon-group.brawling",
-    range: "melee",
-  }));
-
 // ---- What an effect reads for an attack --------------------------------------------------------------------------
 
 /** When an effect applies, and the context it has anywhere else. */
 type Condition = Pick<ModifierSource, "when" | "order" | "truth" | "ctx">;
 
 /** The attack, with the hands that the effect reads anywhere else: those from before its own instance. */
-const contextOf = (
+export const contextOf = (
   gear: Gear,
   attack: ReadyAttack,
   condition?: Condition,
 ): EvalContext => ({ ...attackContext(gear, attack), ...condition?.ctx });
 
 /** Whether the effect applies to the attack that `ctx` has, which may decide what stays open without one. */
-const judge = (
+export const judge = (
   { when, order, truth }: Condition,
   state: State,
   owner: Owner,
@@ -531,7 +549,7 @@ function sourcesOf(
 }
 
 /** One problem for each effect, however many attacks it fails with. */
-function report(
+export function report(
   problems: Map<string, BuildProblem>,
   owner: Owner,
   effectId: string,
@@ -591,22 +609,32 @@ export function extraPart(
   if (judged === false) return [];
   const truth =
     from?.effect.activation === Activation.TOGGLED ? "situational" : judged;
+  const order = from?.order ?? instanceOrder(state, owner);
+  const effects = from === undefined ? [] : [from.effect];
+  const kind = from?.effect.kind;
+  // Of one effect, nothing is added when a part of it can't be computed.
+  const error = (
+    kind?.case === "modifyItem" ? kind.value.extraDamage : [damage]
+  )
+    .map(({ value }) => valueError(value, state, owner, order, ctx))
+    .find((e) => e !== undefined);
+  const [problem] =
+    error === undefined
+      ? expressionProblems(
+          state,
+          [{ entity: { id: source, effects }, owner }],
+          [],
+          ctx,
+        )
+      : [valueProblem(source, effectId, error)];
+  if (problem !== undefined) {
+    report(problems, owner, effectId, problem);
+    return [];
+  }
   const r =
     expr === undefined
       ? undefined
-      : evalExpr(expr, state, owner, undefined, undefined, ctx);
-  if (r !== undefined && "error" in r) {
-    report(
-      problems,
-      owner,
-      effectId,
-      dataProblem(
-        source,
-        `Effect ${show(effectId)} of ${show(source)} cannot be computed: ${show(r.error)}.`,
-      ),
-    );
-    return [];
-  }
+      : evalExpr(expr, state, owner, undefined, order, ctx);
   return [
     {
       dice: damage.dice,

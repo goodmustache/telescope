@@ -3,7 +3,7 @@
 import { WeaponCategory } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { EffectiveItem, EffectiveMode } from "./effective.ts";
 import type { Gear } from "./gear.ts";
-import type { EvalContext } from "./loadout.ts";
+import { type EvalContext, withHands } from "./loadout.ts";
 import type { AttackView } from "./match.ts";
 import { ownerOf } from "./owned.ts";
 import { evaluate, type Truth } from "./predicate.ts";
@@ -55,7 +55,10 @@ export function readyAttacks(gear: Gear): readonly ReadyAttack[] {
   return out;
 }
 
-/** Whether the attack can be made: the `when` of its mode and every `strikeWhen`, read with the attack itself. */
+/**
+ * Whether the attack can be made: the `when` of its mode and every `strikeWhen`, read with the attack itself. What an
+ * effect asks is read as the rest of that effect is.
+ */
 export function attackTruth(gear: Gear, attack: ReadyAttack): Truth {
   const { item, mode } = attack;
   const { state } = gear;
@@ -63,11 +66,16 @@ export function attackTruth(gear: Gear, attack: ReadyAttack): Truth {
   const order = instanceOrder(state, owner);
   const ctx = attackContext(gear, attack);
   const { when } = item.body.weapon?.modes.find((m) => m.id === mode.id) ?? {};
+  const own = [...(when === undefined ? [] : [when]), ...item.strikeWhen];
   const truths = [
-    ...(when === undefined ? [] : [when]),
-    ...item.strikeWhen,
-    ...mode.strikeWhen,
-  ].map((p) => evaluate(p, state, order, owner, ctx));
+    ...own.map((p) => evaluate(p, state, order, owner, ctx)),
+    ...mode.strikeWhen.map((c) =>
+      evaluate(c.when, state, c.order, c.owner, {
+        ...ctx,
+        loadout: withHands(gear.loadout, c.hands),
+      }),
+    ),
+  ];
   if (truths.includes(false)) return false;
   return truths.includes("situational") ? "situational" : true;
 }
@@ -77,26 +85,51 @@ export function attackTruth(gear: Gear, attack: ReadyAttack): Truth {
  *
  * Rules: Starfinder Player Core › Equipment › Weapons › Unarmed Attacks
  * Rules: Starfinder Player Core › Equipment › Shields › Attacking with a Shield
+ * Rules: Starfinder Tech Core › Tech Gear › Weapon Upgrades › Installed Weapons
  * Rules: Starfinder Tech Core › Tech Ancestries › SRO › SRO Ancestry Feats › 1st Level › Weapon Mount
- * Modelling choice: a weapon built into another item attacks from where that item could, and one built into worn armor
- * as one installed in it does. So one built into a shield attacks only while the shield is wielded.
+ * Modelling choice: a shield attacks only while it is wielded, so one in a mount or implanted gives no Strike.
  */
-function canAttack({ placed, body }: EffectiveItem, gear: Gear): boolean {
+function canAttack(item: EffectiveItem, gear: Gear): boolean {
+  const { placed, body } = item;
   if (placed.notComputed) return false;
+  if (body.shield !== undefined && placed.effectiveState !== "wielded")
+    return false;
   switch (placed.effectiveState) {
     case "wielded":
-    case "implanted":
       return true;
-    case "worn": {
-      if (body.weapon?.category === WeaponCategory.UNARMED) return true;
-      if (placed.hostSlot !== undefined) return true;
-      const host = gear.items.get(placed.host ?? "");
+    case "implanted":
       return (
-        host !== undefined &&
-        (host.body.armor !== undefined || canAttack(host, gear))
+        placed.hostSlot !== undefined ||
+        placed.host === undefined ||
+        hostLends(placed.host, gear)
       );
-    }
+    case "worn":
+      return (
+        body.weapon?.category === WeaponCategory.UNARMED ||
+        placed.hostSlot !== undefined ||
+        (placed.host !== undefined && hostLends(placed.host, gear))
+      );
     default:
       return false;
   }
+}
+
+/**
+ * Whether the item at the address lets a part built into it attack.
+ *
+ * Rules: Starfinder Tech Core › Tech Gear › Weapon Upgrades › Installed Weapons
+ * Modelling choice: a weapon built into another item attacks from where that item could, and one built into worn armor
+ * as one installed in it does. A host without weapon statistics lends it a Strike only when it is worn armor or itself
+ * wielded, so one built into a badge in a body slot gives none.
+ */
+function hostLends(address: string, gear: Gear): boolean {
+  const host = gear.items.get(address);
+  if (host === undefined) return false;
+  if (host.body.armor !== undefined) return true;
+  if (
+    host.body.weapon === undefined &&
+    host.placed.effectiveState !== "wielded"
+  )
+    return false;
+  return canAttack(host, gear);
 }

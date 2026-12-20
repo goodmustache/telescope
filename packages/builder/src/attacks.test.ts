@@ -165,7 +165,7 @@ describe("what can attack", () => {
     expect(at("wielded", "carried")).toEqual([]);
   });
 
-  it("[BUILD-042] a shield's statistics are its bash, and a weapon built into it attacks while it is wielded", () => {
+  it("[BUILD-042] a shield's statistics are its bash, and a weapon built into it attacks while it is wielded, not held in one hand", () => {
     const shield = blade(
       "shield",
       { category: "WEAPON_CATEGORY_MARTIAL" },
@@ -181,6 +181,79 @@ describe("what can attack", () => {
     expect(at("wielded")).toEqual(["shield-1 melee", "shield-1+spike ranged"]);
     expect(at("held")).toEqual([]);
     expect(at("worn")).toEqual([]);
+  });
+
+  it("[BUILD-042] a shield in a mount or implanted gives no Strike, nor does a weapon built into it", () => {
+    const shield = (more: JsonObject = {}) =>
+      blade(
+        "shield",
+        { category: "WEAPON_CATEGORY_MARTIAL" },
+        {
+          body: {
+            shield: { coverAcBonus: 2 },
+            builtIn: [{ id: "spike", itemId: "item.gun" }],
+            ...more,
+          },
+        },
+      );
+    const suit = host("suit", {
+      armor: { category: "ARMOR_CATEGORY_LIGHT" },
+      slots: [{ id: "arm", kind: "SLOT_KIND_SHIELD_MOUNT", count: 1 }],
+    });
+    const mounted = armed([suit, shield(), gun()], {
+      inventory: [entry("suit-1", worn), entry("shield-1", { in: "suit-1" })],
+    });
+    expect(mounted.problems.filter((p) => p.kind !== "data")).toEqual([]);
+    expect(mounted.sheet.strikes.map(nameOf)).toEqual([]);
+    const implant = shield({
+      augmentation: true,
+      installsInto: ["SLOT_KIND_UPGRADE"],
+    });
+    const implanted = armed([implant, gun()], {
+      background: [bodySlot({ id: "arm", kind: "SLOT_KIND_UPGRADE" })],
+      inventory: [entry("shield-1", { in: "body" })],
+    });
+    expect(implanted.problems.filter((p) => p.kind !== "data")).toEqual([]);
+    expect(implanted.sheet.strikes.map(nameOf)).toEqual([]);
+  });
+
+  it("[BUILD-042] a weapon built into an item without weapon statistics in a body slot gives no Strike", () => {
+    const badge = host("badge", {
+      augmentation: true,
+      installsInto: ["SLOT_KIND_UPGRADE"],
+      builtIn: [{ id: "spike", itemId: "item.gun" }],
+    });
+    const b = armed([badge, gun()], {
+      background: [bodySlot({ id: "slot", kind: "SLOT_KIND_UPGRADE" })],
+      inventory: [entry("badge-1", { in: "body" })],
+    });
+    expect(b.problems.filter((p) => p.kind !== "data")).toEqual([]);
+    expect(b.sheet.strikes.map(nameOf)).toEqual([]);
+  });
+
+  it("[BUILD-042] a weapon built into a worn item without weapon statistics in a body slot or mount gives no Strike", () => {
+    const badge = host("badge", {
+      builtIn: [{ id: "spike", itemId: "item.gun" }],
+    });
+    const mount = { ...MOUNT, accepts: [{ itemIds: ["item.badge"] }] };
+    const inBody = armed([badge, gun()], {
+      background: [bodySlot(mount)],
+      inventory: [entry("badge-1", { in: "body", slot: "m" })],
+    });
+    expect(inBody.problems.filter((p) => p.kind !== "data")).toEqual([]);
+    expect(inBody.sheet.strikes.map(nameOf)).toEqual([]);
+    const rig = host("rig", {
+      armor: { category: "ARMOR_CATEGORY_LIGHT" },
+      slots: [mount],
+    });
+    const mounted = armed([rig, badge, gun()], {
+      inventory: [
+        entry("rig-1", worn),
+        entry("badge-1", { in: "rig-1", slot: "m" }),
+      ],
+    });
+    expect(mounted.problems.filter((p) => p.kind !== "data")).toEqual([]);
+    expect(mounted.sheet.strikes.map(nameOf)).toEqual([]);
   });
 
   it("[BUILD-042] a weapon built into another is ready when that one is, along a chain of hosts", () => {
@@ -232,10 +305,8 @@ describe("what can attack", () => {
 });
 
 describe("what else must hold for an attack", () => {
-  const YES = {
-    term: { kind: "TERM_KIND_HAS_ENTITY", value: "background.fixture" },
-  };
   const NO = { term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.none" } };
+  const YES = { not: NO };
   const PLAY = { term: { kind: "TERM_KIND_TOGGLE_ACTIVE", value: "angry" } };
   const AXE = {
     term: { kind: "TERM_KIND_WEAPON_GROUP", value: "weapon-group.axe" },

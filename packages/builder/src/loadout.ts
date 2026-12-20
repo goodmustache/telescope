@@ -26,7 +26,11 @@ export interface Loadout {
   readonly hands: number;
   /** The graph's and those of the placed items, in application order. */
   readonly handParts: readonly HandPart[];
+  /** The number follows from a part that is unverified (BUILD-026). */
+  readonly handsUnverified: boolean;
   readonly freeHands: number;
+  /** `handsUnverified`, or an unverified item takes some of the hands. */
+  readonly freeHandsUnverified: boolean;
   /** The armor that counts for AC. */
   readonly armor?: PlacedItem;
   /** Every item that is the character's own and has statistics, by address. */
@@ -42,14 +46,16 @@ export interface EvalContext {
 }
 
 /**
- * The loadout of `items`, whose hands are `fileHands` when the file gives them, else the sum of `handParts`: those of
- * `handsAt(state)`, then those of the placement. `state` has the picks of the choices that configure a weapon.
+ * The loadout of `items`, whose hands are `fileHands` when the file gives them, else the sum of `parts`: those of
+ * `handsAt(state)`, then those of the placement. `state` has the picks of the choices that configure a weapon, and
+ * `isUnverified` says which items are.
  */
 export function loadoutOf(
   items: readonly PlacedItem[],
-  handParts: readonly HandPart[],
+  parts: readonly HandPart[],
   fileHands: number | undefined,
   state: State,
+  isUnverified: (address: Address) => boolean = () => false,
 ): Loadout {
   const installed = new Map(
     items.map((i) => [
@@ -68,20 +74,39 @@ export function loadoutOf(
     );
     entries.set(item.address, { item, view: viewOf(item, installedIds) });
   }
+  const handParts = parts.toSorted((a, b) => a.order - b.order);
   const hands = Math.max(0, fileHands ?? totalHands(handParts, state));
   const { armor } = wornArmor(items);
-  const used = items.reduce(
-    (sum, item) => sum + handsUsed(item, state, entries),
-    0,
-  );
+  const handsUnverified = fileHands === undefined && unverifiedHands(handParts);
+  let used = 0;
+  let usedUnverified = false;
+  for (const item of items) {
+    const n = handsUsed(item, state, entries);
+    used += n;
+    if (n > 0 && isUnverified(item.address)) usedUnverified = true;
+  }
   return {
     items,
     hands,
     handParts,
+    handsUnverified,
     freeHands: Math.max(0, hands - used),
+    freeHandsUnverified: handsUnverified || usedUnverified,
     ...(armor === undefined ? {} : { armor }),
     entries,
   };
+}
+
+/** Whether one of the parts that make up the total is unverified: those from the last one that sets the number on. */
+export function unverifiedHands(parts: readonly HandPart[]): boolean {
+  return parts
+    .slice(
+      Math.max(
+        0,
+        parts.findLastIndex((p) => p.set),
+      ),
+    )
+    .some((p) => p.unverified);
 }
 
 /** The sum of the parts from the last one that sets the number on, with the hands of a character without ancestry. */

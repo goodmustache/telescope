@@ -5,7 +5,8 @@ import {
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { compareStrings } from "./keys.ts";
 import { dataProblem, show } from "./slots.ts";
-import type { BuildProblem } from "./types.ts";
+import type { State } from "./state.ts";
+import type { BuildProblem, Sheet } from "./types.ts";
 
 /**
  * The active variants of `ids` in id order, with their problems: a `data` problem for an id that names no variant
@@ -49,3 +50,16 @@ export function activeVariants(
   }
   return { variants, problems, reliable };
 }
+
+/**
+ * Whether the sheet's numbers hold under the active variants that take bonuses away from items.
+ *
+ * Modelling choice: no variant is checked here, so every number holds.
+ */
+export const removedItemBonuses: (
+  sheet: Sheet,
+  state: State,
+) => { reliable: boolean; problems: readonly BuildProblem[] } = () => ({
+  reliable: true,
+  problems: [],
+});

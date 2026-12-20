@@ -1,5 +1,5 @@
 import type { JsonObject } from "@bufbuild/protobuf";
-import { type Choice, readCharacter } from "@telescope/character";
+import { type Choice, readCharacter, toDocument } from "@telescope/character";
 import { createCatalog, type Gap, resolveRuleset } from "@telescope/ruleset";
 import { describe, expect, it } from "vitest";
 import {
@@ -11,6 +11,11 @@ import {
   starterEntities,
   withGeneralSlot,
 } from "../test/fixtures/build.ts";
+import {
+  oldDocument,
+  oldEntities,
+  oldSheet,
+} from "../test/fixtures/old-files.ts";
 import { bundle } from "../../ruleset/src/testing.ts";
 import {
   baseEntities,
@@ -66,6 +71,34 @@ describe("build", () => {
     );
     expect(b.sheet.senses.map((s) => s.id)).toEqual(["sense.dimsight"]);
     expect(b.sheet.traits).toContain("fixture");
+  });
+
+  it("[BUILD-038] a stored character without gear keeps every number and gets no problem, in each file format", () => {
+    const ruleset = fixtureRuleset(fixtureBundle(oldEntities()));
+    const first = readCharacter(oldDocument);
+    for (const file of [
+      first,
+      readCharacter({ ...oldDocument, format: 2 }),
+      readCharacter(toDocument(first)),
+    ]) {
+      const { problems, items, sheet } = build(file, ruleset);
+      expect(problems).toEqual([]);
+      expect(items).toEqual([]);
+      const { wealth, hands, limits, strikes, areaAttacks, bulk, ...rest } =
+        sheet;
+      expect([strikes, areaAttacks]).toEqual([[], []]);
+      expect([
+        wealth.spent,
+        hands.used,
+        limits.implants.used,
+        bulk.carried,
+      ]).toEqual([0, 0, 0, 0]);
+      expect({
+        ...rest,
+        stats: Object.fromEntries(rest.stats),
+        speeds: Object.fromEntries(rest.speeds),
+      }).toEqual(oldSheet);
+    }
   });
 
   it("[BUILD-002] permuting the stored choices gives a deep-equal build", () => {

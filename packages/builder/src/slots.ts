@@ -22,7 +22,7 @@ import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb
 import { evalExpr } from "./expr.ts";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
 import { inFeatPool, traitNames } from "./pools.ts";
-import { evaluate, trainingRank } from "./predicate.ts";
+import { evaluate, readsLoadout, trainingRank } from "./predicate.ts";
 import { characterSlots } from "./slots-character.ts";
 import { choiceSetDef, type Preset, presetsFor } from "./slots-choice.ts";
 import { keyedTrainings } from "./training.ts";
@@ -208,7 +208,7 @@ export const dataProblem = (
 
 /**
  * Whether a passive effect of instance `owner` applies, reading its activation predicate on the state before that
- * instance (BUILD-020).
+ * instance (BUILD-020). One whose `when` reads the loadout never does: it waits for the owned items (BUILD-037).
  */
 export function effectApplies(
   effect: Effect,
@@ -217,6 +217,7 @@ export function effectApplies(
 ): boolean {
   if (effect.activation !== Activation.PASSIVE) return false;
   if (effect.when === undefined) return true;
+  if (readsLoadout(effect.when)) return false;
   return (
     evaluate(effect.when, state, instanceOrder(state, owner), owner) === true
   );
@@ -587,7 +588,7 @@ function sanctificationDef(
  * Modelling choice: uncommon access is not checked, so an uncommon language is offered and its pick stands, flagged
  * unverified (RULING-012).
  */
-function languageDef(
+export function languageDef(
   effect: Effect,
   gl: GrantLanguage,
   entityId: string,

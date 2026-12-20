@@ -123,6 +123,8 @@ export interface State {
   readonly sizes?: readonly SizeChange[];
   /** What the applied `GrantHands` effects gave (BUILD-032); `handsAt` adds the ancestry's hands. */
   readonly hands?: readonly HandPart[];
+  /** The file's number of hands, which stands wherever the total is read (BUILD-032). */
+  readonly fileHands?: number;
   /** The granted items, one entry a copy, by address, in application order (BUILD-033). */
   readonly copies?: ReadonlyMap<string, GrantedCopy>;
   /** The entity ids the ruleset reports missing, already a `data` problem each. */
@@ -165,3 +167,11 @@ export const instanceOrder = (state: State, owner: Owner): number =>
     ? state.granted.get(owner.entityId)?.order
     : state.instances.get(instanceKey(owner))?.order) ??
   Number.POSITIVE_INFINITY;
+
+/** The order of the first owned item's effects: past every instance of the graph. */
+export const firstItemOrder = (state: State): number => {
+  let last = -1;
+  for (const { order } of (state.instances ?? state.granted).values())
+    last = Math.max(last, order);
+  return last + 1;
+};

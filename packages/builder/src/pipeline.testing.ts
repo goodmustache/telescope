@@ -56,6 +56,7 @@ export const src = (
   source,
   truth: true,
   unverified: false,
+  order: 0,
   ...more,
 });
 

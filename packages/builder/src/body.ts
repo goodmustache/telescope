@@ -22,6 +22,10 @@ export interface HandPart {
   readonly source: string;
   /** The application-order index of the instance that gives them. */
   readonly order: number;
+  /** The address of the owned item whose state decides whether it gives them. */
+  readonly item?: string;
+  /** Whether what gives them is unverified; unset until the gear is placed. */
+  readonly unverified?: boolean;
   /** The most Bulk each of these hands takes; unset means no limit. */
   readonly maxBulk?: Bulk;
   /** These hands hold, draw and stow items but don't wield them. */
@@ -85,7 +89,7 @@ export function handsAt(
   return {
     total: Math.max(
       0,
-      parts.reduce((sum, p) => sum + p.value, base),
+      state.fileHands ?? parts.reduce((sum, p) => sum + p.value, base),
     ),
     parts,
   };

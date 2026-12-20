@@ -8,7 +8,7 @@ import {
 import { attributeName } from "./expr.ts";
 import { compareStrings } from "./keys.ts";
 import type { State } from "./state.ts";
-import { armorRank, keyedTrainings, type RankWith } from "./training.ts";
+import { keyedTrainings, type RankWith } from "./training.ts";
 import type { Attribute, Part } from "./types.ts";
 
 /** The attributes in the order the sheet lists their checks. */
@@ -74,7 +74,7 @@ export function proficiencyPart(state: State, key: string): Part {
 }
 
 /** The proficiency part of a rank. */
-function rankPart(state: State, given: RankWith): Part {
+export function rankPart(state: State, given: RankWith): Part {
   if (given.rank <= 0) return { label: RANKS[0], value: untrainedBonus() };
   const rank = Math.min(given.rank, RANKS.length - 1);
   return {
@@ -84,13 +84,16 @@ function rankPart(state: State, given: RankWith): Part {
   };
 }
 
-function attributePart(state: State, attribute: Attribute | undefined): Part {
+export function attributePart(
+  state: State,
+  attribute: Attribute | undefined,
+): Part {
   return attribute === undefined
     ? { label: "no attribute", value: 0 }
     : { label: attribute, value: state.attributes[attribute] };
 }
 
-const TEN: Part = { label: "base", value: 10 };
+export const TEN: Part = { label: "base", value: 10 };
 
 /** A stat before modifiers. `check` marks the checks a DC derives from (BUILD-022). */
 export interface StatBase {
@@ -109,7 +112,7 @@ export interface StatIndex {
 }
 
 /**
- * Every stat but the speeds, in sheet order, with its base parts.
+ * Every stat but AC and the speeds, in sheet order, with its base parts.
  *
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Hit Points
  * Rules: Starfinder Player Core › Ancestries & Backgrounds › Ancestry Entries › Hit Points
@@ -117,9 +120,7 @@ export interface StatIndex {
  * Rules: Starfinder Player Core › Playing the Game › Checks › Skill Checks
  * Rules: Starfinder Player Core › Skills › Skills › Lore (Int)
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 10: Finishing Details › Class DC
- * Rules: Starfinder Player Core › Playing the Game › Checks › Defenses › Armor Class
  * Modelling choice: an attribute check is the attribute modifier with no proficiency (RULING-018).
- * Modelling choice: without equipment, AC uses unarmored defense proficiency.
  */
 export function baseStats(
   state: State,
@@ -194,15 +195,6 @@ export function baseStats(
     ],
     check: false,
   });
-  stats.push({
-    id: "ac",
-    base: [
-      TEN,
-      attributePart(state, "dexterity"),
-      rankPart(state, armorRank(state, undefined)),
-    ],
-    check: false,
-  });
   const attributeChecks = ATTRIBUTES.map((attribute) => {
     const id = `attribute-check.${attribute}`;
     stats.push({ id, base: [attributePart(state, attribute)], check: false });
@@ -232,14 +224,19 @@ export function derivedDcBase(check: readonly Part[]): Part[] {
   return [TEN, ...check];
 }
 
+/** Whether a modifier's selector reaches AC. The ones that name unarmored defense do while no armor counts. */
+export const reachesAc = ({ target }: Selector): boolean =>
+  target === SelectorTarget.AC ||
+  target === SelectorTarget.UNARMORED ||
+  target === SelectorTarget.ALL_CHECKS_AND_DCS;
+
 /**
- * The stat ids a modifier's selector reaches; speeds are keyed by movement id. Targets with no stat at level 1
- * without equipment or spellcasting (Strikes, spells, weapon and armor proficiency) reach nothing. `speeds` are the
+ * The stat ids a modifier's selector reaches; speeds are keyed by movement id. Targets with no stat here
+ * reach nothing: AC is `armorClass`'s, Strikes are `strikes`', and spells and gear proficiency have none. `speeds` are the
  * speeds with an always-on value; `ownLores` the Lore stat ids the modifier's own `allowLoreTopic` choices picked,
  * which a `SKILL` selector keyed to the Lore template reaches (sf2e-schema model.md "Selector.key").
  *
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 10: Finishing Details › Class DC
- * Rules: Starfinder Player Core › Playing the Game › Checks › Defenses › Armor Class
  * Rules: Starfinder Player Core › Conditions Appendix › List of Conditions › Frightened
  * Rules: Starfinder Player Core › Playing the Game › Checks › Skill Checks › Flat Checks
  */
@@ -260,9 +257,6 @@ export function reach(
         : index.skills.filter((id) => id === key);
     case SelectorTarget.PERCEPTION:
       return ["perception"];
-    case SelectorTarget.AC:
-    case SelectorTarget.UNARMORED:
-      return ["ac"];
     case SelectorTarget.CLASS_DC:
       return ["class-dc"];
     case SelectorTarget.HP_MAX:
@@ -274,7 +268,7 @@ export function reach(
     case SelectorTarget.ALL_CHECKS:
       return [...index.checks];
     case SelectorTarget.ALL_CHECKS_AND_DCS:
-      return [...index.checks, "class-dc", "ac"];
+      return [...index.checks, "class-dc"];
     case SelectorTarget.ATTRIBUTE_CHECK:
       return ATTRIBUTES.filter(
         (a) => key === "" || key === `ATTRIBUTE_${a.toUpperCase()}`,

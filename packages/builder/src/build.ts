@@ -1,9 +1,16 @@
 // Build assembly (BUILD-001, BUILD-002): roots, phase A, phase B with the prerequisite fixed point, the sheet, the
 // open choices and the problems.
+import { activate, applyLoadout, whileProblems } from "./activate.ts";
+import { Rarity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import { Activation } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { type BoostSource, settleAttributes } from "./attributes.ts";
-import { equipmentSources } from "./equipment.ts";
+import { areaAttacks } from "./area.ts";
+import { armorClass } from "./armor.ts";
+import { type HandPart, handsAt } from "./body.ts";
+import { carriedBulk } from "./bulk.ts";
+import { wealth } from "./credits.ts";
+import { effectiveItems } from "./effective.ts";
 import { attributeName } from "./expr.ts";
 import {
   choiceOf,
@@ -12,10 +19,24 @@ import {
   type Instance,
   runGraph,
 } from "./graph.ts";
+import type { Gear } from "./gear.ts";
+import { itemChoices, withItemPicks } from "./item-choices.ts";
+import { customProblems, summaryOf } from "./items.ts";
 import { choiceKey, compareStrings } from "./keys.ts";
 import { checkPicks } from "./legality.ts";
-import { ownedEntries, skippedOriginals } from "./owned.ts";
+import { hands, limits } from "./limits.ts";
+import { loadoutOf } from "./loadout.ts";
+import {
+  type Address,
+  collectOwned,
+  type GearNote,
+  type OwnedItem,
+  ownedEntries,
+  ownerOf,
+  skippedOriginals,
+} from "./owned.ts";
 import { computeSheet, type ModifierSource } from "./pipeline.ts";
+import { placeOwned, wornArmor } from "./place.ts";
 import { inFeatPool } from "./pools.ts";
 import { evaluate } from "./predicate.ts";
 import {
@@ -42,18 +63,20 @@ import {
   show,
   toChoices,
 } from "./slots.ts";
-import type { State } from "./state.ts";
+import { instanceKey, type State } from "./state.ts";
+import { strikes } from "./strikes.ts";
 import type {
   Attribute,
   Build,
-  BuildOptions,
   BuildProblem,
   CharacterFile,
+  Granted,
   OpenChoice,
   Pick,
   Ruleset,
+  Sheet,
 } from "./types.ts";
-import { activeVariants } from "./variants.ts";
+import { activeVariants, removedItemBonuses } from "./variants.ts";
 import { worship } from "./worship.ts";
 
 /** The fixed point's result over every round: the drops, and the last round's unverified and failed placements. */
@@ -83,11 +106,7 @@ const ROOTS = [
 ] as const;
 
 /** Turns a character file and a resolved ruleset into open choices, problems and a computed sheet. */
-export const build = (
-  file: CharacterFile,
-  ruleset: Ruleset,
-  options: BuildOptions = {},
-): Build => {
+export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
   const entities = new Map<string, Entity>(
     [...ruleset.entities].map(([id, r]) => [id, r.entity] as const),
   );
@@ -173,6 +192,7 @@ export const build = (
     gaps,
     owned: ownedEntries(file, entities),
     skipped: skippedOriginals(file, entities),
+    ...(file.hands === undefined ? {} : { fileHands: file.hands }),
   };
 
   // Phase B inside the prerequisite fixed point (BUILD-019).
@@ -258,12 +278,25 @@ export const build = (
   // Data problems of the granted entities, once per entity.
   const applied = final.instances.filter((i) => i.skipped !== true);
   const grantedIds = [...new Set(applied.map((i) => i.entity.id))];
-  for (const id of grantedIds) problems.push(...entityDataProblems(id, state));
+  for (const id of grantedIds) {
+    problems.push(...entityDataProblems(id, state));
+    const entity = entities.get(id);
+    if (entity !== undefined) problems.push(...whileProblems(entity));
+  }
   problems.push(...characterSlotProblems(state));
+  // The effects that apply once the loadout is known are judged with it, by `applyLoadout` and `activate`.
   problems.push(
     ...expressionProblems(
       state,
-      applied,
+      applied.map(({ entity, owner }) => ({
+        entity: {
+          id: entity.id,
+          effects: entity.effects.filter(
+            (e) => e.activation === Activation.UNSPECIFIED,
+          ),
+        },
+        owner,
+      })),
       [...final.placements.values()].flatMap((info) =>
         info.check.predicate === undefined || fp.dropped.has(placementOf(info))
           ? []
@@ -280,7 +313,7 @@ export const build = (
 
   // The sheet.
   const unverified = unverifiedInstances(final.instances, fp.unverified);
-  const modifierSources: ModifierSource[] = [];
+  const grantedSources: ModifierSource[] = [];
   final.instances.forEach((inst, i) => {
     if (inst.skipped === true) return;
     for (const effect of inst.entity.effects) {
@@ -293,21 +326,129 @@ export const build = (
         effect.when === undefined
           ? true
           : evaluate(effect.when, state, inst.order, inst.owner);
-      modifierSources.push({
+      grantedSources.push({
         effect,
         source: inst.entity.id,
         truth,
         unverified: unverified[i] ?? false,
+        order: inst.order,
+        ...(effect.when === undefined ? {} : { when: effect.when }),
         ...(inst.owner.via === undefined ? {} : { via: inst.owner.via }),
       });
     }
   });
-  const equipment = equipmentSources(options.equipment, entities, state);
-  problems.push(...equipment.problems);
-  modifierSources.push(...equipment.sources);
+  const unverifiedEntities = new Set<string>();
+  const unverifiedOwners = new Set<string>();
+  final.instances.forEach((inst, i) => {
+    if (unverified[i] !== true) return;
+    unverifiedEntities.add(inst.entity.id);
+    unverifiedOwners.add(instanceKey(inst.owner));
+  });
+
+  // The owned items: collect, choose, place, work out, activate.
+  const owned = collectOwned(file, state);
+  const itemState = withItemPicks(owned.items, state);
+  const unverifiedItems = unverifiedAddresses(
+    owned.items,
+    state,
+    unverifiedOwners,
+  );
+  const isUnverified = (address: string): boolean =>
+    unverifiedItems.has(address);
+  /** `parts`, each marked by the item or the entity that gives it. */
+  const marked = (parts: readonly HandPart[]): HandPart[] =>
+    parts.map((p) => ({
+      ...p,
+      unverified:
+        p.item === undefined
+          ? unverifiedEntities.has(p.source)
+          : isUnverified(p.item),
+    }));
+  const placed = placeOwned(owned.items, itemState, grantedSources);
+  const loadout = loadoutOf(
+    placed.items,
+    marked([...handsAt(itemState).parts, ...placed.hands]),
+    file.hands,
+    itemState,
+    isUnverified,
+  );
+  // A granted item that can't be where the file puts it keeps only what the graph has applied (BUILD-029).
+  const misplaced = new Set(
+    placed.items
+      .filter((i) => i.viaGraph && !i.placed)
+      .map((i) => instanceKey(ownerOf(i, itemState))),
+  );
+  const stands = ({ source, via }: ModifierSource): boolean =>
+    !misplaced.has(
+      instanceKey({
+        entityId: source,
+        ...(via === undefined ? {} : { via }),
+      }),
+    );
+  const effective = effectiveItems(
+    placed.items,
+    grantedSources,
+    itemState,
+    loadout,
+    isUnverified,
+  );
+  const fromGranted = applyLoadout(
+    grantedSources,
+    itemState,
+    loadout,
+    input.phaseA,
+    stands,
+  );
+  const fromItems = activate(
+    effective.items,
+    itemState,
+    loadout,
+    new Set(grantedIds),
+    fromGranted.itemTrainings,
+  );
+  const sheetSources = [
+    ...fromGranted.sources,
+    ...fromItems.sources.map((s) => ({
+      ...s,
+      unverified: s.item !== undefined && isUnverified(s.item),
+    })),
+  ].toSorted((a, b) => a.order - b.order);
+  const opened = placed.items.map((item) => itemChoices(item, itemState));
+  const gear: Gear = {
+    file,
+    items: effective.items,
+    state: itemState,
+    ranks: {
+      ...itemState,
+      trainings: [
+        ...itemState.trainings,
+        ...fromGranted.itemTrainings,
+        ...fromItems.itemTrainings,
+      ],
+      gearTrainings: [
+        ...(itemState.gearTrainings ?? []),
+        ...fromGranted.gearTrainings,
+        ...fromItems.gearTrainings,
+      ],
+    },
+    sources: sheetSources,
+    loadout,
+    unverifiedItems,
+    unverified: unverifiedEntities,
+  };
+  const armor = armorClass(gear);
+  const pieces = {
+    wealth: wealth(gear),
+    bulk: carriedBulk(gear),
+    hands: hands(gear),
+    limits: limits(gear),
+    strikes: strikes(gear),
+    areaAttacks: areaAttacks(gear),
+  };
+
   const worshipped = worship(state);
   const ancestry = rootEntity("ancestry");
-  const sheet = computeSheet(state, modifierSources, {
+  const character = computeSheet(itemState, sheetSources, {
     attributes: settled.values,
     reliable: variants.reliable,
     ...(ancestry === undefined ? {} : { ancestry }),
@@ -319,12 +460,52 @@ export const build = (
     ...(worshipped.patron === undefined
       ? {}
       : { patronDeity: worshipped.patron.id }),
-    unverifiedEntities: new Set(
-      final.instances
-        .filter((_, i) => unverified[i] === true)
-        .map((inst) => inst.entity.id),
-    ),
+    unverifiedEntities,
+    ranks: gear.ranks,
+    armor: armor.value,
   });
+  const complete: Sheet = {
+    ...character,
+    notes: [
+      ...character.notes,
+      ...[...owned.notes, ...placed.notes].map((n) =>
+        gearNote(
+          n,
+          unverifiedOwners.has(
+            instanceKey({
+              entityId: n.source,
+              ...(n.via === undefined ? {} : { via: n.via }),
+            }),
+          ) ||
+            (n.via !== undefined && isUnverified(n.via)),
+        ),
+      ),
+    ],
+    wealth: pieces.wealth.value,
+    bulk: pieces.bulk.value,
+    hands: pieces.hands.value,
+    limits: pieces.limits.value,
+    strikes: pieces.strikes.value,
+    areaAttacks: pieces.areaAttacks.value,
+  };
+  const removed = removedItemBonuses(complete, itemState);
+  const sheet: Sheet = {
+    ...complete,
+    reliable: complete.reliable && removed.reliable,
+  };
+  const gearProblems: readonly BuildProblem[] = [
+    owned,
+    ...opened,
+    placed,
+    wornArmor(placed.items),
+    effective,
+    fromGranted,
+    fromItems,
+    armor,
+    ...Object.values(pieces),
+    removed,
+    { problems: customProblems(placed.items) },
+  ].flatMap((stage) => stage.problems);
 
   // The open choices, by key.
   const choices = new Map<string, OpenChoice>();
@@ -394,10 +575,28 @@ export const build = (
     choices: [...choices.values()].toSorted((a, b) =>
       compareStrings(a.key, b.key),
     ),
-    problems: sortProblems(problems),
+    problems: sortProblems([...problems, ...gearProblems]),
+    items: placed.items.map((item, i) =>
+      summaryOf(
+        item,
+        opened[i]?.choices ?? [],
+        effective.items.get(item.address)?.notes ?? [],
+        isUnverified(item.address),
+      ),
+    ),
     sheet,
   };
 };
+
+/** An effect that the player has to judge, as a note of the sheet (BUILD-038). */
+const gearNote = (
+  { effect, source }: GearNote,
+  unverified: boolean,
+): Granted => ({
+  id: `${show(effect.label || effect.id)} applies only sometimes, so it isn't counted.`,
+  source,
+  unverified,
+});
 
 /** Judges the root slots' stored picks in `ROOTS` order, each on the picks before it. */
 function judgeRoots(
@@ -454,6 +653,36 @@ function keyAttributeOf(
   if (keys.length === 1) return keys[0];
   return keys.find((a) =>
     values[a].parts.some((p) => p.source === klass.id && p.value >= 0),
+  );
+}
+
+/**
+ * The addresses of the items that stand unverified (BUILD-033): an uncommon or rarer one that was bought or stands in
+ * for a granted one, one granted by one of `owners`, and what is built into any of them.
+ *
+ * Modelling choice: access isn't in the data, and a granted item needs none beyond its grant (RULING-012).
+ */
+function unverifiedAddresses(
+  items: readonly OwnedItem[],
+  state: State,
+  owners: ReadonlySet<string>,
+): ReadonlySet<Address> {
+  const doubted = new Set(
+    items
+      .filter(({ address, origin, entity, original }) => {
+        const owner = state.copies?.get(address)?.owner;
+        if (owner !== undefined && owners.has(instanceKey(owner))) return true;
+        const chosen =
+          origin === "inventory" ||
+          (original !== undefined && original.entity.id !== entity?.id);
+        return chosen && (entity?.rarity ?? 0) > Rarity.COMMON;
+      })
+      .map((i) => i.address),
+  );
+  return new Set(
+    items
+      .map((i) => i.address)
+      .filter((a) => doubted.has(a.split("+", 1)[0] ?? a)),
   );
 }
 

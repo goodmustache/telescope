@@ -52,17 +52,30 @@ export const evalExpr: (
   ctx = {},
 ) => evaluate(e, state, owner, counting, before, ctx);
 
-/** Whether the value of `e` depends on the number of hands: of a level table, only the entry that applies counts. */
-export function readsHands(e: Expr, state: State): boolean {
+/** Whether the value of `e` on `loadout` depends on hands, or on free hands, that are unverified (BUILD-026). */
+export const readsUnverifiedHands = (
+  e: Expr,
+  state: State,
+  loadout: Loadout,
+): boolean =>
+  (loadout.handsUnverified && readsHands(e, state)) ||
+  (loadout.freeHandsUnverified && readsHands(e, state, RefKind.FREE_HANDS));
+
+/** Whether the value of `e` depends on the number of hands, or on another `kind` of ref: of a level table, only the entry that applies counts. */
+export function readsHands(
+  e: Expr,
+  state: State,
+  kind: RefKind.HANDS | RefKind.FREE_HANDS = RefKind.HANDS,
+): boolean {
   const { value } = e;
   switch (value.case) {
     case "ref":
-      return value.value.kind === RefKind.HANDS;
+      return value.value.kind === kind;
     case "op":
-      return value.value.args.some((arg) => readsHands(arg, state));
+      return value.value.args.some((arg) => readsHands(arg, state, kind));
     case "levelTable": {
       const entry = levelEntry(value.value, state.level);
-      return entry?.value !== undefined && readsHands(entry.value, state);
+      return entry?.value !== undefined && readsHands(entry.value, state, kind);
     }
     default:
       return false;

@@ -1,12 +1,18 @@
 export { build } from "./build.ts";
 export type {
+  AreaAttack,
   AttributeValue,
   Build,
-  BuildOptions,
   BuildProblem,
+  BulkSheet,
   ChoiceKind,
-  EquipState,
+  DamagePart,
   Granted,
+  HandsSheet,
+  ItemSlot,
+  ItemState,
+  ItemSummary,
+  Limits,
   ModifierLine,
   OpenChoice,
   Part,
@@ -15,5 +21,7 @@ export type {
   SpeedStat,
   Stat,
   Status,
+  Strike,
+  Wealth,
   Worshipped,
 } from "./types.ts";

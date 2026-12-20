@@ -1,10 +1,15 @@
 // The choices of an owned item and the stored picks that answer them (BUILD-035).
-import type { ChoiceSet } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import { choiceKey, compareChoices, ownerChoiceKey } from "./keys.ts";
 import { judgePicks } from "./legality.ts";
 import type { OwnedItem } from "./owned.ts";
 import { evaluate } from "./predicate.ts";
-import { dataProblem, type SlotDef, show, toChoices } from "./slots.ts";
+import {
+  dataProblem,
+  languageDef,
+  type SlotDef,
+  show,
+  toChoices,
+} from "./slots.ts";
 import { choiceSetDef, type Preset, resolvePreset } from "./slots-choice.ts";
 import type { Owner, State } from "./state.ts";
 import type { BuildProblem, OpenChoice, Pick } from "./types.ts";
@@ -82,8 +87,8 @@ function settle(item: OwnedItem, work: Work): Judged {
     return { defs: [], problems: [] };
   const owner: Owner = { entityId: entity.id, via: address };
   const { sets, problems } = choiceSets(item, owner);
-  for (const { set } of sets)
-    work.itemAddresses.set(ownerChoiceKey(owner, set.id), address);
+  for (const { id } of sets)
+    work.itemAddresses.set(ownerChoiceKey(owner, id), address);
   let judged: Judged = { defs: [], problems: [] };
   // A filter, count or `when` may read a choice listed after its own, so each pass reads the picks of the one before.
   for (let pass = 0; pass <= sets.length; pass++)
@@ -96,11 +101,13 @@ function settle(item: OwnedItem, work: Work): Judged {
 }
 
 interface OpenSet {
-  readonly set: ChoiceSet;
+  readonly id: string;
   readonly when: OwnedItem["effects"][number]["when"];
+  /** The choice on the picks so far; undefined, with a problem, when it can't open. */
+  readonly open: (work: Work, problems: BuildProblem[]) => SlotDef | undefined;
 }
 
-/** The choice sets of the item's effects that can open: each has an id of its own. */
+/** The choice sets and language choices of the item's effects that can open: each has an id of its own. */
 function choiceSets(
   item: OwnedItem,
   owner: Owner,
@@ -108,12 +115,39 @@ function choiceSets(
   const { entityId } = owner;
   const problems: BuildProblem[] = [];
   const byId = new Map<string, OpenSet[]>();
-  for (const { kind, when } of item.effects)
-    if (kind.case === "choiceSet")
-      byId.set(kind.value.id, [
-        ...(byId.get(kind.value.id) ?? []),
-        { set: kind.value, when },
-      ]);
+  const add = (set: OpenSet): void => {
+    byId.set(set.id, [...(byId.get(set.id) ?? []), set]);
+  };
+  for (const effect of item.effects) {
+    const { id, kind, when } = effect;
+    if (kind.case === "choiceSet") {
+      const set = kind.value;
+      add({
+        id: set.id,
+        when,
+        open: (work, faults) =>
+          choiceSetDef(
+            set,
+            entityId,
+            owner,
+            work,
+            presetOf(item, owner, set.id, work),
+            faults,
+          ),
+      });
+    } else if (
+      kind.case === "grantLanguage" &&
+      kind.value.choiceCount !== undefined
+    ) {
+      const grant = kind.value;
+      add({
+        id,
+        when,
+        open: (work, faults) =>
+          languageDef(effect, grant, entityId, owner, work, faults),
+      });
+    }
+  }
   const sets: OpenSet[] = [];
   for (const [id, group] of byId) {
     if (id === "")
@@ -156,21 +190,12 @@ function judgeAll(
 ): Judged {
   const defs: SlotDef[] = [];
   const problems: BuildProblem[] = [];
-  for (const { set, when } of sets) {
-    const key = ownerChoiceKey(owner, set.id);
+  for (const { id, when, open } of sets) {
+    const key = ownerChoiceKey(owner, id);
     const closed =
       when !== undefined &&
       evaluate(when, work, Number.POSITIVE_INFINITY, owner) === false;
-    const def = closed
-      ? undefined
-      : choiceSetDef(
-          set,
-          owner.entityId,
-          owner,
-          work,
-          presetOf(item, owner, set.id, work),
-          problems,
-        );
+    const def = closed ? undefined : open(work, problems);
     if (def === undefined) {
       work.choicePicks.delete(key);
       continue;

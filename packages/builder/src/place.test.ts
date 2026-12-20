@@ -163,6 +163,7 @@ function place(jsons: readonly JsonObject[], gear: Gear = {}) {
             effect.when === undefined ||
             evaluate(effect.when, run.state, inst.order, inst.owner),
           unverified: false,
+          order: inst.order,
           ...(inst.owner.via === undefined ? {} : { via: inst.owner.via }),
         })),
     );

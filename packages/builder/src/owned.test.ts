@@ -621,18 +621,31 @@ describe("owned items", () => {
     );
     expect(r.get("blade-1").grade).toBe(ItemGrade.COMMERCIAL);
     expect(brief(r.problems)).toEqual([["data", "background.gear"]]);
-    const worn = own(
-      graded(
-        upgrade(
-          "TACTICAL",
-          { itemIds: ["item.blade"] },
-          { activation: "ACTIVATION_WHILE_EQUIPPED" },
-        ),
-      ),
-      bought,
+    const whileWorn = upgrade(
+      "TACTICAL",
+      { itemIds: ["item.blade"] },
+      { activation: "ACTIVATION_WHILE_EQUIPPED" },
     );
+    const kit = own(
+      [
+        ...graded(upgrade("COMMERCIAL", { itemIds: ["item.lamp"] })),
+        item("kit", {}, { effects: [whileWorn] }),
+      ],
+      {
+        inventory: [
+          ...bought.inventory,
+          { id: "kit-1", item: "item.kit", state: "worn" },
+        ],
+      },
+    );
+    expect(kit.get("blade-1").grade).toBe(ItemGrade.COMMERCIAL);
+    expect(brief(kit.problems.filter((p) => p.kind === "data"))).toEqual([
+      ["data", "item.kit"],
+    ]);
+    // Anything but an item has no item state: BUILD-029 reports that once for the entity.
+    const worn = own(graded(whileWorn), bought);
     expect(worn.get("blade-1").grade).toBe(ItemGrade.COMMERCIAL);
-    expect(brief(worn.problems)).toEqual([["data", "background.gear"]]);
+    expect(worn.problems).toEqual([]);
   });
 
   it("[BUILD-033] a grade change behind a play state does not apply and leaves a note", () => {

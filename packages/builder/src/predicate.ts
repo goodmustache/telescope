@@ -14,6 +14,7 @@ import {
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
 import {
   type Expr,
+  type Ref,
   RefKind,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
 import { ItemState } from "@goodmustache/sf2e-schema/ts/sf2e/v1/match_pb.js";
@@ -27,6 +28,24 @@ import type { Pick } from "./types.ts";
 import { gearProficiencyAtLeast, keyedTrainings } from "./training.ts";
 
 export type Truth = true | false | "situational";
+
+const isLoadoutRead = (value: object): boolean => {
+  if (!("$typeName" in value)) return false;
+  if (value.$typeName === "sf2e.v1.Term") {
+    const { kind } = value as Term;
+    return kind === TermKind.GEAR || kind === TermKind.ARMOR_CATEGORY;
+  }
+  return (
+    value.$typeName === "sf2e.v1.Ref" &&
+    (value as Ref).kind === RefKind.FREE_HANDS
+  );
+};
+
+/** Whether `value`, a predicate or a part of one, reads what is worn, wielded or held, which needs the final items. */
+export const readsLoadout = (value: unknown): boolean =>
+  typeof value === "object" &&
+  value !== null &&
+  (isLoadoutRead(value) || Object.values(value).some(readsLoadout));
 
 /**
  * Evaluates `p` on `state`. `before` is the application-order index for before-state terms (`HAS_ENTITY`,

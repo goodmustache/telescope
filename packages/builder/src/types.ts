@@ -1,19 +1,15 @@
 // The builder's public types (BUILD-001). Character and ruleset types are structural imports only (ARCH-001).
+import type { Bulk } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { TextBlock } from "@goodmustache/sf2e-schema/ts/sf2e/v1/text_pb.js";
-import type { Attribute, CharacterFile, Pick } from "@telescope/character";
+import type {
+  Attribute,
+  CharacterFile,
+  ItemState,
+  Pick,
+} from "@telescope/character";
 import type { Ruleset } from "@telescope/ruleset";
 
-export type { Attribute, CharacterFile, Pick, Ruleset };
-
-/** How an item is equipped, for the equipment hook (BUILD-029). */
-export type EquipState = "worn" | "held" | "carried" | "invested" | "wielded";
-
-export interface BuildOptions {
-  readonly equipment?: readonly {
-    readonly entityId: string;
-    readonly state: EquipState;
-  }[];
-}
+export type { Attribute, CharacterFile, ItemState, Pick, Ruleset };
 
 export type ProblemKind =
   | "illegal-pick"
@@ -103,8 +99,9 @@ export interface ModifierLine {
   readonly value: number;
   /** The `BonusType` name, lowercased without its prefix (`status`, `circumstance`, `item`, `untyped`). */
   readonly bonusType: string;
-  /** The entity carrying the effect. */
+  /** The entity carrying the effect, or the item whose own statistics give the line. */
   readonly source: string;
+  /** The effect's id, or `item:<statistic>` for a line of an item's own statistics (BUILD-038). */
   readonly effectId: string;
   readonly status: Status;
 }
@@ -162,7 +159,196 @@ export interface Worshipped {
   readonly anathema: readonly TextBlock[];
 }
 
-/** The computed character, from legal picks only (BUILD-021 to BUILD-029). */
+/**
+ * One owned item as the sheet shows it (BUILD-038). An item the grant graph opens choices for has them in
+ * `Build.choices`, not here.
+ */
+export interface ItemSummary {
+  /**
+   * The inventory entry's id, `granted:<item id>` (with `@<via>` when several are granted), or a host's address followed by `+<part id>`. */
+  readonly address: string;
+  readonly origin: "inventory" | "granted" | "built-in";
+  /** Unset for a custom entry. */
+  readonly entityId?: string;
+  /** A custom entry's name. */
+  readonly name?: string;
+  /** The state the item ends up in. */
+  readonly state: ItemState;
+  readonly invested: boolean;
+  /**
+   * False when its placement is a problem: it counts as carried and adds nothing to the sheet. Of a granted item, the
+   * trainings, size, hands and granted entities that the graph has applied stay (BUILD-029).
+   */
+  readonly placed: boolean;
+  /** On a companion, which the builder doesn't compute. */
+  readonly notComputed: boolean;
+  /** An uncommon or rarer item that was bought or replaces a granted one, or one that something unverified gives (BUILD-033). */
+  readonly unverified: boolean;
+  readonly quantity: number;
+  /** The `ItemGrade` name, lowercased without its prefix (`tactical`). */
+  readonly grade?: string;
+  readonly slots: readonly ItemSlot[];
+  /** Its open choices with their legal options. */
+  readonly choices: readonly OpenChoice[];
+  /** What could change the item in play. */
+  readonly notes: readonly string[];
+}
+
+/** A slot of an owned item and the addresses of the items in it. */
+export interface ItemSlot {
+  /** Empty for the upgrade slots that the item's own statistics count. */
+  readonly id: string;
+  /** The `SlotKind` name, lowercased without its prefix (`upgrade`). */
+  readonly kind: string;
+  readonly occupants: readonly string[];
+}
+
+/** A part that says whether what gives it is unverified (BUILD-026). */
+export interface CheckedPart extends Part {
+  readonly unverified: boolean;
+}
+
+/** Credits: `left` is `budget` less `spent`. */
+export interface Wealth {
+  readonly budget: number;
+  readonly spent: number;
+  readonly left: number;
+  /** UPBs owned, which the budget doesn't count. */
+  readonly upb: number;
+  /** `spent` or `left` rests on an unverified item, or `budget` on an unverified part (BUILD-026). */
+  readonly unverified: boolean;
+  readonly budgetParts: readonly CheckedPart[];
+  readonly lines: readonly {
+    readonly item: string;
+    readonly credits: number;
+    readonly unverified: boolean;
+  }[];
+}
+
+export interface HandsSheet {
+  readonly total: number;
+  readonly used: number;
+  /** `total` or `used` rests on something unverified (BUILD-026). */
+  readonly unverified: boolean;
+  readonly parts: readonly (CheckedPart & {
+    /** The most Bulk each of these hands takes; unset means no limit. */
+    readonly maxBulk?: Bulk;
+    /** These hands hold, draw and stow items but don't wield them. */
+    readonly holdOnly?: boolean;
+  })[];
+}
+
+export interface Limits {
+  /** `unverified` is about `used`; `max` says it itself. */
+  readonly implants: {
+    readonly used: number;
+    readonly max: Stat;
+    readonly unverified: boolean;
+  };
+  readonly invested: {
+    readonly used: number;
+    readonly max: number;
+    readonly unverified: boolean;
+  };
+}
+
+/** The Bulk carried, in whole Bulk; a line keeps its tenths. */
+export interface BulkSheet {
+  readonly carried: number;
+  /** `carried` rests on an unverified item; the limits say it themselves (BUILD-026). */
+  readonly unverified: boolean;
+  readonly encumbered: Stat;
+  readonly maximum: Stat;
+  readonly lines: readonly {
+    readonly item: string;
+    readonly bulk: number;
+    readonly unverified: boolean;
+  }[];
+}
+
+/** Damage beside an attack's own, of its own type. */
+export interface DamagePart {
+  /** 0 with `value` set: flat damage. */
+  readonly dice: number;
+  readonly die: number;
+  readonly value?: number;
+  readonly typeId: string;
+  readonly persistent: boolean;
+  /** The entity carrying the effect. */
+  readonly source: string;
+  readonly effectId: string;
+  readonly situational: boolean;
+  /** It rests on something unverified (BUILD-026). */
+  readonly unverified: boolean;
+}
+
+/** One Strike the character can make. */
+export interface Strike {
+  /** The item's address. */
+  readonly item: string;
+  readonly itemId: string;
+  /** Unset for the weapon's base statistics. */
+  readonly modeId?: string;
+  readonly name: string;
+  readonly kind: "melee" | "ranged" | "thrown";
+  readonly attack: Stat;
+  readonly damage: {
+    readonly dice: number;
+    readonly die: number;
+    /** The die when both hands wield it. */
+    readonly twoHandDie?: number;
+    readonly typeId: string;
+    readonly bonus: Stat;
+    readonly extra: readonly DamagePart[];
+  };
+  /** The multiple attack penalties of the second and of each later attack. */
+  readonly map: readonly [number, number];
+  readonly traits: readonly string[];
+  /** In feet. */
+  readonly rangeIncrement?: number;
+  /** Only something in play decides whether it can be made. */
+  readonly situational: boolean;
+  /** Its item, or what changed its own numbers and traits, is unverified; its stats and extra damage say it themselves. */
+  readonly unverified: boolean;
+  readonly notes: readonly string[];
+}
+
+/** One area attack, which targets make a save against. */
+export interface AreaAttack {
+  /** The item's address. */
+  readonly item: string;
+  readonly itemId: string;
+  /** The address of the grenade that a launcher fires. */
+  readonly with?: string;
+  /** The entity whose effect gives the area. */
+  readonly from?: string;
+  /** Unset for the weapon's base statistics. */
+  readonly modeId?: string;
+  readonly name: string;
+  /** Area Fire or Auto-Fire. */
+  readonly action: "area" | "auto";
+  readonly actions: number;
+  /** Unset when targets make no save, and then there is no `dc`. */
+  readonly save?: "fortitude" | "reflex" | "will";
+  readonly dc?: Stat;
+  readonly shape: "burst" | "cone" | "line";
+  /** In feet, like `range`. */
+  readonly size: number;
+  readonly range?: number;
+  readonly damage?: {
+    readonly dice: number;
+    readonly die: number;
+    readonly typeId: string;
+    readonly bonus: Stat;
+    readonly extra: readonly DamagePart[];
+  };
+  readonly traits: readonly string[];
+  /** As on a `Strike`, and also for the grenade it fires. */
+  readonly unverified: boolean;
+  readonly notes: readonly string[];
+}
+
+/** The computed character, from legal picks only (BUILD-021 to BUILD-038). */
 export interface Sheet {
   /** False when an active variant is not fully automated: show the numbers as unreliable. */
   readonly reliable: boolean;
@@ -182,10 +368,18 @@ export interface Sheet {
   readonly spellcasting: readonly Granted[];
   /** In worship order. */
   readonly worship: readonly Worshipped[];
+  readonly wealth: Wealth;
+  readonly bulk: BulkSheet;
+  readonly hands: HandsSheet;
+  readonly limits: Limits;
+  readonly strikes: readonly Strike[];
+  readonly areaAttacks: readonly AreaAttack[];
 }
 
 export interface Build {
   readonly choices: readonly OpenChoice[];
   readonly problems: readonly BuildProblem[];
+  /** What the character owns: granted items, then the inventory, with built-in parts after their host (BUILD-033). */
+  readonly items: readonly ItemSummary[];
   readonly sheet: Sheet;
 }

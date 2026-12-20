@@ -42,6 +42,7 @@ export function equip(
             effect.when === undefined ||
             evaluate(effect.when, run.state, order, owner),
           unverified: false,
+          order,
           ...(owner.via === undefined ? {} : { via: owner.via }),
         })),
     );

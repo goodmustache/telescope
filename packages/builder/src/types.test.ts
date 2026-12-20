@@ -6,11 +6,11 @@ import * as builder from "./index.ts";
 import type {
   AttributeValue,
   Build,
-  BuildOptions,
   BuildProblem,
   ChoiceKind,
-  EquipState,
   Granted,
+  ItemState,
+  ItemSummary,
   ModifierLine,
   OpenChoice,
   Part,
@@ -27,14 +27,16 @@ describe("@telescope/builder", () => {
     expect(Object.keys(builder).toSorted()).toEqual(["build"]);
   });
 
-  it("[BUILD-001] build takes a character file, a resolved ruleset and options, and returns a Build", () => {
+  it("[BUILD-001] build takes a character file and a resolved ruleset, and returns a Build", () => {
     type Expected = (
       file: character.CharacterFile,
       ruleset: ruleset.Ruleset,
-      options?: BuildOptions,
     ) => Build;
     expectTypeOf<typeof builder.build>().toExtend<Expected>();
     expectTypeOf<Expected>().toExtend<typeof builder.build>();
+    expectTypeOf(builder.build).parameters.toEqualTypeOf<
+      [character.CharacterFile, ruleset.Ruleset]
+    >();
   });
 
   it("[BUILD-001] picks and attributes are @telescope/character's", () => {
@@ -46,10 +48,11 @@ describe("@telescope/builder", () => {
     >().toEqualTypeOf<character.Attribute>();
   });
 
-  it("[BUILD-001] a Build holds choices, problems and a sheet", () => {
+  it("[BUILD-001] [BUILD-038] a Build holds choices, problems, the owned items and a sheet", () => {
     expectTypeOf<Build>().toEqualTypeOf<{
       readonly choices: readonly OpenChoice[];
       readonly problems: readonly BuildProblem[];
+      readonly items: readonly ItemSummary[];
       readonly sheet: Sheet;
     }>();
     expectTypeOf<Sheet["stats"]>().toEqualTypeOf<ReadonlyMap<string, Stat>>();
@@ -96,13 +99,11 @@ describe("@telescope/builder", () => {
     >();
   });
 
-  it("[BUILD-001] choice kinds and equipment states", () => {
+  it("[BUILD-001] choice kinds and item states", () => {
     expectTypeOf<ChoiceKind>().toEqualTypeOf<
       "entity" | "attribute" | "skill" | "option" | "lore"
     >();
-    expectTypeOf<EquipState>().toEqualTypeOf<
-      "worn" | "held" | "carried" | "invested" | "wielded"
-    >();
+    expectTypeOf<ItemState>().toEqualTypeOf<character.ItemState>();
   });
 });
 

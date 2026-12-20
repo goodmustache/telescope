@@ -57,13 +57,18 @@ import {
   type GearNote,
   type OwnedItem,
   ownerOf,
-  readsLoadout,
 } from "./owned.ts";
 import type { ModifierSource } from "./pipeline.ts";
-import { evaluate, type Truth } from "./predicate.ts";
+import { evaluate, readsLoadout, type Truth } from "./predicate.ts";
 import { capMessage } from "./problems.ts";
 import { dataProblem, show } from "./slots.ts";
-import { instanceKey, type Owner, type State } from "./state.ts";
+import {
+  firstItemOrder,
+  instanceKey,
+  instanceOrder,
+  type Owner,
+  type State,
+} from "./state.ts";
 import type { BuildProblem } from "./types.ts";
 
 /** An owned item with its place (BUILD-034). */
@@ -371,11 +376,7 @@ class Placer {
   ) {
     this.size = sizeAt(state) || Size.MEDIUM;
     this.results = items.map(() => undefined);
-    this.firstOrder =
-      Math.max(
-        -1,
-        ...[...(state.instances ?? state.granted).values()].map((i) => i.order),
-      ) + 1;
+    this.firstOrder = firstItemOrder(state);
     this.body = this.newHost(this.size);
     this.body.placed = true;
     items.forEach((item, index) => {
@@ -978,7 +979,10 @@ class Placer {
       this.applyEffect(
         effect,
         owner,
-        this.firstOrder + index,
+        // The graph gave a granted item its place in the order (BUILD-037).
+        item.viaGraph
+          ? instanceOrder(this.state, owner)
+          : this.firstOrder + index,
         () =>
           when === undefined ||
           evaluate(when, this.state, Number.POSITIVE_INFINITY, owner),
@@ -986,6 +990,7 @@ class Placer {
           picks: (id) => this.picksOf(item, id),
           ...(item.in === undefined ? {} : { from: item.in }),
         },
+        item.address,
       );
     }
   }
@@ -996,6 +1001,7 @@ class Placer {
     order: number,
     truthOf: () => Truth,
     by: Pick<SlotGrant, "picks" | "from">,
+    item?: Address,
   ): void {
     const { kind } = effect;
     if (kind.case !== "grantSlot" && kind.case !== "grantHands") return;
@@ -1022,7 +1028,8 @@ class Placer {
     }
     if (kind.case === "grantHands") {
       const part = handPart(kind.value, owner.entityId, order);
-      if (part !== undefined) this.hands.push(part);
+      if (part !== undefined)
+        this.hands.push({ ...part, ...(item === undefined ? {} : { item }) });
       return;
     }
     const { slot, target } = kind.value;

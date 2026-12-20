@@ -11,10 +11,14 @@ import {
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import type { Expr } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
 import type { Predicate } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
-import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
+import {
+  type Selector,
+  SelectorTarget,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import { handsAt, sizeAt } from "./body.ts";
-import { evalExpr, readsHands } from "./expr.ts";
+import { evalExpr, readsHands, readsUnverifiedHands } from "./expr.ts";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
+import type { EvalContext } from "./loadout.ts";
 import type { Truth } from "./predicate.ts";
 import { type Candidate, stack } from "./stacking.ts";
 import { instanceOrder, type Owner, type State } from "./state.ts";
@@ -23,6 +27,7 @@ import type {
   Attribute,
   AttributeValue,
   Granted,
+  ModifierLine,
   Part,
   Sheet,
   SpeedStat,
@@ -40,11 +45,16 @@ export interface ModifierSource {
   readonly unverified: boolean;
   /** The carrying instance's `via` (`Owner.via`): its choice refs and slot picks are keyed with it. */
   readonly via?: string;
-  /** The effect's `when`, its carrier's place in application order and the owned item that carries it, for a reader
-   * that evaluates the effect again with a loadout or an attack (BUILD-036). */
+  /** The effect's `when` and its carrier's place in application order, for a reader that evaluates the effect again
+   * with an attack (BUILD-036). */
   readonly when?: Predicate;
-  readonly order?: number;
+  readonly order: number;
+  /** The address of the owned item that carries it. */
   readonly item?: string;
+  /** What the effect's `when` and value read of the loadout (BUILD-037); unset while there is none. */
+  readonly ctx?: EvalContext;
+  /** Every effect of the carrier at its grade, when that isn't its entity's own list. */
+  readonly siblings?: readonly Effect[];
 }
 
 /** What the sheet needs beyond the state and the effects (BUILD-025, BUILD-026). */
@@ -67,6 +77,32 @@ export interface SheetExtras {
    * as `hp.max` from an uncommon ancestry, is unverified.
    */
   readonly unverifiedEntities?: ReadonlySet<string>;
+  /** The state with the trainings of owned items, for the ranks the sheet shows (BUILD-037); the state when unset. */
+  readonly ranks?: State;
+  /** AC and what the armor's and shields' own statistics do to the other stats (BUILD-038). */
+  readonly armor: ArmorSheet;
+}
+
+/** What the armor and shields give the sheet. */
+export interface ArmorSheet {
+  /** AC, whose id is `ac`. */
+  readonly value: Stat;
+  /**
+   * Modifiers of the other stats, with no effect behind them: the `id` of each one's effect is `item:<statistic>`.
+   * Penalties to `SPEED` stop at a Speed of 5 feet, so each of these is listed with what it takes off.
+   */
+  readonly sources: readonly ModifierSource[];
+}
+
+/** The sheet without what it says of the owned items. */
+export type CharacterSheet = Omit<
+  Sheet,
+  "wealth" | "bulk" | "hands" | "limits" | "strikes" | "areaAttacks"
+>;
+
+/** A line of an item's own statistics; `unverified` when what granted the item is. */
+export interface OwnLine extends ModifierLine {
+  readonly unverified?: boolean;
 }
 
 /** A modifier line before stacking, remembering whether its source is unverified. */
@@ -80,9 +116,114 @@ type Value =
   | { situational: true; unverified: boolean }
   | undefined;
 
+const valueOf = (
+  e: Expr | undefined,
+  s: ModifierSource,
+  state: State,
+  unverifiedSources: ReadonlySet<string>,
+): Value => {
+  if (e === undefined) return undefined;
+  const owner = ownerOf(s);
+  const before = instanceOrder(state, owner);
+  const r = evalExpr(e, state, owner, undefined, before, s.ctx);
+  if ("error" in r) return undefined;
+  const loadout = s.ctx?.loadout;
+  const unverified =
+    s.unverified ||
+    (loadout === undefined
+      ? state.fileHands === undefined &&
+        readsHands(e, state) &&
+        handsAt(state, before).parts.some((p) =>
+          unverifiedSources.has(p.source),
+        )
+      : readsUnverifiedHands(e, state, loadout));
+  return { ...r, unverified };
+};
+
+const isSituational = (s: ModifierSource): boolean =>
+  s.truth === "situational" || s.effect.activation === Activation.TOGGLED;
+
+const withUnverified = (
+  sources: readonly ModifierSource[],
+  entities: ReadonlySet<string>,
+): ReadonlySet<string> =>
+  new Set([
+    ...sources
+      .filter((s) => s.truth !== false && s.unverified)
+      .map((s) => s.source),
+    ...entities,
+  ]);
+
+const NONE: ReadonlySet<string> = new Set();
+
 /**
- * Computes every stat with its breakdown, and collects the other effects, from the applied sources. A source whose
- * truth is false adds nothing; an effect whose expression is an error adds nothing (the build reports it).
+ * One statistic: its base parts, the modifiers of `sources` whose selector `reaches` it, and the lines of an item's
+ * own statistics, all stacked together. A note that reaches it is a note of the stat, and so is an initiative modifier.
+ * A source whose truth is false adds nothing; neither does one whose value is an error, which the build reports.
+ * `unverified` names the entities that make a base part of theirs unverified, beside the unverified sources.
+ *
+ * Rules: Starfinder Player Core › Introduction › Character Creation › Step 9: Calculate Modifiers
+ */
+export function computeStat(
+  id: string,
+  base: readonly Part[],
+  sources: readonly ModifierSource[],
+  state: State,
+  reaches: (selector: Selector) => boolean,
+  own: readonly OwnLine[] = [],
+  unverified: ReadonlySet<string> = NONE,
+): Stat {
+  const doubted = withUnverified(sources, unverified);
+  const lines: Line[] = [];
+  const notes: string[] = [];
+  for (const s of sources) {
+    const { kind } = s.effect;
+    if (s.truth === false) continue;
+    if (kind.case !== "note" && kind.case !== "modifier") continue;
+    const { selector } = kind.value;
+    if (selector === undefined || !reaches(selector)) continue;
+    if (kind.case === "note") {
+      notes.push(kind.value.text?.markdown ?? "");
+      continue;
+    }
+    const v = valueOf(kind.value.value, s, state, doubted);
+    if (v === undefined) continue;
+    const line: Line = {
+      value: "value" in v ? v.value : 0,
+      bonusType: bonusTypeName(kind.value.bonusType),
+      source: s.source,
+      effectId: s.effect.id,
+      situational: isSituational(s) || !("value" in v),
+      unverified: v.unverified,
+    };
+    // Modelling choice: initiative is a Perception or skill check, so its modifiers are notes there (RULING-017).
+    // Rules: Starfinder Player Core › Playing the Game › Encounter Mode › Step 1: Roll Initiative
+    if (selector.target === SelectorTarget.INITIATIVE)
+      notes.push(initiativeNote(line));
+    else lines.push(line);
+  }
+  for (const { status, ...line } of own)
+    lines.push({
+      ...line,
+      situational: status === "situational",
+      unverified: line.unverified ?? false,
+    });
+  const modifiers = stack(lines);
+  const applied = lines.filter((_, i) => modifiers[i]?.status === "applied");
+  return {
+    id,
+    total: sum(base) + applied.reduce((a, l) => a + l.value, 0),
+    base,
+    modifiers,
+    notes,
+    unverified:
+      base.some((p) => p.source !== undefined && doubted.has(p.source)) ||
+      applied.some((l) => l.unverified),
+  };
+}
+
+/**
+ * Computes every stat with its breakdown, and collects the other effects, from the applied sources.
  *
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 9: Calculate Modifiers
  */
@@ -90,133 +231,91 @@ export const computeSheet: (
   state: State,
   sources: readonly ModifierSource[],
   extras: SheetExtras,
-) => Sheet = (state, sources, extras) => {
+) => CharacterSheet = (state, sources, extras) => {
   const live = sources.filter((s) => s.truth !== false);
-  const unverifiedSources = new Set([
-    ...live.filter((s) => s.unverified).map((s) => s.source),
-    ...(extras.unverifiedEntities ?? []),
-  ]);
-  const value = (e: Expr | undefined, s: ModifierSource): Value => {
-    if (e === undefined) return undefined;
-    const owner = ownerOf(s);
-    const before = instanceOrder(state, owner);
-    const r = evalExpr(e, state, owner, undefined, before);
-    if ("error" in r) return undefined;
-    const unverified =
-      s.unverified ||
-      (readsHands(e, state) &&
-        handsAt(state, before).parts.some((p) =>
-          unverifiedSources.has(p.source),
-        ));
-    return { ...r, unverified };
-  };
-  const situational = (s: ModifierSource): boolean =>
-    s.truth === "situational" || s.effect.activation === Activation.TOGGLED;
+  const unverifiedSources = withUnverified(
+    live,
+    extras.unverifiedEntities ?? NONE,
+  );
+  const value = (e: Expr | undefined, s: ModifierSource): Value =>
+    valueOf(e, s, state, unverifiedSources);
   // Modelling choice: a sheet lists what always applies, so the other effects come only from always-on sources.
-  const alwaysOn = live.filter((s) => !situational(s));
+  const alwaysOn = live.filter((s) => !isSituational(s));
 
   const speedBases = collectSpeeds(alwaysOn, value);
   // The speeds with an always-on value: only they take `SPEED` modifiers.
   const speedIds = [...speedBases.keys()].toSorted(compareStrings);
   const { stats: bases, index } = baseStats(
-    state,
+    extras.ranks ?? state,
     extras.ancestry,
     extras.class,
     extras.skills,
   );
 
-  const lines = new Map<string, Line[]>();
-  const notes = new Map<string, string[]>();
-  const add = <T>(map: Map<string, T[]>, id: string, item: T): void => {
-    const list = map.get(id);
-    if (list === undefined) map.set(id, [item]);
-    else list.push(item);
-  };
+  const initiative = ["perception", ...index.skills, ...index.lores];
+  /** The sources that reach each stat. */
+  const reaching = new Map<string, ModifierSource[]>();
+  const speedPenalties = new Map<string, ModifierSource[]>();
   const sheetNotes: Granted[] = [];
-  for (const s of live) {
+  const isArmor = new Set(extras.armor.sources);
+  const everything = [
+    ...live,
+    ...extras.armor.sources.filter((s) => s.truth !== false),
+  ];
+  for (const s of everything) {
     const { kind } = s.effect;
-    if (kind.case === "note") {
-      const text = kind.value.text?.markdown ?? "";
-      sheetNotes.push(granted(text, s, undefined));
-      for (const id of reach(
-        kind.value.selector,
-        index,
-        speedIds,
-        ownLores(state, s),
-      ))
-        add(notes, id, text);
-      continue;
-    }
-    if (kind.case !== "modifier") continue;
-    const v = value(kind.value.value, s);
-    if (v === undefined) continue;
-    const line: Line = {
-      value: "value" in v ? v.value : 0,
-      bonusType: bonusTypeName(kind.value.bonusType),
-      source: s.source,
-      effectId: s.effect.id,
-      situational: situational(s) || !("value" in v),
-      unverified: v.unverified,
-    };
-    if (kind.value.selector?.target === SelectorTarget.INITIATIVE) {
-      // Modelling choice: initiative is a Perception or skill check, so its modifiers are notes there (RULING-017).
-      // Rules: Starfinder Player Core › Playing the Game › Encounter Mode › Step 1: Roll Initiative
-      const note = initiativeNote(line);
-      for (const id of ["perception", ...index.skills, ...index.lores])
-        add(notes, id, note);
-      continue;
-    }
-    for (const id of reach(
-      kind.value.selector,
-      index,
-      speedIds,
-      ownLores(state, s),
-    ))
-      add(lines, id, line);
+    if (kind.case === "note")
+      sheetNotes.push(granted(kind.value.text?.markdown ?? "", s, undefined));
+    else if (kind.case !== "modifier") continue;
+    const { selector } = kind.value;
+    const ids =
+      kind.case === "modifier" && selector?.target === SelectorTarget.INITIATIVE
+        ? initiative
+        : reach(selector, index, speedIds, ownLores(state, s));
+    const isPenalty =
+      isArmor.has(s) &&
+      kind.case === "modifier" &&
+      selector?.target === SelectorTarget.SPEED;
+    const map = isPenalty ? speedPenalties : reaching;
+    for (const id of ids) add(map, id, s);
   }
+
   // A toggled or situational `setSpeed` is listed as situational on its speed, never summed (BUILD-020).
+  const otherSpeeds = new Map<string, ModifierLine[]>();
   for (const s of live) {
-    if (s.effect.kind.case !== "setSpeed" || !situational(s)) continue;
+    if (s.effect.kind.case !== "setSpeed" || !isSituational(s)) continue;
     const v = value(s.effect.kind.value.value, s);
     if (v === undefined) continue;
-    add(lines, s.effect.kind.value.movementId, {
+    add(otherSpeeds, s.effect.kind.value.movementId, {
       value: "value" in v ? v.value : 0,
       bonusType: "untyped",
       source: s.source,
       effectId: s.effect.id,
-      situational: true,
-      unverified: v.unverified,
+      status: "situational",
     });
   }
 
   const finish = (
     id: string,
     base: readonly Part[],
-    unverified = false,
-  ): Stat => {
-    const own = lines.get(id) ?? [];
-    const modifiers = stack(own);
-    const applied = own.filter((_, i) => modifiers[i]?.status === "applied");
-    return {
+    own: readonly OwnLine[] = [],
+  ): Stat =>
+    computeStat(
       id,
-      total: sum(base) + applied.reduce((a, l) => a + l.value, 0),
       base,
-      modifiers,
-      notes: notes.get(id) ?? [],
-      unverified:
-        unverified ||
-        base.some(
-          (p) => p.source !== undefined && unverifiedSources.has(p.source),
-        ) ||
-        applied.some((l) => l.unverified),
-    };
-  };
+      reaching.get(id) ?? [],
+      state,
+      () => true,
+      own,
+      unverifiedSources,
+    );
 
   const stats = new Map<string, Stat>();
   const checks: Stat[] = [];
   for (const b of bases) {
     const s = finish(b.id, b.base);
     stats.set(b.id, s);
+    if (b.id === "class-dc") stats.set("ac", extras.armor.value);
     if (b.check && !b.id.startsWith("attribute-check.")) checks.push(s);
   }
   // Modelling choice: a DC derived from a check carries the check's always-on modifiers (RULING-003).
@@ -235,29 +334,33 @@ export const computeSheet: (
 
   const speeds = new Map<string, SpeedStat>();
   const allSpeedIds = [
-    ...new Set([
-      ...speedIds,
-      ...live.flatMap((s) =>
-        s.effect.kind.case === "setSpeed" &&
-        lines.has(s.effect.kind.value.movementId)
-          ? [s.effect.kind.value.movementId]
-          : [],
-      ),
-    ]),
+    ...new Set([...speedIds, ...otherSpeeds.keys()]),
   ].toSorted(compareStrings);
   // Modelling choice: a speed that only a situational or toggled effect sets has base 0 and lists that effect as a
   // situational line, so a reader sees the speed it would have instead of a missing entry; `situationalOnly` marks
   // that the total is not a speed (BUILD-026).
   for (const id of allSpeedIds) {
     const b = speedBases.get(id);
+    const base: Part[] = [
+      b === undefined
+        ? { label: "speed", value: 0 }
+        : { label: "speed", value: b.value, source: b.source.source },
+    ];
+    let own: readonly OwnLine[] = otherSpeeds.get(id) ?? [];
+    let speed = finish(id, base, own);
+    for (const s of speedPenalties.get(id) ?? []) {
+      const penalty = ownLine(s, value);
+      if (penalty === undefined) continue;
+      const before = own;
+      const full = finish(id, base, [...before, penalty]);
+      // Rules: Starfinder Player Core › Equipment › Armor › Armor Statistics › Speed Penalty
+      const tooSlow = Math.max(0, Math.min(5, speed.total) - full.total);
+      own = [...before, { ...penalty, value: penalty.value + tooSlow }];
+      speed = finish(id, base, own);
+    }
     speeds.set(id, {
-      ...finish(
-        id,
-        b === undefined
-          ? [{ label: "speed", value: 0 }]
-          : [{ label: "speed", value: b.value, source: b.source.source }],
-        b?.unverified,
-      ),
+      ...speed,
+      unverified: speed.unverified || b?.unverified === true,
       situationalOnly: b === undefined,
     });
   }
@@ -311,6 +414,30 @@ export const computeSheet: (
   };
 };
 
+function add<T>(map: Map<string, T[]>, id: string, item: T): void {
+  const list = map.get(id);
+  if (list === undefined) map.set(id, [item]);
+  else list.push(item);
+}
+
+/** The line of a modifier that comes from an item's own statistics. */
+function ownLine(
+  s: ModifierSource,
+  value: (e: Expr | undefined, s: ModifierSource) => Value,
+): OwnLine | undefined {
+  if (s.effect.kind.case !== "modifier") return undefined;
+  const v = value(s.effect.kind.value.value, s);
+  if (v === undefined || !("value" in v)) return undefined;
+  return {
+    value: v.value,
+    bonusType: bonusTypeName(s.effect.kind.value.bonusType),
+    source: s.source,
+    effectId: s.effect.id,
+    status: isSituational(s) ? "situational" : "applied",
+    unverified: v.unverified,
+  };
+}
+
 const ownerOf = (s: ModifierSource): Owner =>
   s.via === undefined
     ? { entityId: s.source }
@@ -321,10 +448,13 @@ const ownerOf = (s: ModifierSource): Owner =>
  * template reaches (sf2e-schema model.md "Selector.key").
  */
 function ownLores(state: State, s: ModifierSource): string[] {
-  const entity =
-    state.entities.get(s.source) ?? state.granted.get(s.source)?.entity;
+  const effects =
+    s.siblings ??
+    (state.entities.get(s.source) ?? state.granted.get(s.source)?.entity)
+      ?.effects ??
+    [];
   const lores: string[] = [];
-  for (const effect of entity?.effects ?? []) {
+  for (const effect of effects) {
     if (effect.kind.case !== "choiceSet" || !effect.kind.value.allowLoreTopic)
       continue;
     for (const pick of state.choicePicks.get(

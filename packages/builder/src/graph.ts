@@ -85,6 +85,8 @@ export interface GraphInput {
   readonly phaseA: ReadonlySet<string>;
   /** The entity ids the ruleset reports missing (`missingIds`), already a `data` problem each. */
   readonly gaps: ReadonlySet<string>;
+  /** The file's number of hands (BUILD-032). */
+  readonly fileHands?: number;
   /** The inventory as a choice of owned items reads it, by entry id (BUILD-016). */
   readonly owned?: ReadonlyMap<string, OwnedEntry>;
   /** The addresses of the granted items whose effects and choice sets the graph skips (BUILD-002). */
@@ -296,6 +298,7 @@ class Walk {
       mirrors: this.mirrors,
       sizes: this.sizes,
       hands: this.hands,
+      ...(input.fileHands === undefined ? {} : { fileHands: input.fileHands }),
       copies: this.copies,
       gaps: input.gaps,
       ...(input.owned === undefined ? {} : { owned: input.owned }),

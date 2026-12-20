@@ -19,10 +19,6 @@ import {
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import {
-  type Ref,
-  RefKind,
-} from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
-import {
   type ItemBody,
   ItemBodySchema,
   type ItemVariant,
@@ -32,10 +28,6 @@ import {
   type ItemMatch,
   ItemState as SchemaState,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/match_pb.js";
-import {
-  type Term,
-  TermKind,
-} from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
 import type {
   Acquired,
   CharacterFile,
@@ -49,7 +41,7 @@ import { sizeAt } from "./body.ts";
 import { withItemPicks } from "./item-choices.ts";
 import { compareStrings, ownerChoiceKey } from "./keys.ts";
 import { type ItemView, itemMatches } from "./match.ts";
-import { evaluate } from "./predicate.ts";
+import { evaluate, readsLoadout } from "./predicate.ts";
 import { dataProblem, show } from "./slots.ts";
 import {
   type GrantedCopy,
@@ -565,24 +557,6 @@ const changesGrade = (effect: Effect): boolean =>
   effect.kind.value.grade !== ItemGrade.UNSPECIFIED &&
   effect.kind.value.items !== undefined;
 
-const isLoadoutRead = (value: object): boolean => {
-  if (!("$typeName" in value)) return false;
-  if (value.$typeName === "sf2e.v1.Term") {
-    const { kind } = value as Term;
-    return kind === TermKind.GEAR || kind === TermKind.ARMOR_CATEGORY;
-  }
-  return (
-    value.$typeName === "sf2e.v1.Ref" &&
-    (value as Ref).kind === RefKind.FREE_HANDS
-  );
-};
-
-/** Whether `value`, a predicate or a part of one, reads what is worn, wielded or held, which needs the final items. */
-export const readsLoadout = (value: unknown): boolean =>
-  typeof value === "object" &&
-  value !== null &&
-  (isLoadoutRead(value) || Object.values(value).some(readsLoadout));
-
 /**
  * The grade changes of one entity's or item's effects that apply.
  *
@@ -603,11 +577,12 @@ function gradeChanges(
     const { items, grade } = effect.kind.value;
     if (items === undefined) continue;
     const { activation, when } = effect;
-    if (
-      (activation !== Activation.PASSIVE &&
-        activation !== Activation.TOGGLED) ||
-      readsLoadout(when)
-    ) {
+    const always =
+      activation === Activation.PASSIVE || activation === Activation.TOGGLED;
+    // Nothing but an item is worn or held, which `build` reports for the whole entity (BUILD-029).
+    if (!always && state.entities.get(owner.entityId)?.body.case !== "item")
+      continue;
+    if (!always || readsLoadout(when)) {
       problems.push(
         dataProblem(
           owner.entityId,

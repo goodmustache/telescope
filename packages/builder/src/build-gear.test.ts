@@ -337,7 +337,7 @@ describe("expressions that read the loadout", () => {
     ]);
   });
 
-  it("[BUILD-036] a prerequisite that divides by the free hands is still situational", () => {
+  it("[BUILD-036][BUILD-027] a prerequisite that divides by the free hands is still situational", () => {
     const b = play(
       [
         rifle,

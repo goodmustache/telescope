@@ -812,6 +812,7 @@ export const oldSheet: Readonly<Record<string, unknown>> = {
       unverified: false,
     },
   },
+  initiative: [],
   speeds: {
     "movement.fly": {
       id: "movement.fly",

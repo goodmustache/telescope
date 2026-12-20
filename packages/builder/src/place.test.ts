@@ -21,7 +21,9 @@ import {
   progression,
 } from "../test/fixtures/index.ts";
 import { runGraph } from "./graph.ts";
-import { collectOwned, skippedOriginals } from "./owned.ts";
+import { withItemPicks } from "./item-choices.ts";
+import { choiceKey } from "./keys.ts";
+import { collectOwned, ownedEntries, skippedOriginals } from "./owned.ts";
 import type { ModifierSource } from "./pipeline.ts";
 import { type PlacedItem, placeOwned, wornArmor } from "./place.ts";
 import { evaluate } from "./predicate.ts";
@@ -131,9 +133,7 @@ function place(jsons: readonly JsonObject[], gear: Gear = {}) {
         wisdom: 0,
         charisma: 0,
       },
-      stored: new Map(
-        file.choices.map((c) => [`${c.slot}@${c.level}`, c.picks]),
-      ),
+      stored: new Map(file.choices.map((c) => [choiceKey(c), c.picks])),
       rootPicks: new Map([
         ...root("ancestry.sized", "character/ancestry@1"),
         ...root("background.gear", "character/background@1"),
@@ -143,6 +143,7 @@ function place(jsons: readonly JsonObject[], gear: Gear = {}) {
       phaseA: new Set(),
       gaps: new Set(),
       skipped: skippedOriginals(file, entities),
+      owned: ownedEntries(file, entities),
     },
     new Set(),
   );
@@ -166,7 +167,8 @@ function place(jsons: readonly JsonObject[], gear: Gear = {}) {
         })),
     );
   const owned = collectOwned(file, run.state);
-  const placed = placeOwned(owned.items, run.state, sources);
+  const state = withItemPicks(owned.items, run.state);
+  const placed = placeOwned(owned.items, state, sources);
   const get = (address: string): PlacedItem => {
     const found = placed.items.find((i) => i.address === address);
     if (found === undefined)
@@ -194,7 +196,7 @@ function place(jsons: readonly JsonObject[], gear: Gear = {}) {
   return {
     ...placed,
     /** Places the same items again. */
-    again: () => placeOwned(owned.items, run.state, sources),
+    again: () => placeOwned(owned.items, state, sources),
     get,
     run,
     brief: placed.problems.map((p) => [p.kind, p.item ?? p.entityId]),
@@ -1391,7 +1393,7 @@ describe("placement: what fits", () => {
       refused(r2([ice]), "chip-1");
       const picked = (...picks: string[]) =>
         r2([{ fromChoice: "mine" }], {
-          choices: [{ slot: "item.rig/mine", level: 1, picks }],
+          choices: [{ slot: "item.rig/mine", level: 0, picks }],
         });
       expect(picked("item.gun").brief).toEqual([]);
       refused(picked(), "chip-1");
@@ -2566,7 +2568,7 @@ describe("placement: grants of slots and hands", () => {
       {
         inventory: [
           entry("rig-1", {
-            choices: [{ slot: "item.rig/two", level: 1, picks: ["item.gun"] }],
+            choices: [{ slot: "item.rig/two", level: 0, picks: ["item.gun"] }],
           }),
           entry("gun-1", { in: "body" }),
         ],
@@ -2574,6 +2576,93 @@ describe("placement: grants of slots and hands", () => {
       },
     );
     expect(both.brief).toEqual([]);
+  });
+
+  it("[BUILD-034][BUILD-035] a slot's accepts reads only the picks that apply, and an owned pick as that copy alone", () => {
+    const arm = slot("arm", "WEAPON_MOUNT", {
+      accepts: [{ weapon: [{ fromChoice: "two" }] }],
+      count: 2,
+    });
+    const rig = (choice: JsonObject) =>
+      item(
+        "rig",
+        {},
+        { effects: [choice, givesSlot(arm, { body: true }, { id: "n" })] },
+      );
+    const r = (choice: JsonObject, pick: Pick) =>
+      place([rig(choice), gun()], {
+        inventory: [
+          entry("rig-1", {
+            choices: [{ slot: "item.rig/two", level: 0, picks: [pick] }],
+          }),
+          entry("gun-1", { in: "body" }),
+          entry("gun-2", { in: "body" }),
+        ],
+      }).brief;
+    const any = choose("two", "ITEM");
+    expect(r(any, "item.gun")).toEqual([]);
+    expect(
+      r(choose("two", "ITEM", { owned: true }), { owned: "gun-2" }),
+    ).toEqual([["bad-placement", "gun-1"]]);
+    expect(r(choose("two", "FEAT"), "item.gun")).toEqual([
+      ["bad-placement", "gun-1"],
+      ["bad-placement", "gun-2"],
+    ]);
+  });
+});
+
+describe("placement: the picks of a granted item", () => {
+  const rig = (name: string) =>
+    item(
+      name,
+      {},
+      {
+        effects: [
+          choose("two", "ITEM"),
+          givesSlot(
+            slot(name, "WEAPON_MOUNT", {
+              accepts: [{ weapon: [{ fromChoice: "two" }] }],
+            }),
+            { body: true },
+            { id: "n" },
+          ),
+        ],
+      },
+    );
+  const placed = (more: Omit<Gear, "inventory">) =>
+    place(
+      [
+        origin(grantFixed("g", "item.rig")),
+        rig("rig"),
+        rig("frame"),
+        gun(),
+        item("other", { weapon: {} }),
+      ],
+      { inventory: [entry("gun-1", { in: "body" })], ...more },
+    ).brief;
+  const answer = (pick: string) => ({
+    choices: [{ slot: "item.rig/two", level: 1, picks: [pick] }],
+  });
+
+  it("[BUILD-034][BUILD-035] are those the graph took for it", () => {
+    expect(placed(answer("item.gun"))).toEqual([]);
+    expect(placed(answer("item.other"))).toEqual(bad("gun-1"));
+  });
+
+  it("[BUILD-034][BUILD-035] are those of its grantedGear entry once it is replaced", () => {
+    const replaced = (pick: string, old: string) =>
+      placed({
+        ...answer(old),
+        grantedGear: [
+          {
+            of: "granted:item.rig",
+            item: "item.frame",
+            choices: [{ slot: "item.frame/two", level: 0, picks: [pick] }],
+          },
+        ],
+      });
+    expect(replaced("item.gun", "item.other")).toEqual([]);
+    expect(replaced("item.other", "item.gun")).toEqual(bad("gun-1"));
   });
 });
 

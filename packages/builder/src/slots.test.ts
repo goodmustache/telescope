@@ -1254,6 +1254,19 @@ describe("presets", () => {
     });
   });
 
+  it("[BUILD-016] a preset that reads a choice is not settled by a state that does not say which choices are open", () => {
+    const s = testState({
+      entities: [...common(), assured, granter({ fromChoice: "pick" })],
+      granted,
+    });
+    expect(openSlotsFor("feat.assured", s)).toMatchObject([
+      { picks: [], complete: false },
+    ]);
+    expect(
+      openSlotsFor("feat.assured", { ...s, openDefs: new Map() }),
+    ).toMatchObject([{ picks: [], complete: true }]);
+  });
+
   it("[BUILD-016] a redundantGrant preset fills the choice of the entity a redundant skill grant gives", () => {
     const redundant = entity("background.redundant", {
       background: {},

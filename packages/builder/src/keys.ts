@@ -15,6 +15,13 @@ export function loreTopicKey(topic: string): string {
   return topic.normalize("NFC").toLowerCase();
 }
 
+/** The key of a stored choice (CHAR-003). */
+export const choiceKey = (c: {
+  slot: string;
+  level: number;
+  via?: string;
+}): string => `${c.via === undefined ? "" : `${c.via}>`}${c.slot}@${c.level}`;
+
 /**
  * The level-1 choice key (CHAR-003) of the choice `choiceId` local to `owner`: `<via>>` when the owner has a `via`,
  * then `<entity id>/<choiceId>@1` (BUILD-003).
@@ -22,6 +29,18 @@ export function loreTopicKey(topic: string): string {
 export function ownerChoiceKey(owner: Owner, choiceId: string): string {
   return `${owner.via === undefined ? "" : `${owner.via}>`}${owner.entityId}/${choiceId}@1`;
 }
+
+/**
+ * The order of choices (BUILD-017), which decides who keeps a pick that only one choice may have: the graph's by key,
+ * then those of owned items by the item's address, then by key. Two addresses, one of which begins with the other,
+ * can sort the other way round inside a key, so the key alone does not give the order.
+ */
+export const compareChoices = (
+  a: { address?: string | undefined; key?: string },
+  b: { address?: string | undefined; key?: string },
+): number =>
+  compareStrings(a.address ?? "", b.address ?? "") ||
+  compareStrings(a.key ?? "", b.key ?? "");
 
 /**
  * The training key of a proficiency `selector` (BUILD-024): a skill's entity id (`skill.<x>`); `lore.<topic>` for a

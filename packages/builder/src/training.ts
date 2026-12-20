@@ -34,7 +34,8 @@ import {
   strikeViews,
   weaponMatches,
 } from "./match.ts";
-import type { Owner, State, Training } from "./state.ts";
+import { instanceKey, type Owner, type State, type Training } from "./state.ts";
+import type { Pick as Picked } from "./types.ts";
 
 /** A granted rank with the weapons or the armor `match` selects. `rank`, `source` and `order` are as in `Training`. */
 export interface GearTraining {
@@ -157,6 +158,48 @@ export function armorRank(
   before = Number.POSITIVE_INFINITY,
 ): RankWith {
   return rankWith(wornRank(withMirrors(state, before), armor ?? UNARMORED));
+}
+
+/**
+ * The character's rank with the weapon or armor `view`, the best of its Strikes; undefined for any other item. An
+ * unarmed attack is a weapon here only `withUnarmed` (RULING-029).
+ */
+export function gearRank(
+  state: State,
+  view: ItemView,
+  withUnarmed: boolean,
+): number | undefined {
+  const ranks = strikeViews(view)
+    .filter((a) => withUnarmed || a.category !== WeaponCategory.UNARMED)
+    .map((a) => weaponRank(state, a).rank);
+  if (view.body.armor !== undefined) ranks.push(armorRank(state, view).rank);
+  return ranks.length === 0 ? undefined : Math.max(...ranks);
+}
+
+/** `state` without the proficiency that instance `owner` gives through its choice `choiceId` (BUILD-016). */
+export function withoutChoice(
+  state: State,
+  owner: Owner,
+  choiceId: string,
+): State {
+  const own = instanceKey(owner);
+  const reads = (from: Owner | undefined, match: unknown): boolean =>
+    from !== undefined &&
+    instanceKey(from) === own &&
+    (match as Partial<WeaponMatch> | undefined)?.fromChoice === choiceId;
+  return {
+    ...state,
+    gearTrainings: (state.gearTrainings ?? []).filter(
+      (t) => !reads(t.owner, t.match),
+    ),
+    weaponFamiliarity: (state.weaponFamiliarity ?? []).map((f) => ({
+      ...f,
+      matches: f.matches.filter((m) => !reads(f.owner, m)),
+    })),
+    mirrors: (state.mirrors ?? []).filter(
+      (m) => !reads(m.owner, m.from.weapon) && !reads(m.owner, m.to.weapon),
+    ),
+  };
 }
 
 /** The trainings a string key selects, and those mirrors give, whose order is below `before`. */
@@ -331,12 +374,24 @@ function mirroredRank(all: Pool, mirror: Mirror): Given | undefined {
   const pool = { ...all, gear: all.gear.filter(counts) };
   const { match, target } = from;
   const ctx = context(all.state, mirror.owner);
-  const ids = [...match.itemIds];
+  const picked: Picked[] = [...match.itemIds];
   if (isWeaponMatch(match) && match.fromChoice !== "")
-    ids.push(...(ctx.picks?.(match.fromChoice) ?? []));
-  else if (ids.length === 0)
+    picked.push(...(ctx.picks?.(match.fromChoice) ?? []));
+  else if (picked.length === 0)
     return best(pool.gear.filter((t) => meetsFrom(t, match)));
-  return best(ids.map((id) => itemRank(pool, target, id, { match, ctx })));
+  return best(picked.map((p) => itemRank(pool, target, p, { match, ctx })));
+}
+
+/** The item a pick names: one of the rules, or the inventory entry of an `{ owned }` pick (BUILD-035). */
+function pickedView(state: State, pick: Picked): ItemView | undefined {
+  if (typeof pick === "string") {
+    const entity = state.entities.get(pick);
+    return entity?.body.case === "item"
+      ? printedView(entity, entity.body.value)
+      : undefined;
+  }
+  const entry = "owned" in pick ? state.owned?.get(pick.owned) : undefined;
+  return typeof entry === "object" ? entry : undefined;
 }
 
 /**
@@ -510,15 +565,14 @@ function isBadTerm(value: object): boolean {
 function itemRank(
   pool: Pool,
   target: GearTraining["target"],
-  id: string,
+  pick: Picked,
   only?: {
     readonly match: WeaponMatch | ArmorMatch;
     readonly ctx: MatchContext;
   },
 ): Given | undefined {
-  const entity = pool.state.entities.get(id);
-  if (entity?.body.case !== "item") return undefined;
-  const view = printedView(entity, entity.body.value);
+  const view = pickedView(pool.state, pick);
+  if (view === undefined) return undefined;
   if (target === "weapon")
     return best(
       strikeViews(view)
@@ -558,9 +612,7 @@ function context(state: State, owner: Owner | undefined): MatchContext {
       ? {}
       : {
           picks: (choiceId: string) =>
-            (
-              state.choicePicks.get(ownerChoiceKey(owner, choiceId)) ?? []
-            ).filter((p) => typeof p === "string"),
+            state.choicePicks.get(ownerChoiceKey(owner, choiceId)) ?? [],
         }),
   };
 }

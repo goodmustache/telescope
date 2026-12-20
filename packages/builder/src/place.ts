@@ -55,7 +55,6 @@ import {
 import {
   type Address,
   type GearNote,
-  itemPicks,
   type OwnedItem,
   readsLoadout,
 } from "./owned.ts";
@@ -90,7 +89,7 @@ export interface Placement {
   readonly notes: readonly GearNote[];
 }
 
-type Picks = (choiceId: string) => readonly string[];
+type Picks = NonNullable<MatchContext["picks"]>;
 
 /** A slot and what is in it. */
 interface Room {
@@ -209,6 +208,7 @@ const hostName = (host: Host): string =>
 function viewOf(item: OwnedItem, installedIds: readonly string[]): ItemView {
   const body = item.body ?? create(ItemBodySchema);
   return {
+    address: item.address,
     itemId: item.entity?.id ?? "",
     ...(body.baseItemId === "" ? {} : { baseItemId: body.baseItemId }),
     body,
@@ -806,7 +806,7 @@ class Placer {
     const { item } = host;
     const context: MatchContext = {
       characterLevel: this.state.level,
-      picks: (id) => (item === undefined ? [] : itemPicks(item, id)),
+      picks: (id) => (item === undefined ? [] : this.picksOf(item, id)),
     };
     const views = [...this.hosts.values()].flatMap(({ item: other }) => {
       if (other?.body?.weapon === undefined) return [];
@@ -923,9 +923,7 @@ class Placer {
       return;
     this.applyEffect(effect, owner, this.firstOrder - 1, () => truth, {
       picks: (id) =>
-        (this.state.choicePicks.get(ownerChoiceKey(owner, id)) ?? []).filter(
-          (p) => typeof p === "string",
-        ),
+        this.state.choicePicks.get(ownerChoiceKey(owner, id)) ?? [],
     });
   }
 
@@ -943,17 +941,26 @@ class Placer {
   }
   private graphKeys: ReadonlySet<string> | undefined;
 
+  /** What carries the effects and choices of `item`, whose entity is `entityId`. */
+  private ownerOf(item: OwnedItem, entityId: string): Owner {
+    const copy = item.viaGraph
+      ? this.state.copies?.get(item.address)
+      : undefined;
+    return copy?.owner ?? { entityId, via: item.address };
+  }
+
+  /** The picks that apply in choice `id` of `item`. */
+  private picksOf(item: OwnedItem, id: string): ReturnType<Picks> {
+    if (item.entity === undefined) return [];
+    const owner = this.ownerOf(item, item.entity.id);
+    return this.state.choicePicks.get(ownerChoiceKey(owner, id)) ?? [];
+  }
+
   private applyItem(index: number): void {
     const item = this.items[index];
     if (item?.entity === undefined) return;
     const state = this.results[index]?.effectiveState ?? "carried";
-    const copy = item.viaGraph
-      ? this.state.copies?.get(item.address)
-      : undefined;
-    const owner = copy?.owner ?? {
-      entityId: item.entity.id,
-      via: item.address,
-    };
+    const owner = this.ownerOf(item, item.entity.id);
     for (const effect of item.effects) {
       const { activation, kind, when } = effect;
       const active =
@@ -975,7 +982,7 @@ class Placer {
           when === undefined ||
           evaluate(when, this.state, Number.POSITIVE_INFINITY, owner),
         {
-          picks: (id) => itemPicks(item, id),
+          picks: (id) => this.picksOf(item, id),
           ...(item.in === undefined ? {} : { from: item.in }),
         },
       );
@@ -1254,7 +1261,8 @@ function holds({ slot, host }: Room, load: number): boolean {
 }
 
 /**
- * Puts every owned item in its place. `sources` are the passive and toggled effects of the graph's instances: those
+ * Puts every owned item in its place. `state` is the one `withItemPicks` returns for these items: without it, an item
+ * the graph doesn't have has no picks. `sources` are the passive and toggled effects of the graph's instances: those
  * that grant slots apply before the first round.
  */
 export const placeOwned = (

@@ -46,6 +46,7 @@ import type {
   ItemState,
 } from "@telescope/character";
 import { sizeAt } from "./body.ts";
+import { withItemPicks } from "./item-choices.ts";
 import { compareStrings, ownerChoiceKey } from "./keys.ts";
 import { type ItemView, itemMatches } from "./match.ts";
 import { evaluate } from "./predicate.ts";
@@ -53,6 +54,7 @@ import { dataProblem, show } from "./slots.ts";
 import {
   type GrantedCopy,
   instanceKey,
+  type OwnedEntry,
   type Owner,
   type State,
 } from "./state.ts";
@@ -98,6 +100,7 @@ export interface OwnedItem {
   /** What it is placed in: an address, `body` or `companion:<id>`. */
   readonly in?: string;
   readonly slot?: string;
+  /** Whose choices its `fromChoice` presets read: what granted it, or the item a part is built into. */
   readonly grantor?: Owner;
   /** `UNSPECIFIED` for what no grant gave. */
   readonly charge: ItemCharge;
@@ -234,6 +237,66 @@ const gradedList = <T>(
   variant: readonly T[] | undefined,
 ): readonly T[] =>
   variant === undefined || variant.length === 0 ? own : variant;
+
+/** An item as a match reads it: the statistics of `grade`, the lists of `listGrade` (`gradedBody`). */
+const viewOf = (
+  { id, traits, body: { value: body } }: ItemEntity,
+  grade: ItemGrade | undefined,
+  listGrade: ItemGrade | undefined,
+): ItemView => {
+  const graded = gradedBody(body, grade, listGrade);
+  return {
+    itemId: id,
+    ...(body.baseItemId === "" ? {} : { baseItemId: body.baseItemId }),
+    body: graded,
+    traits: gradedList(traits, variantOf(body, listGrade)?.traits),
+    level: graded.level,
+    ...opt("grade", grade),
+    installedIds: [],
+  };
+};
+
+/** An item of the rules as a choice's filter reads it: at its default grade (BUILD-016). Undefined for a non-item. */
+export function listedView(entity: Entity): ItemView | undefined {
+  if (!isItem(entity)) return undefined;
+  const grade = defaultGrade(entity.body.value);
+  return viewOf(entity, grade, grade);
+}
+
+/**
+ * The inventory as a choice of owned items reads it (BUILD-016), by entry id.
+ *
+ * Modelling choice: the graph can't wait for the items the character ends up with, so an entry has the grade the file
+ * gives it and holds what the file puts in it and the parts it is sold with.
+ */
+export function ownedEntries(
+  file: CharacterFile,
+  entities: ReadonlyMap<string, Entity>,
+): ReadonlyMap<string, OwnedEntry> {
+  return new Map(
+    file.inventory.map((entry): [string, OwnedEntry] => {
+      if (entry.item === undefined) return [entry.id, "custom"];
+      const entity = entities.get(entry.item);
+      if (!isItem(entity)) return [entry.id, "missing"];
+      const grade =
+        GRADES.get(entry.grade ?? "") ?? defaultGrade(entity.body.value);
+      const view = viewOf(entity, grade, grade);
+      return [
+        entry.id,
+        {
+          ...view,
+          address: entry.id,
+          installedIds: [
+            ...view.body.builtIn.map((part) => part.itemId),
+            ...file.inventory.flatMap((e) =>
+              e.in === entry.id && e.item !== undefined ? [e.item] : [],
+            ),
+          ],
+        },
+      ];
+    }),
+  );
+}
 
 // ---- Places ----------------------------------------------------------------------------------------------------
 
@@ -478,11 +541,8 @@ export function skippedOriginals(
 interface GradeChange {
   readonly items: ItemMatch;
   readonly grade: ItemGrade;
-  readonly picks: (choiceId: string) => readonly string[];
+  readonly picks: (choiceId: string) => readonly Pick[];
 }
-
-const entityPicks = (picks: readonly Pick[]): string[] =>
-  picks.filter((p) => typeof p === "string");
 
 const changesGrade = (effect: Effect): boolean =>
   effect.kind.case === "modifyItem" &&
@@ -570,8 +630,7 @@ function grantedGradeChanges(state: State): ReturnType<typeof gradeChanges> {
         state.entities.get(owner.entityId)?.effects ?? [],
         owner,
         state,
-        (id) =>
-          entityPicks(state.choicePicks.get(ownerChoiceKey(owner, id)) ?? []),
+        (id) => state.choicePicks.get(ownerChoiceKey(owner, id)) ?? [],
       ),
     );
   return {
@@ -579,17 +638,6 @@ function grantedGradeChanges(state: State): ReturnType<typeof gradeChanges> {
     problems: all.flatMap((r) => r.problems),
     notes: all.flatMap((r) => r.notes),
   };
-}
-
-/** The entity ids picked in choice `id` of an owned item: its preset's fixed picks, else its own stored ones. */
-export function itemPicks(item: OwnedItem, id: string): readonly string[] {
-  const preset = item.presets.find((p) => p.choiceId === id)?.value;
-  if (preset?.case === "picks")
-    return preset.value.picks.flatMap(({ kind }) =>
-      kind.case === "entityId" ? [kind.value] : [],
-    );
-  const slot = `${item.entity?.id ?? ""}/${id}`;
-  return entityPicks(item.choices.find((c) => c.slot === slot)?.picks ?? []);
 }
 
 // ---- The list --------------------------------------------------------------------------------------------------
@@ -604,6 +652,7 @@ interface Seed extends Where {
   readonly size: Size;
   readonly entry?: InventoryEntry;
   readonly copy?: GrantedCopy;
+  readonly grantor?: Owner;
   readonly presets: readonly ChoicePreset[];
   /** The ids of the items it is built into, outermost first. */
   readonly hosts: readonly string[];
@@ -751,7 +800,12 @@ class Collection {
     const grade =
       gearGrade !== undefined || entity === undefined || body === undefined
         ? listed
-        : this.changedGrade(entity, body, listed, origin === "granted");
+        : this.changedGrade(
+            { ...entity, body: { case: "item", value: body } },
+            address,
+            listed,
+            origin === "granted",
+          );
     const listGrade = origin === "granted" ? listed : grade;
     const variant = body === undefined ? undefined : variantOf(body, listGrade);
     const graded =
@@ -810,7 +864,7 @@ class Collection {
       ...(unprinted || material !== undefined ? { baseNumbers: true } : {}),
       ...opt("in", where.in),
       ...opt("slot", where.slot),
-      ...opt("grantor", copy?.grantor),
+      ...opt("grantor", copy?.grantor ?? seed.grantor),
       charge:
         copy === undefined
           ? ItemCharge.UNSPECIFIED
@@ -828,7 +882,9 @@ class Collection {
     if (entity !== undefined && graded !== undefined)
       this.addParts(
         address,
-        entity.id,
+        copy?.skipped === false
+          ? copy.owner
+          : { entityId: entity.id, via: address },
         graded,
         seed.size,
         replacement === undefined ? [...seed.hosts, entity.id] : [entity.id],
@@ -840,22 +896,15 @@ class Collection {
    * (`keepsLists`) with the lists of the grade it was listed with, any other with those of its new one.
    */
   private changedGrade(
-    entity: Entity,
-    body: ItemBody,
+    entity: ItemEntity,
+    address: Address,
     grade: ItemGrade | undefined,
     keepsLists: boolean,
   ): ItemGrade | undefined {
     return this.changes.reduce((current, change) => {
-      const listGrade = keepsLists ? grade : current;
-      const now = gradedBody(body, current, listGrade);
       const view: ItemView = {
-        itemId: entity.id,
-        ...(body.baseItemId === "" ? {} : { baseItemId: body.baseItemId }),
-        body: now,
-        traits: gradedList(entity.traits, variantOf(body, listGrade)?.traits),
-        level: now.level,
-        ...opt("grade", current),
-        installedIds: [],
+        ...viewOf(entity, current, keepsLists ? grade : current),
+        address,
       };
       return itemMatches(change.items, view, {
         characterLevel: this.state.level,
@@ -888,11 +937,12 @@ class Collection {
   /** The parts built into an item, at any depth. A part that is one of its own hosts ends the chain. */
   private addParts(
     host: Address,
-    hostId: string,
+    owner: Owner,
     body: ItemBody,
     size: Size,
     hosts: readonly string[],
   ): void {
+    const hostId = owner.entityId;
     const ids = new Set<string>();
     for (const part of body.builtIn) {
       const address = `${host}+${part.id}`;
@@ -933,6 +983,7 @@ class Collection {
         ...opt("grade", setGrade(part.grade)),
         size,
         in: host,
+        grantor: owner,
         presets: part.presets,
         hosts,
       });
@@ -1030,12 +1081,16 @@ export function collectOwned(file: CharacterFile, state: State): Owned {
         notes,
       };
     read.add(next.address);
-    const found = gradeChanges(
-      next.effects,
-      { entityId: next.entity?.id ?? next.address, via: next.address },
-      state,
-      (id) => itemPicks(next, id),
-    );
+    const owner = {
+      entityId: next.entity?.id ?? next.address,
+      via: next.address,
+    };
+    // Judging every item's picks is the costly part, so it is done once for all the matches of `next`.
+    let picks: State["choicePicks"] | undefined;
+    const found = gradeChanges(next.effects, owner, state, (id) => {
+      picks ??= withItemPicks(list.items, state).choicePicks;
+      return picks.get(ownerChoiceKey(owner, id)) ?? [];
+    });
     changes.push(...found.changes);
     problems.push(...found.problems);
     notes.push(...found.notes);

@@ -65,7 +65,15 @@ export interface SlotDef {
   readonly preset?: {
     readonly picks: readonly Pick[];
     readonly complete: boolean;
+    /** The key of the choice the picks come from. */
+    readonly reads?: string;
   };
+  /** Why a pick of an owned item does not reach `accept`: its entry is gone, or its item is a fault reported elsewhere. */
+  readonly absent?: (pick: Pick) => "orphaned" | "reported" | undefined;
+  /** With no option to pick, and none to come from the choice it waits for, the choice is complete. */
+  readonly mayLackOptions?: boolean;
+  /** The key of the choice whose picks would be the options, while that one has no picks. */
+  readonly waitsFor?: string;
   /** A completeness rule beyond the count or budget. */
   readonly complete?: (picks: readonly Pick[]) => boolean;
 }
@@ -859,8 +867,74 @@ export function entitySlots(
 
 // ---- Open choices ----------------------------------------------------------------------------------------------
 
-/** The open choice of `def`: its picks are the preset's, or the legal picks `state.choicePicks` holds. */
-export function toChoice(def: SlotDef, state: State): OpenChoice {
+/**
+ * The open choices of `defs`, which hold every choice that one of them can wait for; `state.openDefs` holds those
+ * their presets read. The picks of each are the preset's, or the legal picks `state.choicePicks` holds.
+ */
+export function toChoices(
+  defs: readonly SlotDef[],
+  state: State,
+): OpenChoice[] {
+  const byKey = new Map(defs.map((def) => [def.key, def]));
+  const openDef = (key: string): SlotDef | undefined =>
+    byKey.get(key) ?? state.openDefs?.get(key);
+  const offered = new Map<SlotDef, readonly Pick[]>();
+  const optionsOf = (def: SlotDef): readonly Pick[] => {
+    const known = offered.get(def) ?? def.preset?.picks ?? def.options();
+    offered.set(def, known);
+    return known;
+  };
+  /** Whether the count or budget of `def`, which has an option, leaves room for a pick. */
+  const takesPick = (def: SlotDef): boolean => {
+    const { budget, count } = def;
+    if (budget === undefined) return count === undefined || count > 0;
+    return (
+      (def.freeLore && def.cost({ lore: "" }) <= budget) ||
+      optionsOf(def).some((pick) => def.cost(pick) <= budget)
+    );
+  };
+  /**
+   * Whether `def`, which has no pick, can take none later. One that waits for a choice, or whose preset reads one, can
+   * take a pick if that choice can.
+   *
+   * Modelling choice: no pick can end a wait for a choice that is not open, or for one that waits for this one in turn.
+   * Only the data can open a choice that has a data problem, so what waits for it is not settled.
+   */
+  const neverAnswered = (def: SlotDef): boolean => {
+    const seen = new Set<string>();
+    let at: SlotDef | undefined = def;
+    while (at !== undefined && !seen.has(at.key)) {
+      seen.add(at.key);
+      let next = at.waitsFor;
+      if (at.preset !== undefined) {
+        const { complete, reads } = at.preset;
+        if (reads === undefined) return complete;
+        if (state.openDefs === undefined) return false;
+        next = reads;
+      } else if (at.freeLore || optionsOf(at).length > 0) return !takesPick(at);
+      if (next === undefined) return true;
+      at = openDef(next);
+      if (at === undefined) return state.faultyChoices?.has(next) !== true;
+    }
+    return true;
+  };
+  return defs.map((def) =>
+    toChoice(
+      def,
+      state,
+      optionsOf(def),
+      (def.mayLackOptions === true || def.preset?.reads !== undefined) &&
+        neverAnswered(def),
+    ),
+  );
+}
+
+function toChoice(
+  def: SlotDef,
+  state: State,
+  options: readonly Pick[],
+  neverAnswered: boolean,
+): OpenChoice {
   const picks = def.preset?.picks ?? state.choicePicks.get(def.key) ?? [];
   let complete: boolean;
   if (def.preset !== undefined) complete = def.preset.complete;
@@ -871,6 +945,7 @@ export function toChoice(def: SlotDef, state: State): OpenChoice {
     complete = def.optional || picks.length >= def.count;
   else complete = true;
   if (def.complete !== undefined) complete = complete && def.complete(picks);
+  if (neverAnswered) complete = true;
   return {
     key: def.key,
     slot: def.slot,
@@ -881,7 +956,7 @@ export function toChoice(def: SlotDef, state: State): OpenChoice {
     ...(def.count === undefined ? {} : { count: def.count }),
     ...(def.budget === undefined ? {} : { budget: def.budget }),
     optional: def.optional,
-    options: def.preset?.picks ?? def.options(),
+    options,
     freeLore: def.freeLore,
     loreTopics: def.loreTopics,
     picks,
@@ -899,7 +974,7 @@ export const openSlotsFor = (
   state: State,
   parentKey?: string,
 ): OpenChoice[] =>
-  entitySlots(entityId, state, parentKey).defs.map((d) => toChoice(d, state));
+  toChoices(entitySlots(entityId, state, parentKey).defs, state);
 
 /**
  * The data problems of the slots one instance of `entityId` opens: an id collision, and a count or level `Expr` that
@@ -936,7 +1011,7 @@ export function entityDataProblems(
  * `character/voluntary-flaws` are not here: `settleAttributes` (attributes.ts) opens and checks them.
  */
 export const openCharacterSlots = (state: State): OpenChoice[] =>
-  characterSlots(state).defs.map((d) => toChoice(d, state));
+  toChoices(characterSlots(state).defs, state);
 
 /** The data problems of the `character/*` slots (an additional-skills count that does not evaluate). */
 export const characterSlotProblems = (state: State): BuildProblem[] =>

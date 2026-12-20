@@ -448,6 +448,25 @@ describe("mirrors [BUILD-031]", () => {
     expect(at({ ...picked, itemIds: ["item.saber"] }, saber)).toBe(2);
   });
 
+  it("[BUILD-035] a mirror reads the rank of an owned pick from its entry", () => {
+    const body = { weapon: { category: "WEAPON_CATEGORY_MARTIAL" } };
+    const at = (owned: string) =>
+      rank(
+        {
+          ...makeState(),
+          gearTrainings: [weaponTraining(MARTIAL, 2)],
+          mirrors: [
+            mirror(weapons({ fromChoice: "weapon" }), weapons(ADVANCED)),
+          ],
+          owned: new Map([["saber-1", itemView(body, { address: "saber-1" })]]),
+          choicePicks: new Map([["feat.mirror/weapon@1", [{ owned }]]]),
+        },
+        advanced,
+      );
+    expect(at("saber-1")).toBe(2);
+    expect(at("sold-1")).toBe(0);
+  });
+
   it("[BUILD-031] a Lore only a mirror trains is listed with its rank", () => {
     const state = gear({
       gearTrainings: [weaponTraining(MARTIAL, 2)],

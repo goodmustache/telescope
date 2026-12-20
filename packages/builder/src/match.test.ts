@@ -26,6 +26,7 @@ import {
   type MatchContext,
   strikeViews,
   weaponMatches,
+  isPicked,
 } from "./match.ts";
 
 const weapon = (
@@ -144,6 +145,15 @@ describe("WeaponMatch [BUILD-031]", () => {
       { itemId: "item.special", baseItemId: "item.sample" },
     );
     expect(weapon(chosen, { item: special }, { picks })).toBe(true);
+  });
+
+  it("[BUILD-035] an item pick is every copy of the item, an owned pick the one at its address", () => {
+    const copy = itemView({}, { address: "sample-1" });
+    expect(isPicked(["item.sample"], copy)).toBe(true);
+    expect(isPicked([{ owned: "sample-1" }], copy)).toBe(true);
+    expect(isPicked([{ owned: "sample-2" }], copy)).toBe(false);
+    expect(isPicked([{ owned: "sample-1" }], itemView())).toBe(false);
+    expect(isPicked([], copy)).toBe(false);
   });
 
   it("[BUILD-031] host matches only the item that holds the effect's own item", () => {

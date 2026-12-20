@@ -51,6 +51,7 @@ import {
   type GrantedCopy,
   type InstanceGrant,
   instanceKey,
+  type OwnedEntry,
   type Owner,
   type State,
   type Training,
@@ -84,6 +85,8 @@ export interface GraphInput {
   readonly phaseA: ReadonlySet<string>;
   /** The entity ids the ruleset reports missing (`missingIds`), already a `data` problem each. */
   readonly gaps: ReadonlySet<string>;
+  /** The inventory as a choice of owned items reads it, by entry id (BUILD-016). */
+  readonly owned?: ReadonlyMap<string, OwnedEntry>;
   /** The addresses of the granted items whose effects and choice sets the graph skips (BUILD-002). */
   readonly skipped?: (
     copies: ReadonlyMap<string, GrantedCopy>,
@@ -240,6 +243,7 @@ class Walk {
   private readonly instances: Instance[] = [];
   /** Judged slots by key: the granted entities' and the character feat and additional-skills slots. */
   private readonly defs = new Map<string, SlotDef>();
+  private readonly faulty = new Set<string>();
   private readonly keyProblems = new Map<string, BuildProblem[]>();
   private readonly problems: BuildProblem[] = [];
   /** The stored index of each applying pick, by choice key (preset picks by their own index). */
@@ -277,6 +281,8 @@ class Walk {
       granted: this.granted,
       trainings: this.trainings,
       choicePicks: this.choicePicks,
+      openDefs: this.defs,
+      faultyChoices: this.faulty,
       grantedIds: this.grantedIds,
       selfTraits: this.selfTraits,
       featPoolTraits: this.featPoolTraits,
@@ -292,6 +298,7 @@ class Walk {
       hands: this.hands,
       copies: this.copies,
       gaps: input.gaps,
+      ...(input.owned === undefined ? {} : { owned: input.owned }),
     };
   }
 
@@ -606,6 +613,8 @@ class Walk {
     }
     for (const def of result.defs) this.defs.set(def.key, def);
     this.problems.push(...result.problems);
+    for (const { key } of result.problems)
+      if (key !== undefined) this.faulty.add(key);
   }
 
   /** The stored picks of `key` that no earlier rerun excluded, with their stored index. */
@@ -622,7 +631,7 @@ class Walk {
     const r = checkPicks(
       choiceOf(def),
       kept.map((e) => e.pick),
-      this.state,
+      { ...this.state, ranksPending: true },
     );
     const problems = r.problems.map((p) =>
       p.pick === undefined ? p : { ...p, pick: kept[p.pick]?.index ?? p.pick },
@@ -634,7 +643,9 @@ class Walk {
       entries = r.legal.map((pick, index) => ({ pick, index }));
     else {
       const bad = new Set(r.problems.map((p) => p.pick));
-      entries = kept.filter((_, i) => !bad.has(i));
+      // A pick of an entry whose item is missing has no problem of its own, and does not apply either.
+      const legal = new Set(r.legal);
+      entries = kept.filter((e, i) => !bad.has(i) && legal.has(e.pick));
     }
     const applying = entries.filter(({ pick, index }) => {
       const p = pickPlacementOf(this.input.entities, def, pick, index);

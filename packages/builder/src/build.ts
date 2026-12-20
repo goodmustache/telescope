@@ -12,9 +12,9 @@ import {
   type Instance,
   runGraph,
 } from "./graph.ts";
-import { compareStrings } from "./keys.ts";
+import { choiceKey, compareStrings } from "./keys.ts";
 import { checkPicks } from "./legality.ts";
-import { skippedOriginals } from "./owned.ts";
+import { ownedEntries, skippedOriginals } from "./owned.ts";
 import { computeSheet, type ModifierSource } from "./pipeline.ts";
 import { inFeatPool } from "./pools.ts";
 import { evaluate } from "./predicate.ts";
@@ -40,7 +40,7 @@ import {
   entityDataProblems,
   isSkillEntity,
   show,
-  toChoice,
+  toChoices,
 } from "./slots.ts";
 import type { State } from "./state.ts";
 import type {
@@ -81,9 +81,6 @@ const ROOTS = [
   "deity",
   "patron-deity",
 ] as const;
-
-const choiceKey = (c: { slot: string; level: number; via?: string }): string =>
-  `${c.via === undefined ? "" : `${c.via}>`}${c.slot}@${c.level}`;
 
 /** Turns a character file and a resolved ruleset into open choices, problems and a computed sheet. */
 export const build = (
@@ -174,6 +171,7 @@ export const build = (
     variants: variants.variants,
     phaseA: new Set(sources.map((s) => s.entity.id)),
     gaps,
+    owned: ownedEntries(file, entities),
     skipped: skippedOriginals(file, entities),
   };
 
@@ -331,9 +329,9 @@ export const build = (
   // The open choices, by key.
   const choices = new Map<string, OpenChoice>();
   for (const c of settled.choices) choices.set(c.key, c);
-  for (const def of characterSlots(state).defs)
-    choices.set(def.key, toChoice(def, state));
-  for (const def of final.defs) choices.set(def.key, toChoice(def, state));
+  for (const c of toChoices(characterSlots(state).defs, state))
+    choices.set(c.key, c);
+  for (const c of toChoices(final.defs, state)) choices.set(c.key, c);
 
   // Stored choices the graph does not open.
   // Phase A reports its own stored slots, such as the ancestry's boosts that alternate boosts replace.

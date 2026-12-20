@@ -3,6 +3,8 @@
 import type { GrantEntity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import type { HandPart, SizeChange } from "./body.ts";
+import type { ItemView } from "./match.ts";
+import type { SlotDef } from "./slots.ts";
 import type {
   ArmorFamiliarityEntry,
   GearTraining,
@@ -64,6 +66,15 @@ export interface State {
   readonly trainings: readonly Training[];
   /** The legal picks that apply, by choice key (CHAR-003), so each instance of a repeatable feat has its own. */
   readonly choicePicks: ReadonlyMap<string, readonly Pick[]>;
+  /** The address of the owned item that has the choice, by choice key; a choice of the graph has none (BUILD-017). */
+  readonly itemAddresses?: ReadonlyMap<string, string>;
+  /**
+   * The open choices by key: those of the graph, then those of each owned item whose picks `choicePicks` has. A choice
+   * reads it for one of its grantor that its preset names (BUILD-016).
+   */
+  readonly openDefs?: ReadonlyMap<string, SlotDef>;
+  /** The keys of the choices that a data problem, such as a count that cannot be computed, keeps from opening. */
+  readonly faultyChoices?: ReadonlySet<string>;
   /** Sense, language and movement ids, each with the application-order index of its first grant. */
   readonly grantedIds: ReadonlyMap<string, number>;
   /** Traits of the granted ancestry, heritage and class entities, and of the sanctification pick. */
@@ -116,7 +127,14 @@ export interface State {
   readonly copies?: ReadonlyMap<string, GrantedCopy>;
   /** The entity ids the ruleset reports missing, already a `data` problem each. */
   readonly gaps?: ReadonlySet<string>;
+  /** The character's inventory as a choice of owned items reads it, by entry id, in file order (BUILD-016). */
+  readonly owned?: ReadonlyMap<string, OwnedEntry>;
+  /** The graph is still granting: a choice's `minRank` waits for the final state (BUILD-016). */
+  readonly ranksPending?: boolean;
 }
+
+/** An inventory entry: its item, or why it has none the rules know. */
+export type OwnedEntry = ItemView | "custom" | "missing";
 
 /** One copy of an item the graph granted (BUILD-033). */
 export interface GrantedCopy {

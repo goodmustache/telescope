@@ -24,9 +24,12 @@ import {
   type WeaponMatch,
   WeaponRange,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/match_pb.js";
+import type { Pick } from "./types.ts";
 
 /** An item as a match sees it, with the statistics the caller judges it by (printed or modified). */
 export interface ItemView {
+  /** The address of the owned item it is (BUILD-033); unset for an item of the rules. */
+  readonly address?: string;
   readonly itemId: string;
   readonly baseItemId?: string;
   readonly body: ItemBody;
@@ -54,8 +57,8 @@ export interface MatchContext {
   readonly host?: ItemView;
   /** The matched item is the one the effect's own item is installed in: what a match's `host` asks. */
   readonly self?: boolean;
-  /** The entity ids picked in a choice of the effect's owner. Without it, `fromChoice` matches nothing. */
-  readonly picks?: (choiceId: string) => readonly string[];
+  /** The picks of a choice of the effect's owner. Without it, `fromChoice` matches nothing. */
+  readonly picks?: (choiceId: string) => readonly Pick[];
 }
 
 /**
@@ -84,7 +87,8 @@ export function weaponMatches(
     anyOf(m.groupIds, a.groupId) &&
     anyOf(m.damageTypeIds, a.damageTypeId) &&
     (m.itemIds.length === 0 || isOneOf(m.itemIds, a.item)) &&
-    (m.fromChoice === "" || isOneOf(ctx.picks?.(m.fromChoice) ?? [], a.item)) &&
+    (m.fromChoice === "" ||
+      isPicked(ctx.picks?.(m.fromChoice) ?? [], a.item)) &&
     (!m.host || ctx.self === true)
   );
 }
@@ -245,6 +249,14 @@ const intersects = <T>(wanted: readonly T[], has: ReadonlySet<T>): boolean =>
 const isOneOf = (ids: readonly string[], i: ItemView): boolean =>
   ids.includes(i.itemId) ||
   (i.baseItemId !== undefined && ids.includes(i.baseItemId));
+
+/** Whether one of `picks` is `i`: an entity pick is every copy of the item, an `{ owned }` pick that one only (BUILD-035). */
+export const isPicked = (picks: readonly Pick[], i: ItemView): boolean =>
+  picks.some((p) =>
+    typeof p === "string"
+      ? isOneOf([p], i)
+      : "owned" in p && p.owned === i.address,
+  );
 
 const rangeMatches = (
   wanted: WeaponRange,

@@ -274,7 +274,8 @@ interface SkillAllow {
 /**
  * A slot taking skills or Lore topics not already trained (BUILD-013, BUILD-014). `allow` is what the slot takes as a
  * whole; `allowAt` narrows it per stored position. `direct` lists the keys the grantor trains through its own skill
- * grants, which stay trained even when a pick names them.
+ * grants, which stay trained even when a pick names them. The options leave out every rank a mirror gives by the time
+ * they are read, since the slot refuses it whether the mirror applies before or after the slot opens.
  */
 export function untrainedSkillDef(
   state: State,
@@ -298,12 +299,20 @@ export function untrainedSkillDef(
     loreTopics: [],
     distinctAcrossInstances: false,
     cost: () => 1,
-    options: () =>
-      allow.skills
-        ? entitiesOfKind(state, EntityKind.SKILL)
-            .filter((e) => isSkillEntity(e) && !trained.has(e.id))
-            .map((e) => e.id)
-        : [],
+    options: () => {
+      if (!allow.skills) return [];
+      const granted = new Set(state.trainings);
+      const mirrored = new Set(
+        keyedTrainings(state)
+          .filter((t) => t.rank > 0 && !granted.has(t))
+          .map((t) => t.selector),
+      );
+      return entitiesOfKind(state, EntityKind.SKILL)
+        .filter(
+          (e) => isSkillEntity(e) && !trained.has(e.id) && !mirrored.has(e.id),
+        )
+        .map((e) => e.id);
+    },
     accept: (pick, index) => {
       const at = allowAt(index);
       if (typeof pick === "string") {

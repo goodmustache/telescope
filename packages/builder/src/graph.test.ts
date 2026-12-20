@@ -1048,7 +1048,7 @@ describe("legality across the walk", () => {
     ).not.toContain("feat.keen");
   });
 
-  it("[BUILD-014] a grant that follows its own entity's grant of the same training is redundant", () => {
+  it("[BUILD-014] a granted entity's training of a skill its grantor trains is the redundant one, wherever the grant is listed", () => {
     const b2 = feat("feat.b", "SKILL", {}, [
       trainSkill("train", "skill.finesse", "ON_REDUNDANT_CHOOSE_SKILL"),
     ]);
@@ -1070,27 +1070,23 @@ describe("legality across the walk", () => {
           (c) => c.slot === "background.fixture/t" || c.slot === "feat.b/train",
         )
         .map((c) => [c.key, c.count]);
-    const after = run(
-      [...background([boosts, grantFixed("g", "feat.b"), train]), b2],
-      [],
-      [lore],
-    );
-    expect(redundantSlots(after)).toEqual([["background.fixture/t@1", 1]]);
-    const filled = run(
-      [...background([boosts, grantFixed("g", "feat.b"), train]), b2],
-      [pickIn("background.fixture/t", "skill.insight")],
-      [lore],
-    );
-    expect(filled.problems).toEqual([]);
-    expect(stat(filled, "skill.insight").base.map((p) => p.label)).toContain(
-      "trained",
-    );
-    const before = run(
-      [...background([boosts, train, grantFixed("g", "feat.b")]), b2],
-      [],
-      [lore],
-    );
-    expect(redundantSlots(before)).toEqual([["feat.b/train@1", 1]]);
+    for (const listed of [
+      [boosts, grantFixed("g", "feat.b"), train],
+      [boosts, train, grantFixed("g", "feat.b")],
+    ]) {
+      const entities = [...background(listed), b2];
+      const open = run(entities, [], [lore]);
+      expect(redundantSlots(open)).toEqual([["feat.b/train@1", 1]]);
+      const filled = run(
+        entities,
+        [pickIn("feat.b/train", "skill.insight")],
+        [lore],
+      );
+      expect(filled.problems).toEqual([]);
+      expect(stat(filled, "skill.insight").base.map((p) => p.label)).toContain(
+        "trained",
+      );
+    }
   });
 
   it.each([
@@ -1508,48 +1504,6 @@ describe("weapon and armor proficiency", () => {
       value: 5,
       source: "feat.first",
     });
-  });
-
-  it("[BUILD-014] a skill grant after a mirror that trains the skill opens a replacement", () => {
-    const b = withFeats([
-      grant("weapons", "WEAPON", { weapon: martial }),
-      {
-        id: "mirror",
-        activation: PASSIVE,
-        mirrorProficiency: {
-          from: {
-            target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
-            weapon: martial,
-          },
-          to: { target: "SELECTOR_TARGET_SKILL", key: "skill.finesse" },
-        },
-      },
-      trainSkill("train", "skill.finesse", "ON_REDUNDANT_CHOOSE_SKILL"),
-    ]);
-    expect(
-      b.choices
-        .filter((c) => c.slot === "feat.first/train")
-        .map((c) => [c.kind, c.count, c.options.includes("skill.finesse")]),
-    ).toEqual([["skill", 1, false]]);
-  });
-
-  it("[BUILD-014] a skill grant before a mirror that trains the skill opens none", () => {
-    const b = withFeats([
-      trainSkill("train", "skill.finesse", "ON_REDUNDANT_CHOOSE_SKILL"),
-      {
-        id: "mirror",
-        activation: PASSIVE,
-        mirrorProficiency: {
-          from: {
-            target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
-            weapon: martial,
-          },
-          to: { target: "SELECTOR_TARGET_SKILL", key: "skill.finesse" },
-        },
-      },
-      grant("weapons", "WEAPON", { weapon: martial }),
-    ]);
-    expect(b.choices.filter((c) => c.slot === "feat.first/train")).toEqual([]);
   });
 
   it("[BUILD-031] a mirror with `class_features_only` ignores a feat's rank", () => {

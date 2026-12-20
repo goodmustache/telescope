@@ -200,11 +200,11 @@ Grants are applied in a fixed order that follows Player Core's creation steps.
 - **Question:** In what order are level-1 grants applied, so that "already trained" and slot identity do not depend on the order of the file?
 - **Official text:** "Ancestry: Each ancestry provides attribute boosts, and sometimes an attribute flaw. If you're taking any voluntary flaws, apply them in this step" … "Background: Your character's background provides two attribute boosts." … "Class: Your character's class applies an attribute boost to their key attribute" … "Four Free Boosts: After the other steps, you apply four more attribute boosts to attributes of your choice to finalize your starting attribute modifiers." (Starfinder Player Core p. 23).
 - **Status:** rules-silent
-- **Ruling:** Attributes first (ancestry or alternate boosts and flaws, voluntary flaws, heritage, background, class and patron deity boosts, class key boost, free boosts), then everything else in the order progression and variants, ancestry, heritage, background, patron deity (the worshipped deity, or the one chosen as patron, RULING-024), class (its effects, subclass, class features), feats in slot order, additional skills; within an entity, effects in list order, granted entities right after their grantor.
-- **Decided by:** user (design approval, 2026-12-12)
+- **Ruling:** Attributes first (ancestry or alternate boosts and flaws, voluntary flaws, heritage, background, class and patron deity boosts, class key boost, free boosts), then everything else in the order progression and variants, ancestry, heritage, background, patron deity (the worshipped deity, or the one chosen as patron, RULING-024), class (its effects, subclass, class features), feats in slot order, additional skills; granted entities right after their grantor. Within an entity, an effect applies after the effects whose results it can read, in four steps, each in list order: (1) what the character is and has (size, hands, senses, Speeds, languages, sanctification, feat pools, every proficiency other than a skill's, weapon and armor familiarity, and mirrors to anything but a skill); (2) skill trainings; (3) mirrors that give a skill rank; (4) grants of entities and feat slots, including the entity a redundant training grants instead. Effects worked out from the final state, such as modifiers and notes, have no step.
+- **Decided by:** user (design approval, 2026-12-12); the steps within an entity: user (2026-12-19)
 - **Evidence searched:** Standard sources: p. 23 orders attribute boosts only; nothing orders the other grants.
-- **Implemented in:** BUILD-002.
-- **Revisit when:** a book orders non-attribute grants.
+- **Implemented in:** BUILD-002, BUILD-014.
+- **Revisit when:** a book orders non-attribute grants, or new content needs another order within an entity.
 
 ### RULING-015
 

@@ -14,6 +14,7 @@ import {
   handPart,
   type SizeChange,
 } from "./body.ts";
+import { GRANT, STEPS, stepOf } from "./effect-steps.ts";
 import { compareStrings, ownerChoiceKey, trainingKey } from "./keys.ts";
 import {
   type FeatStageItem,
@@ -369,9 +370,8 @@ class Walk {
   }
 
   /**
-   * Grants one instance of `entity`, opens its slots and applies its effects in two groups, each in list order: the
-   * grants (`isGrant`) come last, so a granted entity reads what the other effects give wherever its grant is listed
-   * (BUILD-002, BUILD-020).
+   * Grants one instance of `entity`, opens its slots and applies its effects step by step (`STEPS`), each step in list
+   * order, so a granted entity reads what its grantor gives wherever its grant is listed (BUILD-002, BUILD-020).
    */
   private grant(entity: Entity, owner: Owner, opts: GrantOptions): void {
     const fixedFeat =
@@ -442,10 +442,15 @@ class Walk {
     this.addTraits(entity);
     this.stack.push(entity.id);
     this.openSlots(inst);
-    for (const effect of entity.effects)
-      if (!isGrant(effect)) this.applyEffect(inst, effect);
-    for (const effect of entity.effects)
-      if (isGrant(effect)) this.applyEffect(inst, effect);
+    this.warnBoosts(entity);
+    const instead = new Map<Effect, GrantEntity>();
+    for (const step of STEPS) {
+      for (const effect of entity.effects) {
+        if (stepOf(effect) === step) this.applyEffect(inst, effect, instead);
+        const grant = step === GRANT ? instead.get(effect) : undefined;
+        if (grant !== undefined) this.grantFrom(inst, effect, grant);
+      }
+    }
     if (entity.body.case === "class")
       this.grantClassParts(inst, entity.body.value);
     if (entity.body.case === "progression")
@@ -668,31 +673,44 @@ class Walk {
     this.defs.set(def.key, def);
   }
 
-  private applyEffect(inst: Instance, effect: Effect): void {
+  /**
+   * Reports the first attribute boost effect of an entity that has none in phase A, once per entity.
+   *
+   * Modelling choice: at level 1 only the ancestry, heritage, background, class and patron deity boost attributes
+   * (RULING-015).
+   */
+  private warnBoosts(entity: Entity): void {
+    const effect = entity.effects.find(
+      (e) => e.kind.case === "attributeBoosts",
+    );
+    if (
+      effect === undefined ||
+      this.input.phaseA.has(entity.id) ||
+      this.boostWarned.has(entity.id)
+    )
+      return;
+    this.boostWarned.add(entity.id);
+    this.problems.push(
+      dataProblem(
+        entity.id,
+        `${show(entity.id)} has an attribute boost effect, ${show(effect.id)}; at 1st level only the ancestry, heritage, background, class and patron deity boost attributes, so it does not apply.`,
+      ),
+    );
+  }
+
+  /** Applies `effect`; `instead` takes what a redundant training grants, for the grants' step. */
+  private applyEffect(
+    inst: Instance,
+    effect: Effect,
+    instead: Map<Effect, GrantEntity>,
+  ): void {
     const { entity, owner } = inst;
     const k = effect.kind;
-    if (k.case === "attributeBoosts") {
-      if (
-        !this.input.phaseA.has(entity.id) &&
-        !this.boostWarned.has(entity.id)
-      ) {
-        this.boostWarned.add(entity.id);
-        // Modelling choice: at level 1 only the ancestry, heritage, background, class and patron deity boost
-        // attributes (RULING-015).
-        this.problems.push(
-          dataProblem(
-            entity.id,
-            `${show(entity.id)} has an attribute boost effect, ${show(effect.id)}; at 1st level only the ancestry, heritage, background, class and patron deity boost attributes, so it does not apply.`,
-          ),
-        );
-      }
-      return;
-    }
     if (!effectApplies(effect, this.state, owner)) return;
     const given = { source: entity.id, order: inst.order, owner };
     switch (k.case) {
       case "grantProficiency":
-        this.train(inst, effect, k.value);
+        this.train(inst, effect, k.value, instead);
         break;
       case "weaponFamiliarity":
         this.weaponFamiliarity.push({ matches: k.value.weapon, ...given });
@@ -801,7 +819,12 @@ class Walk {
    * Modelling choice: a redundant `CHOOSE_SKILL` training is replaced by the slot's picks (RULING-001); `NONE` or
    * unset gives nothing in its place (RULING-019).
    */
-  private train(inst: Instance, effect: Effect, gp: GrantProficiency): void {
+  private train(
+    inst: Instance,
+    effect: Effect,
+    gp: GrantProficiency,
+    instead: Map<Effect, GrantEntity>,
+  ): void {
     const rank = trainingRank(gp.rank);
     if (rank === undefined) return;
     const push = (selector: string): void => {
@@ -843,8 +866,8 @@ class Walk {
       push(k);
     if (redundant.length === 0) return;
     if (gp.onRedundant === OnRedundant.CHOOSE_SKILL) {
-      // The instance's slots opened before its effects applied, so a training that one of its own earlier effects
-      // granted is redundant only now: the slot opens, or takes its count, here.
+      // The instance's slots opened before its effects applied, so a training that one of them gives already is
+      // redundant only now: the slot opens, or takes its count, here.
       const def = entitySlots(
         inst.entity.id,
         this.state,
@@ -862,7 +885,7 @@ class Walk {
       gp.onRedundant === OnRedundant.GRANT_ENTITY &&
       gp.redundantGrant !== undefined
     ) {
-      this.grantFrom(inst, effect, gp.redundantGrant);
+      instead.set(effect, gp.redundantGrant);
     }
   }
 
@@ -1101,26 +1124,6 @@ class Walk {
       problems,
       placements: this.placements,
     };
-  }
-}
-
-/**
- * Whether `effect` applies among its entity's grants: it grants entities or the picks of a feat slot, or it trains
- * skills or mirrors a rank to one, since list order decides which skill training is redundant (BUILD-014).
- *
- * Modelling choice: within each group, effects apply in list order (RULING-014).
- */
-function isGrant({ kind }: Effect): boolean {
-  switch (kind.case) {
-    case "grantEntity":
-    case "grantFeatSlot":
-      return true;
-    case "grantProficiency":
-      return kind.value.selector?.target === SelectorTarget.SKILL;
-    case "mirrorProficiency":
-      return kind.value.to?.target === SelectorTarget.SKILL;
-    default:
-      return false;
   }
 }
 

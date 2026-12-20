@@ -106,9 +106,9 @@ export interface State {
   >;
   /**
    * The skills each skill grant found already trained, at its rank or better, when it applied, by the grant's choice
-   * key (`ownerChoiceKey(owner, effect id)`); an empty list when none was. A grant that follows a grant of its own
-   * entity sees what that grant trained (BUILD-014). Without an entry, the trainings before the grant's instance stand
-   * in.
+   * key (`ownerChoiceKey(owner, effect id)`); an empty list when none was. A skill grant sees what the skill grants
+   * listed before it in its own entity trained (BUILD-014). Without an entry, the trainings before the grant's instance
+   * stand in.
    */
   readonly redundant?: ReadonlyMap<string, readonly string[]>;
   /** Weapon and armor proficiency, keyed by what an item is (BUILD-031); `trainings` holds every other one. */

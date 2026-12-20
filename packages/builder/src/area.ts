@@ -1,10 +1,535 @@
-/** The Area Fire and Auto-Fire attacks of the wielded weapons (BUILD-038). */
+/** The Area Fire and Auto-Fire attacks of the weapons that can attack, each with its breakdown (BUILD-043). */
 
+import { isFieldSet } from "@bufbuild/protobuf";
+import {
+  AreaSave,
+  AreaShape,
+  type AreaStats,
+  AreaStatsSchema,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/match_pb.js";
+import type { Launches } from "@goodmustache/sf2e-schema/ts/sf2e/v1/item_pb.js";
+import {
+  type Selector,
+  SelectorTarget,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
+import { attackTruth, type ReadyAttack, readyAttacks } from "./attacks.ts";
+import {
+  type AddedArea,
+  type EffectiveItem,
+  hostReach,
+  type HostReach,
+} from "./effective.ts";
 import type { Gear } from "./gear.ts";
-import type { AreaAttack, BuildProblem } from "./types.ts";
+import { itemMatches, type MatchContext } from "./match.ts";
+import { computeStat, type ModifierSource, type OwnLine } from "./pipeline.ts";
+import { traitName } from "./pools.ts";
+import { expressionProblems } from "./problems.ts";
+import { dataProblem, show } from "./slots.ts";
+import type { Owner } from "./state.ts";
+import { attributePart, proficiencyPart, TEN } from "./stats.ts";
+import {
+  contextOf,
+  damageLines,
+  type DamageRun,
+  damageRun,
+  extraPart,
+  judge,
+  matching,
+  numberIn,
+  ownerAt,
+  report,
+  shoddyLines,
+  sizeNotes,
+  trackingLines,
+  valueOf,
+} from "./strikes.ts";
+import type { AreaAttack, BuildProblem, Granted, Part, Stat } from "./types.ts";
 
-/** Modelling choice: no area attack is worked out. */
-export const areaAttacks: (gear: Gear) => {
+/**
+ * Every area attack the character can make, a note for each launcher with nothing to fire, and one problem for each
+ * effect that only an attack makes fail and for each item or effect with an area of no size.
+ */
+export function areaAttacks(gear: Gear): {
   value: readonly AreaAttack[];
+  notes: readonly Granted[];
   problems: readonly BuildProblem[];
-} = () => ({ value: [], problems: [] });
+} {
+  const run: Run = {
+    ...damageRun(gear),
+    base: [
+      TEN,
+      attributePart(gear.state, gear.state.keyAttribute),
+      proficiencyPart(gear.ranks, "class-dc"),
+    ],
+    sources: dcSources(gear),
+    doubted: new Set([
+      ...gear.sources
+        .filter((s) => s.unverified && s.truth !== false)
+        .map((s) => s.source),
+      ...gear.unverified,
+    ]),
+    damage: new Map(),
+    unsized: new Map(),
+  };
+  const value: AreaAttack[] = [];
+  const notes: Granted[] = [];
+  let charges: readonly ReadyAttack[] | undefined;
+  for (const [item, attacks] of Map.groupBy(
+    readyAttacks(gear),
+    (attack) => attack.item,
+  )) {
+    const { launches } = item.body.weapon ?? {};
+    if (launches === undefined) {
+      for (const attack of attacks) value.push(...ownAttacks(run, attack));
+      continue;
+    }
+    charges ??= chargesOf(gear);
+    const taken = chargesFor(gear, item, launches, charges);
+    if (taken.length === 0) notes.push(emptyNote(gear, item));
+    for (const launcher of attacks)
+      if (!isTwin(launcher))
+        value.push(...launched(run, launcher, launches, taken));
+  }
+  return {
+    value,
+    notes,
+    problems: [...run.problems.values(), ...run.unsized.values()],
+  };
+}
+
+interface Run extends DamageRun {
+  /** The class DC without modifiers. */
+  readonly base: readonly Part[];
+  readonly sources: readonly DcSource[];
+  /** The entities whose base parts are unverified. */
+  readonly doubted: ReadonlySet<string>;
+  /** Of every mode so far: each launcher of a grenade deals the same. */
+  readonly damage: Map<ReadyAttack["mode"], AreaAttack["damage"]>;
+  /** The problems of areas without a size, by the item or the effect that has the area. */
+  readonly unsized: Map<string, BuildProblem>;
+}
+
+// ---- The attacks of a weapon -------------------------------------------------------------------------------------
+
+/** An area attack before its numbers: what it covers, and what the area doesn't say. */
+interface Shot {
+  readonly action: AreaAttack["action"];
+  readonly area?: AreaStats;
+  readonly shape: AreaAttack["shape"];
+  /** In feet. */
+  readonly size: number;
+  readonly added?: AddedArea | undefined;
+}
+
+const SHAPES: Readonly<Record<AreaShape, AreaAttack["shape"]>> = {
+  [AreaShape.UNSPECIFIED]: "cone",
+  [AreaShape.BURST]: "burst",
+  [AreaShape.CONE]: "cone",
+  [AreaShape.LINE]: "line",
+};
+
+const SAVES: Readonly<Record<AreaSave, AreaAttack["save"]>> = {
+  [AreaSave.UNSPECIFIED]: "reflex",
+  [AreaSave.REFLEX]: "reflex",
+  [AreaSave.FORTITUDE]: "fortitude",
+  [AreaSave.WILL]: "will",
+  [AreaSave.NONE]: undefined,
+};
+
+/** The actions of an area attack that names none. */
+const ACTIONS = 2;
+
+/** What a weapon that fires itself gives in one mode: its own area, its automatic fire, then what effects add. */
+function ownAttacks(run: Run, attack: ReadyAttack): readonly AreaAttack[] {
+  const { mode } = attack;
+  const shots = [
+    ...ownShot(run, attack),
+    ...autoShot(attack),
+    ...addedShots(run, attack),
+  ];
+  if (shots.length === 0) return [];
+  const dc = dcOf(run, attack);
+  return shots.map((shot) =>
+    areaAttack(run, attack, shot, {
+      dc,
+      actions: shot.area?.actions || ACTIONS,
+      range: mode.range,
+    }),
+  );
+}
+
+/** The mode's own area, which the throw of a melee weapon doesn't repeat. */
+const ownShot = (run: Run, attack: ReadyAttack): readonly Shot[] =>
+  attack.mode.area === undefined ? [] : shotOf(run, attack, attack.mode.area);
+
+const addedShots = (run: Run, attack: ReadyAttack): readonly Shot[] =>
+  attack.mode.areas.flatMap((added) => shotOf(run, attack, added.area, added));
+
+/**
+ * Rules: Starfinder Player Core › Playing the Game › Actions › Basic Actions › Specialty Basic Actions › Auto-Fire
+ * Modelling choice: half of a range increment is rounded down, and a weapon with an area of its own fires that one.
+ */
+function autoShot({ mode, kind }: ReadyAttack): readonly Shot[] {
+  const { range, area, fullRangeAutoFire } = mode;
+  if (
+    range === undefined ||
+    area !== undefined ||
+    kind === "thrown" ||
+    valueOf(mode, "automatic") === undefined
+  )
+    return [];
+  const size = fullRangeAutoFire ? range : Math.floor(range / 2);
+  return [{ action: "auto", shape: "cone", size }];
+}
+
+/** The area with the size it has for the weapon in that mode; without one it is a problem of what gives the area. */
+function shotOf(
+  { unsized }: Run,
+  { item, mode }: ReadyAttack,
+  area: AreaStats,
+  added?: AddedArea,
+): readonly Shot[] {
+  const size = sizeOf(area, mode);
+  if (size !== undefined)
+    return [{ action: "area", area, shape: SHAPES[area.shape], size, added }];
+  if (added === undefined) {
+    const id = item.placed.entity?.id ?? "";
+    unsized.set(
+      id,
+      dataProblem(
+        id,
+        `${show(nameOf(item))} has an area attack without a size, so the sheet leaves it out.`,
+      ),
+    );
+  } else {
+    const { source, effectId, from } = added;
+    const problem = dataProblem(
+      source,
+      `${show(from)} adds an area without a size to a weapon, so the sheet leaves that attack out.`,
+    );
+    report(unsized, { entityId: source }, effectId, problem);
+  }
+  return [];
+}
+
+/**
+ * Rules: Starfinder Player Core › Playing the Game › Actions › Basic Actions › Specialty Basic Actions › Area Fire
+ * Rules: Starfinder Player Core › Equipment › Weapons › Weapon Traits
+ * Modelling choice: the reach of a weapon is the value of its reach trait, 10 feet when that has none and 5 without it.
+ */
+function sizeOf(
+  area: AreaStats,
+  mode: ReadyAttack["mode"],
+): number | undefined {
+  if (isFieldSet(area, AreaStatsSchema.field.size)) return area.size;
+  if (!area.sizeFromReach)
+    return area.shape === AreaShape.BURST ? undefined : mode.range;
+  const reach = valueOf(mode, "reach");
+  return reach === undefined ? 5 : (numberIn(reach) ?? 10);
+}
+
+/** What a launcher or the weapon itself decides of an attack. */
+interface Fired {
+  readonly dc: Stat;
+  readonly actions: number;
+  /** The range increment, which only a burst uses. */
+  readonly range: number | undefined;
+  /** The weapon that fires the attack's own. */
+  readonly launcher?: ReadyAttack;
+}
+
+/** One attack with the damage and traits of `attack`, the grenade when a launcher fires it. */
+function areaAttack(
+  run: Run,
+  attack: ReadyAttack,
+  { action, area, shape, size, added }: Shot,
+  { dc, actions, range, launcher }: Fired,
+): AreaAttack {
+  const { gear } = run;
+  const { item, mode } = launcher ?? attack;
+  const parts = launcher === undefined ? [attack] : [launcher, attack];
+  const saving = launcher === undefined ? area : attack.mode.area;
+  const save = SAVES[saving?.save ?? AreaSave.UNSPECIFIED];
+  const damage = damageOf(run, attack);
+  return {
+    item: item.placed.address,
+    itemId: item.placed.entity?.id ?? "",
+    ...(launcher === undefined ? {} : { with: attack.item.placed.address }),
+    ...(added === undefined
+      ? {}
+      : {
+          from: added.from,
+          source: added.source,
+          effectId: added.effectId,
+        }),
+    ...(mode.id === undefined ? {} : { modeId: mode.id }),
+    name: parts.map(titleOf).join(": "),
+    action,
+    actions,
+    ...(save === undefined ? {} : { save, dc }),
+    shape,
+    size,
+    ...(range === undefined || shape !== "burst" ? {} : { range }),
+    ...(damage === undefined ? {} : { damage }),
+    traits: attack.mode.traits.map((t) =>
+      t.value === "" ? traitName(t.name) : `${traitName(t.name)} ${t.value}`,
+    ),
+    unverified:
+      added?.unverified === true || parts.some((p) => p.mode.unverified),
+    notes: [
+      ...new Set([
+        ...parts.flatMap((p) => p.item.notes),
+        ...sizeNotes(gear, launcher ?? attack),
+        ...(parts.some((p) => attackTruth(gear, p) === "situational")
+          ? ["Only play decides whether you can make this attack."]
+          : []),
+      ]),
+    ],
+  };
+}
+
+const nameOf = ({ placed }: EffectiveItem): string =>
+  placed.entity?.name || (placed.entity?.id ?? "");
+
+const titleOf = ({ item, mode }: ReadyAttack): string =>
+  mode.label === "" ? nameOf(item) : `${nameOf(item)} (${mode.label})`;
+
+/** Whether this is the throw of a mode that also strikes in hand, which has the areas. */
+const isTwin = ({ item, mode, kind }: ReadyAttack): boolean =>
+  kind === "thrown" &&
+  item.modes.some((m) => m.id === mode.id && m.kind === "melee");
+
+// ---- Launchers ---------------------------------------------------------------------------------------------------
+
+/**
+ * What a launcher could fire: every mode with an area of its own of the owned items, in their order, but of none that
+ * is elsewhere or on a companion.
+ *
+ * Modelling choice: what is fired leaves the character's hands, so a grenade that isn't wielded counts too.
+ */
+function chargesOf(gear: Gear): readonly ReadyAttack[] {
+  const out: ReadyAttack[] = [];
+  for (const item of gear.items.values()) {
+    const { weapon, hands } = item.body;
+    if (
+      weapon === undefined ||
+      weapon.launches !== undefined ||
+      item.placed.notComputed ||
+      item.placed.effectiveState === "elsewhere"
+    )
+      continue;
+    for (const mode of item.modes) {
+      const charge: ReadyAttack = {
+        item,
+        mode,
+        kind: mode.kind,
+        view: {
+          item: item.view,
+          category: weapon.category,
+          groupId: mode.groupId,
+          damageTypeId: mode.damage?.damageTypeId ?? "",
+          traits: mode.traits,
+          range: mode.kind === "melee" ? "melee" : "ranged",
+          hands,
+        },
+      };
+      if (mode.area !== undefined && attackTruth(gear, charge) !== false)
+        out.push(charge);
+    }
+  }
+  return out;
+}
+
+/**
+ * The trait that makes an item a grenade.
+ *
+ * Rules: Starfinder Player Core › Equipment › Grenades
+ */
+const GRENADE = "grenade";
+
+/** The modes of the items that the launcher takes: those of the grenades when it names no items. */
+function chargesFor(
+  { state }: Gear,
+  { view: host }: EffectiveItem,
+  { items }: Launches,
+  charges: readonly ReadyAttack[],
+): readonly ReadyAttack[] {
+  const context: MatchContext = { characterLevel: state.level, host };
+  const fits = (view: EffectiveItem["view"]): boolean =>
+    items === undefined
+      ? view.traits.some((t) => traitName(t.name) === GRENADE)
+      : itemMatches(items, view, context);
+  return charges.filter((charge) => fits(charge.item.view));
+}
+
+const emptyNote = (
+  gear: Gear,
+  { placed, ...item }: EffectiveItem,
+): Granted => ({
+  id: `${show(nameOf({ placed, ...item }))} has nothing to fire.`,
+  source: placed.entity?.id ?? "",
+  unverified: gear.unverifiedItems.has(placed.address),
+});
+
+/**
+ * What a launcher gives in one mode: for each grenade its attack, then one for each area that effects add to the
+ * launcher.
+ *
+ * Rules: Starfinder Player Core › Equipment › Grenades › Grenade Launchers
+ * Modelling choice: the grenade gives the save, the damage and the traits, and the launcher the DC, the actions and
+ * the range (RULING-035).
+ */
+function launched(
+  run: Run,
+  launcher: ReadyAttack,
+  launches: Launches,
+  charges: readonly ReadyAttack[],
+): readonly AreaAttack[] {
+  const actions = launches.actions || ACTIONS;
+  const { range } = launcher.mode;
+  const added = addedShots(run, launcher);
+  const dcs = new Map<string, Stat>();
+  const dcFor = (charge: ReadyAttack): Stat => {
+    const lines = shoddyLines(run.gear, charge);
+    const key = JSON.stringify(lines);
+    const known = dcs.get(key);
+    if (known !== undefined) return known;
+    const dc = dcOf(run, launcher, lines);
+    dcs.set(key, dc);
+    return dc;
+  };
+  return charges.flatMap((charge) => {
+    const { area } = charge.mode;
+    if (area === undefined) return [];
+    const fired = { dc: dcFor(charge), actions, range, launcher };
+    return [...shotOf(run, charge, area), ...added].map((shot) =>
+      areaAttack(run, charge, shot, fired),
+    );
+  });
+}
+
+// ---- Damage ------------------------------------------------------------------------------------------------------
+
+/**
+ * The dice of the mode and what effects and kickback add to them, unset for an attack that deals none.
+ *
+ * Rules: Starfinder Player Core › Playing the Game › Actions › Basic Actions › Specialty Basic Actions › Area Fire
+ * Modelling choice: no attribute and no modifier on Strike damage is added (RULING-033, RULING-034).
+ */
+function damageOf(run: Run, attack: ReadyAttack): AreaAttack["damage"] {
+  const { gear, doubted } = run;
+  const { mode } = attack;
+  if (run.damage.has(mode)) return run.damage.get(mode);
+  const { damage } = mode;
+  const extra = mode.extraDamage.flatMap((d) => extraPart(run, attack, d));
+  const out: AreaAttack["damage"] =
+    damage === undefined && extra.length === 0
+      ? undefined
+      : {
+          dice: damage?.dice ?? 0,
+          die: damage?.die ?? 0,
+          typeId: damage?.damageTypeId ?? "",
+          bonus: computeStat(
+            "area-damage",
+            [],
+            [],
+            gear.state,
+            () => true,
+            damage === undefined ? [] : damageLines(gear, attack),
+            doubted,
+          ),
+          extra,
+        };
+  run.damage.set(mode, out);
+  return out;
+}
+
+// ---- The DC ------------------------------------------------------------------------------------------------------
+
+interface DcSource {
+  readonly source: ModifierSource;
+  readonly owner: Owner;
+  readonly reaches: (attack: ReadyAttack) => boolean;
+}
+
+const DC_TARGETS: ReadonlySet<SelectorTarget> = new Set([
+  SelectorTarget.AREA_DC,
+  SelectorTarget.CLASS_DC,
+  SelectorTarget.ALL_CHECKS_AND_DCS,
+]);
+
+/** The modifiers and notes for area DCs, each with what it reaches. */
+function dcSources(gear: Gear): readonly DcSource[] {
+  const reachOfHost = hostReach(gear.loadout.entries, gear.state);
+  return gear.sources.flatMap((source) => {
+    const { kind } = source.effect;
+    if (kind.case !== "modifier" && kind.case !== "note") return [];
+    const { selector } = kind.value;
+    if (selector === undefined || !DC_TARGETS.has(selector.target)) return [];
+    const owner = ownerAt(source.source, source.via);
+    return [
+      { source, owner, reaches: reachOf(gear, selector, owner, reachOfHost) },
+    ];
+  });
+}
+
+function reachOf(
+  gear: Gear,
+  { target, key, weapon }: Selector,
+  owner: Owner,
+  reachOfHost: HostReach,
+): DcSource["reaches"] {
+  if (target !== SelectorTarget.AREA_DC) return () => true;
+  if (weapon !== undefined) return matching(gear, weapon, owner, reachOfHost);
+  return ({ view: { item } }) =>
+    key === "" || item.itemId === key || item.baseItemId === key;
+}
+
+/**
+ * The class DC with what reaches the weapon's area attacks, and `more` lines.
+ *
+ * Rules: Starfinder Player Core › Introduction › Character Creation › Step 10: Finishing Details › Class DC
+ */
+function dcOf(
+  run: Run,
+  attack: ReadyAttack,
+  more: readonly OwnLine[] = [],
+): Stat {
+  const { gear, base, doubted } = run;
+  return computeStat(
+    "area-dc",
+    base,
+    sourcesOf(run, attack),
+    gear.state,
+    () => true,
+    [...trackingLines(gear, attack), ...shoddyLines(gear, attack), ...more],
+    doubted,
+  );
+}
+
+/**
+ * The sources that reach the attack, judged again with it and with the hands that each reads anywhere else. One that
+ * only the attack makes fail is a problem.
+ */
+function sourcesOf(
+  { gear, sources, problems }: Run,
+  attack: ReadyAttack,
+): readonly ModifierSource[] {
+  const { state } = gear;
+  return sources.flatMap(({ source, owner, reaches }) => {
+    if (!reaches(attack)) return [];
+    const { effect } = source;
+    const ctx = contextOf(gear, attack, source);
+    const [problem] = expressionProblems(
+      state,
+      [{ entity: { id: source.source, effects: [effect] }, owner }],
+      [],
+      ctx,
+    );
+    if (problem !== undefined) {
+      report(problems, owner, effect.id, problem);
+      return [];
+    }
+    return [{ ...source, ctx, truth: judge(source, state, owner, ctx) }];
+  });
+}

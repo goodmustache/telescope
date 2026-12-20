@@ -11,6 +11,7 @@ import { ItemCharge } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import {
   type CharacterFile,
   type Choice,
+  type InventoryEntry,
   toDocument,
   validateV3,
 } from "@telescope/character";
@@ -1064,6 +1065,21 @@ describe("owned items", () => {
     ]);
     expect(r.get("blade-1")).toMatchObject({ grade: ItemGrade.ELITE });
     expect(r.get("blade-1").body?.level).toBe(2);
+  });
+
+  it("[BUILD-033] an item says when its numbers are the base ones, for its grade or its material", () => {
+    const base = (more: Partial<InventoryEntry>) =>
+      own([item("blade", { weapon: {}, variants: [variant("COMMERCIAL")] })], {
+        inventory: [
+          { id: "blade-1", item: "item.blade", state: "held", ...more },
+        ],
+      }).get("blade-1").baseNumbers;
+    expect(base({ grade: "elite" })).toBe(true);
+    expect(base({ material: { id: "material.shiny", grade: "low" } })).toBe(
+      true,
+    );
+    expect(base({})).toBeUndefined();
+    expect(base({ grade: "commercial" })).toBeUndefined();
   });
 
   it("[BUILD-033] the base grade is printed, though the item's variants leave it out", () => {

@@ -93,6 +93,8 @@ export interface OwnedItem {
   readonly size: Size;
   /** It is on a companion, itself or through what it is in. */
   readonly notComputed: boolean;
+  /** Its grade or material has statistics the builder does not compute, so it has the base numbers. */
+  readonly baseNumbers?: true;
   /** What it is placed in: an address, `body` or `companion:<id>`. */
   readonly in?: string;
   readonly slot?: string;
@@ -500,7 +502,7 @@ const isLoadoutRead = (value: object): boolean => {
 };
 
 /** Whether `value`, a predicate or a part of one, reads what is worn, wielded or held, which needs the final items. */
-const readsLoadout = (value: unknown): boolean =>
+export const readsLoadout = (value: unknown): boolean =>
   typeof value === "object" &&
   value !== null &&
   (isLoadoutRead(value) || Object.values(value).some(readsLoadout));
@@ -580,7 +582,7 @@ function grantedGradeChanges(state: State): ReturnType<typeof gradeChanges> {
 }
 
 /** The entity ids picked in choice `id` of an owned item: its preset's fixed picks, else its own stored ones. */
-function itemPicks(item: OwnedItem, id: string): readonly string[] {
+export function itemPicks(item: OwnedItem, id: string): readonly string[] {
   const preset = item.presets.find((p) => p.choiceId === id)?.value;
   if (preset?.case === "picks")
     return preset.value.picks.flatMap(({ kind }) =>
@@ -764,12 +766,9 @@ class Collection {
         address,
         `${show(address)} is on a companion, whose gear is not computed.`,
       );
-    if (
-      !onCompanion &&
-      body !== undefined &&
-      grade !== undefined &&
-      !isPrinted(body, grade)
-    )
+    const unprinted =
+      body !== undefined && grade !== undefined && !isPrinted(body, grade);
+    if (!onCompanion && unprinted)
       this.notComputed(
         address,
         `${show(entity?.id)} has no printed statistics for the ${ItemGrade[grade].toLowerCase()} grade; its base numbers are used.`,
@@ -808,6 +807,7 @@ class Collection {
       ...opt("grade", grade),
       size: seed.size,
       notComputed: onCompanion,
+      ...(unprinted || material !== undefined ? { baseNumbers: true } : {}),
       ...opt("in", where.in),
       ...opt("slot", where.slot),
       ...opt("grantor", copy?.grantor),

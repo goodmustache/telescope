@@ -56,6 +56,7 @@ import {
   type Address,
   type GearNote,
   type OwnedItem,
+  ownerOf,
   readsLoadout,
 } from "./owned.ts";
 import type { ModifierSource } from "./pipeline.ts";
@@ -155,19 +156,31 @@ interface Change {
   replaced: boolean;
 }
 
+/** The states of an item the character has with them. */
+const WITH_THEM: readonly ItemState[] = [
+  "worn",
+  "held",
+  "wielded",
+  "carried",
+  "implanted",
+];
 const STATES: Partial<Record<Activation, readonly ItemState[]>> = {
-  [Activation.PASSIVE]: ["worn", "held", "wielded", "carried", "implanted"],
-  [Activation.TOGGLED]: ["worn", "held", "wielded", "carried", "implanted"],
-  [Activation.WHILE_EQUIPPED]: [
-    "worn",
-    "held",
-    "wielded",
-    "carried",
-    "implanted",
-  ],
+  [Activation.PASSIVE]: WITH_THEM,
+  [Activation.TOGGLED]: WITH_THEM,
+  [Activation.WHILE_EQUIPPED]: WITH_THEM,
   [Activation.WHILE_HELD]: ["held", "wielded"],
   [Activation.WHILE_WIELDED]: ["wielded"],
 };
+
+/** Whether the effects of an item with this activation apply while the item is in `state`. */
+export const isActive = (
+  activation: Activation,
+  state: ItemState,
+  invested: boolean,
+): boolean =>
+  activation === Activation.WHILE_INVESTED
+    ? invested && state !== "elsewhere"
+    : STATES[activation]?.includes(state) === true;
 
 const gearProblem = (
   kind: "bad-placement" | "not-computed" | "bad-state" | "two-armors",
@@ -941,18 +954,10 @@ class Placer {
   }
   private graphKeys: ReadonlySet<string> | undefined;
 
-  /** What carries the effects and choices of `item`, whose entity is `entityId`. */
-  private ownerOf(item: OwnedItem, entityId: string): Owner {
-    const copy = item.viaGraph
-      ? this.state.copies?.get(item.address)
-      : undefined;
-    return copy?.owner ?? { entityId, via: item.address };
-  }
-
   /** The picks that apply in choice `id` of `item`. */
   private picksOf(item: OwnedItem, id: string): ReturnType<Picks> {
     if (item.entity === undefined) return [];
-    const owner = this.ownerOf(item, item.entity.id);
+    const owner = ownerOf(item, this.state);
     return this.state.choicePicks.get(ownerChoiceKey(owner, id)) ?? [];
   }
 
@@ -960,15 +965,11 @@ class Placer {
     const item = this.items[index];
     if (item?.entity === undefined) return;
     const state = this.results[index]?.effectiveState ?? "carried";
-    const owner = this.ownerOf(item, item.entity.id);
+    const owner = ownerOf(item, this.state);
     for (const effect of item.effects) {
       const { activation, kind, when } = effect;
-      const active =
-        activation === Activation.WHILE_INVESTED
-          ? item.invested && state !== "elsewhere"
-          : STATES[activation]?.includes(state) === true;
       if (
-        !active ||
+        !isActive(activation, state, item.invested) ||
         (item.viaGraph &&
           kind.case === "grantHands" &&
           activation === Activation.PASSIVE)

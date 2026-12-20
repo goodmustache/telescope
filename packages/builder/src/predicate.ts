@@ -1,8 +1,10 @@
-// Three-valued predicates (BUILD-019, BUILD-020).
+// Three-valued predicates (BUILD-019, BUILD-020, BUILD-036).
 import {
+  ArmorCategory,
   EntityKind,
   ProficiencyRank,
   Size,
+  WeaponCategory,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import {
   CompareOp,
@@ -14,10 +16,14 @@ import {
   type Expr,
   RefKind,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
+import { ItemState } from "@goodmustache/sf2e-schema/ts/sf2e/v1/match_pb.js";
 import { sizeAt } from "./body.ts";
 import { evalExpr } from "./expr.ts";
 import { ownerChoiceKey, trainingKey } from "./keys.ts";
-import type { Owner, State } from "./state.ts";
+import type { EvalContext, Loadout, LoadoutEntry } from "./loadout.ts";
+import { isPicked, itemMatches } from "./match.ts";
+import { instanceKey, type Owner, type State } from "./state.ts";
+import type { Pick } from "./types.ts";
 import { gearProficiencyAtLeast, keyedTrainings } from "./training.ts";
 
 export type Truth = true | false | "situational";
@@ -32,26 +38,30 @@ export type Truth = true | false | "situational";
  * a cycle) is situational too, so a data fault never drops a pick: whoever owns the expression reports the error
  * as a `data` problem (BUILD-027). An unset predicate, an unknown term kind or an unspecified proficiency rank is
  * situational, so data faults and data from a newer schema minor leave their pick standing, flagged unverified.
+ *
+ * `ctx` has the loadout and the attack that the gear, armor and attack terms read; without what it reads, such a term
+ * is situational, as in a prerequisite (RULING-060).
  */
 export const evaluate = (
   p: Predicate,
   state: State,
   before: number,
   owner: Owner,
+  ctx: EvalContext = {},
 ): Truth => {
   switch (p.test.case) {
     case "all":
       return all(
-        p.test.value.items.map((q) => evaluate(q, state, before, owner)),
+        p.test.value.items.map((q) => evaluate(q, state, before, owner, ctx)),
       );
     case "any":
       return any(
-        p.test.value.items.map((q) => evaluate(q, state, before, owner)),
+        p.test.value.items.map((q) => evaluate(q, state, before, owner, ctx)),
       );
     case "not":
-      return not(evaluate(p.test.value, state, before, owner));
+      return not(evaluate(p.test.value, state, before, owner, ctx));
     case "term":
-      return evaluateTerm(p.test.value, state, before, owner);
+      return evaluateTerm(p.test.value, state, before, owner, ctx);
     case "compare": {
       const lhs = evalExpr(
         p.test.value.lhs ?? missing,
@@ -59,6 +69,7 @@ export const evaluate = (
         owner,
         undefined,
         before,
+        ctx,
       );
       const rhs = evalExpr(
         p.test.value.rhs ?? missing,
@@ -66,6 +77,7 @@ export const evaluate = (
         owner,
         undefined,
         before,
+        ctx,
       );
       if (!("value" in lhs) || !("value" in rhs)) return "situational";
       return compare(lhs.value, p.test.value.op, rhs.value);
@@ -127,6 +139,7 @@ function evaluateTerm(
   state: State,
   before: number,
   owner: Owner,
+  ctx: EvalContext = {},
 ): Truth {
   switch (term.kind) {
     case TermKind.HAS_ENTITY: {
@@ -174,11 +187,96 @@ function evaluateTerm(
         ? "situational"
         : size === term.size;
     }
+    case TermKind.GEAR:
+      return ctx.loadout === undefined
+        ? "situational"
+        : hasGear(term, state, owner, ctx.loadout);
+    case TermKind.ARMOR_CATEGORY:
+      // Modelling choice: in an attack the term could ask for the target's armor, so it stays open.
+      return ctx.loadout === undefined || ctx.attack !== undefined
+        ? "situational"
+        : term.value === armorCategory(ctx.loadout);
+    case TermKind.ITEM_TRAIT:
+      return (
+        ctx.attack?.traits.some((t) => t.name === term.value) ?? "situational"
+      );
+    case TermKind.WEAPON_GROUP:
+      return ctx.attack === undefined
+        ? "situational"
+        : ctx.attack.groupId === term.value;
+    case TermKind.WEAPON_CATEGORY:
+      return ctx.attack === undefined
+        ? "situational"
+        : `WEAPON_CATEGORY_${WeaponCategory[ctx.attack.category]}` ===
+            term.value;
     default:
-      // SELF_CONDITION, TOGGLE_ACTIVE, the effect, action, item and target trait terms, weapon group and category,
-      // and armor category depend on the moment of play, not on the build.
+      // SELF_CONDITION, TOGGLE_ACTIVE and the effect, action and target trait terms depend on the moment of play.
       return "situational";
   }
+}
+
+/**
+ * Whether the character has gear the term asks for, judged by its printed statistics.
+ *
+ * Modelling choice: an effect that changes items can itself ask for gear, so the term reads no changed statistic and
+ * effects can't depend on each other in a circle.
+ */
+function hasGear(
+  term: Term,
+  state: State,
+  owner: Owner,
+  { entries }: Loadout,
+): boolean {
+  if (term.items === undefined) return false;
+  const picks = (choiceId: string) => picksAt(state, owner, choiceId);
+  const picked = term.choiceId === "" ? undefined : picks(term.choiceId);
+  const states = term.states.map((s) => ItemState[s]?.toLowerCase());
+  const host = itemOf(owner, state, entries)?.item.host;
+  for (const { item, view } of entries.values()) {
+    const inState =
+      states.length === 0
+        ? item.effectiveState !== "elsewhere"
+        : states.includes(item.effectiveState);
+    if (
+      inState &&
+      (picked === undefined || isPicked(picked, view)) &&
+      itemMatches(term.items, view, {
+        characterLevel: state.level,
+        picks,
+        self: item.address === host,
+        ...hostOf(item, entries),
+      })
+    )
+      return true;
+  }
+  return false;
+}
+
+const hostOf = (
+  { host }: LoadoutEntry["item"],
+  entries: Loadout["entries"],
+): { host?: LoadoutEntry["view"] } => {
+  const entry = host === undefined ? undefined : entries.get(host);
+  return entry === undefined ? {} : { host: entry.view };
+};
+
+/** The category of the armor that counts, as a term names it. */
+const armorCategory = ({ armor }: Loadout): string =>
+  `ARMOR_CATEGORY_${ArmorCategory[armor?.body?.armor?.category ?? ArmorCategory.UNARMORED]}`;
+
+/** The owned item that `owner` is, undefined for an entity that is none. */
+export function itemOf(
+  owner: Owner,
+  state: State,
+  entries: Loadout["entries"],
+): LoadoutEntry | undefined {
+  const own = owner.via === undefined ? undefined : entries.get(owner.via);
+  if (own?.view.itemId === owner.entityId) return own;
+  const key = instanceKey(owner);
+  for (const copy of state.copies?.values() ?? []) {
+    if (instanceKey(copy.owner) === key) return entries.get(copy.address);
+  }
+  return undefined;
 }
 
 /**
@@ -191,7 +289,12 @@ export function trainingRank(rank: ProficiencyRank): number | undefined {
     : undefined;
 }
 
-function picksAt(state: State, owner: Owner, choiceId: string) {
+/** The picks of the choice of `owner` that `choiceId` names. */
+export function picksAt(
+  state: State,
+  owner: Owner,
+  choiceId: string,
+): readonly Pick[] {
   return state.choicePicks.get(ownerChoiceKey(owner, choiceId)) ?? [];
 }
 

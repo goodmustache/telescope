@@ -114,6 +114,22 @@ export interface OwnedItem {
   readonly choices: readonly Choice[];
 }
 
+/**
+ * What carries the effects and choices of `item`: the graph's copy when the graph applied it, else the item at its
+ * address. A copy the graph skipped, because the file replaces it or its grade has its own effects, carries nothing.
+ */
+export function ownerOf(
+  item: {
+    readonly address: Address;
+    readonly entity?: Entity;
+    readonly viaGraph: boolean;
+  },
+  state: State,
+): Owner {
+  const copy = item.viaGraph ? state.copies?.get(item.address) : undefined;
+  return copy?.owner ?? { entityId: item.entity?.id ?? "", via: item.address };
+}
+
 /** An effect the player has to judge: `source` is the entity that has it, `via` its instance or its item's address. */
 export interface GearNote {
   readonly effect: Effect;
@@ -845,6 +861,7 @@ class Collection {
     const state =
       where.state ??
       (where.in === undefined ? defaultState(graded) : undefined);
+    const viaGraph = copy !== undefined && !copy.skipped;
     this.items.push({
       address,
       origin,
@@ -853,7 +870,7 @@ class Collection {
       ...opt("body", graded),
       effects: gradedList(entity?.effects ?? [], variant?.effects),
       traits: gradedList(entity?.traits ?? [], variant?.traits),
-      viaGraph: copy !== undefined && !copy.skipped,
+      viaGraph,
       ...opt("state", state),
       invested: (entry ?? gear)?.invested ?? copy?.grant?.invested ?? false,
       quantity: entry?.quantity ?? 1,
@@ -882,9 +899,7 @@ class Collection {
     if (entity !== undefined && graded !== undefined)
       this.addParts(
         address,
-        copy?.skipped === false
-          ? copy.owner
-          : { entityId: entity.id, via: address },
+        ownerOf({ address, entity, viaGraph }, this.state),
         graded,
         seed.size,
         replacement === undefined ? [...seed.hosts, entity.id] : [entity.id],

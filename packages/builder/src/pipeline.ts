@@ -10,6 +10,7 @@ import {
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import type { Expr } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
+import type { Predicate } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
 import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import { handsAt, sizeAt } from "./body.ts";
 import { evalExpr, readsHands } from "./expr.ts";
@@ -39,6 +40,11 @@ export interface ModifierSource {
   readonly unverified: boolean;
   /** The carrying instance's `via` (`Owner.via`): its choice refs and slot picks are keyed with it. */
   readonly via?: string;
+  /** The effect's `when`, its carrier's place in application order and the owned item that carries it, for a reader
+   * that evaluates the effect again with a loadout or an attack (BUILD-036). */
+  readonly when?: Predicate;
+  readonly order?: number;
+  readonly item?: string;
 }
 
 /** What the sheet needs beyond the state and the effects (BUILD-025, BUILD-026). */

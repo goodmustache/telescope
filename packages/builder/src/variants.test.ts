@@ -12,8 +12,20 @@ import {
   fixtureCharacter,
   fixtureRuleset,
 } from "../test/fixtures/index.ts";
+import { kinds, spend } from "../test/fixtures/credits.ts";
 import { build } from "./build.ts";
-import type { Build } from "./types.ts";
+import type { State } from "./state.ts";
+import { item } from "./owned.testing.ts";
+import type {
+  AreaAttack,
+  Build,
+  ModifierLine,
+  Sheet,
+  SpeedStat,
+  Stat,
+  Strike,
+} from "./types.ts";
+import { removedItemBonuses } from "./variants.ts";
 
 const variant = (automation: string | undefined): JsonObject =>
   entity("variant.fixture-paragon", {
@@ -105,5 +117,175 @@ describe("variants", () => {
       { kind: "data", entityId: "variant.absent" },
     ]);
     expect(b.sheet.reliable).toBe(true);
+  });
+});
+
+const plain = (id: string, removesItemBonuses = true): JsonObject =>
+  entity(id, {
+    automation: "AUTOMATION_FULL",
+    variant: { removesItemBonuses },
+  });
+
+/** An item bonus on Perception, or whatever `modifier` in `extra` says. */
+const sight = (value: number, extra: JsonObject = {}): JsonObject => {
+  const m = modifier("sight", "PERCEPTION", value);
+  return {
+    ...m,
+    ...extra,
+    modifier: {
+      ...(m["modifier"] as JsonObject),
+      bonusType: "BONUS_TYPE_ITEM",
+    },
+  };
+};
+
+const REMOVED = ["item-bonus-removed"];
+
+describe("a variant that removes item bonuses", () => {
+  const lens = (...effects: JsonObject[]) => item("lens", {}, { effects });
+  const at = (
+    entities: readonly JsonObject[],
+    variants: readonly string[] = ["variant.plain"],
+  ): Build =>
+    spend(
+      [plain("variant.plain"), plain("variant.keeps", false), ...entities],
+      {
+        inventory: [{ id: "lens-1", item: "item.lens", quantity: 1 }],
+        variants,
+      },
+    );
+
+  it("[BUILD-028] one problem and an unreliable sheet, with the numbers as they are", () => {
+    const b = at(
+      [
+        lens(sight(1), modifier("sharp", "PERCEPTION", 1), {
+          ...sight(2),
+          id: "more",
+        }),
+        plain("variant.other"),
+      ],
+      ["variant.plain", "variant.other"],
+    );
+    expect(b.problems).toEqual([
+      {
+        kind: "item-bonus-removed",
+        severity: "warning",
+        entityId: "variant.other",
+        message: expect.stringMatching(/item bonus/i),
+      },
+    ]);
+    expect(b.sheet.reliable).toBe(false);
+    expect(
+      b.sheet.stats
+        .get("perception")
+        ?.modifiers.find((m) => m.effectId === "more"),
+    ).toMatchObject({ value: 2, status: "applied" });
+  });
+
+  it("[BUILD-028] nothing without such a variant or without an item bonus", () => {
+    for (const b of [
+      at([lens(sight(1))], []),
+      at([lens(sight(1))], ["variant.keeps"]),
+      at([lens(modifier("sharp", "PERCEPTION", 1), sight(-1))]),
+    ]) {
+      expect(kinds(b)).toEqual([]);
+      expect(b.sheet.reliable).toBe(true);
+    }
+  });
+
+  it("[BUILD-028] a situational item bonus counts, and one without a known value", () => {
+    const toggled = { activation: "ACTIVATION_TOGGLED", toggleId: "sight" };
+    expect(kinds(at([lens(sight(1, toggled))]))).toEqual(REMOVED);
+    const b = at([lens(sight(0, toggled))]);
+    expect(kinds(b)).toEqual(REMOVED);
+    expect(kinds(at([lens(sight(-1, toggled))]))).toEqual([]);
+    expect(kinds(at([lens(sight(0))]))).toEqual([]);
+  });
+
+  // The stages that fill in Strikes, area attacks and armor are other files', so these sheets are made by hand.
+  const line = (more: Partial<ModifierLine> = {}): ModifierLine => ({
+    value: 1,
+    bonusType: "item",
+    source: "item.lens",
+    effectId: "aim",
+    status: "applied",
+    ...more,
+  });
+  const stat = (id: string, ...modifiers: ModifierLine[]): Stat => ({
+    id,
+    total: 0,
+    base: [],
+    modifiers,
+    notes: [],
+    unverified: false,
+  });
+  const base = spend([plain("variant.plain")]).sheet;
+  const state = {
+    granted: new Map([["variant.plain", {}]]),
+    entities: new Map(
+      [
+        ...fixtureRuleset(
+          fixtureBundle([...starterEntities(), plain("variant.plain")]),
+        ).entities,
+      ].map(([id, r]) => [id, r.entity]),
+    ),
+  } as unknown as State;
+  const check = (change: Partial<Sheet>) => {
+    const { problems, reliable } = removedItemBonuses(
+      { ...base, ...change },
+      state,
+    );
+    expect(reliable).toBe(problems.length === 0);
+    return problems.map((p) => p.kind);
+  };
+  const strike = (attack: Stat, bonus: Stat) =>
+    ({ attack, damage: { dice: 1, die: 6, bonus } }) as unknown as Strike;
+
+  it("[BUILD-028] reads every stat, Speed, limit, Strike and area attack", () => {
+    const none = stat("none", line({ bonusType: "status" }));
+    const some = stat("some", line());
+    const speed = (s: Stat) => new Map([["s", s as SpeedStat]]);
+    const area = (a: Partial<AreaAttack>) => ({
+      areaAttacks: [{ name: "Sample", ...a } as AreaAttack],
+    });
+    const damage = (bonus: Stat) =>
+      ({ damage: { bonus } }) as unknown as Partial<AreaAttack>;
+    const limits = (max: Stat) => ({
+      limits: {
+        ...base.limits,
+        implants: { ...base.limits.implants, max },
+      },
+    });
+    const changes = (s: Stat): Partial<Sheet>[] => [
+      { stats: new Map([["s", s]]) },
+      { speeds: speed(s) },
+      { strikes: [strike(none, none), strike(s, none)] },
+      { strikes: [strike(none, s)] },
+      area({ dc: s }),
+      area(damage(s)),
+      limits(s),
+      { bulk: { ...base.bulk, encumbered: s } },
+      { bulk: { ...base.bulk, maximum: s } },
+    ];
+    expect(changes(some).map(check)).toEqual(changes(some).map(() => REMOVED));
+    expect(changes(none).map(check)).toEqual(changes(none).map(() => []));
+    expect(check(Object.assign({}, ...changes(some)))).toEqual(REMOVED);
+    expect(check(area({}))).toEqual([]);
+  });
+
+  it("[BUILD-028] armor's own AC is kept, and no other item bonus", () => {
+    const own = line({ value: 4, effectId: "item:ac" });
+    const ac = (...lines: ModifierLine[]) =>
+      check({ stats: new Map([["ac", stat("ac", ...lines)]]) });
+    expect(ac(own)).toEqual([]);
+    expect(ac(own, line({ status: "suppressed" }))).toEqual([]);
+    expect(ac(own, line({ value: 5 }))).toEqual(REMOVED);
+    expect(ac(own, line({ status: "situational" }))).toEqual(REMOVED);
+    expect(
+      check({ strikes: [strike(stat("attack", own), stat("damage"))] }),
+    ).toEqual(REMOVED);
+    expect(
+      check({ stats: new Map([["save.reflex", stat("save.reflex", own)]]) }),
+    ).toEqual(REMOVED);
   });
 });

@@ -27,7 +27,20 @@ export type ProblemKind =
   | "unsupported-level"
   | "variant-not-automated"
   | "data"
-  | "ruleset";
+  | "ruleset"
+  | "over-budget"
+  | "not-for-sale"
+  | "bad-placement"
+  | "bad-state"
+  | "too-many-hands"
+  | "too-many-implants"
+  | "too-many-invested"
+  | "two-armors"
+  | "not-computed"
+  | "item-bonus-removed"
+  | "encumbered"
+  | "over-maximum"
+  | "custom-item";
 
 /** One problem with the build (BUILD-030). Problems sort by choice key, then pick index. */
 export interface BuildProblem {
@@ -38,6 +51,8 @@ export interface BuildProblem {
   /** The index of the pick in the stored choice. */
   readonly pick?: number;
   readonly entityId?: string;
+  /** The address of the owned item the problem is about (BUILD-033). */
+  readonly item?: string;
   /** At most 1,000 characters; every interpolated value is escaped. */
   readonly message: string;
 }

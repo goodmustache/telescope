@@ -14,7 +14,7 @@ import {
   handPart,
   type SizeChange,
 } from "./body.ts";
-import { ownerChoiceKey, trainingKey } from "./keys.ts";
+import { compareStrings, ownerChoiceKey, trainingKey } from "./keys.ts";
 import {
   type FeatStageItem,
   categoryRank,
@@ -48,6 +48,7 @@ import {
   skillPickKey,
 } from "./slots.ts";
 import {
+  type GrantedCopy,
   type InstanceGrant,
   instanceKey,
   type Owner,
@@ -83,6 +84,10 @@ export interface GraphInput {
   readonly phaseA: ReadonlySet<string>;
   /** The entity ids the ruleset reports missing (`missingIds`), already a `data` problem each. */
   readonly gaps: ReadonlySet<string>;
+  /** The addresses of the granted items whose effects and choice sets the graph skips (BUILD-002). */
+  readonly skipped?: (
+    copies: ReadonlyMap<string, GrantedCopy>,
+  ) => ReadonlySet<string>;
 }
 
 /** One granted instance of an entity, in application order. */
@@ -97,6 +102,8 @@ export interface Instance {
   readonly parent?: Instance;
   /** A pick of an uncommon or rarer entity (RULING-012). */
   readonly uncommonPick: boolean;
+  /** A granted item whose effects and choice sets do not apply here (BUILD-002). */
+  readonly skipped?: boolean;
 }
 
 export type { PlacementInfo } from "./graph-placements.ts";
@@ -151,8 +158,7 @@ export function runGraph(
   const limit =
     [...input.stored.values()].reduce((n, picks) => n + picks.length, 0) + 1;
   for (let i = 0; ; i++) {
-    const walk = new Walk(input, dropped, excluded);
-    walk.run();
+    const walk = settledWalk(input, dropped, excluded);
     const found = walk.recheck();
     if (found.size === 0 || i >= limit) return walk.result();
     const next = new Map<string, Map<number, BuildProblem>>();
@@ -166,6 +172,38 @@ export function runGraph(
   }
 }
 
+/**
+ * The walk that skips exactly the granted items `input.skipped` names among its own copies. Which copies there are, and
+ * which address each has, depends on what the skipped ones no longer grant, so each rerun skips what the walk before it
+ * named. Where the reruns come back to an earlier set (an item in a host it itself grants), every address named within
+ * the loop is skipped in all further walks. That set grows with each loop, so the walk ends, and it takes no side in the
+ * loop, so the order of the file doesn't matter.
+ */
+function settledWalk(
+  input: GraphInput,
+  dropped: ReadonlySet<Placement>,
+  excluded: Exclusions,
+): Walk {
+  const same = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
+    a.size === b.size && [...a].every((address) => b.has(address));
+  let always: ReadonlySet<string> = new Set();
+  let tried: ReadonlySet<string>[] = [always];
+  for (;;) {
+    const skip = tried.at(-1) ?? always;
+    const walk = new Walk(input, dropped, excluded, skip);
+    walk.run();
+    const named = input.skipped?.(walk.copies) ?? [];
+    const next: ReadonlySet<string> = new Set([...always, ...named]);
+    if (same(next, skip)) return walk;
+    const loop = tried.findIndex((earlier) => same(earlier, next));
+    if (loop < 0) tried.push(next);
+    else {
+      always = new Set(tried.slice(loop).flatMap((set) => [...set]));
+      tried = [always];
+    }
+  }
+}
+
 interface GrantOptions {
   readonly grantor?: string;
   readonly parent?: Instance;
@@ -176,8 +214,9 @@ interface GrantOptions {
   readonly ignorePrerequisites?: boolean;
   /** The id of the granting effect, which picks the presets the instance takes (BUILD-016). */
   readonly effectId?: string;
-  /** `<grantor>/<effect id>` of a fixed grant, which tells a second instance under the same `via` apart. */
+  /** `<grantor>/<effect id>` of a fixed grant or of an item's, which tells a second instance under one `via` apart. */
   readonly collisionTag?: string;
+  readonly grant?: GrantEntity;
 }
 
 class Walk {
@@ -218,11 +257,15 @@ class Walk {
   private readonly deferred: FeatStageItem[] = [];
   private featStage = false;
   private readonly boostWarned = new Set<string>();
+  readonly copies = new Map<string, GrantedCopy>();
+  /** What tells the copies of one item apart: `copyKey` of every copy a later grant merges into. */
+  private readonly copyKeys = new Set<string>();
 
   constructor(
     private readonly input: GraphInput,
     private readonly dropped: ReadonlySet<Placement>,
     private readonly excluded: Exclusions,
+    private readonly skip: ReadonlySet<string>,
   ) {
     this.state = {
       level: 1,
@@ -247,6 +290,8 @@ class Walk {
       mirrors: this.mirrors,
       sizes: this.sizes,
       hands: this.hands,
+      copies: this.copies,
+      gaps: input.gaps,
     };
   }
 
@@ -348,6 +393,11 @@ class Walk {
       return;
     }
     if (fixedFeat) this.fixedFeats.add(entity.id);
+    if (entity.body.case === "item" && opts.grant?.separate !== true) {
+      const key = this.copyKey(entity, opts);
+      if (this.copyKeys.has(key)) return;
+      this.copyKeys.add(key);
+    }
     const own = this.distinctOwner(entity.id, owner, opts.collisionTag);
     if (opts.parent !== undefined) {
       this.grants.set(instanceKey(own), {
@@ -365,6 +415,8 @@ class Walk {
         ...(own.via === undefined ? {} : { via: own.via }),
       });
     }
+    const skipped =
+      entity.body.case === "item" && this.addCopy(entity, owner, own, opts);
     const inst: Instance = {
       entity,
       owner: own,
@@ -373,8 +425,10 @@ class Walk {
       ...(opts.placement === undefined ? {} : { placement: opts.placement }),
       ...(opts.parent === undefined ? {} : { parent: opts.parent }),
       uncommonPick: opts.uncommonPick ?? false,
+      ...(skipped ? { skipped } : {}),
     };
     this.instances.push(inst);
+    if (skipped) return;
     this.addTraits(entity);
     this.stack.push(entity.id);
     this.openSlots(inst);
@@ -384,7 +438,70 @@ class Walk {
       if (isGrant(effect)) this.applyEffect(inst, effect);
     if (entity.body.case === "class")
       this.grantClassParts(inst, entity.body.value);
+    if (entity.body.case === "progression")
+      this.grantUnarmedAttacks(inst, entity.body.value.unarmedAttackIds);
     this.stack.pop();
+  }
+
+  /** What two grants of one item must share to give one copy: its own grade and the sets of picks that configure it. */
+  private copyKey(entity: Entity, { grant, parent }: GrantOptions): string {
+    const config = grant?.weaponConfig;
+    const picks = [
+      config?.damageTypeChoice,
+      config?.groupChoice,
+      config?.traitsChoice,
+    ].map((id) =>
+      id === undefined || id === "" || parent === undefined
+        ? []
+        : (this.choicePicks.get(ownerChoiceKey(parent.owner, id)) ?? [])
+            .map((pick) => JSON.stringify(pick))
+            .toSorted(compareStrings),
+    );
+    return JSON.stringify([entity.id, grant?.grade ?? 0, picks]);
+  }
+
+  /**
+   * Records a copy of a granted item under its address, and tells whether the graph skips it. `owner` is the grant's
+   * own, before a second instance under one `via` got another; no other copy of the item has that one.
+   *
+   * Rules: Starfinder Player Core › Classes › Solarian › Solarian Feats › 1st Level › Twin Weapons
+   */
+  private addCopy(
+    entity: Entity,
+    owner: Owner,
+    own: Owner,
+    { grant, parent }: GrantOptions,
+  ): boolean {
+    const grantor = parent?.owner ?? { entityId: CHARACTER };
+    const first = `granted:${entity.id}`;
+    const further = `${first}@${owner.via ?? grantor.entityId}`;
+    const address =
+      [first, further].find((a) => !this.copies.has(a)) ??
+      `${first}@${own.via ?? grantor.entityId}`;
+    const skipped = this.skip.has(address);
+    this.copies.set(address, {
+      address,
+      entity,
+      owner: own,
+      grantor,
+      ...(grant === undefined ? {} : { grant }),
+      skipped,
+    });
+    return skipped;
+  }
+
+  /** The unarmed attacks every character has (BUILD-002). */
+  private grantUnarmedAttacks(inst: Instance, ids: readonly string[]): void {
+    for (const id of ids) {
+      const e = this.input.entities.get(id);
+      if (e === undefined) this.missing(inst.entity.id, id);
+      else
+        this.grant(e, viaOf(e.id, inst.owner.via), {
+          grantor: inst.entity.id,
+          parent: inst,
+          collisionTag: `${inst.entity.id}/unarmed-attacks`,
+        });
+    }
   }
 
   /**
@@ -425,8 +542,8 @@ class Walk {
 
   /**
    * The owner of a new instance: `owner`, unless an instance of the same entity already has that `via` (two fixed
-   * grants under one nearest choice), when the fixed grant's `<grantor>/<effect id>@1` extends the `via` so the two
-   * instances' choice keys differ.
+   * grants under one nearest choice, or two grants of one picked item), when the grant's `<grantor>/<effect id>@1`
+   * extends the `via` so the two instances' choice keys differ.
    *
    * Modelling choice: the first instance in application order keeps the plain `via`, so the keys are deterministic.
    */
@@ -440,7 +557,7 @@ class Walk {
       const base = owner.via === undefined ? "" : `${owner.via}>`;
       o = { entityId, via: `${base}${tag}@1` };
       for (let n = 2; this.owners.has(instanceKey(o)); n++)
-        o = { entityId, via: `${base}${tag}#${n}@1` };
+        o = { entityId, via: `${base}${tag}-${n}@1` };
     }
     this.owners.add(instanceKey(o));
     return o;
@@ -758,10 +875,12 @@ class Walk {
         ignorePrerequisites: g.ignorePrerequisites,
         effectId: effect.id,
         collisionTag: `${inst.entity.id}/${effect.id}`,
+        grant: g,
       });
     } else if (g.source.case === "choiceId") {
       this.grantPicks(ownerChoiceKey(inst.owner, g.source.value), inst, {
         effectId: effect.id,
+        grant: g,
       });
     }
   }
@@ -780,7 +899,7 @@ class Walk {
   private grantPicks(
     key: string,
     parent: Instance | undefined,
-    opts: { noVia?: boolean; effectId?: string },
+    opts: { noVia?: boolean; effectId?: string; grant?: GrantEntity },
   ): void {
     const picks = this.choicePicks.get(key) ?? [];
     const indices = this.pickIndex.get(key) ?? [];
@@ -798,9 +917,15 @@ class Walk {
           ...(e.body.case === "feat"
             ? { placement: pickPlacement(key, indices[i] ?? i) }
             : {}),
+          ...(e.body.case === "item" &&
+          parent !== undefined &&
+          opts.effectId !== undefined
+            ? { collisionTag: `${parent.entity.id}/${opts.effectId}` }
+            : {}),
           picked: true,
           uncommonPick: e.rarity > Rarity.COMMON,
           ...(opts.effectId === undefined ? {} : { effectId: opts.effectId }),
+          ...(opts.grant === undefined ? {} : { grant: opts.grant }),
         },
       );
     });

@@ -14,6 +14,7 @@ import {
 } from "./graph.ts";
 import { compareStrings } from "./keys.ts";
 import { checkPicks } from "./legality.ts";
+import { skippedOriginals } from "./owned.ts";
 import { computeSheet, type ModifierSource } from "./pipeline.ts";
 import { inFeatPool } from "./pools.ts";
 import { evaluate } from "./predicate.ts";
@@ -173,6 +174,7 @@ export const build = (
     variants: variants.variants,
     phaseA: new Set(sources.map((s) => s.entity.id)),
     gaps,
+    skipped: skippedOriginals(file, entities),
   };
 
   // Phase B inside the prerequisite fixed point (BUILD-019).
@@ -256,13 +258,14 @@ export const build = (
   problems.push(...placementProblems(final, fp));
 
   // Data problems of the granted entities, once per entity.
-  const grantedIds = [...new Set(final.instances.map((i) => i.entity.id))];
+  const applied = final.instances.filter((i) => i.skipped !== true);
+  const grantedIds = [...new Set(applied.map((i) => i.entity.id))];
   for (const id of grantedIds) problems.push(...entityDataProblems(id, state));
   problems.push(...characterSlotProblems(state));
   problems.push(
     ...expressionProblems(
       state,
-      final.instances,
+      applied,
       [...final.placements.values()].flatMap((info) =>
         info.check.predicate === undefined || fp.dropped.has(placementOf(info))
           ? []
@@ -281,6 +284,7 @@ export const build = (
   const unverified = unverifiedInstances(final.instances, fp.unverified);
   const modifierSources: ModifierSource[] = [];
   final.instances.forEach((inst, i) => {
+    if (inst.skipped === true) return;
     for (const effect of inst.entity.effects) {
       if (
         effect.activation !== Activation.PASSIVE &&
@@ -350,10 +354,18 @@ export const build = (
   const aboveLevel1 = (c: CharacterFile["choices"][number]): boolean =>
     file.level !== 1 &&
     (c.level > 1 || (c.via ?? "").split(">").some((k) => !k.endsWith("@1")));
+  // The stored picks of an item whose choice sets the graph skips stay with the owned item (BUILD-033).
+  const kept = [...(state.copies?.values() ?? [])]
+    .filter((copy) => copy.skipped)
+    .map(
+      ({ owner }) =>
+        `${owner.via === undefined ? "" : `${owner.via}>`}${owner.entityId}/`,
+    );
   for (const c of file.choices) {
     const key = choiceKey(c);
     if (
       choices.has(key) ||
+      kept.some((prefix) => key.startsWith(prefix)) ||
       reported.has(key) ||
       c.picks.length === 0 ||
       underRefused(c.via) ||

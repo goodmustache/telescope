@@ -38,6 +38,7 @@ export function sortProblems(
       p.key,
       p.pick,
       p.entityId,
+      p.item,
       message,
     ]);
     if (seen.has(id)) continue;

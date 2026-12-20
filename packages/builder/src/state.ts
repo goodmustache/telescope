@@ -1,5 +1,6 @@
 // The shared engine state: the build assembles it; attributes, predicates, prerequisites, the pipeline and the
 // slot and legality checks read it.
+import type { GrantEntity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import type { HandPart, SizeChange } from "./body.ts";
 import type {
@@ -111,6 +112,23 @@ export interface State {
   readonly sizes?: readonly SizeChange[];
   /** What the applied `GrantHands` effects gave (BUILD-032); `handsAt` adds the ancestry's hands. */
   readonly hands?: readonly HandPart[];
+  /** The granted items, one entry a copy, by address, in application order (BUILD-033). */
+  readonly copies?: ReadonlyMap<string, GrantedCopy>;
+  /** The entity ids the ruleset reports missing, already a `data` problem each. */
+  readonly gaps?: ReadonlySet<string>;
+}
+
+/** One copy of an item the graph granted (BUILD-033). */
+export interface GrantedCopy {
+  readonly address: string;
+  readonly entity: Entity;
+  /** The copy's instance. */
+  readonly owner: Owner;
+  readonly grantor: Owner;
+  /** The grant that gave the copy; unset for a progression's unarmed attack. */
+  readonly grant?: GrantEntity;
+  /** The graph applied none of its effects and opened none of its slots (BUILD-002). */
+  readonly skipped: boolean;
 }
 
 /** The grant that gave one instance: the granting instance, and the granting effect's id. */

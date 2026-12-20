@@ -62,6 +62,18 @@ describe("problems", () => {
     ]);
   });
 
+  it("[BUILD-030] the same message about two items is two problems, in the order found", () => {
+    const about = (item: string): BuildProblem => ({
+      kind: "not-computed",
+      severity: "warning",
+      item,
+      message: "same",
+    });
+    expect(
+      sortProblems([about("b"), about("a"), about("b")]).map((p) => p.item),
+    ).toEqual(["b", "a"]);
+  });
+
   const pin = (sourceId: string) => ({ sourceId, releaseDate: "2030-01-01" });
 
   it('[BUILD-030] a collision gap says "X is defined by both A and B; B\'s definition is ignored"', () => {

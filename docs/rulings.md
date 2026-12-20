@@ -112,7 +112,7 @@ Level-1 prerequisites and option conditions are checked on the final level-1 sta
 - **Ruling:** Prerequisites are evaluated against the final level-1 state without the feat itself. Each pass evaluates every picked feat's monotone prerequisites (positive terms only) with all surviving feats included, drops every failing feat at once and recomputes; it stops when a pass drops nothing, and a dropped feat never returns. A non-monotone prerequisite is evaluated once on the final state and, if false, is reported but does not drop the feat. Granted feats that ignore prerequisites skip the check. A choice option's condition (`ChoiceOption.when`) is evaluated on the final level-1 state without that choice's own picks and what they grant, not on the grantor's state, so a feat later in the order (Twin Weapons) can make options of an earlier class feature's choice legal. A monotone condition is checked in the same passes: picks whose condition is false are dropped with the failing feats, never return, apply nothing and are reported illegal. A non-monotone condition is evaluated once on the final state and, if false, the pick is reported illegal but not dropped. Effect activation predicates keep reading the state before their grantor.
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: only individual feat text such as pp. 52 and 143; no general rule.
-- **Implemented in:** BUILD-017, BUILD-019; sf2e-schema `ChoiceOption.when` annotation.
+- **Implemented in:** BUILD-016, BUILD-017, BUILD-019; sf2e-schema `ChoiceOption.when` annotation.
 - **Revisit when:** a book gives a general prerequisite order for character creation.
 
 ### RULING-008
@@ -125,7 +125,7 @@ The Ancestry Paragon extra ancestry feat has the normal level-1 limits.
 - **Ruling:** Yes: the extra slot is an ordinary ancestry feat slot (feat level ≤ 1, prerequisites, feat-pool traits).
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: the variant states no exception.
-- **Implemented in:** BUILD-015, BUILD-017, BUILD-028.
+- **Implemented in:** BUILD-015.
 - **Revisit when:** errata or a FAQ adds an exception.
 
 ### RULING-009
@@ -151,7 +151,7 @@ The Skill Paragon variant is not automated.
 - **Ruling:** The count is 1 + max(0, Intelligence modifier), so the 1 always applies and a negative modifier subtracts nothing, matching p. 97's rule for the modifier. sf2e-data writes it as an `Expr` on the ancestry; the engine computes counts from data and builds in no language rule.
 - **Decided by:** default, no official answer found (2026-12-12)
 - **Evidence searched:** Standard sources: no ruling.
-- **Implemented in:** sf2e-data ancestry data (`Expr`); BUILD-026, BUILD-027.
+- **Implemented in:** sf2e-data ancestry data (`Expr`); BUILD-026.
 - **Revisit when:** errata or a FAQ rewords the entry.
 
 ### RULING-011
@@ -177,7 +177,7 @@ Access to uncommon options is not checked; such picks stand, flagged unverified.
 - **Ruling:** Access is not modelled: a legal-in-every-other-way uncommon pick stands and is flagged unverified, never rejected, since access depends on criteria and GM permission the file does not record. This covers buying gear. A filter that names a rarity still limits the picks, as with "Choose an uncommon simple or martial weapon" (Starfinder Galactic Ancestries p. 9).
 - **Decided by:** default, no official answer found (2026-12-12); buying gear: recorded default, no answer in the errata or FAQ (2026-12-19)
 - **Evidence searched:** Standard sources: access is criteria-based (Access entries, home world) or the GM's call. Gear sources, for buying gear: no entry on access.
-- **Implemented in:** BUILD-017, BUILD-026, BUILD-035, BUILD-039; MODEL-057 (rarity filters).
+- **Implemented in:** BUILD-017, BUILD-026, BUILD-033; MODEL-057 (rarity filters).
 - **Revisit when:** the character file records access (home world, GM permissions).
 
 ### RULING-013
@@ -200,10 +200,10 @@ Grants are applied in a fixed order that follows Player Core's creation steps.
 - **Question:** In what order are level-1 grants applied, so that "already trained" and slot identity do not depend on the order of the file?
 - **Official text:** "Ancestry: Each ancestry provides attribute boosts, and sometimes an attribute flaw. If you're taking any voluntary flaws, apply them in this step" … "Background: Your character's background provides two attribute boosts." … "Class: Your character's class applies an attribute boost to their key attribute" … "Four Free Boosts: After the other steps, you apply four more attribute boosts to attributes of your choice to finalize your starting attribute modifiers." (Starfinder Player Core p. 23).
 - **Status:** rules-silent
-- **Ruling:** Attributes first (ancestry or alternate boosts and flaws, voluntary flaws, heritage, background, class and patron deity boosts, class key boost, free boosts), then everything else in the order progression and variants, ancestry, heritage, background, patron deity (the worshipped deity, or the one chosen as patron, RULING-024), class (its effects, subclass, class features), feats in slot order, additional skills; granted entities right after their grantor. Within an entity, an effect applies after the effects whose results it can read, in four steps, each in list order: (1) what the character is and has (size, hands, senses, Speeds, languages, sanctification, feat pools, every proficiency other than a skill's, weapon and armor familiarity, and mirrors to anything but a skill); (2) skill trainings; (3) mirrors that give a skill rank; (4) grants of entities and feat slots, including the entity a redundant training grants instead. Effects worked out from the final state, such as modifiers and notes, have no step.
+- **Ruling:** Attributes first (ancestry or alternate boosts and flaws, voluntary flaws, heritage, background, class and patron deity boosts, class key boost, free boosts), then everything else in the order progression and variants, ancestry, heritage, background, patron deity (the worshipped deity, or the one chosen as patron, RULING-024), class (its effects, subclass, class features), feats in slot order, additional skills; granted entities right after their grantor. Within an entity, an effect applies after the effects whose results it can read, in four steps, each in list order: (1) what the character is and has (size, hands, senses, Speeds, languages, sanctification, feat pools, every proficiency other than a skill's, weapon and armor familiarity, and mirrors to anything but a skill); (2) skill trainings; (3) mirrors that give a skill rank; (4) grants of entities and feat slots, including the entity a redundant training grants instead. Effects worked out from the final state, such as modifiers and notes, have no step. Where several effects set the same value, a later one overrides an earlier one, so the last in this order counts.
 - **Decided by:** user (design approval, 2026-12-12); the steps within an entity: user (2026-12-19)
 - **Evidence searched:** Standard sources: p. 23 orders attribute boosts only; nothing orders the other grants.
-- **Implemented in:** BUILD-002, BUILD-014.
+- **Implemented in:** BUILD-002, BUILD-032, BUILD-036.
 - **Revisit when:** a book orders non-attribute grants, or new content needs another order within an entity.
 
 ### RULING-015
@@ -294,7 +294,7 @@ A versatile heritage with no ancestry is open to every ancestry.
 - **Ruling:** One activation merges the carrying states: a `WHILE_EQUIPPED` effect applies when its item is worn, held, carried, implanted, invested or wielded, so in every state but `elsewhere`. An item that is `elsewhere` is still owned but isn't on the character: it has no Bulk, takes no hand or slot, gives no Strike and has no effect. An effect that needs a narrower state uses `WHILE_HELD` (held or wielded), `WHILE_INVESTED` or `WHILE_WIELDED`. For any other state, the effect stays `WHILE_EQUIPPED` and its `when` has a `GEAR` term that names the item itself in `item_ids`, the effect's grade in `grades` if the item has grades, and the state in `states`. An armor upgrade's effect needs the upgrade `worn` this way: the upgrade takes its armor's state, so it does nothing while the armor is only carried, and one in a body slot that stands for armor is `worn` with no host (Starfinder Player Core pp. 43, 268).
 - **Decided by:** user (design approval, 2026-12-12); `WHILE_HELD`, implanted items, the `GEAR` term and `elsewhere`: recorded default (2026-12-19)
 - **Evidence searched:** Standard sources: no ruling. No search is recorded for `WHILE_HELD`, implanted items, the `GEAR` term or `elsewhere`.
-- **Implemented in:** sf2e-schema `ACTIVATION_WHILE_EQUIPPED`, `ACTIVATION_WHILE_HELD` and `ITEM_STATE_ELSEWHERE` annotations; MODEL-057, MODEL-062, BUILD-029, BUILD-037.
+- **Implemented in:** sf2e-schema `ACTIVATION_WHILE_EQUIPPED`, `ACTIVATION_WHILE_HELD` and `ITEM_STATE_ELSEWHERE` annotations; MODEL-057, MODEL-062, BUILD-029.
 - **Revisit when:** data needs to tell a stowed item from any other carried one.
 
 ### RULING-022
@@ -359,7 +359,7 @@ Sources compose additively; errata, remasters and declared dependencies are the 
 - **Ruling:** Sources are additive. An errata corrects, and a FAQ rules on, the one source it amends; either is added with that source unless the player opts out. A remaster replaces the entities of the source it revises, entity by entity; the original's other content stays. An alternative option sits beside the original. Player Core is always selected. A book's only prerequisite is Player Core unless it declares others, as Alien Core does. Errata require the source they amend. A new character starts with every available source, and the player deselects what the table doesn't use; GM approval (GM Core p. 9) stays at the table. A conflict between unrelated sources is settled by official errata or rulings, applying "Specific Overrides General" by analogy, and is never inferred from release order.
 - **Decided by:** user (2026-12-13)
 - **Evidence searched:** standard sources (searched 2026-12-13): the Player Core Errata and FAQ, the Galaxy Guide Errata and the Winter 2025 Errata post say nothing on how sources combine, on printings, or on precedence; nor do the introductions of Player Core, GM Core, Galaxy Guide, Alien Core, Tech Core and Galactic Ancestries.
-- **Implemented in:** RULESET-001 to RULESET-004, RULESET-006, RULESET-007, RULESET-012, CHAR-002, CHAR-009 and BUILD-030; sf2e-schema MODEL-024 and MODEL-049; sf2e-data DATA-010, DATA-011, DATA-025, DATA-026 and DATA-027.
+- **Implemented in:** RULESET-002 to RULESET-004, RULESET-007, RULESET-012, CHAR-002 and BUILD-030; sf2e-schema MODEL-024 and MODEL-049; sf2e-data DATA-010, DATA-011, DATA-025, DATA-026 and DATA-027.
 - **Revisit when:** Paizo publishes a Starfinder remaster, or an errata or FAQ says how sources combine.
 
 ### RULING-027
@@ -367,7 +367,7 @@ Sources compose additively; errata, remasters and declared dependencies are the 
 Galactic Ancestries' versions of six Player Core feats are separate feats.
 
 - **Question:** Galactic Ancestries reprints six Player Core feats as standardized ancestry feats. Which text applies when both books are selected?
-- **Official text:** "The following feats share names with feats from Starfinder Player Core. They have been directly incorporated into this book as standardized ancestry feats: All Hands on Deck, Distant Telepath, Double Draw, Internal Compartment, Linguistic Prodigy, Unconventional Weaponry." (Starfinder Galactic Ancestries p. 9). The texts differ: Double Draw is a kasatha feat with no prerequisite in Player Core, and needs three or more hands in Galactic Ancestries; Galactic Ancestries' Unconventional Weaponry adds a deity's favored weapon and gun training.
+- **Official text:** "The following feats share names with feats from Starfinder Player Core. They have been directly incorporated into this book as standardized ancestry feats: All Hands on Deck, Distant Telepath, Double Draw, Internal Compartment, Linguistic Prodigy, Unconventional Weaponry." (Starfinder Galactic Ancestries p. 9). The texts differ: Double Draw is printed in Player Core for kasatha (p. 57) and for skittermanders (p. 72), with no prerequisite, and needs three or more hands in Galactic Ancestries; Galactic Ancestries' Unconventional Weaponry adds a deity's favored weapon and gun training.
 - **Status:** rules-silent
 - **Ruling:** Each book's version is its own entity with its own id and text. A character can take whichever version their ancestry qualifies for, and both appear when both books are selected. Neither replaces the other, so there is no collision.
 - **Decided by:** user (2026-12-13)
@@ -398,7 +398,7 @@ Unarmed attacks are matched by category and left out of weapon effects unless an
 - **Ruling:** An effect reaches unarmed attacks only when its match names the unarmed category. A match with no category means every weapon and no unarmed attack. The sentence on p. 255 is about how a trait on the attack itself works, not about effects that look for weapons. Attacks are matched by category and not by an unarmed trait, because the attacks on Player Core pp. 68 and 78 print no such trait.
 - **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
 - **Evidence searched:** Gear sources: no entry reconciles the two pages. Pathfinder supports the ruling on effects that look for weapons, but makes the same two statements and doesn't reconcile them (Pathfinder Player Core p. 275, <https://2e.aonprd.com/Rules.aspx?ID=2186> and <https://2e.aonprd.com/Rules.aspx?ID=2191>).
-- **Implemented in:** MODEL-051, BUILD-031, BUILD-042.
+- **Implemented in:** MODEL-051, BUILD-016, BUILD-031, BUILD-042.
 - **Revisit when:** errata or a FAQ changes Player Core p. 253 or 255.
 
 ### RULING-030
@@ -411,7 +411,7 @@ A thrown Strike is ranged, so a thrown analog or tech weapon is a gun.
 - **Ruling:** Yes, for the thrown Strike only. The weapon is ranged while thrown, which makes it a gun under p. 132. Its melee Strike is not a gun's.
 - **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
 - **Evidence searched:** Gear sources: no entry on thrown weapons as guns. Pathfinder supports only the premise, that a thrown weapon is a ranged weapon while thrown (Pathfinder Player Core p. 283, <https://2e.aonprd.com/Traits.aspx?ID=711>); "gun" is a Starfinder term.
-- **Implemented in:** MODEL-051, BUILD-042.
+- **Implemented in:** MODEL-051, BUILD-031, BUILD-036, BUILD-042.
 - **Revisit when:** errata or a FAQ narrows the definition of a gun.
 
 ### RULING-031
@@ -489,7 +489,7 @@ A Striker operative is expert in simple guns and trained in martial guns.
 - **Ruling:** The printed text holds: the specialization swaps the expert rank in martial guns for the listed melee and unarmed attacks, and leaves the expert rank in simple guns. The expert grant in martial guns sits on a level-1 class feature whose condition excludes Striker. On the class itself it would apply before the specialization is known.
 - **Decided by:** user (2026-12-19)
 - **Evidence searched:** Gear sources: the Winter 2025 Errata post says the Striker was buffed, but the Player Core Errata has no Striker text.
-- **Implemented in:** MODEL-052, MODEL-060, BUILD-031.
+- **Implemented in:** MODEL-052, MODEL-060.
 - **Revisit when:** the Player Core Errata gains a Striker entry.
 
 ### RULING-037
@@ -528,7 +528,7 @@ A solar weapon uses a hand unless it has the free-hand trait; a dormant one uses
 - **Ruling:** A manifested solar weapon uses one hand, or none with the free-hand trait. The state `carried` means dormant: it frees the hand and hides the Strike.
 - **Decided by:** user (2026-12-19)
 - **Evidence searched:** Gear sources: the Player Core FAQ says a solar weapon can be dropped and must then be manifested again, and that a character may have more than three manifestations; it doesn't say how many hands one uses.
-- **Implemented in:** MODEL-057, CHAR-014, BUILD-037, BUILD-040, BUILD-042.
+- **Implemented in:** MODEL-057.
 - **Revisit when:** errata or a FAQ says how many hands a solar weapon uses.
 
 ### RULING-040
@@ -541,7 +541,7 @@ Plated Vesk scales have no Speed penalty and negligible Bulk, and they give the 
 - **Ruling:** The page lists neither a Speed penalty nor Bulk, so there is none of either. With a flight suit on, the item bonus, Dexterity cap and proficiency come from the scales.
 - **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
 - **Evidence searched:** Gear sources: no entry on the Plated Vesk.
-- **Implemented in:** MODEL-054, BUILD-041, BUILD-044.
+- **Implemented in:** MODEL-054.
 - **Revisit when:** errata or a FAQ gives the scales a Speed penalty or Bulk.
 
 ### RULING-041
@@ -554,7 +554,7 @@ Armor Ace gives no bulwark to armor that can't be removed, nor to a flight suit.
 - **Ruling:** No. The trait comes with donning, and such armor is never donned; p. 77 also names the scales apart from worn armor. Armor Ace needs light, medium or heavy armor (RULING-042), so armor of the unarmored category, such as a flight suit, doesn't gain it either, worn alone or over the scales.
 - **Decided by:** user (2026-12-19); armor of the unarmored category: recorded default (2026-12-19)
 - **Evidence searched:** Gear sources, with the online check on this question: no official answer. For leaving out the unarmored category: the times to don armor cover only light, medium and heavy armor (Starfinder Player Core p. 244). Against: the standardized trait, which the unarmored rescue suit has, speaks of "Donning this armor" (Starfinder Tech Core pp. 88, 90).
-- **Implemented in:** MODEL-051, MODEL-059, BUILD-036.
+- **Implemented in:** MODEL-051, MODEL-059.
 - **Revisit when:** errata or a FAQ addresses Armor Ace or the Plated Vesk.
 
 ### RULING-042
@@ -567,7 +567,7 @@ A character in armor of the unarmored category is unarmored.
 - **Ruling:** Yes. A character is unarmored when no armor counts for AC, or when the armor that counts is in the unarmored category, so `UNARMORED` modifiers apply in both cases. "Wearing armor" means light, medium or heavy armor. A flight suit over armor that counts for AC, such as a Plated Vesk's scales, leaves the character armored. Armor of the unarmored category uses the rank in unarmored defense. Armor's own statistics, such as its check penalty and Speed penalty, its traits and its installed upgrades always apply while it is worn, whatever its category, as with the rescue suit's penalties and the upgrade slot of a Drifter's jacket (Starfinder Tech Core p. 90). The meaning of "wearing armor" decides only what other effects and rules ask for. An effect that asks for the armor's category reads the suit as unarmored, as with "as long as you're wearing light armor or no armor" (Starfinder Galaxy Guide p. 132).
 - **Decided by:** user (2026-12-19); the armor's own statistics, traits and upgrades: recorded default (2026-12-19)
 - **Evidence searched:** For the ruling: Pathfinder treats a wearer of explorer's clothing as unarmored, by implication. Mountain Stance (Pathfinder Player Core 2 p. 118, <https://2e.aonprd.com/Feats.aspx?ID=5980>) and Animal Skin (Pathfinder Player Core 2 p. 78, <https://2e.aonprd.com/Feats.aspx?ID=5824>) both require the character to be unarmored, yet add their AC bonus to armor potency runes on explorer's clothing. The Advanced Player's Guide errata, which is pre-Remaster, rewords Scales of the Dragon the same way and says that this matches the errata to Animal Skin and Mountain Stance, so the wording of the three abilities is deliberate (<https://paizo.com/pathfinder/faq>). Pathfinder also has the sentence that speaks against the ruling, that the category gives the proficiency used while wearing the armor (Pathfinder Player Core p. 271, <https://2e.aonprd.com/Rules.aspx?ID=2166>). Yet it puts explorer's clothing in the unarmored category, with the flight suit's statistics, and says that it isn't armor (Pathfinder Player Core p. 273, <https://2e.aonprd.com/Armor.aspx?ID=39>), so there the sentence doesn't make its wearer armored. Against it: the flight suit's entry has no sentence that it isn't armor (Starfinder Player Core p. 246), and Pathfinder names an Unarmored Defense table apart from the armor table (Pathfinder Player Core p. 271) while Starfinder has both in one (Starfinder Player Core p. 245), so Starfinder may differ on purpose. No Pathfinder page read states a rule for every item of the category. Starfinder's natural armor has wording that can be read as counting the flight suit as armor: "You can wear a flight suit, but you can't wear other armor." (Starfinder Player Core p. 75; Starfinder Galactic Ancestries pp. 19, 101, 200; p. 194 says the same of a flight suit worn over an exoskeleton), and "You can wear flight suits, but no other armor." (Starfinder Galactic Ancestries p. 197). This doesn't settle it, since "other" can also mean other than the character's own plates or shell. Nor does the Player Core FAQ, which says Shielding Skin doesn't stack with armor and is meant for unarmored characters, without mentioning armor of the unarmored category.
-- **Implemented in:** sf2e-schema `SELECTOR_TARGET_UNARMORED` annotation; MODEL-051, MODEL-059, MODEL-062, BUILD-041.
+- **Implemented in:** sf2e-schema `SELECTOR_TARGET_UNARMORED` annotation; MODEL-051, MODEL-059, MODEL-062, BUILD-022, BUILD-024, BUILD-036, BUILD-041.
 - **Revisit when:** errata or a FAQ says whether armor of the unarmored category counts as wearing armor.
 
 ### RULING-043
@@ -580,7 +580,7 @@ The hands an installed weapon uses come from the slot it is installed in.
 - **Ruling:** The slot states the number, whatever the weapon prints: 0 for the weapon mount and 1 for the assault briefcase. The briefcase's one hand is besides the hand that holds the briefcase, so firing its weapon takes two. The sentence can also be read as one hand for both.
 - **Decided by:** user (2026-12-19)
 - **Evidence searched:** Gear sources, with the online check on the briefcase's second hand: no official answer.
-- **Implemented in:** MODEL-056, BUILD-034, BUILD-040.
+- **Implemented in:** MODEL-056, BUILD-036.
 - **Revisit when:** errata or a FAQ gives the hands for either item.
 
 ### RULING-044
@@ -593,7 +593,7 @@ Bulk for other sizes follows the tables on Player Core p. 235, not its text.
 - **Ruling:** The tables apply as printed: an item's Bulk changes with the size it is made for, and the character then counts that Bulk by their own size. The sentence is a summary ("usually", "about") and changes no number.
 - **Decided by:** user (2026-12-19)
 - **Evidence searched:** Gear sources: no entry on p. 235. Pathfinder's Items and Sizes (Pathfinder Player Core p. 270, <https://2e.aonprd.com/Rules.aspx?ID=2163>) has the same tables and doesn't settle the conflict with the sentence.
-- **Implemented in:** BUILD-044.
+- **Implemented in:** BUILD-032, BUILD-044.
 - **Revisit when:** errata or a FAQ changes Player Core p. 235.
 
 ### RULING-045
@@ -606,7 +606,7 @@ A light item counts as 1/2 Bulk for a Tiny character.
 - **Ruling:** A light item is 1/2 Bulk. The tables give it no value for a Tiny creature, and 1/2 is what the page's example gives a 1-Bulk weapon made for a Tiny creature before rounding it to light.
 - **Decided by:** user (2026-12-19)
 - **Evidence searched:** Gear sources: no entry on p. 235. Pathfinder's Items and Sizes (Pathfinder Player Core p. 270, <https://2e.aonprd.com/Rules.aspx?ID=2163>) doesn't settle it: its tables give a light item no value for a Tiny creature either, and its example is the same.
-- **Implemented in:** BUILD-044.
+- **Implemented in:** BUILD-032, BUILD-044.
 - **Revisit when:** errata or a FAQ gives light items a value for Tiny creatures.
 
 ### RULING-046
@@ -619,7 +619,7 @@ A container's capacity follows its own size; the Bulk it ignores follows the cha
 - **Ruling:** A container made for another size holds what a creature of that size would count as its capacity. A Large backpack holds 8 Bulk, or 89 ordinary 1-Bulk items, since a Large creature counts each as light and ten make 1 Bulk. The Bulk it ignores is counted at the character's size, because p. 238 sets it against "your Bulk limits". A slot in the body isn't made for a size and keeps its printed numbers.
 - **Decided by:** user (2026-12-19)
 - **Evidence searched:** Gear sources: no entry on containers and size.
-- **Implemented in:** MODEL-056, BUILD-034, BUILD-044.
+- **Implemented in:** MODEL-056, BUILD-032, BUILD-044.
 - **Revisit when:** errata or a FAQ covers containers of other sizes.
 
 ### RULING-047
@@ -632,7 +632,7 @@ A Bulk threshold in a rule compares the item's printed Bulk.
 - **Ruling:** The printed Bulk counts, whatever size the item is made for and without the 1 Bulk armor adds when carried. A Large character's own knife still counts as light.
 - **Decided by:** user (2026-12-19)
 - **Evidence searched:** Gear sources: no entry on Bulk thresholds and size.
-- **Implemented in:** MODEL-051, MODEL-060, BUILD-040.
+- **Implemented in:** MODEL-051, MODEL-060, BUILD-036, BUILD-040, BUILD-044.
 - **Revisit when:** errata or a FAQ says which Bulk a threshold compares.
 
 ### RULING-048
@@ -645,7 +645,7 @@ Parts of the body with negligible Bulk count nothing, even for a Tiny character.
 - **Ruling:** No. They are part of the body and not carried, so when their Bulk is negligible they add nothing at any size.
 - **Decided by:** user (2026-12-19)
 - **Evidence searched:** Gear sources: no entry on the Bulk of body parts.
-- **Implemented in:** BUILD-044.
+- **Implemented in:** BUILD-032, BUILD-044.
 - **Revisit when:** a book gives an implanted augmentation or natural armor Bulk for Tiny characters.
 
 ### RULING-049
@@ -658,7 +658,7 @@ Armor's extra Bulk when carried and Walking Armory's cut apply before the change
 - **Ruling:** The 1 Bulk for being carried is added, or Walking Armory's 1 Bulk removed, first; the result then changes for size. That is the order p. 245 states them in. It can also be read as resizing the listed Bulk first.
 - **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
 - **Evidence searched:** Gear sources: no entry on the order. Pathfinder doesn't settle it: it has the same two sentences in the same order and states no order of operations (Pathfinder Player Core p. 271, <https://2e.aonprd.com/Rules.aspx?ID=2176>).
-- **Implemented in:** BUILD-044.
+- **Implemented in:** BUILD-034, BUILD-044.
 - **Revisit when:** errata or a FAQ gives the order.
 
 ### RULING-050
@@ -684,7 +684,7 @@ Each item's changed Bulk is rounded down, and fractions of light items are added
 - **Ruling:** The general rule applies to each item's changed Bulk, the Bulk a container ignores, the two Bulk limits and the total. An item with a numeric Bulk whose changed Bulk is below 1 is light, not 0; a light item made for a Tiny creature is negligible, as the table on page 235 gives. Fractions of light items are added up before the total is rounded. Pages 234 and 235 state rounding only for light items.
 - **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
 - **Evidence searched:** Gear sources: no entry on rounding Bulk. Pathfinder is consistent with the ruling, but doesn't settle where to round: it has the same rules on light items, on rounding down by default and on items reduced below 1 Bulk (Pathfinder Player Core p. 269, <https://2e.aonprd.com/Rules.aspx?ID=2155>; p. 398, <https://2e.aonprd.com/Rules.aspx?ID=2266>; p. 270, <https://2e.aonprd.com/Rules.aspx?ID=2163>).
-- **Implemented in:** BUILD-044.
+- **Implemented in:** BUILD-034, BUILD-044.
 - **Revisit when:** errata or a FAQ says where Bulk is rounded.
 
 ### RULING-052
@@ -749,7 +749,7 @@ Granted items are free unless the rule charges for them; an upgrade costs the di
 - **Ruling:** No page gives a general rule, so the printed cases set it. A granted item costs nothing unless its rule says otherwise, and raising its grade costs the difference in price. Where a rule also makes the upgrades free, the player enters them as found.
 - **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
 - **Evidence searched:** Gear sources: the Player Core Errata includes installation in an augmentation's price; no entry on the cost of granted items.
-- **Implemented in:** MODEL-057, CHAR-014, BUILD-039.
+- **Implemented in:** MODEL-057, BUILD-039.
 - **Revisit when:** errata or a book gives a general rule for the cost of granted items.
 
 ### RULING-057
@@ -762,7 +762,7 @@ Bought and found items never meet prerequisites; a granted item can, unless its 
 - **Ruling:** Tech Core says it of two augmentations, because what they give is temporary, however the augmentation was obtained; no page gives a rule for other items. An item that was bought or found can be lost or sold, so all it gives counts as temporary and meets no prerequisite. An item granted by a character option comes with that option, so what it always gives can meet one, with two exceptions. (a) An effect that depends on the character's gear doesn't: one of an item the file replaces, of a grade variant with its own effects, of an item that is `elsewhere` or on a companion, or behind a loadout term. The builder works those out after it has checked prerequisites. (b) An effect whose own text says it can't be a prerequisite doesn't, such as those two. Data enters it as `WHILE_EQUIPPED`, not `PASSIVE`, and no `WHILE_EQUIPPED`, `WHILE_HELD`, `WHILE_WIELDED` or `WHILE_INVESTED` effect meets one.
 - **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
 - **Evidence searched:** Gear sources: no general rule on items and prerequisites. Pathfinder supports only exception (b), and through a feat, not an item: the temporary proficiency from Ancestral Longevity can't meet a prerequisite for a permanent option (Pathfinder Player Core p. 48, <https://2e.aonprd.com/Feats.aspx?ID=4405>). No general rule on items was found.
-- **Implemented in:** sf2e-schema `ACTIVATION_PASSIVE` annotation; MODEL-062, BUILD-037.
+- **Implemented in:** sf2e-schema `ACTIVATION_PASSIVE` annotation; MODEL-062, BUILD-002, BUILD-037.
 - **Revisit when:** errata or a book says when an item meets a prerequisite.
 
 ### RULING-058
@@ -788,7 +788,7 @@ Shields take no armor or weapon upgrades.
 - **Ruling:** The specific rule on p. 250 wins: a shield has no upgrade slots at any grade. A shield that is itself installed as an armor or weapon upgrade isn't affected, and neither is a weapon built into a shield, as with the battlement trait: it has its own upgrade slots. The optional conversion of archaic shields on GM Core p. 252 is not modelled.
 - **Decided by:** user (2026-12-19)
 - **Evidence searched:** Gear sources: no entry on shield upgrades. Pathfinder supports the ruling through runes, its nearest equivalent of upgrades: a shield can't have weapon, armor or property runes, only the reinforcing rune made for shields (Pathfinder GM Core p. 224, <https://2e.aonprd.com/Rules.aspx?ID=3161>; p. 232, <https://2e.aonprd.com/Rules.aspx?ID=3173>), and an attached shield boss or shield spikes can have runes (Pathfinder Player Core p. 274, <https://2e.aonprd.com/Rules.aspx?ID=2185>).
-- **Implemented in:** MODEL-054, MODEL-056, BUILD-034.
+- **Implemented in:** MODEL-054, MODEL-056, BUILD-034; sf2e-data DATA-015.
 - **Revisit when:** errata changes Player Core p. 236 or 250, or a book prints an upgrade for shields.
 
 ### RULING-060
@@ -801,7 +801,7 @@ A prerequisite that reads the character's gear isn't checked; the pick stands an
 - **Ruling:** The builder judges prerequisites before it works out the loadout, and the loadout can change at any time, while the pick is permanent. So a gear term, an armor category term or a comparison that reads free hands is neither met nor failed in a prerequisite. The pick stands, flagged as unverified, and the player checks it. If another part of the prerequisite is enough to fail it, the pick still fails. No page read says what happens to a feat when a change of gear breaks its prerequisite; the books say it only of retraining (Starfinder Player Core p. 433).
 - **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
 - **Evidence searched:** Gear sources: no entry on prerequisites that read gear; the only prerequisites they correct are those of two dedication feats and Ready for Trouble (Starfinder Galaxy Guide p. 120), and none of the three reads gear. In the corpus, At Home In My Body is the only such prerequisite found. Pathfinder doesn't settle it: it has the same retraining rule (Pathfinder Player Core p. 440, <https://2e.aonprd.com/Rules.aspx?ID=2447>), and no prerequisite that reads worn or wielded items was found. The online check found no official answer: the community forums have only players' opinions, which are split (<https://paizo.com/threads/rzs43uks>), and the Archives of Nethys pages on retraining (<https://2e.aonsrd.com/rules/496-retraining>) and the implant limit (<https://2e.aonsrd.com/rules/270-implant-limit>) don't say. Paizo's Starfinder FAQ and errata page, searched for "prerequisite" on 2026-12-19, has no Second Edition entry on losing a prerequisite or on one that reads gear.
-- **Implemented in:** sf2e-schema `TERM_KIND_GEAR`, `TERM_KIND_ARMOR_CATEGORY` and `REF_KIND_FREE_HANDS` annotations; MODEL-062, BUILD-020, BUILD-037.
+- **Implemented in:** sf2e-schema `TERM_KIND_GEAR`, `TERM_KIND_ARMOR_CATEGORY` and `REF_KIND_FREE_HANDS` annotations; MODEL-062, BUILD-020.
 - **Revisit when:** errata or a book says when such a prerequisite must hold, or the builder judges prerequisites after the loadout.
 
 ### RULING-061
@@ -816,3 +816,42 @@ A shoddy shield gives a −2 item penalty to AC while it is raised, with or with
 - **Evidence searched:** The corpus's errata, which have no entry on shoddy items or on Armor Class; no passage in the corpus names a shoddy shield. Pathfinder has the same rule with the same two examples and no shield (<https://2e.aonprd.com/Rules.aspx?ID=2162>), and there too a shield gives its bonus only while it is raised (<https://2e.aonprd.com/Rules.aspx?ID=2180>); a web search found no official answer. Paizo's Starfinder FAQ and errata page, its full text with the collapsed entries searched for "shoddy" on 2026-12-20, has no entry on it (<https://paizo.com/starfinder/faq>).
 - **Implemented in:** BUILD-041.
 - **Revisit when:** errata or a book says what a shoddy shield does.
+
+### RULING-062
+
+A compact shield can be raised while its hand holds a light object it doesn't wield, a weapon included.
+
+- **Question:** Can a compact shield be raised while its hand holds a light weapon that it doesn't wield?
+- **Official text:** "You can Raise a Shield with your compact shield as long as you have that hand free or are holding, but not wielding, a light object in that hand." (Starfinder Player Core p. 250, Shield Traits). Against: "you can Raise a Shield with a compact shield or irising shield if the hand is free or if it's holding a light object that's not a weapon." (Starfinder Player Core p. 250, Shields).
+- **Status:** sources-conflict
+- **Ruling:** The compact trait is the specific rule and the Shields text the general one, so the trait's wording wins: the hand may hold any light object it doesn't wield. The note on a wielded compact shield says so. If the Shields text is right instead, the note wrongly lets a compact shield be raised while that hand holds a light weapon it doesn't wield.
+- **Decided by:** recorded default, no official answer found (2026-12-20)
+- **Evidence searched:** The corpus, for both passages and any other text on compact shields; its errata have no entry on the compact trait or on Raise a Shield.
+- **Implemented in:** BUILD-041.
+- **Revisit when:** errata or a book makes the two passages agree.
+
+### RULING-063
+
+A propulsive weapon adds half the Strength modifier to damage, a negative one included, rounded down.
+
+- **Question:** Does a propulsive weapon add half a negative Strength modifier, all of it, or none, and how is half rounded?
+- **Official text:** "Ranged damage roll = damage die of weapon (+ Strength modifier for a thrown weapon or half Strength modifier for a propulsive weapon) + bonuses + penalties" (Starfinder Player Core pp. 253, 398). "Always round down unless otherwise specified." (Starfinder Player Core p. 391).
+- **Status:** rules-silent
+- **Ruling:** Player Core prints no propulsive trait entry, only the formula, which halves the modifier whatever its sign, and halves round down: Strength −3 gives −2. Pathfinder's propulsive trait adds a negative modifier in full, but Starfinder doesn't print that. If this is wrong, a creature's propulsive attack is off by 1; no Player Core weapon has the trait.
+- **Decided by:** recorded default, no official answer found (2026-12-20)
+- **Evidence searched:** The corpus, for a propulsive trait entry, which it has none of; the trait appears only in the formula and in creatures' stat blocks (Alien Core). Pathfinder's Player Core trait entry, which is summarised here, not followed.
+- **Implemented in:** BUILD-042.
+- **Revisit when:** a Starfinder book prints a propulsive trait entry.
+
+### RULING-064
+
+Mind Over Matter's Bulk cap covers holding as well as wielding.
+
+- **Question:** Mind Over Matter's telekinetic hands "can wield only items of 1 Bulk or less". Can they hold a heavier item?
+- **Official text:** "However, each of the telekinetic hands can wield only items of 1 Bulk or less." (Starfinder Galaxy Guide p. 141). "Your telekinetic hands can hold and wield objects heavier than 1 Bulk [...] When the duration ends, you become fatigued for 1 minute, and your telekinetic hands drop any objects they can no longer hold." (Starfinder Galaxy Guide p. 142, Telekinetic Titan).
+- **Status:** sources-conflict
+- **Ruling:** The cap covers holding and wielding: a telekinetic hand neither holds nor wields an item of more than 1 Bulk. Telekinetic Titan's lifting the cap for holding, and its hands dropping what they can no longer hold, only make sense if holding was capped. If this is wrong, a contemplative holding a 2-Bulk item in a telekinetic hand gets a false `too-many-hands` warning.
+- **Decided by:** recorded default, no official answer found (2026-12-20)
+- **Evidence searched:** The corpus, for Mind Over Matter and the other contemplative feats that name the telekinetic hands (Galaxy Guide pp. 141–143).
+- **Implemented in:** BUILD-040.
+- **Revisit when:** errata or a FAQ says whether the telekinetic hands may hold heavier items.

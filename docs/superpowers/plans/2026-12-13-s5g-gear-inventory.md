@@ -4,14 +4,14 @@
 
 ## Where we are
 
-| Part                                                 | Status            |
-| ---------------------------------------------------- | ----------------- |
-| Design (#141 with #142)                              | Approved          |
-| This plan                                            | Approved          |
-| PR 0: rulings, design, plan (telescope)              | Merged            |
-| PR A: sf2e-schema v0.10.0                            | Merged            |
-| **PR B: telescope pin · PR C: sf2e-data pin**        | **→ In progress** |
-| PR D: character format 3 and the builder (telescope) | Not started       |
+| Part                                                     | Status               |
+| -------------------------------------------------------- | -------------------- |
+| Design (#141 with #142)                                  | Approved             |
+| This plan                                                | Approved             |
+| PR 0: rulings, design, plan (telescope)                  | Merged               |
+| PR A: sf2e-schema v0.10.0                                | Merged               |
+| PR B: telescope pin · PR C: sf2e-data pin                | Merged               |
+| **PR D: character format 3 and the builder (telescope)** | **→ In review prep** |
 
 **Goal:** A character owns gear from any book: the file records it, and the builder computes its cost, hands, limits, AC, Strikes, area attacks and Bulk with breakdowns.
 
@@ -38,25 +38,26 @@
 
 ## Requirement IDs
 
-| IDs                                                         | Covers                                                                                                    | Task     |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | -------- |
-| MODEL-051, 052                                              | matches; `Selector.weapon`/`armor` and the new targets                                                    | S1       |
-| MODEL-053, 054, 055, 056                                    | weapon modes and areas; variants, armor, shields, price; item fields, built-in parts, trait values; slots | S1, S2   |
-| MODEL-057, 058, 059                                         | item grants and choice filters; `GrantSlot`; `ModifyItem`                                                 | S3       |
-| MODEL-060, 061, 062                                         | character effects; ancestry, progression and variant fields; loadout terms                                | S3       |
-| MODEL-063                                                   | the `l1-gear` example bundle                                                                              | S4       |
-| MODEL-001, 016, 018, 020, 022, 031 (amend)                  | closure, required fields, changed bodies and terms                                                        | S1–S4    |
-| RULESET-001, 009 (amend)                                    | schema range, references                                                                                  | T1       |
-| DATA-003, 011, 013, 015, 020 (amend)                        | pin, presence, closure, choice references                                                                 | D1       |
-| CHAR-013, 014, 015; amend 001, 003, 004, 009, 010, 011, 012 | `inventory`; `grantedGear`; `credits` and `hands`                                                         | T2       |
-| BUILD-031, 032; amend 020, 024, 026, 027                    | familiarity and mirrors; size, hands and limit totals                                                     | T3, T4   |
-| BUILD-033, 034; amend 002                                   | owned items and `grantedGear`; placement                                                                  | T5, T6   |
-| BUILD-035; amend 016, 017                                   | item options, owned picks, per-item choices                                                               | T7       |
-| BUILD-036, 037, 038; amend 001, 020, 029, 030               | effective items; activation and loadout; `items` output                                                   | T8, T9   |
-| BUILD-039, 040; amend 028                                   | credits; implant and invested limits, hands problems                                                      | T10      |
-| BUILD-041; amend 021, 022, 025                              | AC, penalties, shields                                                                                    | T11      |
-| BUILD-042, 043                                              | Strikes; area attacks                                                                                     | T12, T13 |
-| BUILD-044                                                   | Bulk and size                                                                                             | T14      |
+| IDs                                                         | Covers                                                                                                    | Task                         |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| MODEL-051, 052                                              | matches; `Selector.weapon`/`armor` and the new targets                                                    | S1                           |
+| MODEL-053, 054, 055, 056                                    | weapon modes and areas; variants, armor, shields, price; item fields, built-in parts, trait values; slots | S1, S2                       |
+| MODEL-057, 058, 059                                         | item grants and choice filters; `GrantSlot`; `ModifyItem`                                                 | S3                           |
+| MODEL-060, 061, 062                                         | character effects; ancestry, progression and variant fields; loadout terms                                | S3                           |
+| MODEL-063                                                   | the `l1-gear` example bundle                                                                              | S4                           |
+| MODEL-001, 016, 018, 020, 022, 031 (amend)                  | closure, required fields, changed bodies and terms                                                        | S1–S4                        |
+| RULESET-001, 009 (amend)                                    | schema range, references                                                                                  | T1                           |
+| DATA-003, 011, 013, 015, 020 (amend)                        | pin, presence, closure, choice references                                                                 | D1                           |
+| CHAR-013, 014, 015; amend 001, 003, 004, 009, 010, 011, 012 | `inventory`; `grantedGear`; `credits` and `hands`                                                         | T2                           |
+| BUILD-031, 032; amend 013, 014, 020, 024, 026, 027          | familiarity and mirrors; match-keyed training; size and hands totals                                      | T3, T4                       |
+| BUILD-002 and 014 (amend); RULING-014 (amend)               | the effects of one entity in dependency order                                                             | after T9, no task of its own |
+| BUILD-033, 034; amend 002, 003                              | owned items and `grantedGear`; placement                                                                  | T5, T6                       |
+| BUILD-035; amend 016, 017                                   | item options, owned picks, per-item choices                                                               | T7                           |
+| BUILD-036, 037, 038; amend 001, 020, 029, 030               | effective items; activation and loadout; `items` output                                                   | T8, T9                       |
+| BUILD-039, 040; amend 028                                   | credits; implant and invested limit totals and limits, hands problems                                     | T10                          |
+| BUILD-041; amend 021, 022, 025; RULING-061                  | AC, penalties, shields                                                                                    | T11                          |
+| BUILD-042, 043                                              | Strikes; area attacks                                                                                     | T12, T13                     |
+| BUILD-044                                                   | Bulk and size                                                                                             | T14                          |
 
 ## Review Focus
 
@@ -326,7 +327,7 @@ export function covers(
 - [ ] Failing tests. A `key` grant and the same `{ categories }` grant give one rank. A ranged-analog martial training covers an analog martial pistol and a thrown analog weapon's thrown Strike, not its melee one, nor a tech pistol. Empty `categories` leaves out unarmed unless `include_unarmed`. `item_ids` matches through `base_item_id`. An advanced weapon with familiarity uses the martial rank; with `professional` too, still one step. Armor familiarity lowers medium to light the same way. `professional` never exceeds the skill's rank. A mirror lifts `to` once `from` reaches `min_rank`, ignores feats with `class_features_only`, and never chains. `PROFICIENCY_AT_LEAST { categories: [MARTIAL] }` is met by a training on categories alone and not by one that also sets traits; a term that sets traits is one `data` problem and false. `{ item_ids }` naming an advanced tech gun is met by a training in advanced guns, and `{ categories: [ADVANCED] }` isn't. Training granted after the reader's `order` isn't seen. Unarmored AC is unchanged.
 - [ ] Implement; `stats.ts` reads AC proficiency through `armorRank(state, undefined)`. Commit `feat(builder): match-keyed weapon and armor proficiency`.
 
-### Task T4: Size, hands and limit totals
+### Task T4: Size and hands totals
 
 **Files:** Create `body.ts` and test. Modify `graph.ts`, `slots.ts`, `state.ts`, `predicate.ts`, `expr.ts`, `pipeline.ts` (`size` from the state), `docs/specs/builder.md`.
 

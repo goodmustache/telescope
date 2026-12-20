@@ -449,7 +449,10 @@ describe("effectiveItems: one row for each change", () => {
         { inventory: [entry("gun-1")] },
       ).get("gun-1");
       expect(conditions(strikeWhen)).toEqual(["attuned"]);
-      return modes.map((m) => [m.kind, conditions(m.strikeWhen)]);
+      return modes.map((m) => [
+        m.kind,
+        conditions(m.strikeWhen.map((c) => c.when)),
+      ]);
     };
     expect(at()).toEqual([
       ["melee", ["feat.form"]],
@@ -474,7 +477,10 @@ describe("effectiveItems: one row for each change", () => {
         { modes },
       );
       expect(found.strikeWhen).toEqual([]);
-      return found.modes.map((m) => [m.id, conditions(m.strikeWhen)]);
+      return found.modes.map((m) => [
+        m.id,
+        conditions(m.strikeWhen.map((c) => c.when)),
+      ]);
     };
     expect(at(ELECTRICITY, burn, shock)).toEqual([
       ["burn", []],
@@ -1019,7 +1025,7 @@ describe("effectiveItems: order and conditions", () => {
     },
   );
 
-  it("[BUILD-036] a when of a granted effect or of an item's reads the final hands", () => {
+  it("[BUILD-036] a when of an item's effect reads the final hands, a granted one's those from before its entity", () => {
     const range = (
       when: JsonObject,
       gear: { hands?: number },
@@ -1051,7 +1057,7 @@ describe("effectiveItems: order and conditions", () => {
     const many = hands("GE", 3);
     for (const by of ["granted", "item"] as const) {
       expect(range(many, {}, by)).toBe(60);
-      expect(range(many, {}, by, "arms-1")).toBe(70);
+      expect(range(many, {}, by, "arms-1")).toBe(by === "item" ? 70 : 60);
       expect(range(many, { hands: 4 }, by)).toBe(70);
       expect(range(hands("LT", 3), { hands: 4 }, by)).toBe(60);
       expect(range(hands("LT", 3), {}, by)).toBe(70);
@@ -1103,10 +1109,12 @@ describe("effectiveItems: order and conditions", () => {
     );
   });
 
-  it("[BUILD-036] extra damage that cannot be computed is one problem, whatever it reaches", () => {
+  it("[BUILD-036] extra damage that cannot be computed takes its whole effect away, with one problem", () => {
     const { problems, get } = effective(
       [
-        origin(change({ extraDamage: [{ value: ERROR }, { value: one }] })),
+        origin(
+          change({ dice: 3, extraDamage: [{ value: one }, { value: ERROR }] }),
+        ),
         gun(),
       ],
       { inventory: [entry("gun-1"), entry("gun-2")] },
@@ -1114,7 +1122,8 @@ describe("effectiveItems: order and conditions", () => {
     expect(problems.map((p) => [p.kind, p.entityId])).toEqual([
       ["data", "background.gear"],
     ]);
-    expect(only(get("gun-1")).extraDamage).toHaveLength(1);
+    expect(only(get("gun-1")).extraDamage).toEqual([]);
+    expect(only(get("gun-1")).damage?.dice).toBe(1);
   });
 
   it("[BUILD-036] what is on a companion neither changes nor is changed", () => {
@@ -2504,7 +2513,7 @@ describe("effectiveItems: what is unverified", () => {
   });
 
   it("[BUILD-026] so is damage whose number reads hands that an unverified source gives", () => {
-    const damageOf = (value: JsonObject, handsUnverified: boolean) => {
+    const damageOf = (value: JsonObject, unverified: boolean) => {
       const { placed, sources, state, loadout } = equip(
         [origin(change({ extraDamage: [{ value }] })), gun()],
         { inventory: [entry("gun-1", wielded)] },
@@ -2513,7 +2522,12 @@ describe("effectiveItems: what is unverified", () => {
         placed,
         sources,
         state,
-        { ...loadout, handsUnverified },
+        {
+          ...loadout,
+          handParts: [
+            { source: "a", order: -1, value: 2, holdOnly: false, unverified },
+          ],
+        },
         () => false,
       );
       return items.get("gun-1")?.modes[0]?.extraDamage.map((d) => d.unverified);

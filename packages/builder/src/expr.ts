@@ -52,14 +52,31 @@ export const evalExpr: (
   ctx = {},
 ) => evaluate(e, state, owner, counting, before, ctx);
 
-/** Whether the value of `e` on `loadout` depends on hands, or on free hands, that are unverified (BUILD-026). */
-export const readsUnverifiedHands = (
+/**
+ * Whether the value that `e` has for `owner` on `loadout` depends on hands, or on free hands, that are unverified
+ * (BUILD-026), or would be another without the items that stand unverified (BUILD-036).
+ */
+export const readsUnverified = (
   e: Expr,
   state: State,
+  owner: Owner,
+  before: number,
   loadout: Loadout,
 ): boolean =>
   (loadout.handsUnverified && readsHands(e, state)) ||
-  (loadout.freeHandsUnverified && readsHands(e, state, RefKind.FREE_HANDS));
+  (loadout.freeHandsUnverified && readsHands(e, state, RefKind.FREE_HANDS)) ||
+  (loadout.verified !== undefined &&
+    !sameResult(
+      evaluate(e, state, owner, undefined, before, { loadout }),
+      evaluate(e, state, owner, undefined, before, {
+        loadout: loadout.verified,
+      }),
+    ));
+
+const sameResult = (a: ExprResult, b: ExprResult): boolean =>
+  "value" in a && "value" in b
+    ? a.value === b.value
+    : !("value" in a) && !("value" in b);
 
 /** Whether the value of `e` depends on the number of hands, or on another `kind` of ref: of a level table, only the entry that applies counts. */
 export function readsHands(

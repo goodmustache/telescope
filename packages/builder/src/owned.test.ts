@@ -758,6 +758,24 @@ describe("owned items", () => {
     expect(eye.slot).toBeUndefined();
   });
 
+  it("[BUILD-033] a granted augmentation or armor that the file puts in no place without a state is carried", () => {
+    const r = own(
+      [
+        origin(grantFixed("a", "item.eye"), grantFixed("b", "item.coat")),
+        item("eye", { augmentation: true }),
+        item("coat", { armor: {} }),
+      ],
+      {
+        grantedGear: [
+          { of: "granted:item.eye", in: "none" },
+          { of: "granted:item.coat", in: "none" },
+        ],
+      },
+    );
+    expect(r.get("granted:item.eye").state).toBe("carried");
+    expect(r.get("granted:item.coat").state).toBe("carried");
+  });
+
   it("[BUILD-033] an entry on a companion is not computed, once, with all that is in it", () => {
     const r = own([item("pack"), item("rope")], {
       inventory: [

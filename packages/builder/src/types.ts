@@ -122,6 +122,11 @@ export interface Stat {
   readonly unverified: boolean;
 }
 
+/** A modifier of initiative, whose status is among the other ones of initiative (BUILD-021). */
+export interface InitiativeLine extends ModifierLine {
+  readonly unverified: boolean;
+}
+
 /** A speed: a `Stat` keyed by movement id (BUILD-026). */
 export interface SpeedStat extends Stat {
   /**
@@ -215,6 +220,8 @@ export interface Wealth {
   readonly left: number;
   /** UPBs owned, which the budget doesn't count. */
   readonly upb: number;
+  /** `upb` rests on an unverified item (BUILD-026). */
+  readonly upbUnverified: boolean;
   /** `spent` or `left` rests on an unverified item, or `budget` on an unverified part (BUILD-026). */
   readonly unverified: boolean;
   readonly budgetParts: readonly CheckedPart[];
@@ -259,11 +266,23 @@ export interface BulkSheet {
   readonly unverified: boolean;
   readonly encumbered: Stat;
   readonly maximum: Stat;
-  readonly lines: readonly {
-    readonly item: string;
-    readonly bulk: number;
+  readonly lines: readonly BulkLine[];
+}
+
+/** What an item adds to the Bulk carried: `bulk` less every `ignored` value. */
+export interface BulkLine {
+  readonly item: string;
+  /** The item's own Bulk, 0 for the body. */
+  readonly bulk: number;
+  /** What its slots take off the Bulk of their contents: what they print, then the modifiers of it. */
+  readonly ignored: readonly {
+    /** Below 0 for a modifier that lowers what the slots ignore. */
+    readonly value: number;
+    /** The entity carrying the modifier; unset for what the slots print. */
+    readonly source?: string;
     readonly unverified: boolean;
   }[];
+  readonly unverified: boolean;
 }
 
 /** Damage beside an attack's own, of its own type. */
@@ -320,8 +339,10 @@ export interface AreaAttack {
   readonly itemId: string;
   /** The address of the grenade that a launcher fires. */
   readonly with?: string;
-  /** The entity whose effect gives the area. */
+  /** For an area that an effect adds: the name of what adds it, the entity carrying the effect, and the effect's id. */
   readonly from?: string;
+  readonly source?: string;
+  readonly effectId?: string;
   /** Unset for the weapon's base statistics. */
   readonly modeId?: string;
   readonly name: string;
@@ -354,6 +375,8 @@ export interface Sheet {
   readonly reliable: boolean;
   readonly attributes: Readonly<Record<Attribute, AttributeValue>>;
   readonly stats: ReadonlyMap<string, Stat>;
+  /** What a check for initiative gets beside its own modifiers; every Perception and skill check notes it. */
+  readonly initiative: readonly InitiativeLine[];
   readonly speeds: ReadonlyMap<string, SpeedStat>;
   readonly senses: readonly Granted[];
   readonly languages: readonly Granted[];

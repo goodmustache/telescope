@@ -4,6 +4,7 @@ import { clone, isFieldSet } from "@bufbuild/protobuf";
 import {
   ItemGrade,
   ItemGradeSchema,
+  Rarity,
   Size,
   SizeSchema,
   type Trait,
@@ -74,6 +75,7 @@ export interface OwnedItem {
   readonly effects: readonly Effect[];
   /** The traits of its grade. */
   readonly traits: readonly Trait[];
+
   /** The graph applied its passive effects and opened its choices. */
   readonly viaGraph: boolean;
   /** Unset: the place gives it. */
@@ -106,6 +108,38 @@ export interface OwnedItem {
   readonly choices: readonly Choice[];
 }
 
+/** The item that this one came with and is still part of, not in one of its slots, though neither has a place. */
+export function wholeOf(item: OwnedItem): Address | undefined {
+  const whole = item.address.slice(0, item.address.lastIndexOf("+"));
+  return item.origin === "built-in" &&
+    item.slot === undefined &&
+    item.in === whole
+    ? whole
+    : undefined;
+}
+
+/** The item the part at the address is built into. */
+export const hostOf = <T extends OwnedItem>(
+  address: Address,
+  byAddress: ReadonlyMap<Address, T>,
+): T | undefined =>
+  byAddress.get(address.slice(0, Math.max(0, address.lastIndexOf("+"))));
+
+/**
+ * How many of the item there are.
+ *
+ * Modelling choice: each of a stack has the parts built into it, so a part that is moved out, replaced, implanted or
+ * invested is so in each.
+ */
+export function copiesOf(
+  item: OwnedItem,
+  byAddress: ReadonlyMap<Address, OwnedItem>,
+): number {
+  const host =
+    item.origin === "built-in" ? hostOf(item.address, byAddress) : undefined;
+  return item.quantity * (host === undefined ? 1 : copiesOf(host, byAddress));
+}
+
 /**
  * What carries the effects and choices of `item`: the graph's copy when the graph applied it, else the item at its
  * address. A copy the graph skipped, because the file replaces it or its grade has its own effects, carries nothing.
@@ -131,6 +165,12 @@ export interface GearNote {
 
 export interface Owned {
   readonly items: readonly OwnedItem[];
+  /** The addresses of the items that stand unverified by themselves, whatever grades there are. */
+  readonly unverified: ReadonlySet<Address>;
+  /** One of the grade changes that count is unverified, so the items could differ without it. */
+  readonly isDoubtful: boolean;
+  /** The addresses of the items that change the grade of others, or could in play. */
+  readonly regraders: ReadonlySet<Address>;
   readonly problems: readonly BuildProblem[];
   readonly notes: readonly GearNote[];
 }
@@ -550,6 +590,8 @@ interface GradeChange {
   readonly items: ItemMatch;
   readonly grade: ItemGrade;
   readonly picks: (choiceId: string) => readonly Pick[];
+  /** What has it is unverified. */
+  readonly unverified: boolean;
 }
 
 const changesGrade = (effect: Effect): boolean =>
@@ -568,6 +610,7 @@ function gradeChanges(
   owner: Owner,
   state: State,
   picks: GradeChange["picks"],
+  unverified: boolean,
 ): { changes: GradeChange[]; problems: BuildProblem[]; notes: GearNote[] } {
   const changes: GradeChange[] = [];
   const problems: BuildProblem[] = [];
@@ -601,35 +644,51 @@ function gradeChanges(
         source: owner.entityId,
         ...opt("via", owner.via),
       });
-    else changes.push({ items, grade, picks });
+    else changes.push({ items, grade, picks, unverified });
   }
   return { changes, problems, notes };
 }
 
 /** The grade changes of the granted entities whose effects the graph applied, in application order. */
-function grantedGradeChanges(state: State): ReturnType<typeof gradeChanges> {
-  const skipped = new Set(
-    [...(state.copies?.values() ?? [])]
-      .filter((c) => c.skipped)
-      .map((c) => instanceKey(c.owner)),
+function grantedGradeChanges(
+  state: State,
+  { without, unverifiedOwners }: Omit<Required<CollectOptions>, "onlyVerified">,
+): ReturnType<typeof gradeChanges> & { regraders: Address[] } {
+  const copies = new Map(
+    [...(state.copies?.values() ?? [])].map((c) => [instanceKey(c.owner), c]),
   );
+  const regraders: Address[] = [];
   const all = [...(state.instances?.values() ?? [])]
-    .filter(({ owner }) => !skipped.has(instanceKey(owner)))
+    .filter(({ owner }) => copies.get(instanceKey(owner))?.skipped !== true)
     .toSorted((a, b) => a.order - b.order)
-    .map(({ owner }) =>
-      gradeChanges(
+    .map(({ owner }) => {
+      const key = instanceKey(owner);
+      const found = gradeChanges(
         state.entities.get(owner.entityId)?.effects ?? [],
         owner,
         state,
         (id) => state.choicePicks.get(ownerChoiceKey(owner, id)) ?? [],
-      ),
-    );
+        unverifiedOwners.has(key),
+      );
+      const address = copies.get(key)?.address;
+      if (address === undefined) return found;
+      if (without.has(address)) return { ...found, changes: [], notes: [] };
+      if (changesAny(found)) regraders.push(address);
+      return found;
+    });
   return {
     changes: all.flatMap((r) => r.changes),
     problems: all.flatMap((r) => r.problems),
     notes: all.flatMap((r) => r.notes),
+    regraders,
   };
 }
+
+const changesAny = ({
+  changes,
+  notes,
+}: ReturnType<typeof gradeChanges>): boolean =>
+  changes.length > 0 || notes.length > 0;
 
 // ---- The list --------------------------------------------------------------------------------------------------
 
@@ -845,12 +904,12 @@ class Collection {
       ...opt("body", graded),
       effects: gradedList(entity?.effects ?? [], variant?.effects),
       traits: gradedList(entity?.traits ?? [], variant?.traits),
+      ...opt("grade", grade),
       viaGraph,
       ...opt("state", state),
       invested: (entry ?? gear)?.invested ?? copy?.grant?.invested ?? false,
       quantity: entry?.quantity ?? 1,
       shoddy: entry?.shoddy ?? false,
-      ...opt("grade", grade),
       size: seed.size,
       notComputed: onCompanion,
       ...(unprinted || material !== undefined ? { baseNumbers: true } : {}),
@@ -882,7 +941,7 @@ class Collection {
   }
 
   /**
-   * `grade` after the grade changes, each of which matches the item as the ones before it left it: a granted item
+   * `grade` after the changes, each of which matches the item as the ones before it left it: a granted item
    * (`keepsLists`) with the lists of the grade it was listed with, any other with those of its new one.
    */
   private changedGrade(
@@ -1041,18 +1100,71 @@ function cycleProblem(cycle: readonly string[]): BuildProblem {
 }
 
 /**
+ * The addresses of the items that stand unverified by themselves (BUILD-033): an uncommon or rarer one that was bought
+ * or stands in for a granted one, one granted by one of `owners`, and what is built into any of them. A host comes
+ * before its parts.
+ *
+ * Modelling choice: access isn't in the data, and a granted item needs none beyond its grant (RULING-012).
+ */
+function unverifiedAddresses(
+  items: readonly OwnedItem[],
+  state: State,
+  owners: ReadonlySet<string>,
+): ReadonlySet<Address> {
+  const doubted = new Set<Address>();
+  for (const { address, origin, entity, original } of items) {
+    const host =
+      origin === "built-in" ? address.slice(0, address.lastIndexOf("+")) : "";
+    const owner = state.copies?.get(address)?.owner;
+    const isChosen =
+      origin === "inventory" ||
+      (original !== undefined && original.entity.id !== entity?.id);
+    if (
+      doubted.has(host) ||
+      (owner !== undefined && owners.has(instanceKey(owner))) ||
+      (isChosen && (entity?.rarity ?? 0) > Rarity.COMMON)
+    )
+      doubted.add(address);
+  }
+  return doubted;
+}
+
+/** What `collectOwned` takes from the rest of the build. */
+export interface CollectOptions {
+  /** The instances, by `instanceKey`, that are unverified. */
+  readonly unverifiedOwners?: ReadonlySet<string>;
+  /** The addresses of the items whose changes of grade don't count. */
+  readonly without?: ReadonlySet<Address>;
+  /** Leave out the changes of grade that something unverified makes. */
+  readonly onlyVerified?: boolean;
+}
+
+/**
  * Everything the character owns (BUILD-033): the granted items in application order, then the inventory in file order,
  * each followed by its built-in parts.
  *
  * A grade change may come from an owned item, and may itself change which parts and effects there are, so the list is
  * collected again after each item whose changes were read, in address order. Every item is read once, so it ends.
  */
-export function collectOwned(file: CharacterFile, state: State): Owned {
+export function collectOwned(
+  file: CharacterFile,
+  state: State,
+  {
+    unverifiedOwners = new Set(),
+    without = new Set(),
+    onlyVerified = false,
+  }: CollectOptions = {},
+): Owned {
   const away = awayReader(file, state.copies ?? new Map(), state.entities);
-  const { changes, problems, notes } = grantedGradeChanges(state);
+  const granted = grantedGradeChanges(state, { unverifiedOwners, without });
+  const { problems, notes } = granted;
+  const counts = (c: GradeChange): boolean => !(onlyVerified && c.unverified);
+  const changes = granted.changes.filter(counts);
+  const regraders = new Set(granted.regraders);
   const read = new Set<Address>();
   for (;;) {
     const list = new Collection(file, state, away, changes);
+    const unverified = unverifiedAddresses(list.items, state, unverifiedOwners);
     const next = list.items
       .filter(
         (i) =>
@@ -1065,6 +1177,9 @@ export function collectOwned(file: CharacterFile, state: State): Owned {
     if (next === undefined)
       return {
         items: list.items,
+        unverified,
+        isDoubtful: changes.some((c) => c.unverified),
+        regraders,
         problems: distinct([...problems, ...list.problems], (p) =>
           JSON.stringify(p),
         ),
@@ -1077,12 +1192,20 @@ export function collectOwned(file: CharacterFile, state: State): Owned {
     };
     // Judging every item's picks is the costly part, so it is done once for all the matches of `next`.
     let picks: State["choicePicks"] | undefined;
-    const found = gradeChanges(next.effects, owner, state, (id) => {
-      picks ??= withItemPicks(list.items, state).choicePicks;
-      return picks.get(ownerChoiceKey(owner, id)) ?? [];
-    });
-    changes.push(...found.changes);
+    const found = gradeChanges(
+      next.effects,
+      owner,
+      state,
+      (id) => {
+        picks ??= withItemPicks(list.items, state).choicePicks;
+        return picks.get(ownerChoiceKey(owner, id)) ?? [];
+      },
+      unverified.has(next.address),
+    );
     problems.push(...found.problems);
+    if (without.has(next.address)) continue;
+    if (changesAny(found)) regraders.add(next.address);
+    changes.push(...found.changes.filter(counts));
     notes.push(...found.notes);
   }
 }

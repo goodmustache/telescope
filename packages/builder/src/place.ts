@@ -57,6 +57,7 @@ import {
   type GearNote,
   type OwnedItem,
   ownerOf,
+  wholeOf,
 } from "./owned.ts";
 import type { ModifierSource } from "./pipeline.ts";
 import { evaluate, readsLoadout, type Truth } from "./predicate.ts";
@@ -187,7 +188,13 @@ export const isActive = (
     ? invested && state !== "elsewhere"
     : STATES[activation]?.includes(state) === true;
 
-const gearProblem = (
+/** Whether the effect applies only while an item is worn, wielded, held or invested. */
+export const isWhile = ({ activation }: Effect): boolean =>
+  activation !== Activation.UNSPECIFIED &&
+  activation !== Activation.PASSIVE &&
+  activation !== Activation.TOGGLED;
+
+export const gearProblem = (
   kind: "bad-placement" | "not-computed" | "bad-state" | "two-armors",
   item: Address,
   message: string,
@@ -211,9 +218,6 @@ const isMissing = (item: OwnedItem): boolean =>
 const isWeapon = (body: ItemBody | undefined): boolean =>
   body?.weapon !== undefined && body.shield === undefined;
 
-const unitsOf = (item: OwnedItem): number =>
-  item.quantity * (item.body?.unitSize || 1);
-
 const slotName = (slot: Slot): string =>
   slot.id === ""
     ? `its ${SlotKind[slot.kind].toLowerCase()} slot`
@@ -236,12 +240,6 @@ function viewOf(item: OwnedItem, installedIds: readonly string[]): ItemView {
     installedIds,
   };
 }
-
-/** Whether the item is the built-in part of `item.in` that its data puts there. */
-const isBuiltInThere = (item: OwnedItem): boolean =>
-  item.origin === "built-in" &&
-  item.slot === undefined &&
-  item.in === item.address.slice(0, item.address.lastIndexOf("+"));
 
 // ---- What fits ---------------------------------------------------------------------------------------------------
 
@@ -530,7 +528,7 @@ class Placer {
     if (item?.in === undefined) return false;
     const host = item.in === "body" ? this.body : this.hosts.get(item.in);
     if (host?.placed !== true) return false;
-    if (isBuiltInThere(item)) {
+    if (wholeOf(item) !== undefined) {
       if (host.inside !== undefined) this.putInside(item, host.inside);
       this.settle(index, host, undefined);
     } else {
@@ -686,7 +684,10 @@ class Placer {
       return refusal;
     const more = this.newRoom(
       host,
-      create(SlotSchema, { kind: SlotKind.UPGRADE, count: unitsOf(item) }),
+      create(SlotSchema, {
+        kind: SlotKind.UPGRADE,
+        count: this.unitsIn(item, host),
+      }),
     );
     return this.misfit(item, more) === undefined &&
       this.noRoom(item, more) === undefined
@@ -730,7 +731,7 @@ class Placer {
     if (
       counted !== undefined &&
       (listed === undefined ||
-        counted.count + unitsOf(item) <= (counted.slot.count || 1))
+        counted.count + this.unitsIn(item, host) <= (counted.slot.count || 1))
     )
       return counted;
     return (
@@ -847,21 +848,43 @@ class Placer {
           ...(slot.kind === SlotKind.CHARM ? ["\0charm"] : []),
         ];
 
+  /**
+   * How many of the item `host` holds: of a part that each of a stack had, as many as there were in the stack, unless
+   * the host is also in each of them.
+   */
+  private unitsIn(item: OwnedItem, host: Host): number {
+    let units = item.quantity * (item.body?.unitSize || 1);
+    let { address, origin } = item;
+    while (origin === "built-in") {
+      address = address.slice(0, address.lastIndexOf("+"));
+      const whole = this.items[this.byAddress.get(address) ?? -1];
+      if (
+        whole === undefined ||
+        `${host.item?.address ?? ""}+`.startsWith(`${address}+`)
+      )
+        break;
+      units *= whole.quantity;
+      ({ origin } = whole);
+    }
+    return units;
+  }
+
   /** The slots whose capacity the item counts against in `room`, each with what it would then hold. */
   private loadsWith(
     item: OwnedItem,
     room: Room,
   ): readonly { readonly around: Room; readonly load: number }[] {
     const bulk = stowedBulk(item);
-    const units = partOfBody({
+    const counts = !partOfBody({
       ...item,
       effectiveState: this.stateIn(item, room.host, room.slot),
-    })
-      ? 0
-      : unitsOf(item);
+    });
     return roomsAround(room).map((around) => ({
       around,
-      load: around.load + units * tenthsOf(countedBy(bulk, around.host.size)),
+      load:
+        around.load +
+        (counts ? this.unitsIn(item, around.host) : 0) *
+          tenthsOf(countedBy(bulk, around.host.size)),
     }));
   }
 
@@ -873,7 +896,7 @@ class Placer {
    */
   private noRoom(item: OwnedItem, room: Room): Refusal | undefined {
     const { slot, host } = room;
-    const units = unitsOf(item);
+    const units = this.unitsIn(item, host);
     const stored = slot.kind === SlotKind.STORAGE;
     const groups = this.groupsIn(item, room);
     if (
@@ -906,7 +929,7 @@ class Placer {
     for (const { around, load } of this.loadsWith(item, room))
       around.load = load;
     for (const group of this.groupsIn(item, room)) host.groups.add(group);
-    room.count += unitsOf(item);
+    room.count += this.unitsIn(item, host);
     room.occupants.push(item.address);
     if (slot.id === "" && !host.rooms.includes(room)) host.rooms.push(room);
     this.putInside(item, room);

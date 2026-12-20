@@ -7,6 +7,7 @@ import {
 import {
   Activation,
   type Effect,
+  type Modifier,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import type { Expr } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
@@ -16,7 +17,7 @@ import {
   SelectorTarget,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import { handsAt, sizeAt } from "./body.ts";
-import { evalExpr, readsHands, readsUnverifiedHands } from "./expr.ts";
+import { evalExpr, readsHands, readsUnverified } from "./expr.ts";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
 import type { EvalContext } from "./loadout.ts";
 import type { Truth } from "./predicate.ts";
@@ -27,6 +28,7 @@ import type {
   Attribute,
   AttributeValue,
   Granted,
+  InitiativeLine,
   ModifierLine,
   Part,
   Sheet,
@@ -110,7 +112,7 @@ interface Line extends Candidate {
   readonly unverified: boolean;
 }
 
-/** An effect's value; `unverified` when its source is, or when it reads hands that an unverified source gives. */
+/** An effect's value; `unverified` when its source is, or when it reads hands or an item that are. */
 type Value =
   | { value: number; unverified: boolean }
   | { situational: true; unverified: boolean }
@@ -136,7 +138,7 @@ const valueOf = (
         handsAt(state, before).parts.some((p) =>
           unverifiedSources.has(p.source),
         )
-      : readsUnverifiedHands(e, state, loadout));
+      : readsUnverified(e, state, owner, before, loadout));
   return { ...r, unverified };
 };
 
@@ -186,16 +188,8 @@ export function computeStat(
       notes.push(kind.value.text?.markdown ?? "");
       continue;
     }
-    const v = valueOf(kind.value.value, s, state, doubted);
-    if (v === undefined) continue;
-    const line: Line = {
-      value: "value" in v ? v.value : 0,
-      bonusType: bonusTypeName(kind.value.bonusType),
-      source: s.source,
-      effectId: s.effect.id,
-      situational: isSituational(s) || !("value" in v),
-      unverified: v.unverified,
-    };
+    const line = lineOf(s, kind.value, state, doubted);
+    if (line === undefined) continue;
     // Modelling choice: initiative is a Perception or skill check, so its modifiers are notes there (RULING-017).
     // Rules: Starfinder Player Core › Playing the Game › Encounter Mode › Step 1: Roll Initiative
     if (selector.target === SelectorTarget.INITIATIVE)
@@ -220,6 +214,52 @@ export function computeStat(
       base.some((p) => p.source !== undefined && doubted.has(p.source)) ||
       applied.some((l) => l.unverified),
   };
+}
+
+/** The line of the modifier `modifier` of `s`, undefined when its value is an error. */
+function lineOf(
+  s: ModifierSource,
+  modifier: Modifier,
+  state: State,
+  doubted: ReadonlySet<string>,
+): Line | undefined {
+  const v = valueOf(modifier.value, s, state, doubted);
+  return v === undefined
+    ? undefined
+    : {
+        value: "value" in v ? v.value : 0,
+        bonusType: bonusTypeName(modifier.bonusType),
+        source: s.source,
+        effectId: s.effect.id,
+        situational: isSituational(s) || !("value" in v),
+        unverified: v.unverified,
+      };
+}
+
+/**
+ * The modifiers of initiative, stacked with one another.
+ *
+ * Modelling choice: they have no total, since the check that rolls initiative has modifiers they stack with
+ * (RULING-017).
+ */
+function initiativeLines(
+  sources: readonly ModifierSource[],
+  state: State,
+  doubted: ReadonlySet<string>,
+): InitiativeLine[] {
+  const lines = sources.flatMap((s) => {
+    const { kind } = s.effect;
+    const line =
+      kind.case === "modifier" &&
+      kind.value.selector?.target === SelectorTarget.INITIATIVE
+        ? lineOf(s, kind.value, state, doubted)
+        : undefined;
+    return line === undefined ? [] : [line];
+  });
+  return stack(lines).map((line, i) => ({
+    ...line,
+    unverified: lines[i]?.unverified === true,
+  }));
 }
 
 /**
@@ -369,6 +409,7 @@ export const computeSheet: (
     reliable: extras.reliable,
     attributes: extras.attributes,
     stats,
+    initiative: initiativeLines(everything, state, unverifiedSources),
     speeds,
     senses: collect(alwaysOn, (s) =>
       s.effect.kind.case === "grantSense"
@@ -495,9 +536,10 @@ function bonusTypeName(t: BonusType): string {
   return name === undefined ? "untyped" : name.toLowerCase();
 }
 
-function initiativeNote(line: Line): string {
+/** What the note of a check says of a modifier of the initiative it rolls. */
+export function initiativeNote(line: Line): string {
   const sign = line.value < 0 ? "" : "+";
-  const tail = line.situational ? ", situational" : "";
+  const tail = `${line.situational ? ", situational" : ""}${line.unverified ? ", unverified" : ""}`;
   return `Initiative: ${sign}${line.value} ${line.bonusType} from ${line.source} (${line.effectId})${tail}`;
 }
 

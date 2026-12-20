@@ -11,13 +11,13 @@ import {
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
-import { handsAt } from "./body.ts";
+
 import type { EffectiveItem } from "./effective.ts";
 import { compareStrings, trainingKey } from "./keys.ts";
-import { type EvalContext, type Loadout, unverifiedHands } from "./loadout.ts";
+import { type EvalContext, type Loadout, loadoutBefore } from "./loadout.ts";
 import { type Address, ownerOf } from "./owned.ts";
 import type { ModifierSource } from "./pipeline.ts";
-import { isActive } from "./place.ts";
+import { isActive, isWhile } from "./place.ts";
 import { evaluate, readsLoadout, trainingRank } from "./predicate.ts";
 import { expressionProblems } from "./problems.ts";
 import { dataProblem, grantedSkills, redundantSkills, show } from "./slots.ts";
@@ -52,12 +52,6 @@ const NEEDS_GRAPH: ReadonlySet<Effect["kind"]["case"]> = new Set([
   "armorFamiliarity",
   "mirrorProficiency",
 ] as const);
-
-/** Whether it applies only while an item is worn, wielded, held or invested. */
-const isWhile = ({ activation }: Effect): boolean =>
-  activation !== Activation.UNSPECIFIED &&
-  activation !== Activation.PASSIVE &&
-  activation !== Activation.TOGGLED;
 
 /** Whether the effect opens a choice of its own (BUILD-014). */
 const opensChoice = ({ kind }: Effect): boolean =>
@@ -308,14 +302,4 @@ export function applyLoadout(
   }
   out.judgeRedundant();
   return out;
-}
-
-/** The loadout as the instance at `order` reads it: with the hands from before it. */
-function loadoutBefore(loadout: Loadout, state: State, order: number): Loadout {
-  const handsUnverified =
-    state.fileHands === undefined &&
-    unverifiedHands(
-      loadout.handParts.filter((p) => p.item === undefined && p.order < order),
-    );
-  return { ...loadout, hands: handsAt(state, order).total, handsUnverified };
 }

@@ -80,15 +80,22 @@ export const evaluate = (
     case "not":
       return not(evaluate(p.test.value, state, before, owner, ctx));
     case "term":
-      return evaluateTerm(p.test.value, state, before, owner, ctx);
+      return evaluateTerm(
+        p.test.value,
+        state,
+        before,
+        owner,
+        judging(ctx, state, owner),
+      );
     case "compare": {
+      const judges = judging(ctx, state, owner);
       const lhs = evalExpr(
         p.test.value.lhs ?? missing,
         state,
         owner,
         undefined,
         before,
-        ctx,
+        judges,
       );
       const rhs = evalExpr(
         p.test.value.rhs ?? missing,
@@ -96,7 +103,7 @@ export const evaluate = (
         owner,
         undefined,
         before,
-        ctx,
+        judges,
       );
       if (!("value" in lhs) || !("value" in rhs)) return "situational";
       return compare(lhs.value, p.test.value.op, rhs.value);
@@ -120,6 +127,17 @@ function any(values: readonly Truth[]): Truth {
 
 function not(value: Truth): Truth {
   return value === "situational" ? "situational" : !value;
+}
+
+/** `ctx` with the loadout that decides the conditions of `owner`: its own one for an item that isn't in the other. */
+function judging(ctx: EvalContext, state: State, owner: Owner): EvalContext {
+  const { loadout } = ctx;
+  if (loadout?.judged === undefined) return ctx;
+  const own = itemOf(owner, state, loadout.entries);
+  return own !== undefined &&
+    loadout.judged.entries.get(own.item.address)?.item.placed !== true
+    ? ctx
+    : { ...ctx, loadout: loadout.judged };
 }
 
 /** A required `Compare` side left unset, which validation rejects: it evaluates as a situational ref. */
@@ -279,9 +297,14 @@ const hostOf = (
   return entry === undefined ? {} : { host: entry.view };
 };
 
-/** The category of the armor that counts, as a term names it. */
-const armorCategory = ({ armor }: Loadout): string =>
-  `ARMOR_CATEGORY_${ArmorCategory[armor?.body?.armor?.category ?? ArmorCategory.UNARMORED]}`;
+/**
+ * The category of the armor that counts, as a term names it.
+ *
+ * Modelling choice: the printed one while items' statistics are worked out, so that a condition on the category
+ * never waits for a change the condition itself decides.
+ */
+const armorCategory = ({ armor, armorCategory }: Loadout): string =>
+  `ARMOR_CATEGORY_${ArmorCategory[armorCategory ?? armor?.body?.armor?.category ?? ArmorCategory.UNARMORED]}`;
 
 /** The owned item that `owner` is, undefined for an entity that is none. */
 export function itemOf(

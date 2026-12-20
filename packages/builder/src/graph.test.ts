@@ -1418,7 +1418,7 @@ describe("weapon and armor proficiency", () => {
     );
   const sources = (b: Build) => stat(b, "ac").modifiers.map((m) => m.source);
 
-  it("[BUILD-031] a `key` grant and the same categories give one rank", () => {
+  it("[BUILD-024] [BUILD-031] a `key` grant and the same categories give one rank", () => {
     const selectors = [
       { key: "ARMOR_CATEGORY_UNARMORED" },
       { armor: unarmored },

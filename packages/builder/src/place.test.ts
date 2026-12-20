@@ -240,7 +240,7 @@ describe("placement: capacity", () => {
     ],
   });
 
-  it("[BUILD-034] a Large pack of 4 Bulk takes 89 Medium items of 1 Bulk and refuses the 90th", () => {
+  it("[BUILD-034][BUILD-032] a Large pack of 4 Bulk takes 89 Medium items of 1 Bulk and refuses the 90th", () => {
     const r = place([pack(4), brick()], bricks(89));
     expect(r.brief).toEqual([]);
     expect(r.at("brick-1")).toEqual(["pack-1", "main"]);
@@ -275,7 +275,7 @@ describe("placement: capacity", () => {
     refused(r(20), "twig-1");
   });
 
-  it("[BUILD-034] a capacity of light Bulk takes one light item, and of negligible Bulk none", () => {
+  it("[BUILD-034][BUILD-032] a capacity of light Bulk takes one light item, and of negligible Bulk none", () => {
     const twig = item("twig", { bulk: LIGHT });
     const dust = item("dust");
     const r = (kind: string, name: string, quantity = 1) =>
@@ -300,7 +300,7 @@ describe("placement: capacity", () => {
     refused(r("BULK_KIND_NEGLIGIBLE", "twig"), "twig-1");
   });
 
-  it("[BUILD-034] a light capacity made for a Large creature takes two light items", () => {
+  it("[BUILD-034][BUILD-032] a light capacity made for a Large creature takes two light items", () => {
     const r = (quantity: number) =>
       place(
         [
@@ -338,7 +338,7 @@ describe("placement: capacity", () => {
     refused(suit(2), "suit-1");
   });
 
-  it("[BUILD-034] a slot of the body keeps its printed capacity for a Tiny character, who counts 2 Bulk as 2", () => {
+  it("[BUILD-034][BUILD-032] a slot of the body keeps its printed capacity for a Tiny character, who counts 2 Bulk as 2", () => {
     const r = (value: number) =>
       place(
         [
@@ -356,7 +356,7 @@ describe("placement: capacity", () => {
     refused(r(3), "brick-1");
   });
 
-  it("[BUILD-034] the body's slots count for the character's size", () => {
+  it("[BUILD-034][BUILD-032] the body's slots count for the character's size", () => {
     const r = place(
       [ancestry("LARGE"), origin(givesSlot(storage(2, {}, "gut"))), brick()],
       {
@@ -3169,7 +3169,7 @@ describe("the worn armor", () => {
   };
   const WORN = { state: "worn" } as const;
 
-  it("[BUILD-034] is the first worn one, and each other is one two-armors", () => {
+  it("[BUILD-041] is the first worn one, and each other is one two-armors", () => {
     expect(
       worn([suit("suit"), brick()], {
         inventory: [
@@ -3190,7 +3190,7 @@ describe("the worn armor", () => {
     });
   });
 
-  it("[BUILD-034] is the natural armor when there is one, with what it allows beside it", () => {
+  it("[BUILD-041] is the natural armor when there is one, with what it allows beside it", () => {
     const scales = suit("scales", {
       exclusive: true,
       allowedBeside: { itemIds: ["item.flight"] },

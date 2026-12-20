@@ -438,6 +438,38 @@ describe("computeSheet", () => {
     expect(stat(sheet, "lore.spacefaring").notes).toEqual([note]);
     expect(stat(sheet, "save.will").notes).toEqual([]);
     expect(sheet.stats.has("initiative")).toBe(false);
+    expect(sheet.initiative).toEqual([
+      {
+        value: 2,
+        bonusType: "status",
+        source: "feat.a",
+        effectId: "m",
+        status: "applied",
+        unverified: false,
+      },
+    ]);
+  });
+
+  it("[BUILD-021] a situational initiative note says so", () => {
+    const sheet = sheetOf([
+      src("feat.a", modifier("m", "INITIATIVE", 2), { truth: "situational" }),
+    ]);
+    expect(stat(sheet, "perception").notes).toEqual([
+      "Initiative: +2 status from feat.a (m), situational",
+    ]);
+    expect(sheet.initiative.map((m) => m.status)).toEqual(["situational"]);
+  });
+
+  it("[BUILD-021] the sheet lists initiative's lines once, stacked with one another", () => {
+    const { initiative } = sheetOf([
+      src("feat.a", modifier("m", "INITIATIVE", 2)),
+      src("feat.b", modifier("n", "INITIATIVE", 1)),
+    ]);
+    expect(initiative.map((m) => [m.effectId, m.status])).toEqual([
+      ["m", "applied"],
+      ["n", "suppressed"],
+    ]);
+    expect(sheetOf([]).initiative).toEqual([]);
   });
 
   it("[BUILD-020] [BUILD-023] situational and toggled modifiers are listed, never summed; false ones are absent", () => {

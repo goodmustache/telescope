@@ -8,8 +8,8 @@ import { item } from "./owned.testing.ts";
 import { strikes } from "./strikes.ts";
 
 vi.mock(import("./strikes.ts"), async (original) => {
-  const { strikes } = await original();
-  return { strikes: vi.fn(strikes) };
+  const actual = await original();
+  return { ...actual, strikes: vi.fn(actual.strikes) };
 });
 
 /** What the stages after the loadout are given for a worn charm and a wielded blade, each with `extra`. */

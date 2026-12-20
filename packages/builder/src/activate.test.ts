@@ -101,11 +101,12 @@ describe("an item's effects by its state", () => {
     expect(on("PASSIVE")).toEqual(all);
   });
 
-  it("[BUILD-029] WHILE_INVESTED applies only when invested", () => {
+  it("[BUILD-029] WHILE_INVESTED applies only when invested and not elsewhere", () => {
     expect(on("WHILE_INVESTED")).toEqual([]);
-    expect(
-      plus(play([charm("WHILE_INVESTED")], one("worn", { invested: true }))),
-    ).toBe(1);
+    const invested = (state: ItemState) =>
+      plus(play([charm("WHILE_INVESTED")], one(state, { invested: true })));
+    expect(invested("worn")).toBe(1);
+    expect(invested("elsewhere")).toBe(0);
   });
 
   it("[BUILD-029] a toggled effect is a situational line, and none while the item is elsewhere", () => {
@@ -709,6 +710,9 @@ describe("the output of owned items", () => {
       ],
     });
     expect(brief(b)).toEqual([["custom-item", "warning", "thing"]]);
+    expect(b.problems.find((p) => p.kind === "custom-item")?.message).toBe(
+      '"Lucky sock" is a custom item, so the builder knows no statistics of it beyond what its entry gives (name, price, Bulk).',
+    );
     expect(b.items).toMatchObject([
       {
         address: "suit-1",

@@ -1,4 +1,4 @@
-// Bulk of gear made for, and counted by, creatures of every size (BUILD-034).
+// Bulk of gear made for, and counted by, creatures of every size (BUILD-032, BUILD-034).
 import { create } from "@bufbuild/protobuf";
 import {
   type Bulk,

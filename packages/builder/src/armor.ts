@@ -1,18 +1,14 @@
 /** AC, and what the armor's and shields' own statistics do to the other stats (BUILD-038, BUILD-041). */
-import { clearField, clone, create, isFieldSet } from "@bufbuild/protobuf";
-import { reflect } from "@bufbuild/protobuf/reflect";
+import { create, isFieldSet } from "@bufbuild/protobuf";
 import {
   ArmorCategory,
   BonusType,
-  ItemGrade,
   type Trait,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import {
   Activation,
-  ArmorChangeSchema,
   EffectSchema,
   ModifierSchema,
-  type ModifyItem,
   NoteSchema,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import { ExprSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
@@ -24,8 +20,6 @@ import {
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/item_pb.js";
 import {
   ItemKind,
-  type ItemMatch,
-  ItemMatchSchema,
   SlotKind,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/match_pb.js";
 import {
@@ -40,7 +34,7 @@ import {
 import type { EffectiveItem } from "./effective.ts";
 import { attributeName } from "./expr.ts";
 import type { Gear } from "./gear.ts";
-import { itemMatches } from "./match.ts";
+
 import {
   type ArmorSheet,
   computeStat,
@@ -48,18 +42,16 @@ import {
   type OwnLine,
 } from "./pipeline.ts";
 import { type PlacedItem, wornArmor } from "./place.ts";
-import { picksAt, readsLoadout } from "./predicate.ts";
+
 import { isSkillEntity, show } from "./slots.ts";
 import { attributePart, rankPart, reachesAc, TEN } from "./stats.ts";
 import { armorRank } from "./training.ts";
 import type { Attribute, BuildProblem, Part, Stat } from "./types.ts";
 
-/** Armor as it is, or as it would be without what is unverified. */
+/** Armor that the character wears. */
 interface Suit {
   readonly item: EffectiveItem;
-  readonly body: ItemBody;
-  readonly traits: readonly Trait[];
-  /** Everything it gives is unverified: the item or its grade is, or what verified effects alone make of it isn't known. */
+  /** Everything it gives is unverified, because the item is. */
   readonly doubted: boolean;
 }
 
@@ -90,150 +82,9 @@ const has = (traits: readonly Trait[], name: string): boolean =>
 const numberOf = ({ value }: Trait): number | undefined =>
   /^\d+$/.test(value) ? Number(value) : undefined;
 
-/** The statistics and traits a change of an item touches, by their names in `ArmorStats` and as `trait:<name>`. */
-const touchedBy = (change: ModifyItem, item: EffectiveItem): string[] => {
-  const { armor } = change;
-  // Which traits the choice gave isn't known here; each is one the item has.
-  const chosen = change.traitsChoice === "" ? [] : item.traits;
-  return [
-    ...(armor === undefined
-      ? []
-      : ArmorChangeSchema.fields
-          .filter((f) => isFieldSet(armor, f))
-          .map(({ localName }) =>
-            localName === "acBonusIncrease" ? "acBonus" : localName,
-          )),
-    ...[...change.addTraits, ...change.removeTraits, ...chosen].map(traitKey),
-  ];
-};
-
-const traitKey = ({ name }: Trait): string => `trait:${name}`;
-
-/** What the changes of one kind of source touch of the item, verified or not. */
-const touched = (
-  { sources }: Gear,
-  item: EffectiveItem,
-  unverified: boolean,
-): ReadonlySet<string> =>
-  new Set(
-    sources.flatMap((s) =>
-      s.effect.kind.case === "modifyItem" &&
-      s.unverified === unverified &&
-      s.truth === true &&
-      s.effect.activation !== Activation.TOGGLED
-        ? touchedBy(s.effect.kind.value, item)
-        : [],
-    ),
-  );
-
-/**
- * The armor as it is and as verified effects alone would leave it: what only unverified ones touch is as printed. When
- * both kinds touch the same thing, what verified ones would leave isn't known, so the suit is doubted as a whole.
- */
-function suitOf(gear: Gear, item: EffectiveItem): { now: Suit; before: Suit } {
-  const { body, traits, placed } = item;
-  const now = { item, body, traits, doubted: isDoubted(gear, item) };
-  if (!item.unverified || now.doubted) return { now, before: now };
-  const unverified = touched(gear, item, true);
-  const verified = touched(gear, item, false);
-  if ([...unverified].some((name) => verified.has(name))) {
-    const doubted = { ...now, doubted: true };
-    return { now: doubted, before: doubted };
-  }
-  return {
-    now,
-    before: {
-      ...now,
-      body: withPrinted(body, placed.body, unverified),
-      traits: [
-        ...traits.filter((t) => !unverified.has(traitKey(t))),
-        ...placed.traits.filter((t) => unverified.has(traitKey(t))),
-      ],
-    },
-  };
-}
-
-/** The body with the armor statistics in `names` as the item's data prints them. */
-function withPrinted(
-  body: ItemBody,
-  printed: ItemBody | undefined,
-  names: ReadonlySet<string>,
-): ItemBody {
-  if (body.armor === undefined || printed?.armor === undefined) return body;
-  const result = clone(ItemBodySchema, body);
-  const to = reflect(ArmorStatsSchema, result.armor);
-  const from = reflect(ArmorStatsSchema, printed.armor);
-  for (const field of ArmorStatsSchema.fields) {
-    if (!names.has(field.localName)) continue;
-    if (from.isSet(field)) to.set(field, from.get(field));
-    else to.clear(field);
-  }
-  return result;
-}
-
-/** Whether all that the item gives is unverified, and not only what a change touches: the item is, or its grade. */
+/** Whether all that the item gives is unverified, and not only what a change touches. */
 const isDoubted = (gear: Gear, item: EffectiveItem): boolean =>
-  gear.unverifiedItems.has(item.placed.address) || isRegraded(gear, item);
-
-/**
- * Whether an unverified change took part in giving the item its grade, whose statistics its data has already.
- *
- * Modelling choice: the grade it had before isn't known here, so a match counts whatever it says of the grade, level,
- * Bulk and price, and a change to the grade the item is listed with counts too.
- */
-function isRegraded(
-  { file, sources, state }: Gear,
-  { placed, view }: EffectiveItem,
-): boolean {
-  const { address, body, traits } = placed;
-  // The grade that the file gives a granted item stands whatever changes it.
-  if (
-    body === undefined ||
-    file.grantedGear.some((g) => g.of === address && g.grade !== undefined)
-  )
-    return false;
-  const printed = { ...view, address, body, traits };
-  const changes = sources.flatMap(
-    ({ effect, source, via, truth, unverified }) => {
-      if (
-        effect.kind.case !== "modifyItem" ||
-        effect.activation !== Activation.PASSIVE ||
-        truth !== true ||
-        readsLoadout(effect.when)
-      )
-        return [];
-      const { grade, items } = effect.kind.value;
-      if (grade === ItemGrade.UNSPECIFIED || items === undefined) return [];
-      const owner = { entityId: source, ...(via === undefined ? {} : { via }) };
-      const applies = itemMatches(ofAnyGrade(items), printed, {
-        characterLevel: state.level,
-        picks: (id) => picksAt(state, owner, id),
-      });
-      return applies ? [{ grade, unverified }] : [];
-    },
-  );
-  // A change that applied last gave the item the grade it has; without one, none applied.
-  return (
-    changes.some((c) => c.unverified) &&
-    changes.some((c) => c.grade === placed.grade)
-  );
-}
-
-/** The match without what a change of grade can change. */
-function ofAnyGrade(items: ItemMatch): ItemMatch {
-  const result = clone(ItemMatchSchema, items);
-  const { field } = ItemMatchSchema;
-  for (const limit of [
-    field.grades,
-    field.maxLevel,
-    field.minBulk,
-    field.maxBulk,
-    field.maxPrice,
-    field.levelAtMostCharacter,
-  ])
-    clearField(result, limit);
-  return result;
-}
+  gear.unverifiedItems.has(item.placed.address);
 
 /**
  * The armor that counts and what is worn beside it, as it is, and as it would be without unverified items and effects:
@@ -244,18 +95,16 @@ function outfits(gear: Gear): { now: Outfit; before: Outfit } {
     const { armor, beside } = wornArmor(worn);
     return (armor === undefined ? [] : [armor, ...beside])
       .flatMap((i) => gear.items.get(i.address) ?? [])
-      .map((item) => suitOf(gear, item));
+      .map((item) => ({ item, doubted: isDoubted(gear, item) }));
   };
   const { items } = gear.loadout;
   return {
     now: {
-      suits: suitsOf(items).map((s) => s.now),
+      suits: suitsOf(items),
       meets: threshold(gear, false),
     },
     before: {
-      suits: suitsOf(
-        items.filter((i) => !gear.unverifiedItems.has(i.address)),
-      ).map((s) => s.before),
+      suits: suitsOf(items.filter((i) => !gear.unverifiedItems.has(i.address))),
       meets: threshold(gear, true),
     },
   };
@@ -293,8 +142,8 @@ const requirementOf = ({ armor }: ItemBody): number | undefined =>
     : undefined;
 
 /** Rules: Starfinder Player Core › Equipment › Shoddy Items */
-const checkPenalty = ({ body, item }: Suit): number =>
-  (body.armor?.checkPenalty ?? 0) + (item.placed.shoddy ? 2 : 0);
+const checkPenalty = ({ item }: Suit): number =>
+  (item.body.armor?.checkPenalty ?? 0) + (item.placed.shoddy ? 2 : 0);
 
 /**
  * What the armor that counts takes from the skills and the Speeds.
@@ -309,16 +158,16 @@ function penaltiesOf(
   skills: readonly PenalizedSkill[],
 ): Penalties {
   if (suit === undefined) return { skills: new Map(), speed: 0 };
-  const met = meets(requirementOf(suit.body));
+  const met = meets(requirementOf(suit.item.body));
   const penalty = checkPenalty(suit);
-  const flexible = has(suit.traits, "flexible");
-  const noisy = has(suit.traits, "noisy");
+  const flexible = has(suit.item.traits, "flexible");
+  const noisy = has(suit.item.traits, "noisy");
   const penalized = skills.filter(({ id }) =>
     met
       ? noisy && id === "skill.stealth"
       : !(flexible && (id === "skill.acrobatics" || id === "skill.athletics")),
   );
-  const speed = suit.body.armor?.speedPenalty ?? 0;
+  const speed = suit.item.body.armor?.speedPenalty ?? 0;
   return {
     skills: new Map(penalized.map(({ id }) => [id, penalty])),
     speed: Math.max(0, met ? speed - 5 : speed),
@@ -390,8 +239,8 @@ const penaltyLine = (
   target: SelectorTarget,
   key: string,
   now: number,
-  before: number,
   doubted: boolean,
+  before = now,
 ): ModifierSource[] =>
   now === 0 && before === 0
     ? []
@@ -418,9 +267,7 @@ function armorPenalties(
 ): ModifierSource[] {
   const skills = skillsOf(gear);
   const now = penaltiesOf(outfit, skills);
-  // Nothing says that a penalty is gone when what verified effects would leave isn't known.
-  const verified =
-    before.suits[0]?.doubted === true ? now : penaltiesOf(before, skills);
+  const verified = penaltiesOf(before, skills);
   const onSkills = skills.flatMap(({ id }) => {
     const value = now.skills.get(id) ?? 0;
     const line = penaltyLine(
@@ -429,8 +276,8 @@ function armorPenalties(
       SelectorTarget.SKILL,
       id,
       value,
-      verified.skills.get(id) ?? 0,
       doubted,
+      verified.skills.get(id) ?? 0,
     );
     if (value === 0) return line;
     const text = `The check penalty of ${show(item.placed.address)} doesn't apply to checks of ${show(id)} that have the attack trait.`;
@@ -452,8 +299,8 @@ function armorPenalties(
       SelectorTarget.SPEED,
       "",
       now.speed,
-      verified.speed,
       doubted,
+      verified.speed,
     ),
   ];
 }
@@ -461,14 +308,14 @@ function armorPenalties(
 /** The worst ponderous armor and the best bulwark of everything worn, each with its value. */
 function traitValues({ suits, meets }: Outfit) {
   const ponderous = suits
-    .filter((suit) => has(suit.traits, "ponderous"))
+    .filter((suit) => has(suit.item.traits, "ponderous"))
     .map((suit) => {
-      const requirement = requirementOf(suit.body);
+      const requirement = requirementOf(suit.item.body);
       const unmet = requirement !== undefined && !meets(requirement);
       return { suit, value: Math.max(1, unmet ? checkPenalty(suit) : 1) };
     });
   const bulwark = suits.flatMap((suit) =>
-    suit.traits
+    suit.item.traits
       .filter((t) => t.name === "bulwark")
       .map((t) => ({ suit, value: numberOf(t) ?? 3 })),
   );
@@ -479,7 +326,8 @@ function traitValues({ suits, meets }: Outfit) {
  * The initiative penalty of the worse ponderous armor, and the Reflex line of the best bulwark, of everything worn.
  *
  * Rules: Starfinder Player Core › Equipment › Armor › Armor Traits
- * Modelling choice: initiative is a Perception or skill check, so its penalty is a note there (RULING-017).
+ * Modelling choice: initiative is a Perception or skill check, so its penalty is a note there (RULING-017). One that
+ * only something unverified takes away is an unverified line of 0 (BUILD-041).
  */
 function armorTraits(
   gear: Gear,
@@ -488,20 +336,21 @@ function armorTraits(
 ): ModifierSource[] {
   const { worst, best } = traitValues(now);
   const verified = traitValues(before);
+  const ponderous = worst ?? verified.worst;
   return [
-    ...(worst === undefined
+    ...(ponderous === undefined
       ? []
       : [
           sourceOf(
-            worst.suit.item,
+            ponderous.suit.item,
             "ponderous",
             modifierOf(
               SelectorTarget.INITIATIVE,
               "",
               BonusType.ITEM,
-              -worst.value,
+              0 - (worst?.value ?? 0),
             ),
-            worst.suit.doubted || worst.value !== verified.worst?.value,
+            ponderous.suit.doubted || worst?.value !== verified.worst?.value,
           ),
         ]),
     ...(best === undefined
@@ -533,6 +382,8 @@ const highest = <T extends { readonly value: number }>(
 
 const inHand = ({ placed }: EffectiveItem): boolean =>
   placed.effectiveState === "held" || placed.effectiveState === "wielded";
+const wielded = ({ placed }: EffectiveItem): boolean =>
+  placed.effectiveState === "wielded";
 
 /** What the item is installed in, if that is an item with statistics. */
 const hostOf = (
@@ -546,6 +397,7 @@ const hostOf = (
  *
  * Rules: Starfinder Player Core › Equipment › Shields
  * Rules: Starfinder Player Core › Equipment › Shields › Attacking with a Shield › Shield Traits
+ * Rules: Starfinder 2nd Edition Player Core FAQ › Starfinder 2nd Edition Player Core FAQ
  * Modelling choice: a worn shield is ready only where armor would have it, or when a grant gives it and it takes no
  * hands; a worn retractable one is retracted.
  */
@@ -561,7 +413,7 @@ function canRaise(
   const host = hostOf(gear, item);
   if (host?.body.armor !== undefined)
     return suits.some((suit) => suit.item === host);
-  if (inHand(item) || state === "implanted") return true;
+  if (wielded(item) || state === "implanted") return true;
   if (state !== "worn") return false;
   if (placed.host !== undefined) return hostSlot?.standsFor === ItemKind.ARMOR;
   return (
@@ -599,9 +451,10 @@ function shieldNotes(gear: Gear, item: EffectiveItem): string[] {
     notes.push(
       `Raising ${name} needs the hand of the arm it is mounted on to be free, or to hold only a light object, which may be a wielded weapon.`,
     );
+  // Modelling choice: the compact trait's light object may be any one the hand doesn't wield (RULING-062).
   if (
     item.placed.host === undefined &&
-    inHand(item) &&
+    wielded(item) &&
     (has(item.traits, "compact") || has(item.traits, "retractable"))
   )
     notes.push(
@@ -617,9 +470,22 @@ function shieldParts(
   suits: readonly Suit[],
 ): { lines: OwnLine[]; sources: ModifierSource[]; notes: ModifierSource[] } {
   const { shield } = item.body;
-  if (shield === undefined || !canRaise(gear, item, suits))
+  if (shield === undefined || !item.placed.placed)
     return { lines: [], sources: [], notes: [] };
   const doubted = isDoubted(gear, item);
+  // Rules: Starfinder Player Core › Equipment › Shields › Shield Statistics
+  const sources =
+    inHand(item) && hostOf(gear, item)?.body.armor === undefined
+      ? penaltyLine(
+          item,
+          "speed-penalty",
+          SelectorTarget.SPEED,
+          "",
+          shield.speedPenalty,
+          doubted,
+        )
+      : [];
+  if (!canRaise(gear, item, suits)) return { lines: [], sources, notes: [] };
   const line = (
     statistic: string,
     value: number,
@@ -630,7 +496,7 @@ function shieldParts(
     source: sourceId(item),
     effectId: `item:${statistic}`,
     status: "situational",
-    unverified: item.unverified || doubted,
+    unverified: doubted,
   });
   const bonuses = [
     // Rules: Starfinder Player Core › Equipment › Shields › Shield Statistics › AC Bonus
@@ -646,18 +512,7 @@ function shieldParts(
       item.placed.shoddy && bonuses.length > 0
         ? [...bonuses, line("shoddy", -2, "item")]
         : bonuses,
-    // Rules: Starfinder Player Core › Equipment › Shields › Shield Statistics
-    sources: inHand(item)
-      ? penaltyLine(
-          item,
-          "speed-penalty",
-          SelectorTarget.SPEED,
-          "",
-          shield.speedPenalty,
-          shield.speedPenalty,
-          doubted,
-        )
-      : [],
+    sources,
     notes: shieldNotes(gear, item).map((text) =>
       sourceOf(item, "shield", noteOf(SelectorTarget.AC, "", text), doubted),
     ),
@@ -665,8 +520,8 @@ function shieldParts(
 }
 
 /** The Dexterity modifier, at most the armor's cap, which then is the source. */
-const cappedDexterity = (dexterity: Part, { body, item }: Suit): Part => {
-  const stats = body.armor;
+const cappedDexterity = (dexterity: Part, { item }: Suit): Part => {
+  const stats = item.body.armor;
   return stats !== undefined &&
     isFieldSet(stats, ArmorStatsSchema.field.dexCap) &&
     stats.dexCap < dexterity.value
@@ -674,7 +529,7 @@ const cappedDexterity = (dexterity: Part, { body, item }: Suit): Part => {
     : dexterity;
 };
 
-const armorLines = ({ body, item, doubted }: Suit): OwnLine[] => {
+const armorLines = ({ item, doubted }: Suit): OwnLine[] => {
   const line = (statistic: string, value: number): OwnLine => ({
     value,
     bonusType: "item",
@@ -683,7 +538,7 @@ const armorLines = ({ body, item, doubted }: Suit): OwnLine[] => {
     status: "applied",
     unverified: doubted,
   });
-  const bonus = body.armor?.acBonus ?? 0;
+  const bonus = item.body.armor?.acBonus ?? 0;
   return [
     ...(bonus === 0 ? [] : [line("ac-bonus", bonus)]),
     // Rules: Starfinder Player Core › Equipment › Shoddy Items
@@ -709,13 +564,8 @@ function armorClassIn(
   const dexterity = attributePart(state, "dexterity");
   const capped =
     suit === undefined ? dexterity : cappedDexterity(dexterity, suit);
-  const view = suit && {
-    ...suit.item.view,
-    body: suit.body,
-    traits: suit.traits,
-  };
-  const rank = rankPart(ranks, armorRank(ranks, view));
-  const category = suit?.body.armor?.category;
+  const rank = rankPart(ranks, armorRank(ranks, suit?.item.view));
+  const category = suit?.item.body.armor?.category;
   const unarmored =
     category === undefined || category === ArmorCategory.UNARMORED;
   const reaches = (selector: Selector): boolean =>
@@ -745,19 +595,13 @@ export function armorClass(gear: Gear): {
     shieldParts(gear, item, now.suits),
   );
   const notes = shields.flatMap((s) => s.notes);
-  const acIn = (suit: Suit | undefined): Stat =>
-    armorClassIn(
-      gear,
-      suit,
-      [...gear.sources, ...notes],
-      shields.flatMap((s) => s.lines),
-    );
-  const value = acIn(armor);
-  // A suit that isn't doubted itself counts without what is unverified too, so it is the first there as well.
-  const unverified =
-    value.unverified ||
-    (armor !== undefined &&
-      (armor.doubted || acIn(before.suits[0]).total !== value.total));
+  const value = armorClassIn(
+    gear,
+    armor,
+    [...gear.sources, ...notes],
+    shields.flatMap((s) => s.lines),
+  );
+  const unverified = value.unverified || armor?.doubted === true;
   return {
     value: {
       value: { ...value, unverified },

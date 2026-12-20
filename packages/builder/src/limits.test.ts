@@ -359,7 +359,7 @@ describe("hands", () => {
     expect(at(two, small(2), { ...small(-1), holdOnly: true })).toEqual(other);
   });
 
-  it("[BUILD-040] a hand for light items takes the lightest", () => {
+  it("[BUILD-040] a hand for light items holds or wields only those, the lightest first", () => {
     const background = [give("small", { add: 1, maxBulk: LIGHT })];
     const at = (...inventory: InventoryEntry[]) =>
       handsOf([pebble, brick, dagger], { inventory, background });

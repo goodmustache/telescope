@@ -65,8 +65,8 @@ const RESCUE = suit(
 /** A suit with a check penalty of 2 and a threshold of +3. */
 const HEAVY = { checkPenalty: 2, strengthRequirement: 3 };
 const UNCOMMON: JsonObject = { rarity: "RARITY_UNCOMMON" };
-const held = (name = "board"): Pick<Wearer, "inventory"> => ({
-  inventory: [entry(`${name}-1`, { state: "held" })],
+const wielded = (name = "board"): Pick<Wearer, "inventory"> => ({
+  inventory: [entry(`${name}-1`, { state: "wielded" })],
 });
 const rare = (...effects: JsonObject[]): JsonObject =>
   feat("feat.rare", "GENERAL", {}, effects, UNCOMMON);
@@ -88,7 +88,7 @@ const wears = (entities: readonly JsonObject[], how: Wearer = {}): Build => {
   return b;
 };
 const holds = (entities: readonly JsonObject[], how: Wearer = {}): Build => {
-  const b = wear(entities, { ...held(), ...how });
+  const b = wear(entities, { ...wielded(), ...how });
   addsUp(b);
   return b;
 };
@@ -534,24 +534,35 @@ describe("shields", () => {
     "+4 circumstance item.board/item:cover-ac-bonus?",
   ];
 
-  it("[BUILD-041] a shield in hand gives situational lines, and its Speed penalty, whatever the Strength", () => {
-    for (const state of ["held", "wielded"] as const) {
-      const b = holds([board(SHIELD)], {
-        attributes: { strength: 4 },
-        inventory: [entry("board-1", { state })],
-      });
-      expect(own(b, "ac")).toEqual(LINES);
-      expect(ac(b)).toBe(13);
-      expect(ownLines(speedOf(b))).toEqual([
-        "-5 untyped item.board/item:speed-penalty",
-      ]);
-    }
+  it("[BUILD-041] a wielded shield gives situational lines, and its Speed penalty, whatever the Strength", () => {
+    const b = holds([board(SHIELD)], {
+      attributes: { strength: 4 },
+      inventory: [entry("board-1", { state: "wielded" })],
+    });
+    expect(own(b, "ac")).toEqual(LINES);
+    expect(ac(b)).toBe(13);
+    expect(ownLines(speedOf(b))).toEqual([
+      "-5 untyped item.board/item:speed-penalty",
+    ]);
     for (const state of ["worn", "carried", "elsewhere"] as const) {
       const b = holds([board(SHIELD)], {
         inventory: [entry("board-1", { state })],
       });
       expect(own(b, "ac")).toEqual([]);
       expect(speedOf(b).total).toBe(25);
+    }
+  });
+
+  it("[BUILD-041] a held shield can't be raised and has no note about its hand, but keeps its Speed penalty", () => {
+    for (const traits of [[], ["compact"], ["retractable"], ["hefty 2"]]) {
+      const b = holds([board(SHIELD, traits)], {
+        inventory: [entry("board-1", { state: "held" })],
+      });
+      expect(own(b, "ac")).toEqual([]);
+      expect(statOf(b, "ac").notes).toEqual([]);
+      expect(ownLines(speedOf(b))).toEqual([
+        "-5 untyped item.board/item:speed-penalty",
+      ]);
     }
   });
 
@@ -657,23 +668,23 @@ describe("shields", () => {
   });
 
   it("[BUILD-041] a shoddy shield that can be raised has one item penalty of 2 to AC, which is the same for cover", () => {
-    const at = (state: "held" | "carried", shield: JsonObject = SHIELD) =>
+    const at = (state: "wielded" | "carried", shield: JsonObject = SHIELD) =>
       holds([board(shield)], {
         inventory: [entry("board-1", { state, shoddy: true })],
       });
-    const b = at("held");
+    const b = at("wielded");
     const penalty = "-2 item item.board/item:shoddy?";
     expect(own(b, "ac")).toEqual([...LINES, penalty]);
     expect(ac(b)).toBe(13);
     expect(ownLines(speedOf(b))).toEqual([
       "-5 untyped item.board/item:speed-penalty",
     ]);
-    expect(own(at("held", { coverAcBonus: 4 }), "ac")).toEqual([
+    expect(own(at("wielded", { coverAcBonus: 4 }), "ac")).toEqual([
       "+4 circumstance item.board/item:cover-ac-bonus?",
       penalty,
     ]);
     // Raising a shield that adds nothing to AC applies it to no DC.
-    expect(own(at("held", {}), "ac")).toEqual([]);
+    expect(own(at("wielded", {}), "ac")).toEqual([]);
     expect(own(at("carried"), "ac")).toEqual([]);
   });
 
@@ -681,7 +692,7 @@ describe("shields", () => {
     const b = wears([suit("LIGHT", PLUS), board(SHIELD)], {
       inventory: [
         entry("suit-1", { ...WORN, shoddy: true }),
-        entry("board-1", { state: "held", shoddy: true }),
+        entry("board-1", { state: "wielded", shoddy: true }),
       ],
     });
     expect(ac(b)).toBe(12);
@@ -907,6 +918,31 @@ describe("what is unverified", () => {
     expect(flags(light)).toEqual([]);
   });
 
+  it("[BUILD-041] an initiative line says when it is unverified, and one of 0 that only something unverified removes", () => {
+    const lines = (change: JsonObject, printed: string[]) => {
+      const b = wears(
+        [suit("HEAVY", HEAVY, printed), rare(alter("c", change))],
+        RARE,
+      );
+      expect(b.sheet.initiative.map((m) => [m.value, m.unverified])).toEqual(
+        initiative(b).map((n) => [
+          Number(/: ([-+]\d+)/.exec(n)?.[1]),
+          n.endsWith("unverified"),
+        ]),
+      );
+      return initiative(b);
+    };
+    const tail = "item from item.suit (item:ponderous)";
+    const removed = { removeTraits: [{ name: "ponderous" }] };
+    const added = { addTraits: [{ name: "ponderous" }] };
+    expect(lines(removed, ["ponderous"])).toEqual([
+      `Initiative: +0 ${tail}, unverified`,
+    ]);
+    expect(lines(added, [])).toEqual([`Initiative: -2 ${tail}, unverified`]);
+    expect(lines(added, ["ponderous"])).toEqual([`Initiative: -2 ${tail}`]);
+    expect(lines(removed, [])).toEqual([]);
+  });
+
   const HEAVY_SUIT = { ...HEAVY, ...PLUS, acBonus: 5, speedPenalty: 10 };
   const traits = (change: JsonObject) => rare(alter("c", change));
 
@@ -995,15 +1031,18 @@ describe("what is unverified", () => {
     expect(flags(b)).toEqual(["skill.athletics"]);
   });
 
-  it("[BUILD-041] while a verified and an unverified change set one statistic, all the suit gives is unverified", () => {
+  it("[BUILD-041] beside a verified change of the same statistic, an unverified one marks what differs from it", () => {
     const at = (value: number) =>
       wears([suit("HEAVY", HEAVY_SUIT), CHANGE({ checkPenalty: value })], {
         ...RARE,
         effects: [alter("v", { armor: { checkPenalty: 1 } })],
       });
-    expect(flags(at(3))).toEqual(["ac", "skill.athletics", "speed"]);
-    // What verified effects alone leave isn't known, so no line says that a penalty is gone.
-    expect(athletics(at(0))).toEqual([]);
+    expect(flags(at(3))).toEqual(["skill.athletics"]);
+    expect(flags(at(1))).toEqual([]);
+    expect(flags(at(0))).toEqual(["skill.athletics"]);
+    expect(athletics(at(0))).toEqual([
+      "+0 untyped item.suit/item:check-penalty",
+    ]);
   });
 
   it("[BUILD-041] a trait that an unverified choice adds marks only what reads it", () => {
@@ -1091,17 +1130,19 @@ describe("what is unverified", () => {
       RARE,
     );
     expect(initiative(strong)).toEqual([
-      "Initiative: -1 item from item.suit (item:ponderous)",
+      "Initiative: -1 item from item.suit (item:ponderous), unverified",
     ]);
     expect(marks()).toEqual([[true], [false]]);
-    wears(
+    const slowed = wears(
       [
-        suit("HEAVY", HEAVY_SUIT, ["ponderous"]),
-        traits({ addTraits: [{ name: "bulwark" }] }),
+        suit("HEAVY", HEAVY_SUIT, ["bulwark"]),
+        traits({ addTraits: [{ name: "ponderous" }] }),
       ],
       RARE,
     );
-    expect(marks()).toEqual([[false], [true]]);
+    expect(initiative(slowed)).toEqual([
+      "Initiative: -2 item from item.suit (item:ponderous), unverified",
+    ]);
     wears([suit("HEAVY", HEAVY_SUIT, both, UNCOMMON)]);
     expect(marks()).toEqual([[true], [true]]);
     // Beside the armor that counts too.
@@ -1122,7 +1163,42 @@ describe("what is unverified", () => {
     expect(marks()).toEqual([[false], [true]]);
   });
 
-  it("[BUILD-041] while both kinds of change set one statistic, an unverified threshold leaves no line of 0 and marks ponderous", () => {
+  it("[BUILD-041] what unverified armor and an unverified change each give alone is unverified", () => {
+    const b = wears(
+      [
+        scales({}, [], {}),
+        suit("LIGHT", {}, ["ponderous"], UNCOMMON),
+        rare(
+          alter(
+            "c",
+            { addTraits: [{ name: "ponderous" }] },
+            { itemIds: ["item.scales"] },
+          ),
+        ),
+      ],
+      { ...RARE, ...worn("scales", "suit") },
+    );
+    expect(initiative(b)).toEqual([
+      "Initiative: -1 item from item.scales (item:ponderous), unverified",
+    ]);
+  });
+
+  it("[BUILD-041] what an unverified threshold and an unverified change each take away alone is unverified", () => {
+    const b = wears(
+      [
+        suit("HEAVY", HEAVY),
+        rare(
+          alter("c", { armor: { strengthRequirement: 0 } }),
+          strength("s", { bonus: 3 }),
+        ),
+      ],
+      RARE,
+    );
+    expect(athletics(b)).toEqual([]);
+    expect(flags(b)).toEqual(["skill.athletics"]);
+  });
+
+  it("[BUILD-041] an unverified threshold leaves lines of 0 beside verified changes", () => {
     const b = wears(
       [
         suit("HEAVY", HEAVY_SUIT, ["ponderous"]),
@@ -1133,14 +1209,16 @@ describe("what is unverified", () => {
       ],
       { ...RARE, effects: [alter("v", { armor: { speedPenalty: 5 } })] },
     );
-    expect(ownLines(speedOf(b))).toEqual([]);
-    expect(athletics(b)).toEqual([]);
+    expect(ownLines(speedOf(b))).toEqual([
+      "+0 untyped item.suit/item:speed-penalty",
+    ]);
+    expect(athletics(b)).toEqual(["+0 untyped item.suit/item:check-penalty"]);
     const weak = wears(
       [suit("HEAVY", HEAVY_SUIT, ["ponderous"]), CHANGE({ speedPenalty: 5 })],
       { ...RARE, effects: [alter("v", { armor: { speedPenalty: 5 } })] },
     );
-    expect(flags(weak)).toEqual(["ac", "skill.athletics", "speed"]);
-    expect(doubted("item:ponderous")).toEqual([true]);
+    expect(flags(weak)).toEqual([]);
+    expect(doubted("item:ponderous")).toEqual([false]);
   });
 
   it("[BUILD-041] a change whose predicate fails, or that is of other armor, doesn't count beside another", () => {
@@ -1246,7 +1324,7 @@ describe("what is unverified", () => {
   };
   const EVERY = { armor: [{}] };
 
-  it("[BUILD-041] an unverified change of grade marks AC and every penalty of the armor", () => {
+  it("[BUILD-041] an unverified change of grade marks AC and every penalty that differs by grade", () => {
     const listed = wears([graded()]);
     expect(own(listed, "ac")).toEqual(["+5 item item.suit/item:ac-bonus"]);
     expect(flags(listed)).toEqual([]);
@@ -1260,8 +1338,10 @@ describe("what is unverified", () => {
       "-5 untyped item.suit/item:speed-penalty",
     ]);
     expect(flags(b)).toEqual(["ac", "skill.athletics", "speed"]);
-    expect(doubted("item:ponderous")).toEqual([true]);
-    expect(doubted("item:bulwark")).toEqual([true]);
+    expect(initiative(b)).toEqual([
+      "Initiative: -2 item from item.suit (item:ponderous), unverified",
+    ]);
+    expect(doubted("item:bulwark")).toEqual([false]);
     const granted = wears([graded(), rare(upgrade("TACTICAL", EVERY))], {
       ...RARE,
       effects: [grantFixed("g", "item.suit")],
@@ -1341,6 +1421,213 @@ describe("what is unverified", () => {
     expect(flags(granted)).toEqual([]);
   });
 
+  it("[BUILD-041] an unverified change to the grade that verified ones give marks nothing", () => {
+    const tactical = upgrade("TACTICAL", EVERY);
+    const at = (unverified: JsonObject, how: Wearer) =>
+      flags(wears([graded(), rare(unverified)], { ...RARE, ...how }));
+    expect(
+      at(tactical, {
+        inventory: [entry("suit-1", { ...WORN, grade: "tactical" })],
+      }),
+    ).toEqual([]);
+    expect(at(tactical, { effects: [tactical] })).toEqual([]);
+    // The verified change comes after the unverified one, and replaces it.
+    const kit = item("kit", {}, { effects: [upgrade("ADVANCED", EVERY)] });
+    const last = wears([graded(), kit, rare(tactical)], {
+      ...RARE,
+      ...worn("suit", "kit"),
+    });
+    expect(own(last, "ac")).toEqual(["+7 item item.suit/item:ac-bonus"]);
+    expect(flags(last)).toEqual([]);
+  });
+
+  it("[BUILD-041] a penalty that an unverified grade removes is an unverified line of 0", () => {
+    const at = (grade: string, stats: JsonObject) =>
+      variant(grade, {
+        armor: { category: "ARMOR_CATEGORY_HEAVY", ...HEAVY_SUIT, ...stats },
+      });
+    const armor = suit("HEAVY", HEAVY_SUIT, [], {
+      item: {
+        armor: { category: "ARMOR_CATEGORY_HEAVY", ...HEAVY_SUIT },
+        variants: [
+          at("COMMERCIAL", {}),
+          at("TACTICAL", { checkPenalty: 0, speedPenalty: 0 }),
+        ],
+      },
+    });
+    const b = wears([armor, rare(upgrade("TACTICAL", EVERY))], RARE);
+    expect(athletics(b)).toEqual(["+0 untyped item.suit/item:check-penalty"]);
+    expect(ownLines(speedOf(b))).toEqual([
+      "+0 untyped item.suit/item:speed-penalty",
+    ]);
+    expect(flags(b)).toEqual(["skill.athletics", "speed"]);
+  });
+
+  it("[BUILD-036] without what is unverified, a change is matched on the grade the item then has", () => {
+    const armor = suit("HEAVY", HEAVY_SUIT, [], {
+      item: {
+        armor: { category: "ARMOR_CATEGORY_HEAVY", ...HEAVY_SUIT },
+        variants: [
+          variant("COMMERCIAL"),
+          variant("TACTICAL", { traits: [{ name: "noisy" }] }),
+        ],
+      },
+    });
+    const b = wears([armor, rare(upgrade("TACTICAL", EVERY))], {
+      ...RARE,
+      effects: [
+        alter(
+          "v",
+          { armor: { checkPenalty: 1 } },
+          { traits: [{ name: "noisy" }] },
+        ),
+      ],
+    });
+    expect(athletics(b)).toEqual(["-1 untyped item.suit/item:check-penalty"]);
+    expect(flags(b)).toEqual(["skill.athletics"]);
+  });
+
+  it("[BUILD-033] an effect that an item has only by an unverified grade is unverified", () => {
+    const kit = item(
+      "kit",
+      {
+        variants: [
+          variant("COMMERCIAL"),
+          variant("TACTICAL", {
+            effects: [modifier("m", "AC", 1), upgrade("TACTICAL", EVERY)],
+          }),
+        ],
+      },
+      {},
+    );
+    const b = wears(
+      [graded(), kit, rare(upgrade("TACTICAL", { itemIds: ["item.kit"] }))],
+      { ...RARE, ...worn("suit", "kit") },
+    );
+    expect(own(b, "ac")).toEqual(["+6 item item.suit/item:ac-bonus"]);
+    expect(flags(b)).toEqual(["ac", "skill.athletics", "speed"]);
+  });
+
+  it.each([
+    ["gives", 0, 1, 1],
+    ["takes away", 1, 0, 0],
+  ])(
+    "[BUILD-036] what a granted upgrade adds is unverified when an unverified grade %s its slot",
+    (_, commercial, tactical, worth) => {
+      const at = (grade: string, upgradeSlots: number, acBonus: number) =>
+        variant(grade, { armor: { ...HEAVY_SUIT, acBonus, upgradeSlots } });
+      const armor = suit("HEAVY", HEAVY_SUIT, [], {
+        item: {
+          armor: { category: "ARMOR_CATEGORY_HEAVY", ...HEAVY_SUIT },
+          variants: [
+            at("COMMERCIAL", commercial, 5),
+            at("TACTICAL", tactical, 6),
+          ],
+        },
+      });
+      const pad = item(
+        "pad",
+        { installsInto: ["SLOT_KIND_UPGRADE"] },
+        { effects: [modifier("grip", "SKILL", 1, {}, "skill.athletics")] },
+      );
+      const b = wears([armor, pad, rare(upgrade("TACTICAL", EVERY))], {
+        ...RARE,
+        effects: [grantFixed("g", "item.pad")],
+        grantedGear: [{ of: "granted:item.pad", in: "suit-1" }],
+      });
+      expect(own(b, "ac")).toEqual(["+6 item item.suit/item:ac-bonus"]);
+      expect(
+        statOf(b, "skill.athletics").modifiers.filter(
+          (m) => m.effectId === "grip",
+        ),
+      ).toMatchObject([{ value: worth, status: "applied" }]);
+      expect(flags(b)).toEqual(["ac", "skill.athletics"]);
+    },
+  );
+
+  it("[BUILD-033] an item without a place changes no grade", () => {
+    const charm = (id: string) =>
+      item(
+        id,
+        { installsInto: ["SLOT_KIND_UPGRADE"] },
+        { effects: [upgrade("TACTICAL", EVERY)] },
+      );
+    const b = wears([graded(), charm("pad")], {
+      inventory: [entry("suit-1", WORN), entry("pad-1", { in: "suit-1" })],
+    });
+    expect(own(b, "ac")).toEqual(["+5 item item.suit/item:ac-bonus"]);
+    expect(
+      b.problems.filter((p) => p.item === "pad-1").map((p) => p.kind),
+    ).toEqual(["bad-placement"]);
+  });
+
+  it("[BUILD-033] a change of grade whose item has its place only through it doesn't count, with a problem that says so", () => {
+    const roomy = suit("HEAVY", HEAVY_SUIT, [], {
+      item: {
+        armor: { category: "ARMOR_CATEGORY_HEAVY", ...HEAVY_SUIT },
+        variants: [
+          variant("COMMERCIAL"),
+          variant("TACTICAL", {
+            armor: {
+              category: "ARMOR_CATEGORY_HEAVY",
+              ...HEAVY_SUIT,
+              acBonus: 6,
+              upgradeSlots: 1,
+            },
+          }),
+        ],
+      },
+    });
+    const pad = (id: string, grade: string) =>
+      item(
+        id,
+        { installsInto: ["SLOT_KIND_UPGRADE"], installHost: [{ armor: [{}] }] },
+        { effects: [upgrade(grade, EVERY)] },
+      );
+    const inside = (...ids: string[]) => [
+      entry("suit-1", WORN),
+      ...ids.map((id) => entry(`${id}-1`, { in: "suit-1" })),
+    ];
+    const own1 = wears([roomy, pad("pad", "TACTICAL")], {
+      inventory: inside("pad"),
+    });
+    expect(own(own1, "ac")).toEqual(["+6 item item.suit/item:ac-bonus"]);
+    expect(own1.problems).toEqual([]);
+    // The pad's place is there by its own change. Another takes the slot away, so neither it nor its change stays.
+    const other = wears(
+      [
+        roomy,
+        pad("pad", "TACTICAL"),
+        item("kit", {}, { effects: [upgrade("COMMERCIAL", EVERY)] }),
+      ],
+      {
+        inventory: [
+          ...inside("pad"),
+          { ...entry("zkit-1", WORN), item: "item.kit" },
+        ],
+      },
+    );
+    expect(own(other, "ac")).toEqual(["+5 item item.suit/item:ac-bonus"]);
+    expect(other.problems.map((p) => [p.kind, p.item])).toEqual([
+      ["bad-placement", "pad-1"],
+    ]);
+    // This pad's change takes its own place away. Without the change it has the place, and gives the rest.
+    const loop = wears([roomy, pad("pad", "COMMERCIAL")], {
+      inventory: [
+        entry("suit-1", { ...WORN, grade: "tactical" }),
+        entry("pad-1", { in: "suit-1" }),
+      ],
+    });
+    expect(own(loop, "ac")).toEqual(["+6 item item.suit/item:ac-bonus"]);
+    expect(loop.problems.map((p) => [p.kind, p.item, p.message])).toEqual([
+      [
+        "bad-placement",
+        "pad-1",
+        '"pad-1" has no place once grades change, so the changes of grade it makes don\'t count.',
+      ],
+    ]);
+  });
+
   it("[BUILD-041] an unverified change of grade marks a shield's Speed penalty", () => {
     const shield = board({ acBonus: 2, speedPenalty: 10 }, [], {
       variants: [
@@ -1405,7 +1692,7 @@ describe("the whole character", () => {
     ];
     const inventory = [
       entry("suit-1", WORN),
-      entry("board-1", { state: "held" }),
+      entry("board-1", { state: "wielded" }),
       entry("rope-1", { state: "carried" }),
     ];
     const sheet = (list: typeof inventory) => {
@@ -1429,12 +1716,57 @@ describe("the whole character", () => {
   it("[BUILD-041] two shields in hand each have their lines and their Speed penalty", () => {
     const b = holds([board({ acBonus: 2, speedPenalty: 5 })], {
       inventory: [
-        entry("board-1", { state: "held" }),
-        entry("board-2", { state: "held" }),
+        entry("board-1", { state: "wielded" }),
+        entry("board-2", { state: "wielded" }),
       ],
     });
     expect(own(b, "ac")).toHaveLength(2);
     expect(speedOf(b).total).toBe(15);
+  });
+
+  describe("[BUILD-036] a condition on the armor's category", () => {
+    const category = (value: string): JsonObject => ({
+      when: {
+        term: {
+          kind: "TERM_KIND_ARMOR_CATEGORY",
+          value: `ARMOR_CATEGORY_${value}`,
+        },
+      },
+    });
+    const turned = alter("turned", {
+      armor: { category: "ARMOR_CATEGORY_UNARMORED" },
+    });
+    const when = (value: string): JsonObject => ({
+      ...modifier(`as-${value}`, "AC", 1, category(value)),
+    });
+    const applied = (b: Build): string[] =>
+      statOf(b, "ac")
+        .modifiers.filter((m) => m.status === "applied")
+        .map((m) => m.effectId)
+        .filter((id) => id.startsWith("as-"));
+
+    it("sees the category after every change", () => {
+      const b = wears([suit("LIGHT", PLUS)], {
+        effects: [turned, when("UNARMORED"), when("LIGHT")],
+      });
+      expect(applied(b)).toEqual(["as-UNARMORED"]);
+    });
+
+    it("sees the printed category while statistics are worked out, whatever the order", () => {
+      const raised = alter(
+        "raised",
+        { armor: { acBonusIncrease: 2 } },
+        undefined,
+        category("LIGHT"),
+      );
+      for (const effects of [
+        [turned, raised],
+        [raised, turned],
+      ]) {
+        const b = wears([suit("LIGHT", PLUS)], { effects });
+        expect(own(b, "ac")).toEqual(["+3 item item.suit/item:ac-bonus"]);
+      }
+    });
   });
 
   it("[BUILD-041] 500 entries are read in one pass", () => {
@@ -1445,7 +1777,7 @@ describe("the whole character", () => {
           inventory: [
             entry("suit-1", WORN),
             ...Array.from({ length: count - 1 }, (_, i) =>
-              entry(`board-${i + 1}`, { state: "held" }),
+              entry(`board-${i + 1}`, { state: "wielded" }),
             ),
           ],
         },

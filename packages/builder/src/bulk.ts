@@ -30,12 +30,18 @@ import {
   tenthsOf,
 } from "./bulk-size.ts";
 import type { Gear } from "./gear.ts";
-import type { Address } from "./owned.ts";
+import { type Address, copiesOf, wholeOf } from "./owned.ts";
 import { computeStat } from "./pipeline.ts";
 import type { PlacedItem } from "./place.ts";
 import { capMessage } from "./problems.ts";
 import { attributePart } from "./stats.ts";
-import type { BuildProblem, BulkSheet, Stat } from "./types.ts";
+import type {
+  BuildProblem,
+  BulkLine,
+  BulkSheet,
+  ModifierLine,
+  Stat,
+} from "./types.ts";
 
 /** A number of tenths as it is, and as it would be without what is unverified (BUILD-026). */
 interface Amount {
@@ -62,19 +68,18 @@ const differs = ({ now, sure }: Amount): boolean => now !== sure;
 /** A slot and the sum of what is in it. */
 interface Room {
   readonly slot: Slot;
-  /** How much of its contents doesn't count; infinite when none of it does. */
-  readonly ignores: Amount;
+  /**
+   * How much of its contents doesn't count, infinite when none of it does: by what it prints, then with each of the
+   * modifiers added in turn.
+   */
+  readonly ignores: readonly [Amount, ...Amount[]];
   content: Amount;
 }
 
-/** The item that this one came with and is still part of, not in one of its slots, though neither has a place. */
-function wholeOf(item: PlacedItem): Address | undefined {
-  const whole = item.address.slice(0, item.address.lastIndexOf("+"));
-  return item.origin === "built-in" &&
-    item.slot === undefined &&
-    item.in === whole
-    ? whole
-    : undefined;
+/** What one `CONTAINER_IGNORED_BULK` modifier adds, in Bulk. */
+interface More {
+  readonly source: string;
+  readonly amount: Amount;
 }
 
 /**
@@ -142,17 +147,43 @@ function characterSize({ state, sources, unverified }: Gear): CharacterSize {
   };
 }
 
-/** The total of the `CONTAINER_IGNORED_BULK` modifiers, in Bulk. */
-function moreIgnored({ sources, state }: Gear): Amount {
-  const of = (from: Gear["sources"]): number =>
+/** The `CONTAINER_IGNORED_BULK` modifiers, those that are sure first, so that the others add only what they leave. */
+function moreIgnored({ sources, state, unverified }: Gear): readonly More[] {
+  const { CONTAINER_IGNORED_BULK } = SelectorTarget;
+  const all = sources.filter(
+    ({ effect: { kind } }) =>
+      kind.case === "modifier" &&
+      kind.value.selector?.target === CONTAINER_IGNORED_BULK,
+  );
+  const of = (from: Gear["sources"]): Stat =>
     computeStat(
       "container-ignored-bulk",
       [],
       from,
       state,
-      ({ target }) => target === SelectorTarget.CONTAINER_IGNORED_BULK,
-    ).total;
-  return { now: of(sources), sure: of(sources.filter((s) => !s.unverified)) };
+      ({ target }) => target === CONTAINER_IGNORED_BULK,
+      [],
+      unverified,
+    );
+  const added = ({ status, value }: ModifierLine): number =>
+    status === "applied" ? value : 0;
+  const sure = [...of(all.filter((s) => !of([s]).unverified)).modifiers];
+  return of(all)
+    .modifiers.map((line): More => {
+      const { source, effectId } = line;
+      const at = sure.findIndex(
+        (l) => l.source === source && l.effectId === effectId,
+      );
+      const [same] = at === -1 ? [] : sure.splice(at, 1);
+      return {
+        source,
+        amount: {
+          now: added(line),
+          sure: same === undefined ? 0 : added(same),
+        },
+      };
+    })
+    .toSorted((a, b) => Number(differs(a.amount)) - Number(differs(b.amount)));
 }
 
 /** The `ArmorStrength` effects that always apply. */
@@ -217,13 +248,14 @@ function wornBulk(
 }
 
 /**
- * What all the units of an item count for a creature of size `creature`, without its contents.
+ * What all the units of `copies` of an item count for a creature of size `creature`, without its contents.
  *
  * Rules: Starfinder Player Core › Equipment › Carrying and Using Items › Bulk
  * Rules: Starfinder Player Core › Equipment › Armor › Armor Statistics › Bulk
  */
 function ownTenths(
   item: PlacedItem,
+  copies: number,
   creature: Size,
   effects: readonly ArmorStrength[],
   strength: number,
@@ -233,7 +265,7 @@ function ownTenths(
     item.effectiveState === "worn"
       ? bulkMadeFor(wornBulk(item, effects, strength), item.size)
       : stowedBulk(item);
-  const units = item.quantity * (item.body?.unitSize || 1);
+  const units = copies * (item.body?.unitSize || 1);
   return units * tenthsOf(countedBy(made, creature));
 }
 
@@ -272,9 +304,17 @@ function ignoredTenths(slot: Slot, more: number, factor: number): number {
   return Math.max(0, tenths) * (kind === SlotKind.STORAGE ? count || 1 : 1);
 }
 
-/** What the slot takes off its contents. */
-const taken = ({ content, ignores }: Room): Amount =>
-  both(content, ignores, Math.min);
+/** What the slot takes off its contents, by what it prints and then by each modifier. */
+const takenBy = ({ content, ignores }: Room): Amount[] => {
+  let before = NOTHING;
+  return ignores.map((upTo) => {
+    const so = both(content, upTo, Math.min);
+    const part = minus(so, before);
+    before = so;
+    return part;
+  });
+};
+const taken = (room: Room): Amount => takenBy(room).reduce(plus);
 
 /** What the contents of the slots count outside them. */
 const left = (rooms: readonly Room[]): Amount =>
@@ -287,10 +327,14 @@ const left = (rooms: readonly Room[]): Amount =>
 function walk(
   gear: Gear,
   { size }: CharacterSize,
+  more: readonly More[],
 ): { nodes: readonly Node[]; body: readonly Room[] } {
   const { loadout, unverifiedItems, items: effective } = gear;
   const factor = limitFactor(size);
-  const more = moreIgnored(gear);
+  /** The modifiers' sum after none of them, after the first, and so on. */
+  const sums: [Amount, ...Amount[]] = [NOTHING];
+  for (const { amount } of more)
+    sums.push(plus(sums.at(-1) ?? NOTHING, amount));
   const armor = strengthEffects(gear);
   /** The slots that an unverified source grants. */
   const doubted = new Set(
@@ -312,30 +356,34 @@ function walk(
 
   /** What `changed`, which is `item` with its final statistics, counts. */
   const ownOf = (item: PlacedItem, changed: PlacedItem): Amount => {
-    const now = ownTenths(changed, size, armor.now, armor.strength);
+    const copies = copiesOf(item, byAddress);
+    const now = ownTenths(changed, copies, size, armor.now, armor.strength);
     if (unverifiedItems.has(item.address)) return { now, sure: 0 };
-    const sure =
-      effective.get(item.address)?.unverified === true ? item : changed;
-    return { now, sure: ownTenths(sure, size, armor.sure, armor.strength) };
+    return {
+      now,
+      sure: ownTenths(changed, copies, size, armor.sure, armor.strength),
+    };
   };
   const roomOf = (slot: Slot, host?: PlacedItem): Room => {
     const inBody = host === undefined;
-    const ignored = (n: number): number =>
-      ignoredTenths(slot, inBody ? 0 : n, inBody ? 1 : factor);
+    const ignored = (from: Slot, n: number): number =>
+      ignoredTenths(from, inBody ? 0 : n, inBody ? 1 : factor);
     const unsure =
       doubted.has(slot) ||
       (host !== undefined && unverifiedItems.has(host.address));
+    const upTo = (added: Amount): Amount => ({
+      now: ignored(slot, added.now),
+      sure: unsure ? 0 : ignored(slot, added.sure),
+    });
+    const [none, ...rest] = sums;
     return {
       slot,
-      ignores: {
-        now: ignored(more.now),
-        sure: unsure ? 0 : ignored(more.sure),
-      },
+      ignores: [upTo(none), ...rest.map(upTo)],
       content: NOTHING,
     };
   };
   const hidden = ({ ignores }: Room): boolean =>
-    ignores.sure === Number.POSITIVE_INFINITY;
+    ignores[0].sure === Number.POSITIVE_INFINITY;
 
   const nodes: Node[] = [];
   const add = (item: PlacedItem | undefined, inside?: Room): void => {
@@ -428,22 +476,39 @@ export function carriedBulk(gear: Gear): {
   problems: readonly BuildProblem[];
 } {
   const size = characterSize(gear);
-  const { nodes, body } = walk(gear, size);
+  const more = moreIgnored(gear);
+  const { nodes, body } = walk(gear, size, more);
   for (const { own, rooms, inside } of nodes.toReversed())
     if (inside !== undefined)
       inside.content = plus(inside.content, plus(own, left(rooms)));
 
-  const byItem = new Map<Address, BulkSheet["lines"][number]>();
+  const byItem = new Map<Address, BulkLine>();
   let sum = 0;
   const addLine = (item: string, own: Amount, rooms: readonly Room[]): void => {
-    const takes = rooms.map(taken);
-    const net = takes.reduce(minus, own);
-    const unverified = [own, ...takes].some(differs);
-    sum += net.now;
-    if (unverified || own.now !== 0 || takes.some((t) => t.now !== 0))
+    const takes = rooms.map(takenBy);
+    const unverified =
+      differs(own) || rooms.some((room) => differs(taken(room)));
+    const ignored = [undefined, ...more.map((m) => m.source)].flatMap(
+      (source, i) => {
+        const parts = takes.map((t) => t[i] ?? NOTHING);
+        const { now } = parts.reduce(plus, NOTHING);
+        return now === 0
+          ? []
+          : [
+              {
+                value: now / TENTHS,
+                ...(source === undefined ? {} : { source }),
+                unverified: parts.some(differs) || size.doubted,
+              },
+            ];
+      },
+    );
+    sum += own.now - rooms.reduce((n, room) => n + taken(room).now, 0);
+    if (unverified || own.now !== 0 || ignored.length > 0)
       byItem.set(item, {
         item,
-        bulk: net.now / TENTHS,
+        bulk: own.now / TENTHS,
+        ignored,
         unverified: unverified || size.doubted,
       });
   };

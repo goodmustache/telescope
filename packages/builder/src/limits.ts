@@ -9,10 +9,9 @@ import {
 import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import { type HandPart, handsAt } from "./body.ts";
 import { bulkMadeFor, printedBulk, tenthsOf } from "./bulk-size.ts";
-import { copiesOf } from "./credits.ts";
 import type { Gear } from "./gear.ts";
 import { loadoutOf } from "./loadout.ts";
-import { type Address, ownerOf } from "./owned.ts";
+import { type Address, copiesOf, ownerOf } from "./owned.ts";
 import { computeStat } from "./pipeline.ts";
 import type { PlacedItem } from "./place.ts";
 import { evaluate, itemOf } from "./predicate.ts";
@@ -193,6 +192,7 @@ const sumOf = (all: readonly { readonly count: number }[]): number =>
 /**
  * Whether the loads fit into the pools and `rest` hands that take anything.
  *
+ * Modelling choice: a hand's Bulk cap covers what it holds as well as what it wields (RULING-064).
  * Modelling choice: restricted hands fill first, and each of an item's hands has to bear its whole Bulk. Hands that
  * only hold go before the others, the weakest first, and each takes the heaviest it can, which leaves the lightest for
  * the hands that can wield: no other way fits more.

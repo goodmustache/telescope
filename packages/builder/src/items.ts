@@ -35,7 +35,7 @@ export const summaryOf = (
   notes,
 });
 
-/** One warning for each custom entry: the builder knows no statistics of it. */
+/** One warning for each custom entry: the builder knows no statistics of it beyond what its entry gives. */
 export const customProblems = (items: readonly PlacedItem[]): BuildProblem[] =>
   items.flatMap(({ address, custom }) =>
     custom === undefined
@@ -46,7 +46,7 @@ export const customProblems = (items: readonly PlacedItem[]): BuildProblem[] =>
             severity: "warning",
             item: address,
             message: capMessage(
-              `${show(custom.name)} is a custom item, so nothing is computed for it.`,
+              `${show(custom.name)} is a custom item, so the builder knows no statistics of it beyond what its entry gives (name, price, Bulk).`,
             ),
           },
         ],

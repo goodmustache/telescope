@@ -69,6 +69,7 @@ describe("the budget", () => {
       spent: 0,
       left: 280,
       upb: 0,
+      upbUnverified: false,
       unverified: false,
       budgetParts: [
         {
@@ -158,7 +159,7 @@ describe("the budget", () => {
     );
   });
 
-  it("[BUILD-039] is unknown without a starting wealth in the data, so nothing is over it", () => {
+  it("[BUILD-039] without a starting wealth in the data is the sum of the other parts, and nothing is over it", () => {
     const b = spend([jewel], {
       progression: {},
       inventory: [entry("jewel-1")],

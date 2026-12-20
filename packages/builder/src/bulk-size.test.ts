@@ -73,7 +73,7 @@ describe("Bulk and size", () => {
     ["negligible", negligible, [N, N, N, L, value(1), value(2)]],
     ["unset", undefined, [N, N, N, L, value(1), value(2)]],
   ])(
-    "[BUILD-034] resizes %s for the creature it is made for",
+    "[BUILD-032] resizes %s for the creature it is made for",
     (_name, bulk, cells) => {
       expect(SIZES.map((size) => bulkMadeFor(bulk, size))).toEqual(cells);
     },
@@ -92,19 +92,19 @@ describe("Bulk and size", () => {
       [value(5), value(5), value(5), value(5), value(5), value(5)],
     ],
   ] as [string, BulkClass, BulkClass[]][])(
-    "[BUILD-034] counts %s as each size of creature does",
+    "[BUILD-032] counts %s as each size of creature does",
     (_name, bulk, cells) => {
       expect(SIZES.map((size) => countedBy(bulk, size))).toEqual(cells);
     },
   );
 
-  it("[BUILD-034] treats an unset size as Medium", () => {
+  it("[BUILD-032] treats an unset size as Medium", () => {
     expect(bulkMadeFor(of(3), Size.UNSPECIFIED)).toEqual(value(3));
     expect(countedBy(L, Size.UNSPECIFIED)).toEqual(L);
     expect(limitFactor(Size.UNSPECIFIED)).toBe(1);
   });
 
-  it("[BUILD-034] multiplies limits by size", () => {
+  it("[BUILD-032] multiplies limits by size", () => {
     expect(SIZES.map(limitFactor)).toEqual([0.5, 1, 1, 2, 4, 8]);
   });
 
@@ -127,7 +127,7 @@ describe("Bulk and size", () => {
       false,
     ],
   ] as [JsonObject, Partial<OwnedItem>, boolean][])(
-    "[BUILD-034] tells a part of the body from gear: %j %j",
+    "[BUILD-032] tells a part of the body from gear: %j %j",
     (body, over, part) => {
       expect(partOfBody(owned(body, over))).toBe(part);
     },

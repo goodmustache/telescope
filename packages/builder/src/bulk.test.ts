@@ -2,7 +2,7 @@ import type { JsonObject } from "@bufbuild/protobuf";
 import type { CharacterFile } from "@telescope/character";
 import { describe, expect, it } from "vitest";
 import type { Play } from "../test/fixtures/activate.ts";
-import { feat, modifier, PASSIVE } from "../test/fixtures/build.ts";
+import { feat, grantFixed, modifier, PASSIVE } from "../test/fixtures/build.ts";
 import {
   bulk,
   carry,
@@ -12,8 +12,8 @@ import {
 } from "../test/fixtures/bulk.ts";
 import { entity } from "../test/fixtures/index.ts";
 import { entry } from "../test/fixtures/loadout.ts";
-import { item } from "./owned.testing.ts";
-import type { Build, Stat } from "./types.ts";
+import { item, upgrade, variant } from "./owned.testing.ts";
+import type { Build, BulkLine, Stat } from "./types.ts";
 
 type Inventory = CharacterFile["inventory"];
 
@@ -79,9 +79,19 @@ const bulkOf = (
 ) => carry(entities, { ...how, inventory }).sheet.bulk;
 const carried = (...args: Parameters<typeof bulkOf>): number =>
   bulkOf(...args).carried;
-/** Each line as `[item, Bulk]`. */
+/** What a line adds, in tenths. */
+const adds = ({ bulk: own, ignored }: BulkLine): number =>
+  ignored.reduce((n, i) => n - Math.round(i.value * 10), Math.round(own * 10));
+/** Each line as `[item, what it adds]`. */
 const lines = (...args: Parameters<typeof bulkOf>) =>
-  bulkOf(...args).lines.map((l) => [l.item, l.bulk]);
+  bulkOf(...args).lines.map((l) => [l.item, adds(l) / 10]);
+/** What the slots of the first line take off, as `[value, source, unverified]`. */
+const ignoredIn = (...args: Parameters<typeof bulkOf>) =>
+  bulkOf(...args).lines[0]?.ignored.map((i) => [
+    i.value,
+    i.source,
+    i.unverified,
+  ]);
 const limits = (b: Build): [number, number] => [
   b.sheet.bulk.encumbered.total,
   b.sheet.bulk.maximum.total,
@@ -299,7 +309,7 @@ describe("items", () => {
       ],
     });
     expect(b.problems).toEqual([]);
-    expect(b.sheet.bulk.lines.map((l) => [l.item, l.bulk])).toEqual([
+    expect(b.sheet.bulk.lines.map((l) => [l.item, adds(l) / 10])).toEqual([
       ["rig-1", 1],
       ["rig-1+bay", -1],
       ["brick-1", 3],
@@ -315,7 +325,7 @@ describe("items", () => {
         grantedGear: [{ of: "rig-1+lamp", ...place }],
       });
       expect(b.problems).toEqual([]);
-      return b.sheet.bulk.lines.map((l) => [l.item, l.bulk]);
+      return b.sheet.bulk.lines.map((l) => [l.item, adds(l) / 10]);
     };
     expect(of({ in: "none", state: "carried" })).toContainEqual([
       "rig-1+lamp",
@@ -324,6 +334,43 @@ describe("items", () => {
     expect(of({ in: "none", state: "carried" })).toContainEqual(["pack-1", 1]);
     expect(of(IN_PACK)).toContainEqual(["rig-1+lamp", 3]);
     expect(of(IN_PACK)).toContainEqual(["pack-1", 0]);
+  });
+
+  it("[BUILD-034] a part that each of a stack had fills a container as that many items do", () => {
+    const rig = item("rig", {
+      builtIn: [
+        { id: "lamp", itemId: "item.lamp" },
+        { id: "case", itemId: "item.case" },
+      ],
+    });
+    const lamp = item("lamp", { bulk: bulk(2) });
+    const box = item("case", {
+      slots: [storage({ capacityBulk: bulk(2) })],
+    });
+    const of = (capacity: number, ...moved: [string, string][]) =>
+      carry(
+        [
+          rig,
+          lamp,
+          box,
+          item("pack", { slots: [storage({ capacityBulk: bulk(capacity) })] }),
+        ],
+        {
+          inventory: [
+            entry("rig-1", { ...CARRIED, quantity: 3 }),
+            entry("pack-1", CARRIED),
+          ],
+          grantedGear: moved.map(([part, to]) => ({ of: part, in: to })),
+        },
+      ).problems.map((p) => [p.kind, p.item]);
+    const bad = [["bad-placement", "rig-1+lamp"]];
+    expect(of(5, ["rig-1+lamp", "pack-1"])).toEqual(bad);
+    expect(of(6, ["rig-1+lamp", "pack-1"])).toEqual([]);
+    // Each lamp goes in the case of its own rig.
+    const inCase: [string, string] = ["rig-1+lamp", "rig-1+case"];
+    expect(of(5, inCase)).toEqual([]);
+    expect(of(6, inCase, ["rig-1+case", "pack-1"])).toEqual([]);
+    expect(of(5, inCase, ["rig-1+case", "pack-1"])).toEqual(bad);
   });
 });
 
@@ -362,7 +409,7 @@ describe("built-in parts in a container", () => {
       );
     // The pack holds 1 + 3 − 1 = 3.
     expect([of(2).carried, of(9).carried]).toEqual([2, 1]);
-    expect(of(9).lines.map((l) => [l.item, l.bulk])).toEqual([
+    expect(of(9).lines.map((l) => [l.item, adds(l) / 10])).toEqual([
       ["pack-1", -2],
       ["rig-1", 1],
       ["rig-1+bay", -1],
@@ -500,7 +547,8 @@ describe("built-in parts in a container", () => {
     });
     expect(b.sheet.bulk.lines[0]).toEqual({
       item: "pack-1",
-      bulk: -4,
+      bulk: 0,
+      ignored: [{ value: 4, unverified: true }],
       unverified: true,
     });
     expect(marks(b)).toEqual(["pack-1", "carried"]);
@@ -511,7 +559,7 @@ describe("built-in parts in a container", () => {
       inventory: [entry("rig-1", { in: "body", slot: "gut" })],
     });
     expect(kinds(b)).toEqual([["bad-placement", "warning"]]);
-    expect(b.sheet.bulk.lines.map((l) => [l.item, l.bulk])).toEqual([
+    expect(b.sheet.bulk.lines.map((l) => [l.item, adds(l) / 10])).toEqual([
       ["rig-1", 1],
     ]);
   });
@@ -524,9 +572,51 @@ describe("built-in parts in a container", () => {
     expect(b.sheet.bulk.lines).toContainEqual({
       item: "rig-1+bay",
       bulk: 3,
+      ignored: [],
       unverified: false,
     });
   });
+});
+
+describe("parts of a stack", () => {
+  /** It replaces the part of "outer", which is itself a part of "inner". */
+  const core = item("core", {
+    bulk: bulk(1),
+    price: { credits: 2 },
+  });
+  const entities = [
+    core,
+    item("plain", { bulk: bulk(1) }),
+    item("outer", { builtIn: [{ id: "core", itemId: "item.plain" }] }),
+    item("inner", { builtIn: [{ id: "mid", itemId: "item.outer" }] }),
+  ];
+  /** The Bulk, credits and invested count of the part, moved out of a host that is one of three and then worn. */
+  const counts = (host: string, of: string) => {
+    const {
+      bulk: b,
+      wealth,
+      limits: l,
+    } = carry(entities, {
+      inventory: [entry(host, { ...CARRIED, quantity: 3 })],
+      grantedGear: [
+        { of, item: "item.core", in: "none", state: "worn", invested: true },
+      ],
+    }).sheet;
+    const at = <T extends { item: string }>(all: readonly T[]) =>
+      all.find((line) => line.item === of);
+    expect(b.unverified).toBe(false);
+    return [at(b.lines)?.bulk, at(wealth.lines)?.credits, l.invested.used];
+  };
+
+  it.each([
+    ["outer-1", "outer-1+core"],
+    ["inner-1", "inner-1+mid+core"],
+  ])(
+    "[BUILD-044] [BUILD-039] [BUILD-040] a part of each %s counts alike",
+    (host, of) => {
+      expect(counts(host, of)).toEqual([3, 6, 3]);
+    },
+  );
 });
 
 describe("armor", () => {
@@ -685,6 +775,174 @@ describe("containers", () => {
       background: [moreIgnored(1, { activation: "ACTIVATION_TOGGLED" })],
     };
     expect(filled(pack(2), 3, toggled)).toBe(1);
+  });
+
+  describe("[BUILD-044] a line has its own Bulk apart from what its slots take off", () => {
+    const filledWith = (quantity: number): Inventory => [
+      entry("pack-1", WORN),
+      entry("brick-1", { ...IN_PACK, quantity }),
+    ];
+    const printed = (value: number, unverified = false) => [
+      value,
+      undefined,
+      unverified,
+    ];
+    const FROM = "background.fixture";
+
+    it("though they cancel out", () => {
+      expect(bulkOf([pack(1), brick()], filledWith(1)).lines).toEqual([
+        {
+          item: "pack-1",
+          bulk: 1,
+          ignored: [{ value: 1, unverified: false }],
+          unverified: false,
+        },
+        { item: "brick-1", bulk: 1, ignored: [], unverified: false },
+      ]);
+    });
+
+    it("each modifier is a part with its source, and adds only what there is to ignore", () => {
+      const of = (quantity: number, ...more: JsonObject[]) =>
+        ignoredIn([pack(2), brick()], filledWith(quantity), {
+          background: more,
+        });
+      const second = { ...moreIgnored(3), id: "again" };
+      expect(of(9, moreIgnored(1), second)).toEqual([
+        printed(2),
+        [1, FROM, false],
+        [3, FROM, false],
+      ]);
+      expect(of(4, moreIgnored(1), second)).toEqual([
+        printed(2),
+        [1, FROM, false],
+        [1, FROM, false],
+      ]);
+      expect(of(2, moreIgnored(1))).toEqual([printed(2)]);
+      expect(of(9, moreIgnored(-5))).toEqual([printed(2), [-2, FROM, false]]);
+      expect(of(9, sized("LARGE"), moreIgnored(1))).toEqual([
+        printed(4),
+        [2, FROM, false],
+      ]);
+    });
+
+    it("the parts of several slots add up by source", () => {
+      const two = item("pack", {
+        slots: ["left", "right"].map((id) =>
+          storage({ capacityBulk: bulk(9), ignoredBulk: bulk(2) }, id),
+        ),
+      });
+      expect(
+        ignoredIn(
+          [two, brick()],
+          [
+            entry("pack-1", WORN),
+            entry("brick-1", { ...IN_PACK, slot: "left", quantity: 3 }),
+            entry("brick-2", { ...IN_PACK, slot: "right", quantity: 8 }),
+          ],
+          { background: [moreIgnored(2)] },
+        ),
+      ).toEqual([printed(4), [3, FROM, false]]);
+    });
+
+    it("only a part that rests on something unverified is marked", () => {
+      const [rare, how] = doubted(moreIgnored(1));
+      const background = [{ ...moreIgnored(1), id: "sure" }];
+      const of = (quantity: number) =>
+        ignoredIn([rare, pack(2), brick()], filledWith(quantity), {
+          ...how,
+          background,
+        });
+      expect(of(9)).toEqual([
+        printed(2),
+        [1, FROM, false],
+        [1, "feat.rare", true],
+      ]);
+      // The verified modifier covers all there is.
+      expect(of(3)).toEqual([printed(2), [1, FROM, false]]);
+    });
+
+    it("verified modifiers come first, wherever the unverified one stands", () => {
+      const [rare, how] = doubted(moreIgnored(1));
+      const sure = item("sure", {}, { effects: [moreIgnored(1)] });
+      const of = (quantity: number) =>
+        ignoredIn(
+          [rare, sure, pack(2), brick()],
+          [...filledWith(quantity), entry("sure-1", WORN)],
+          how,
+        );
+      expect(of(9)).toEqual([
+        printed(2),
+        [1, "item.sure", false],
+        [1, "feat.rare", true],
+      ]);
+      expect(of(3)).toEqual([printed(2), [1, "item.sure", false]]);
+    });
+
+    it("copies of one effect, of which one counts, leave nothing unverified", () => {
+      const twice = feat("feat.twice", "GENERAL", { repeatable: true }, [
+        moreIgnored(1, {
+          modifier: {
+            selector: { target: "SELECTOR_TARGET_CONTAINER_IGNORED_BULK" },
+            bonusType: "BONUS_TYPE_STATUS",
+            value: { constant: 1 },
+          },
+        }),
+      ]);
+      const b = bulkOf([twice, pack(2), brick()], filledWith(9), {
+        background: [
+          grantFixed("a", "feat.twice"),
+          grantFixed("b", "feat.twice"),
+        ],
+      });
+      expect(b.lines[0]).toMatchObject({
+        ignored: [{ value: 2 }, { value: 1, source: "feat.twice" }],
+        unverified: false,
+      });
+    });
+
+    it("each part is unverified when the size is", () => {
+      const [rare, how] = doubted(sized("LARGE"));
+      expect(ignoredIn([rare, pack(2), brick()], filledWith(9), how)).toEqual([
+        printed(4, true),
+      ]);
+    });
+
+    it("a modifier is unverified when its value is", () => {
+      const [rare, how] = doubted({
+        id: "arm",
+        activation: PASSIVE,
+        grantHands: { add: 1 },
+      });
+      const reader = item(
+        "reader",
+        {},
+        {
+          effects: [
+            {
+              id: "more",
+              activation: "ACTIVATION_WHILE_EQUIPPED",
+              modifier: {
+                selector: { target: "SELECTOR_TARGET_CONTAINER_IGNORED_BULK" },
+                bonusType: "BONUS_TYPE_UNTYPED",
+                value: { ref: { kind: "REF_KIND_HANDS" } },
+              },
+            },
+          ],
+        },
+      );
+      const b = bulkOf(
+        [rare, reader, pack(2), brick()],
+        [...filledWith(9), entry("reader-1", WORN)],
+        how,
+      );
+      expect(b.lines[0]).toMatchObject({
+        ignored: [
+          { value: 2, unverified: false },
+          { value: 3, source: "item.reader", unverified: true },
+        ],
+        unverified: true,
+      });
+    });
   });
 
   it("[BUILD-044] a light or negligible ignored amount", () => {
@@ -877,7 +1135,7 @@ describe("containers", () => {
       ],
     );
     // 2.7 + (1 + 3 − 2) − 2 = 2.7; 1 + 2.7 + 3 + 0.7.
-    const sum = b.lines.reduce((n, l) => n + Math.round(l.bulk * 10), 0);
+    const sum = b.lines.reduce((n, l) => n + adds(l), 0);
     expect([sum, b.carried]).toEqual([74, 7]);
   });
 });
@@ -957,7 +1215,7 @@ describe("size", () => {
       ],
       { background: [sized("TINY")] },
     );
-    expect(b.lines.map((l) => [l.item, l.bulk])).toEqual([["rig-1", 9]]);
+    expect(b.lines.map((l) => [l.item, adds(l) / 10])).toEqual([["rig-1", 9]]);
   });
 
   it("[BUILD-044] for Huge and Gargantuan characters", () => {
@@ -1126,7 +1384,8 @@ describe("unverified", () => {
     });
     expect(b.sheet.bulk.lines[0]).toEqual({
       item: "pack-1",
-      bulk: 0,
+      bulk: 1,
+      ignored: [{ value: 1, unverified: true }],
       unverified: true,
     });
   });
@@ -1147,7 +1406,7 @@ describe("unverified", () => {
       carried: 0,
       unverified: true,
       lines: [
-        { item: "pack-1", bulk: -3, unverified: true },
+        { item: "pack-1", bulk: 0, ignored: [{ value: 3 }], unverified: true },
         { item: "brick-1", bulk: 3, unverified: false },
       ],
     });
@@ -1247,6 +1506,97 @@ describe("unverified", () => {
     expect(of(giant("SIZE_LARGE"), steps(1))).toEqual([
       "background.fixture",
       false,
+    ]);
+  });
+
+  it("[BUILD-044] a line is unverified exactly when the Bulk differs from what verified changes give", () => {
+    const of = (...unverified: JsonObject[]) => {
+      const [rare, how] = doubted(
+        ...unverified.map((c, i) => ({
+          id: `c${i}`,
+          activation: PASSIVE,
+          modifyItem: { items: {}, ...c },
+        })),
+      );
+      return marks(
+        carry([rare, brick(2)], {
+          ...how,
+          background: [
+            {
+              id: "v",
+              activation: PASSIVE,
+              modifyItem: { items: {}, bulk: bulk(4) },
+            },
+          ],
+          inventory: [entry("brick-1", CARRIED)],
+        }),
+      );
+    };
+    expect(of({ bulk: bulk(2) })).toEqual(["brick-1", "carried"]);
+    expect(of({ bulk: bulk(4) })).toEqual([]);
+    expect(of({ addTraits: [{ name: "tech" }] })).toEqual([]);
+  });
+
+  it("[BUILD-044] what a slot ignores only by an unverified grade is unverified", () => {
+    const slots = (ignores: number) => [
+      storage({ capacityBulk: bulk(20), ignoredBulk: bulk(ignores) }),
+    ];
+    const graded = item("pack", {
+      bulk: bulk(1),
+      slots: slots(1),
+      variants: [
+        variant("COMMERCIAL"),
+        variant("TACTICAL", { slots: slots(2) }),
+      ],
+    });
+    const of = (bricks: number) => {
+      const [rare, how] = doubted(
+        upgrade("TACTICAL", { itemIds: ["item.pack"] }),
+      );
+      return marks(
+        carry([rare, graded, brick()], {
+          ...how,
+          inventory: [
+            entry("pack-1", WORN),
+            entry("brick-1", { ...IN_PACK, quantity: bricks }),
+          ],
+        }),
+      );
+    };
+    expect(of(1)).toEqual([]);
+    expect(of(2)).toEqual(["pack-1", "carried"]);
+  });
+
+  it("[BUILD-044] so is a change that only an unverified grade of an ungraded item lets in", () => {
+    const [rare, how] = doubted(
+      upgrade("TACTICAL", { itemIds: ["item.pack"] }),
+    );
+    const heavier = {
+      id: "heavier",
+      activation: PASSIVE,
+      modifyItem: { items: { grades: ["ITEM_GRADE_TACTICAL"] }, bulk: bulk(3) },
+    };
+    const b = carry([rare, pack()], {
+      ...how,
+      background: [heavier],
+      inventory: [entry("pack-1", WORN)],
+    });
+    expect(b.sheet.bulk.carried).toBe(3);
+    expect(marks(b)).toEqual(["pack-1", "carried"]);
+  });
+
+  it("[BUILD-044] so is all that a slot ignores when only the unverified grade has the slot", () => {
+    const slot = storage({ capacityBulk: bulk(20), ignoredBulk: bulk(1) });
+    const graded = item("pack", {
+      bulk: bulk(1),
+      variants: [variant("COMMERCIAL"), variant("TACTICAL", { slots: [slot] })],
+    });
+    const [rare, how] = doubted(
+      upgrade("TACTICAL", { itemIds: ["item.pack"] }),
+    );
+    const inventory = [entry("pack-1", WORN), entry("brick-1", IN_PACK)];
+    expect(ignoredIn([rare, graded, brick()], inventory, how)).toEqual([
+      [1, undefined, true],
     ]);
   });
 

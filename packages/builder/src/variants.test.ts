@@ -13,6 +13,7 @@ import {
   fixtureRuleset,
 } from "../test/fixtures/index.ts";
 import { kinds, spend } from "../test/fixtures/credits.ts";
+import { gun } from "../test/fixtures/strikes.ts";
 import { build } from "./build.ts";
 import type { State } from "./state.ts";
 import { item } from "./owned.testing.ts";
@@ -202,7 +203,86 @@ describe("a variant that removes item bonuses", () => {
     expect(kinds(at([lens(sight(0))]))).toEqual([]);
   });
 
-  // The stages that fill in Strikes, area attacks and armor are other files', so these sheets are made by hand.
+  const bonusTo = (
+    target: string,
+    value: number,
+    extra: JsonObject = {},
+  ): JsonObject => {
+    const m = sight(value, extra);
+    return {
+      ...m,
+      modifier: {
+        ...(m["modifier"] as JsonObject),
+        selector: { target: `SELECTOR_TARGET_${target}` },
+      },
+    };
+  };
+
+  it("[BUILD-028] an item bonus to initiative counts, and a penalty doesn't", () => {
+    const quick = (value: number, extra?: JsonObject) =>
+      lens(bonusTo("INITIATIVE", value, extra));
+    const toggled = { activation: "ACTIVATION_TOGGLED", toggleId: "sight" };
+    const b = at([quick(1)]);
+    expect(kinds(b)).toEqual(REMOVED);
+    expect(b.sheet.reliable).toBe(false);
+    expect(kinds(at([quick(1, toggled)]))).toEqual(REMOVED);
+    expect(kinds(at([quick(-1)]))).toEqual([]);
+    expect(kinds(at([quick(-1, toggled)]))).toEqual([]);
+    expect(kinds(at([quick(1)], []))).toEqual([]);
+  });
+
+  it("[BUILD-028] a Strike's item bonus counts, and armor's own AC doesn't", () => {
+    const suit = { armor: { category: "ARMOR_CATEGORY_LIGHT", acBonus: 2 } };
+    const wearing = (...effects: JsonObject[]) => {
+      const b = spend(
+        [
+          plain("variant.plain"),
+          gun("gun", { groupId: "", damage: { dice: 1, die: 6 } }),
+          item("suit", suit, { effects }),
+        ],
+        {
+          inventory: [
+            { id: "gun-1", item: "item.gun", quantity: 1, state: "wielded" },
+            { id: "suit-1", item: "item.suit", quantity: 1, state: "worn" },
+          ],
+          variants: ["variant.plain"],
+        },
+      );
+      expect(b.sheet.strikes.length).toBeGreaterThan(0);
+      expect(
+        b.sheet.stats
+          .get("ac")
+          ?.modifiers.filter((m) => m.source === "item.suit")
+          .map((m) => m.effectId),
+      ).toContain("item:ac-bonus");
+      return kinds(b);
+    };
+    expect(wearing()).toEqual([]);
+    for (const target of ["STRIKE_ATTACK", "STRIKE_DAMAGE", "AC"])
+      expect([target, wearing(bonusTo(target, 3))]).toEqual([target, REMOVED]);
+    // Hit Points are neither a roll nor a DC.
+    const hp = spend(
+      [
+        plain("variant.plain"),
+        item("suit", suit, { effects: [bonusTo("HP_MAX", 3)] }),
+      ],
+      {
+        inventory: [
+          { id: "suit-1", item: "item.suit", quantity: 1, state: "worn" },
+        ],
+        variants: ["variant.plain"],
+      },
+    );
+    expect(
+      hp.sheet.stats
+        .get("hp.max")
+        ?.modifiers.filter((m) => m.source === "item.suit")
+        .map((m) => `${m.value} ${m.bonusType} ${m.status}`),
+    ).toEqual(["3 item applied"]);
+    expect(kinds(hp)).toEqual([]);
+  });
+
+  // Each number alone, which a whole build can't give, so these sheets are made by hand.
   const line = (more: Partial<ModifierLine> = {}): ModifierLine => ({
     value: 1,
     bonusType: "item",
@@ -241,7 +321,7 @@ describe("a variant that removes item bonuses", () => {
   const strike = (attack: Stat, bonus: Stat) =>
     ({ attack, damage: { dice: 1, die: 6, bonus } }) as unknown as Strike;
 
-  it("[BUILD-028] reads every stat, Speed, limit, Strike and area attack", () => {
+  it("[BUILD-028] reads every stat, initiative, Strike and area attack, and no maximum Hit Points, Speed or limit", () => {
     const none = stat("none", line({ bonusType: "status" }));
     const some = stat("some", line());
     const speed = (s: Stat) => new Map([["s", s as SpeedStat]]);
@@ -258,23 +338,29 @@ describe("a variant that removes item bonuses", () => {
     });
     const changes = (s: Stat): Partial<Sheet>[] => [
       { stats: new Map([["s", s]]) },
-      { speeds: speed(s) },
+      { initiative: s.modifiers.map((m) => ({ ...m, unverified: false })) },
       { strikes: [strike(none, none), strike(s, none)] },
       { strikes: [strike(none, s)] },
       area({ dc: s }),
       area(damage(s)),
+    ];
+    // Only bonuses to rolls and DCs are item bonuses the variant replaces.
+    const ignored = (s: Stat): Partial<Sheet>[] => [
+      { speeds: speed(s) },
+      { stats: new Map([["hp.max", { ...s, id: "hp.max" }]]) },
       limits(s),
       { bulk: { ...base.bulk, encumbered: s } },
       { bulk: { ...base.bulk, maximum: s } },
     ];
     expect(changes(some).map(check)).toEqual(changes(some).map(() => REMOVED));
+    expect(ignored(some).map(check)).toEqual(ignored(some).map(() => []));
     expect(changes(none).map(check)).toEqual(changes(none).map(() => []));
     expect(check(Object.assign({}, ...changes(some)))).toEqual(REMOVED);
     expect(check(area({}))).toEqual([]);
   });
 
   it("[BUILD-028] armor's own AC is kept, and no other item bonus", () => {
-    const own = line({ value: 4, effectId: "item:ac" });
+    const own = line({ value: 4, effectId: "item:ac-bonus" });
     const ac = (...lines: ModifierLine[]) =>
       check({ stats: new Map([["ac", stat("ac", ...lines)]]) });
     expect(ac(own)).toEqual([]);

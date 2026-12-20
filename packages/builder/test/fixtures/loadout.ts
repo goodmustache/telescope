@@ -46,7 +46,10 @@ export function equip(
           ...(owner.via === undefined ? {} : { via: owner.via }),
         })),
     );
-  const state = withItemPicks(items, run.state);
+  const state = withItemPicks(items, {
+    ...run.state,
+    ...(gear.hands === undefined ? {} : { fileHands: gear.hands }),
+  });
   const placed = placeOwned(items, state, sources);
   const loadout = loadoutOf(
     placed.items,

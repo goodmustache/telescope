@@ -12,7 +12,7 @@ import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { ItemVariantSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/item_pb.js";
 import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import type { Gear } from "./gear.ts";
-import { type Address, listedView } from "./owned.ts";
+import { type Address, copiesOf, hostOf, listedView } from "./owned.ts";
 import { computeStat, type ModifierSource } from "./pipeline.ts";
 import type { PlacedItem } from "./place.ts";
 import { progressionOf, show } from "./slots.ts";
@@ -45,10 +45,14 @@ export function wealth(gear: Gear): {
   const lines: Wealth["lines"][number][] = [];
   let spent = 0;
   let upb = 0;
+  let upbUnverified = false;
   for (const item of items) {
     const cost = costOf(item, context);
-    upb +=
+    const upbs =
       unitCost(cost.price?.upb ?? 0, item) * copiesOf(item, context.byAddress);
+    upb += upbs;
+    if (upbs !== 0 && gear.unverifiedItems.has(item.address))
+      upbUnverified = true;
     if (cost.notForSale)
       problems.push({
         kind: "not-for-sale",
@@ -79,6 +83,7 @@ export function wealth(gear: Gear): {
       spent,
       left: budget - spent,
       upb,
+      upbUnverified,
       unverified: [...budgetParts, ...lines].some((l) => l.unverified),
       budgetParts,
       lines,
@@ -87,7 +92,7 @@ export function wealth(gear: Gear): {
   };
 }
 
-/** The parts of the budget, and whether the data gives a starting wealth at all. */
+/** The parts of the budget, and whether the data gives a starting wealth, without which nothing is over budget. */
 function budgetOf(gear: Gear): { parts: CheckedPart[]; known: boolean } {
   const { state, sources } = gear;
   const doubted = new Set([
@@ -286,28 +291,6 @@ const partGrade = (
   hostOf(address, byAddress)?.body?.builtIn.find(
     (part) => part.id === address.slice(address.lastIndexOf("+") + 1),
   )?.grade;
-
-/** The item the part at the address is built into. */
-const hostOf = (
-  address: Address,
-  byAddress: Context["byAddress"],
-): PlacedItem | undefined =>
-  byAddress.get(address.slice(0, Math.max(0, address.lastIndexOf("+"))));
-
-/**
- * How many of the item there are.
- *
- * Modelling choice: each of a stack has the parts built into it, so a part that is replaced, implanted or invested is
- * so in each.
- */
-export function copiesOf(
-  item: PlacedItem,
-  byAddress: ReadonlyMap<Address, PlacedItem>,
-): number {
-  const host =
-    item.origin === "built-in" ? hostOf(item.address, byAddress) : undefined;
-  return item.quantity * (host === undefined ? 1 : copiesOf(host, byAddress));
-}
 
 /**
  * The price and level of an item at a grade.

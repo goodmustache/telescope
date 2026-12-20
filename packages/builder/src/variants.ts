@@ -84,20 +84,19 @@ export function removedItemBonuses(
   };
 }
 
-/** Every number of the sheet that modifiers can change. */
-const statsOf = (sheet: Sheet): Stat[] =>
+type Modified = Pick<Stat, "id" | "modifiers">;
+
+/** Every roll and DC of the sheet, whose item bonuses the variant replaces; Hit Points, Speed and the limits are none. */
+const statsOf = (sheet: Sheet): Modified[] =>
   [
-    ...sheet.stats.values(),
-    ...sheet.speeds.values(),
-    sheet.bulk.encumbered,
-    sheet.bulk.maximum,
-    sheet.limits.implants.max,
+    ...[...sheet.stats.values()].filter(({ id }) => id !== "hp.max"),
+    { id: "initiative", modifiers: sheet.initiative },
     ...sheet.strikes.flatMap((s) => [s.attack, s.damage.bonus]),
     ...sheet.areaAttacks.flatMap((a) => [a.dc, a.damage?.bonus]),
   ].filter((s) => s !== undefined);
 
 /** Whether an item bonus other than armor's own AC counts in the stat, or could in play. */
-const hasItemBonus = ({ id, modifiers }: Stat): boolean =>
+const hasItemBonus = ({ id, modifiers }: Modified): boolean =>
   modifiers.some(
     ({ bonusType, effectId, status, value }) =>
       bonusType === "item" &&

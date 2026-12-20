@@ -232,11 +232,11 @@ describe("loadoutOf: hands", () => {
   });
 
   it("[BUILD-036] an item without statistics takes one hand while it is in hand", () => {
-    const at = (state: "held" | "worn") =>
+    const at = (state: "held" | "wielded" | "worn") =>
       free([], {
         inventory: [{ id: "note-1", custom: { name: "Note" }, state }],
       });
-    expect([at("held"), at("worn")]).toEqual([1, 2]);
+    expect([at("held"), at("wielded"), at("worn")]).toEqual([1, 1, 2]);
   });
 
   it("[BUILD-036] a custom item is in no match", () => {
@@ -314,7 +314,7 @@ describe("loadout terms", () => {
     expect(truth(gearTerm(), at, {})).toBe("situational");
   });
 
-  it("[BUILD-036] GEAR without states leaves out what is elsewhere", () => {
+  it("[BUILD-036][BUILD-020] GEAR without states leaves out what is elsewhere", () => {
     const at = equip([gun()], {
       inventory: [entry("gun-1", { state: "elsewhere" })],
     });
@@ -324,7 +324,7 @@ describe("loadout terms", () => {
     );
   });
 
-  it("[BUILD-036] GEAR with a choice counts the items picked there alone", () => {
+  it("[BUILD-036][BUILD-020] GEAR with a choice counts the items picked there alone", () => {
     const pickOne = choose("one", "ITEM", { owned: true });
     const of = (address: string, state: "wielded" | "worn") =>
       truth(
@@ -501,7 +501,7 @@ describe("loadout terms", () => {
     expect(has({ host: true })).toBe(false);
   });
 
-  it("[BUILD-036] GEAR with `host` finds the item of an effect that a granted item carries", () => {
+  it("[BUILD-036][BUILD-020] GEAR with `host` finds the item of an effect that a granted item carries", () => {
     const rack = item("rack", {
       slots: [{ id: "up", kind: "SLOT_KIND_UPGRADE" }],
     });
@@ -789,7 +789,7 @@ describe("loadoutOf: what a granted weapon's choices give", () => {
     expect([at("one"), at("two")]).toEqual([2, 1]);
   });
 
-  it("[BUILD-036] gear of a companion takes no hand and is in no match", () => {
+  it("[BUILD-036][BUILD-020] gear of a companion takes no hand and is in no match", () => {
     const at = equip([gun(), claw()], {
       inventory: [entry("gun-1", { state: "wielded", in: "companion:pet" })],
     });

@@ -1,6 +1,7 @@
 // What the character has on and in hand, for the effects that read it (BUILD-036).
 import { create, isFieldSet } from "@bufbuild/protobuf";
 import {
+  type ArmorCategory,
   type Trait,
   WeaponCategory,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
@@ -33,8 +34,14 @@ export interface Loadout {
   readonly freeHandsUnverified: boolean;
   /** The armor that counts for AC. */
   readonly armor?: PlacedItem;
+  /** The armor's category after every change, unset while items' statistics are worked out (BUILD-036). */
+  readonly armorCategory?: ArmorCategory;
   /** Every item that is the character's own and has statistics, by address. */
   readonly entries: ReadonlyMap<Address, LoadoutEntry>;
+  /** The loadout whose armor and entries leave out the items that stand unverified, when there are any. */
+  readonly verified?: Loadout;
+  /** The loadout that decides conditions instead of this one: a condition marks nothing (BUILD-026). */
+  readonly judged?: Loadout;
 }
 
 /** What a predicate or an expression reads beyond the build: none of it is there for a prerequisite (RULING-060). */
@@ -85,15 +92,66 @@ export function loadoutOf(
     used += n;
     if (n > 0 && isUnverified(item.address)) usedUnverified = true;
   }
-  return {
+  const armorless: Loadout = {
     items,
     hands,
     handParts,
     handsUnverified,
     freeHands: Math.max(0, hands - used),
     freeHandsUnverified: handsUnverified || usedUnverified,
-    ...(armor === undefined ? {} : { armor }),
     entries,
+  };
+  const loadout = armor === undefined ? armorless : { ...armorless, armor };
+  const sure = items.filter((i) => !isUnverified(i.address));
+  if (sure.length === items.length) return loadout;
+  const { armor: sureArmor } = wornArmor(sure);
+  return {
+    ...loadout,
+    verified: {
+      ...armorless,
+      ...(sureArmor === undefined ? {} : { armor: sureArmor }),
+      entries: new Map(
+        [...entries].filter(([address]) => !isUnverified(address)),
+      ),
+    },
+  };
+}
+
+/** The loadout as the instance at `order` reads it: with the hands from before it. */
+export function loadoutBefore(
+  loadout: Loadout,
+  state: State,
+  order: number,
+): Loadout {
+  const handsUnverified =
+    state.fileHands === undefined &&
+    unverifiedHands(
+      loadout.handParts.filter((p) => p.item === undefined && p.order < order),
+    );
+  return withHands(loadout, {
+    hands: handsAt(state, order).total,
+    handsUnverified,
+  });
+}
+
+/** The hands a condition reads, which `withHands` puts on a loadout. */
+export type HandsRead = Pick<Loadout, "hands" | "handsUnverified" | "judged">;
+
+/**
+ * The loadout with other hands, and so every other form of it that it holds. The one that decides conditions has those
+ * of the `judged` given with the hands, else the same ones.
+ */
+export function withHands(
+  loadout: Loadout,
+  { hands, handsUnverified, judged: deciding }: HandsRead,
+): Loadout {
+  const { verified, judged } = loadout;
+  return {
+    ...loadout,
+    hands,
+    handsUnverified,
+    ...(verified && { verified: { ...verified, hands } }),
+    ...(judged && { judged: { ...judged, hands: deciding?.hands ?? hands } }),
   };
 }
 
@@ -133,7 +191,7 @@ const SHIELD_FREE = ["compact", "retractable"];
  * Rules: Starfinder Player Core › Equipment › Weapons › Weapon Traits
  * Rules: Starfinder Player Core › Equipment › Shields › Attacking with a Shield › Shield Traits
  * Modelling choice: a mounted weapon that is out takes the hands its slot says, whatever it prints (RULING-043).
- * Modelling choice: an item the rules give no statistics takes one hand while it is in hand.
+ * Modelling choice: an item without statistics, such as a custom one, takes one hand while it is held or wielded.
  */
 function handsUsed(
   item: PlacedItem,

@@ -141,7 +141,7 @@ Pull a guard-git release into a host as [guard-git's README](https://github.com/
 
 ### Dependabot
 
-A Dependabot pull request needs no lockfile commit (REPO-013). It needs a commit by hand when it moves a version that tests or `CLAUDE.md` name: oxlint, tsrs, telescope's ESLint packages (`eslint`, `eslint-plugin-svelte`, `@typescript-eslint/*`, `globals`), or an action's major. Dependabot stops rebasing a pull request once someone else commits to it.
+A Dependabot pull request needs no lockfile commit (REPO-013). It needs a commit by hand when it moves a version that tests name: oxlint, tsrs, telescope's ESLint packages (`eslint`, `eslint-plugin-svelte`, `@typescript-eslint/*`, `globals`), or an action's major. Dependabot stops rebasing a pull request once someone else commits to it.
 
 If Dependabot ignores `@dependabot rebase`, don't use `gh pr update-branch --rebase`: the commit it writes is unsigned, so `main` refuses it. Cherry-pick the commit onto a new branch from `main`, sign it, open a pull request that says "Supersedes #N", and close the old one.
 

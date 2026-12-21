@@ -43,6 +43,16 @@ The repository is a Bun workspace:
 
 `bun install` installs the schema pinned in `packages/ruleset/package.json`. `packages/character/package.json` and `packages/builder/package.json` carry the same pin; bump all three together, since the lockfile check (RELEASE-014) rejects a lockfile that resolves two schemas. CI installs it through `bun scripts/upstream.mjs install --channel semver` and runs the checks above. `main`'s ruleset requires the CI jobs `check`, `e2e-delta` (the end-to-end tests under the delta base, `/telescope/delta`) and `e2e-root` (the same tests with an empty base path) as well as CodeQL, and a fork that protects its `main` should require all three jobs too. Pushes to `main` publish the channels with `.github/workflows/publish.yml`.
 
+### Toolchain
+
+tsrs (`tsrs` type-checks, `tsrs-lint` is Oxlint's type-aware backend) has its own JavaScript API (`./sync`, `./async`) but doesn't provide the `typescript` package, whose compiler API SvelteKit 3 (`typescript ^6` peer), svelte-check (`^5 || ^6`) and typescript-eslint (`<6.1`) all import, so:
+
+- **Engine packages** depend on `tsrs`; their `typecheck` is `tsrs --noEmit -p tsconfig.json`.
+- **Root** depends on `tsrs` and on `typescript@6` (resolved by `@typescript-eslint/parser` and `svelte-check`; `tests/architecture.test.ts` parses the engine files with it). `bun run typecheck` checks `tests/` with `tsrs --noEmit -p tsconfig.json`. No `package.json` outside `guard-git/` depends on `typescript@7` or `oxlint-tsgolint`.
+- **apps/web** depends on `typescript@6`; it is type-checked by `svelte-check`, which uses TS 6.
+
+Revisit when SvelteKit, svelte-check and typescript-eslint support a native TypeScript's API (typescript-eslint already has an optional `@typescript/native` peer for 7.1+).
+
 ## Channels
 
 Two channels are published, each with a GitHub Release and a place on the Pages site. See [docs/versioning.md](docs/versioning.md) for when each builds and what a version means.

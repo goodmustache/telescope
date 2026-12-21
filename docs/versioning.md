@@ -46,6 +46,18 @@ The schedule compares the delta commit of the configured schema repository with 
 
 Changing the Pages URL (a custom domain or a repository rename) leaves both published sites built with the old base. After changing it, run `publish.yml` by hand with `channel` set to `delta`, then, once telescope has a semver release, with `channel` set to `semver`.
 
+## Release scripts
+
+`.github/workflows/publish.yml` runs these; run them by hand only to debug a release.
+
+- `bun scripts/release.mjs plan ...`: which version to release.
+- `bun scripts/delta.mjs plan ...`: whether delta rebuilds.
+- `bun scripts/upstream.mjs install --channel <delta|semver> --out <file>`: installs the schema. A delta install, or a semver one other than the pin, needs `GITHUB_ACTIONS=true`.
+- `bun scripts/build-site.mjs ...`: a channel's site (RELEASE-008).
+- `bun scripts/pages.mjs --out <dir>`: assembles Pages from release assets; needs `GH_REPO` and `GH_TOKEN`.
+
+The site scripts need an absent or empty output directory.
+
 ## What each part of the version means
 
 | Bump      | When                                             | Examples                                                                     |

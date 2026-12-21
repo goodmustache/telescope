@@ -1,7 +1,7 @@
 import type { Attribute as SchemaAttribute } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 
 /** The character file format this build writes, and the newest it reads (CHAR-009). */
-export const CURRENT_FORMAT = 2;
+export const CURRENT_FORMAT = 3;
 
 /**
  * An attribute, as the `Attribute` enum names it, lowercased and without its prefix.
@@ -12,24 +12,121 @@ export type Attribute = Lowercase<
   Exclude<keyof typeof SchemaAttribute, "UNSPECIFIED">
 >;
 
-/** One pick of a choice (CHAR-004). A string pick is an entity id. */
+/** One pick of a choice (CHAR-004). A string pick is an entity id; `owned` is an inventory id. */
 export type Pick =
   | string
   | { readonly lore: string }
   | { readonly attribute: Attribute }
   | { readonly option: string }
+  | { readonly owned: string }
   | { readonly spell: string; readonly rank: number };
 
 /** One decision the player made, holding its current picks (CHAR-003). */
 export interface Choice {
   /** `<grantor>/<choiceId>`. */
   readonly slot: string;
-  /** The character level the choice was made at. */
+  /** The character level the choice was made at; 0 for an item's own choice. */
   readonly level: number;
   /** The key of the choice whose pick granted this slot's grantor. */
   readonly via?: string;
   /** In the order chosen. */
   readonly picks: readonly Pick[];
+}
+
+/** The states an item can be in (CHAR-013). */
+export const ITEM_STATES = [
+  "worn",
+  "held",
+  "wielded",
+  "carried",
+  "implanted",
+  "elsewhere",
+] as const;
+
+export type ItemState = (typeof ITEM_STATES)[number];
+
+/** How an item was acquired: `found` costs nothing (CHAR-013). */
+export const ACQUIRED = ["bought", "found"] as const;
+
+export type Acquired = (typeof ACQUIRED)[number];
+
+/**
+ * The grades of a precious material.
+ *
+ * Rules: Starfinder Player Core › Equipment › Precious Ammunition & Weapons
+ */
+export const MATERIAL_GRADES = ["low", "standard", "high"] as const;
+
+/** A precious material an item is made of, and its grade (CHAR-013). */
+export interface Material {
+  readonly id: string;
+  readonly grade: (typeof MATERIAL_GRADES)[number];
+}
+
+/** An item that has no entity (CHAR-013). An absent `bulk` or `price` is 0. */
+export interface CustomItem {
+  readonly name: string;
+  /** `L` is light Bulk. */
+  readonly bulk?: number | "L";
+  /** In credits. */
+  readonly price?: number;
+  /** Slot kinds. */
+  readonly installsInto?: readonly string[];
+  readonly note?: string;
+}
+
+/** One piece of gear the player added (CHAR-013). It has exactly one of `item` and `custom`. */
+export interface InventoryEntry {
+  readonly id: string;
+  readonly item?: string;
+  readonly custom?: CustomItem;
+  /** In purchase units; 1 when absent. */
+  readonly quantity?: number;
+  /** Required without `in` and with `in: none`; otherwise absent means the state the place gives. */
+  readonly state?: ItemState;
+  readonly invested?: boolean;
+  /** An inventory id, a granted or built-in address, `body`, `none` or `companion:<id>`. */
+  readonly in?: string;
+  /** The host's slot it fills. */
+  readonly slot?: string;
+  readonly grade?: string;
+  /**
+   * The character's size when absent.
+   *
+   * Rules: Starfinder Player Core › Equipment › Items and Sizes
+   */
+  readonly size?: string;
+  readonly material?: Material;
+  /** Rules: Starfinder Player Core › Equipment › Shoddy Items */
+  readonly shoddy?: boolean;
+  /** `bought` when absent. */
+  readonly acquired?: Acquired;
+  /** The item's own choices and those that what it grants opens, sorted as the file's. */
+  readonly choices?: readonly Choice[];
+}
+
+/** Changes to one granted or built-in item (CHAR-014). An absent key keeps what the grant gives. */
+export interface GrantedGearEntry {
+  /** A granted or built-in address. */
+  readonly of: string;
+  readonly state?: ItemState;
+  readonly invested?: boolean;
+  readonly in?: string;
+  readonly slot?: string;
+  /** The item it was upgraded to. */
+  readonly item?: string;
+  /** The grade it was upgraded to. */
+  readonly grade?: string;
+  readonly material?: Material;
+  /** How the upgrade was acquired. */
+  readonly acquired?: Acquired;
+  readonly choices?: readonly Choice[];
+}
+
+/** Credits gained, or spent when negative, other than by buying gear (CHAR-015). */
+export interface CreditEntry {
+  readonly amount: number;
+  readonly note: string;
 }
 
 /** An exact release of a source; structurally `@telescope/ruleset`'s `ReleasePin`. */
@@ -139,7 +236,7 @@ export type HistoryRecord =
       readonly after: RulesetSnapshot;
     };
 
-/** A character file in memory. `details` and `history` are empty when the document has none. */
+/** A character file in memory. `details`, the gear lists and `history` are empty when the document has none. */
 export interface CharacterFile {
   readonly id: string;
   readonly name: string;
@@ -148,6 +245,11 @@ export interface CharacterFile {
   readonly ruleset: CharacterRuleset;
   /** Sorted by (level, key). */
   readonly choices: readonly Choice[];
+  readonly inventory: readonly InventoryEntry[];
+  readonly grantedGear: readonly GrantedGearEntry[];
+  readonly credits: readonly CreditEntry[];
+  /** Replaces the number of hands the builder counts; undefined when the document has none. */
+  readonly hands: number | undefined;
   /** Oldest first. */
   readonly history: readonly HistoryRecord[];
 }

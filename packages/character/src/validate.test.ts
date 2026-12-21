@@ -6,7 +6,7 @@ import {
   type Problem,
   SINGLE_LINE_DETAILS,
 } from "./types.ts";
-import { validateV1, validateV2 } from "./validate.ts";
+import { validateV1, validateV2, validateV3 } from "./validate.ts";
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 type Key = string | number;
@@ -16,7 +16,7 @@ const ID = "3f1c2a4b-5d6e-4f70-8a9b-0c1d2e3f4a5b";
 /** A valid document that uses every optional key and every pick kind. */
 const FULL: { [k: string]: Json } = {
   telescope: "character",
-  format: 2,
+  format: 3,
   id: ID,
   name: "Kira",
   level: 3,
@@ -69,6 +69,61 @@ const FULL: { [k: string]: Json } = {
       ],
     },
   ],
+  inventory: [
+    {
+      id: "rifle",
+      item: "weapon.spark-rifle",
+      quantity: 2,
+      state: "wielded",
+      invested: true,
+      grade: "advanced",
+      size: "large",
+      material: { id: "material.duskglass", grade: "low" },
+      shoddy: true,
+      acquired: "found",
+      choices: [
+        {
+          slot: "weapon.spark-rifle/pair",
+          level: 0,
+          picks: [{ owned: "crate" }],
+        },
+      ],
+    },
+    {
+      id: "crate",
+      custom: {
+        name: "Sealed crate",
+        bulk: "L",
+        price: 40,
+        installsInto: ["weapon-mount"],
+        note: "Hums.\nDo not open.",
+      },
+      in: "rifle",
+      slot: "barrel",
+    },
+  ],
+  grantedGear: [
+    {
+      of: "granted:weapon.claws@character/claws@1",
+      state: "worn",
+      invested: false,
+      in: "body",
+      slot: "arm",
+      item: "weapon.long-claws",
+      grade: "tactical",
+      material: { id: "material.duskglass", grade: "high" },
+      acquired: "bought",
+      choices: [
+        {
+          slot: "weapon.long-claws/kind",
+          level: 0,
+          picks: [{ option: "sharp" }],
+        },
+      ],
+    },
+  ],
+  credits: [{ amount: -25, note: "Docking fee" }],
+  hands: 4,
   history: [
     {
       at: "2026-12-11T18:04:05Z",
@@ -101,10 +156,17 @@ const FULL: { [k: string]: Json } = {
   ],
 };
 
+/** FULL without its gear. */
+const UNGEARED = Object.fromEntries(
+  Object.entries(FULL).filter(
+    ([key]) => !["inventory", "grantedGear", "credits", "hands"].includes(key),
+  ),
+);
+
 /** The smallest valid document. */
 const MINIMAL: { [k: string]: Json } = {
   telescope: "character",
-  format: 2,
+  format: 3,
   id: ID,
   name: "Kira",
   level: 0,
@@ -165,16 +227,16 @@ const setFull = (path: readonly Key[], value: Json): Json =>
 const withChoices = (choices: Json[]): Json =>
   edit(set(["level"], 20), ["choices"], choices);
 
-const one = (doc: unknown): Problem[] => validateV2(doc).problems;
+const one = (doc: unknown): Problem[] => validateV3(doc).problems;
 
 function expectOnly(doc: unknown, path: string, message: string): void {
-  const result = validateV2(doc);
+  const result = validateV3(doc);
   expect(result.problems).toEqual([{ path, message }]);
   expect(result.file).toBeUndefined();
 }
 
 function expectValid(doc: unknown): CharacterFile {
-  const result = validateV2(doc);
+  const result = validateV3(doc);
   expect(result.problems).toEqual([]);
   if (result.file === undefined) throw new Error("no file");
   return result.file;
@@ -190,8 +252,10 @@ function deepFreeze<T>(value: T): T {
 }
 
 const LEVELS = "must be an integer from 0 to 20";
+const VIA =
+  'must be one or more choice keys "<grantor>/<choice id>@<level>" joined by ">"';
 
-describe("validateV2 envelope", () => {
+describe("validateV3 envelope", () => {
   it("[CHAR-001] accepts the minimal and the full document", () => {
     expectValid(MINIMAL);
     expectValid(FULL);
@@ -213,6 +277,10 @@ describe("validateV2 envelope", () => {
         variants: [],
       },
       choices: [],
+      inventory: [],
+      grantedGear: [],
+      credits: [],
+      hands: undefined,
       history: [],
     });
   });
@@ -283,12 +351,12 @@ describe("validateV2 envelope", () => {
   it.each([
     [1.5, "1.5"],
     [1, "1"],
-    [3, "3"],
+    [4, "4"],
     [0, "0"],
     ["1", '"1"'],
     [null, "null"],
   ])("[CHAR-001] format %j", (value, shown) => {
-    expectOnly(set(["format"], value), "format", `must be 2 (got ${shown})`);
+    expectOnly(set(["format"], value), "format", `must be 3 (got ${shown})`);
   });
 
   it.each([
@@ -368,7 +436,7 @@ describe("validateV2 envelope", () => {
   });
 });
 
-describe("validateV2 ruleset", () => {
+describe("validateV3 ruleset", () => {
   const PIN = "player-core@2025-07-30";
   const ERRATA = "player-core-errata@2025-10-01";
   const withPins = (pins: Json[]): Json =>
@@ -823,7 +891,7 @@ describe("validateV2 ruleset", () => {
   });
 });
 
-describe("validateV2 choices", () => {
+describe("validateV3 choices", () => {
   const choice = (
     slot: string,
     level: number,
@@ -970,33 +1038,50 @@ describe("validateV2 choices", () => {
     );
   });
 
-  it("[CHAR-003] a via to a missing key", () => {
+  it.each([
+    ["a choice", "character/b@1"],
+    ["a choice of level 0", "item.a/b@0"],
+    ["a choice of the highest level", "character/b@20"],
+    ["a chain", "character/b@1>feat.y/c@1>feat.z/d@2"],
+    ["a chain that names its own slot", "feat.x/a@1>feat.x/a@1"],
+  ])("[CHAR-003] a via that names no entry is read: %s", (_, via) => {
+    const file = expectValid(withChoices([choice("feat.x/a", 1, { via })]));
+    expect(file.choices.map(choiceKey)).toEqual([`${via}>feat.x/a@1`]);
+  });
+
+  it.each([
+    ["empty", ""],
+    ["a slot without a level", "character/b"],
+    ["an entity id", "feat.x"],
+    ["a bad grantor", "Feat.x/a@1"],
+    ["a bad choice id", "feat.x/A@1"],
+    ["a level above the maximum", "character/b@21"],
+    ["a level with a leading zero", "character/b@01"],
+    ["a level that is no number", "character/b@one"],
+    ["an empty first key", ">character/b@1"],
+    ["an empty last key", "character/b@1>"],
+    ["a bad key within a chain", "character/b@1>feat.y@1>feat.z/d@1"],
+    ["spaces around the separator", "character/b@1 > feat.y/c@1"],
+  ])("[CHAR-003] one problem for a malformed via: %s", (_, via) => {
     expectOnly(
-      withChoices([choice("feat.x/a", 1, { via: "character/b@1" })]),
+      withChoices([choice("feat.x/a", 1, { via })]),
       "choices[0].via",
-      'must be the key of another entry (got "character/b@1")',
+      `${VIA} (got ${JSON.stringify(via)})`,
     );
   });
 
-  it("[CHAR-003] an attempted cycle of two names no key, since a key holds its via", () => {
-    expect(
-      one(
-        withChoices([
-          choice("feat.a/x", 1, { via: "feat.b/y@1" }),
-          choice("feat.b/y", 1, { via: "feat.a/x@1" }),
-        ]),
-      ),
-    ).toEqual([
-      {
-        path: "choices[0].via",
-        message: 'must be the key of another entry (got "feat.b/y@1")',
-      },
-      {
-        path: "choices[1].via",
-        message: 'must be the key of another entry (got "feat.a/x@1")',
-      },
-    ]);
-  });
+  it.each([1, 2])(
+    "[CHAR-003] format %i reads a via that names no entry and reports a malformed one",
+    (format) => {
+      const file = (via: string) =>
+        edit(withChoices([choice("feat.x/a", 1, { via })]), ["format"], format);
+      const read = format === 1 ? validateV1 : validateV2;
+      expect(read(file("character/b@1")).problems).toEqual([]);
+      expect(read(file("character/b")).problems).toEqual([
+        { path: "choices[0].via", message: `${VIA} (got "character/b")` },
+      ]);
+    },
+  );
 
   it("[CHAR-003] two grants of one repeatable feat at one level, each with its own child", () => {
     const file = expectValid(
@@ -1024,22 +1109,11 @@ describe("validateV2 choices", () => {
   it("[CHAR-003] a malformed entry that another names by via gives only its own problem", () => {
     expectOnly(
       withChoices([
-        choice("Feat.x/a", 1),
-        choice("feat.y/b", 1, { via: "Feat.x/a@1" }),
+        choice("feat.x/a", 1, { picks: [] }),
+        choice("feat.y/b", 1, { via: "feat.x/a@1" }),
       ]),
-      "choices[0].slot",
-      'must be "<grantor>/<choice id>" with "character" or an entity id and a slug (got "Feat.x/a")',
-    );
-  });
-
-  it("[CHAR-003] an entry whose key cannot be known suspends via checks", () => {
-    expectOnly(
-      withChoices([
-        { slot: 5, level: 1, picks: ["feat.x"] },
-        choice("feat.y/b", 1, { via: "character/z@1" }),
-      ]),
-      "choices[0].slot",
-      'must be "<grantor>/<choice id>" with "character" or an entity id and a slug (got 5)',
+      "choices[0].picks",
+      "must not be empty",
     );
   });
 
@@ -1087,7 +1161,7 @@ describe("validateV2 choices", () => {
   });
 });
 
-describe("validateV2 picks", () => {
+describe("validateV3 picks", () => {
   const picks = (list: Json): Json =>
     withChoices([{ slot: "character/a", level: 1, picks: list }]);
 
@@ -1115,7 +1189,7 @@ describe("validateV2 picks", () => {
   });
 
   const SHAPE =
-    "must be an entity id, {lore}, {attribute}, {option} or {spell, rank}";
+    "must be an entity id, {lore}, {attribute}, {option}, {owned} or {spell, rank}";
 
   it.each([
     ["an empty list", [], "choices[0].picks", "must not be empty"],
@@ -1335,7 +1409,7 @@ describe("validateV2 picks", () => {
   });
 });
 
-describe("validateV2 details", () => {
+describe("validateV3 details", () => {
   const details = (value: Json): Json => set(["details"], value);
   const KEYS = [...SINGLE_LINE_DETAILS, ...MULTI_LINE_DETAILS];
 
@@ -1419,7 +1493,7 @@ describe("validateV2 details", () => {
   });
 });
 
-describe("validateV2 history", () => {
+describe("validateV3 history", () => {
   const rec = (extra: { [k: string]: Json }): { [k: string]: Json } => ({
     at: "2026-12-11T18:04:05Z",
     key: "character/a@1",
@@ -1614,7 +1688,7 @@ describe("validateV2 history", () => {
       ["history", 0, "after", 0],
       "Feat.x",
       "history[0].after[0]",
-      'must be an entity id, {lore}, {attribute}, {option} or {spell, rank} (got "Feat.x")',
+      'must be an entity id, {lore}, {attribute}, {option}, {owned} or {spell, rank} (got "Feat.x")',
     ],
     [
       "a repeated pick",
@@ -1714,7 +1788,7 @@ describe("validateV2 history", () => {
   });
 });
 
-describe("validateV2 robustness", () => {
+describe("validateV3 robustness", () => {
   it.each([
     [
       "a nested list 10,000 deep in a pick",
@@ -1749,7 +1823,7 @@ describe("validateV2 robustness", () => {
             },
       ),
     );
-    expect(validateV2(valid).problems).toEqual([]);
+    expect(validateV3(valid).problems).toEqual([]);
     const bad = withChoices(
       Array.from({ length: 100_000 }, (_, i) => ({
         slot: `x${i}`,
@@ -1757,7 +1831,7 @@ describe("validateV2 robustness", () => {
         picks: ["feat.x"],
       })),
     );
-    expect(validateV2(bad).problems).toHaveLength(100_000);
+    expect(validateV3(bad).problems).toHaveLength(100_000);
   });
 
   it.each([
@@ -1847,7 +1921,7 @@ describe("validateV2 robustness", () => {
       ],
     ],
   ])("[CHAR-001] reports problems, never throws, on %s", (_, doc, problems) => {
-    expect(validateV2(doc)).toEqual({ problems });
+    expect(validateV3(doc)).toEqual({ problems });
   });
 
   it("[CHAR-001] never changes its input, and its output shares nothing with it", () => {
@@ -1871,7 +1945,7 @@ describe("validateV2 robustness", () => {
   });
 });
 
-describe("validateV2: independent problems", () => {
+describe("validateV3: independent problems", () => {
   it("[CHAR-007] checks a record's before and after when its at is invalid", () => {
     const doc = set(
       ["history"],
@@ -1906,12 +1980,549 @@ describe("validateV2: independent problems", () => {
   });
 });
 
+/** MINIMAL with this inventory. */
+const withInventory = (inventory: Json): Json => set(["inventory"], inventory);
+/** MINIMAL with one carried item that has these further keys; `undefined` drops a key. */
+const entry = (keys: { [k: string]: Json | undefined }): Json =>
+  withInventory([
+    copy({ id: "a", item: "gear.lamp", state: "carried", ...keys }) as Json,
+  ]);
+/** MINIMAL with one granted gear entry. */
+const granted = (keys: { [k: string]: Json }): Json =>
+  set(["grantedGear"], [{ of: "granted:gear.lamp", ...keys }]);
+
+const STATES =
+  "must be one of worn, held, wielded, carried, implanted, elsewhere";
+const GRADE_NAMES =
+  "must be one of commercial, tactical, advanced, superior, elite, ultimate, paragon";
+const SIZE_NAMES =
+  "must be one of tiny, small, medium, large, huge, gargantuan";
+const PLACE =
+  'must be an inventory id, a granted or built-in address, "body", "none" or "companion:<id>"';
+const ADDRESS = "must be a granted or built-in address";
+
+describe("validateV3 inventory", () => {
+  it("[CHAR-013] builds each entry from the document", () => {
+    const file = expectValid(FULL);
+    expect(file.inventory).toEqual(FULL["inventory"]);
+    expect(file.grantedGear).toEqual(FULL["grantedGear"]);
+  });
+
+  it("[CHAR-013] keeps absent keys absent", () => {
+    const file = expectValid(entry({}));
+    expect(Object.keys(file.inventory[0] ?? {})).toEqual([
+      "id",
+      "item",
+      "state",
+    ]);
+  });
+
+  it.each<[string, { [k: string]: Json | undefined }]>([
+    ["in the body without a state", { in: "body", state: undefined }],
+    ["in an entry that does not exist", { in: "ghost", state: undefined }],
+    ["with a companion", { in: "companion:rex", state: undefined }],
+    ["in a granted item", { in: "granted:armor.suit", state: undefined }],
+    [
+      "in a further copy of a granted item",
+      { in: "granted:armor.suit@class.x", state: undefined },
+    ],
+    [
+      "in a copy that a nested choice granted",
+      { in: "granted:armor.suit@character/a@1>feat.x/b@1", state: undefined },
+    ],
+    ["in a built-in part", { in: "ghost+vest", state: undefined }],
+    [
+      "in a part of a part of a granted item",
+      { in: "granted:armor.suit@class.x+vest+pouch", state: undefined },
+    ],
+    ["taken out, with a state", { in: "none" }],
+    ["in a host with a state that means nothing there", { in: "b" }],
+    ["in the body with a state", { in: "body", state: "worn" }],
+    ["with the least quantity", { quantity: 1 }],
+    ["with the greatest quantity", { quantity: 10_000 }],
+    ["a slot without a place", { slot: "barrel" }],
+    [
+      "a custom item with an unknown slot kind",
+      {
+        item: undefined,
+        custom: { name: "Box", installsInto: ["no-such-kind"] },
+      },
+    ],
+    [
+      "a custom item with only a name",
+      { item: undefined, custom: { name: "Box" } },
+    ],
+    [
+      "a custom item of the least bulk and price",
+      { item: undefined, custom: { name: "Box", bulk: 0, price: 0 } },
+    ],
+    [
+      "a custom item of the greatest bulk and price",
+      {
+        item: undefined,
+        custom: { name: "Box", bulk: 100, price: 10_000_000 },
+      },
+    ],
+  ])("[CHAR-013] accepts an entry %s", (_, keys) => {
+    expectValid(entry(keys));
+  });
+
+  it("[CHAR-004] accepts an owned pick that names no entry", () => {
+    const file = expectValid(
+      withChoices([
+        { slot: "feat.x/weapon", level: 1, picks: [{ owned: "ghost" }] },
+      ]),
+    );
+    expect(file.choices[0]?.picks).toEqual([{ owned: "ghost" }]);
+  });
+
+  it.each<[string, { [k: string]: Json | undefined }, string, string]>([
+    ["no id", { id: undefined }, "id", "is required"],
+    ["a bad id", { id: "Lamp" }, "id", 'must be a slug (got "Lamp")'],
+    ...["body", "none", "granted", "companion"].map(
+      (id): [string, { [k: string]: Json }, string, string] => [
+        `the id ${id}`,
+        { id },
+        "id",
+        `must not be body, none, granted or companion (got "${id}")`,
+      ],
+    ),
+    [
+      "a bad item",
+      { item: "Lamp" },
+      "item",
+      'must be an entity id (got "Lamp")',
+    ],
+    [
+      "a quantity of 0",
+      { quantity: 0 },
+      "quantity",
+      "must be an integer from 1 to 10000 (got 0)",
+    ],
+    [
+      "a quantity of 10,001",
+      { quantity: 10_001 },
+      "quantity",
+      "must be an integer from 1 to 10000 (got 10001)",
+    ],
+    [
+      "the state invested",
+      { state: "invested" },
+      "state",
+      `${STATES} (got "invested")`,
+    ],
+    [
+      "no state and no place",
+      { state: undefined },
+      "state",
+      "is required without in",
+    ],
+    [
+      "no state, taken out",
+      { state: undefined, in: "none" },
+      "state",
+      "is required with in: none",
+    ],
+    [
+      "invested as text",
+      { invested: "yes" },
+      "invested",
+      'must be true or false (got "yes")',
+    ],
+    [
+      "shoddy as a number",
+      { shoddy: 1 },
+      "shoddy",
+      "must be true or false (got 1)",
+    ],
+    ...[
+      "granted:",
+      "granted:lamp",
+      "granted:gear.lamp@",
+      "granted:gear.lamp@Bad",
+      "granted:gear.lamp+",
+      "Bad",
+      "",
+      "b+Bad",
+      "b++c",
+      "body+vest",
+      "none+vest",
+      "companion+vest",
+      "companion:",
+      "companion:rex+vest",
+      "companion:Rex",
+    ].map((place): [string, { [k: string]: Json }, string, string] => [
+      `the place "${place}"`,
+      { in: place },
+      "in",
+      `${PLACE} (got "${place}")`,
+    ]),
+    [
+      "a malformed place and no state",
+      { in: "granted:", state: undefined },
+      "in",
+      `${PLACE} (got "granted:")`,
+    ],
+    ["a place that is not text", { in: 3 }, "in", `${PLACE} (got 3)`],
+    [
+      "a bad slot",
+      { in: "b", slot: "Bad" },
+      "slot",
+      'must be a slug (got "Bad")',
+    ],
+    [
+      "an unknown grade",
+      { grade: "shiny" },
+      "grade",
+      `${GRADE_NAMES} (got "shiny")`,
+    ],
+    ["an unknown size", { size: "vast" }, "size", `${SIZE_NAMES} (got "vast")`],
+    [
+      "an unknown material grade",
+      { material: { id: "material.x", grade: "tactical" } },
+      "material.grade",
+      'must be one of low, standard, high (got "tactical")',
+    ],
+    [
+      "a material without a grade",
+      { material: { id: "material.x" } },
+      "material.grade",
+      "is required",
+    ],
+    [
+      "a bad material id",
+      { material: { id: "x", grade: "low" } },
+      "material.id",
+      'must be an entity id (got "x")',
+    ],
+    [
+      "a stolen item",
+      { acquired: "stolen" },
+      "acquired",
+      'must be one of bought, found (got "stolen")',
+    ],
+    ["an unknown key", { colour: "red" }, "colour", "is not allowed"],
+    [
+      "choices that are not a list",
+      { choices: "x" },
+      "choices",
+      'must be a list (got "x")',
+    ],
+    [
+      "a choice above the character's level",
+      { choices: [{ slot: "gear.lamp/x", level: 1, picks: ["feat.x"] }] },
+      "choices[0].level",
+      "must be at most the character's level, 0 (got 1)",
+    ],
+    [
+      "a malformed via",
+      {
+        choices: [
+          {
+            slot: "gear.lamp/x",
+            level: 0,
+            via: "gear.lamp/y",
+            picks: ["feat.x"],
+          },
+        ],
+      },
+      "choices[0].via",
+      `${VIA} (got "gear.lamp/y")`,
+    ],
+  ])("[CHAR-013] one problem: %s", (_, keys, path, message) => {
+    expectOnly(entry(keys), `inventory[0].${path}`, message);
+  });
+
+  it.each<[string, { [k: string]: Json }, string, string]>([
+    ["no name", {}, "name", "is required"],
+    ["an empty name", { name: "" }, "name", "must not be empty"],
+    ["an unknown key", { name: "Box", weight: 3 }, "weight", "is not allowed"],
+    [
+      "a fractional bulk",
+      { name: "Box", bulk: 1.5 },
+      "bulk",
+      'must be an integer from 0 to 100 or "L" (got 1.5)',
+    ],
+    [
+      "a bulk above the maximum",
+      { name: "Box", bulk: 101 },
+      "bulk",
+      'must be an integer from 0 to 100 or "L" (got 101)',
+    ],
+    [
+      "a lowercase light bulk",
+      { name: "Box", bulk: "l" },
+      "bulk",
+      'must be an integer from 0 to 100 or "L" (got "l")',
+    ],
+    [
+      "a negative price",
+      { name: "Box", price: -1 },
+      "price",
+      "must be an integer from 0 to 10000000 (got -1)",
+    ],
+    [
+      "a bad slot kind",
+      { name: "Box", installsInto: ["Bad"] },
+      "installsInto[0]",
+      'must be a slug (got "Bad")',
+    ],
+  ])(
+    "[CHAR-013] one problem in a custom item: %s",
+    (_, custom, path, message) => {
+      expectOnly(
+        entry({ item: undefined, custom }),
+        `inventory[0].custom.${path}`,
+        message,
+      );
+    },
+  );
+
+  it("[CHAR-013] one problem when an entry has both item and custom, or neither", () => {
+    expectOnly(
+      entry({ custom: { name: "Box" } }),
+      "inventory[0]",
+      "must have either item or custom, not both",
+    );
+    expectOnly(
+      entry({ item: undefined }),
+      "inventory[0]",
+      "must have item or custom",
+    );
+  });
+
+  it("[CHAR-013] one problem for a repeated id, at the later entry", () => {
+    const lamp = { id: "a", item: "gear.lamp", state: "carried" };
+    expectOnly(withInventory([lamp, lamp]), "inventory[1].id", 'repeats "a"');
+  });
+
+  it("[CHAR-013] an entry with another problem doesn't count as a repeat", () => {
+    const lamp = { id: "a", item: "gear.lamp", state: "carried" };
+    const broken = { id: "a", state: "carried" };
+    for (const inventory of [
+      [broken, lamp],
+      [lamp, broken],
+    ])
+      expectOnly(
+        withInventory(inventory),
+        `inventory[${inventory.indexOf(broken)}]`,
+        "must have item or custom",
+      );
+  });
+
+  it("[CHAR-013] one problem for an inventory, or an entry, of another type", () => {
+    expectOnly(
+      withInventory({}),
+      "inventory",
+      "must be a list (got an object)",
+    );
+    expectOnly(
+      withInventory(["lamp"]),
+      "inventory[0]",
+      'must be an object (got "lamp")',
+    );
+  });
+
+  it("[CHAR-003] a gear entry's choices are a list of their own, and a via in one may name no entry", () => {
+    const choice = { slot: "gear.lamp/x", level: 0, picks: ["feat.x"] };
+    const under = { ...choice, slot: "feat.x/y", via: "gear.lamp/x@0" };
+    expectValid(entry({ choices: [under] }));
+    expectValid(
+      edit(entry({ choices: [choice, under] }), ["choices"], [choice]),
+    );
+    expectOnly(
+      entry({ choices: [choice, choice] }),
+      "inventory[0].choices[1]",
+      'repeats the key "gear.lamp/x@0"',
+    );
+  });
+});
+
+describe("validateV3 granted gear", () => {
+  it.each([
+    "granted:gear.lamp",
+    "granted:gear.lamp@class.x",
+    "granted:gear.lamp@character/a@1",
+    "granted:gear.lamp+battery",
+    "granted:gear.lamp@class.x+battery+cell",
+    "a+battery",
+    "a+battery+cell",
+  ])("[CHAR-014] accepts of: %s", (of) => {
+    expectValid(granted({ of }));
+  });
+
+  it("[CHAR-014] never requires a state", () => {
+    expectValid(granted({ in: "none" }));
+  });
+
+  it.each<[string, { [k: string]: Json }, string, string]>([
+    ["an inventory id", { of: "lamp" }, "of", `${ADDRESS} (got "lamp")`],
+    ["body", { of: "body" }, "of", `${ADDRESS} (got "body")`],
+    ["no entity", { of: "granted:" }, "of", `${ADDRESS} (got "granted:")`],
+    ["a number", { of: 1 }, "of", `${ADDRESS} (got 1)`],
+    ["a bad state", { state: "lost" }, "state", `${STATES} (got "lost")`],
+    ["a bad place", { in: "Bad" }, "in", `${PLACE} (got "Bad")`],
+    ["a bad slot", { slot: "Bad" }, "slot", 'must be a slug (got "Bad")'],
+    ["a bad item", { item: "x" }, "item", 'must be an entity id (got "x")'],
+    ["a bad grade", { grade: "x" }, "grade", `${GRADE_NAMES} (got "x")`],
+    ["a quantity", { quantity: 2 }, "quantity", "is not allowed"],
+  ])("[CHAR-014] one problem: %s", (_, keys, path, message) => {
+    expectOnly(granted(keys), `grantedGear[0].${path}`, message);
+  });
+
+  it("[CHAR-014] one problem for a missing or repeated of", () => {
+    expectOnly(
+      set(["grantedGear"], [{ state: "worn" }]),
+      "grantedGear[0].of",
+      "is required",
+    );
+    expectOnly(
+      set(["grantedGear"], [{ of: "a+b" }, { of: "a+b" }]),
+      "grantedGear[1].of",
+      'repeats "a+b"',
+    );
+  });
+});
+
+describe("validateV3 credits and hands", () => {
+  it("[CHAR-015] accepts the limits", () => {
+    expectValid(
+      set(
+        ["credits"],
+        [
+          { amount: -10_000_000, note: "x" },
+          { amount: 10_000_000, note: "x".repeat(200) },
+        ],
+      ),
+    );
+    expect(expectValid(set(["hands"], 0)).hands).toBe(0);
+    expect(expectValid(set(["hands"], 20)).hands).toBe(20);
+  });
+
+  it.each<[string, readonly Key[], Json, string, string]>([
+    [
+      "a fractional amount",
+      ["credits"],
+      [{ amount: 1.5, note: "x" }],
+      "credits[0].amount",
+      "must be an integer from -10000000 to 10000000 (got 1.5)",
+    ],
+    [
+      "an amount above the maximum",
+      ["credits"],
+      [{ amount: 10_000_001, note: "x" }],
+      "credits[0].amount",
+      "must be an integer from -10000000 to 10000000 (got 10000001)",
+    ],
+    ["no note", ["credits"], [{ amount: 1 }], "credits[0].note", "is required"],
+    [
+      "an unknown key",
+      ["credits"],
+      [{ amount: 1, note: "x", at: "today" }],
+      "credits[0].at",
+      "is not allowed",
+    ],
+    [
+      "21 hands",
+      ["hands"],
+      21,
+      "hands",
+      "must be an integer from 0 to 20 (got 21)",
+    ],
+    [
+      "hands as null",
+      ["hands"],
+      null,
+      "hands",
+      "must be an integer from 0 to 20 (got null)",
+    ],
+  ])("[CHAR-015] one problem: %s", (_, path, value, problemPath, message) => {
+    expectOnly(set(path, value), problemPath, message);
+  });
+});
+
+describe("owned picks", () => {
+  const owned = (pick: Json): Json =>
+    withChoices([{ slot: "feat.x/weapon", level: 1, picks: [pick] }]);
+  const PATH = "choices[0].picks[0]";
+  const SHAPE =
+    "must be an entity id, {lore}, {attribute}, {option}, {owned} or {spell, rank}";
+  const OLD_SHAPE =
+    "must be an entity id, {lore}, {attribute}, {option} or {spell, rank}";
+
+  it.each<[string, Json, string, string]>([
+    [
+      "a bad id",
+      { owned: "Rifle" },
+      `${PATH}.owned`,
+      'must be a slug (got "Rifle")',
+    ],
+    [
+      "a reserved id",
+      { owned: "body" },
+      `${PATH}.owned`,
+      'must not be body, none, granted or companion (got "body")',
+    ],
+    [
+      "two kinds",
+      { owned: "x", option: "y" },
+      PATH,
+      `${SHAPE} (got an object)`,
+    ],
+  ])("[CHAR-004] one problem: %s", (_, pick, path, message) => {
+    expectOnly(owned(pick), path, message);
+  });
+
+  it("[CHAR-004] an owned pick never repeats within an entry", () => {
+    expectOnly(
+      withChoices([
+        {
+          slot: "feat.x/weapon",
+          level: 1,
+          picks: [{ owned: "x" }, { owned: "x" }],
+        },
+      ]),
+      "choices[0].picks[1]",
+      "repeats an earlier pick",
+    );
+  });
+
+  it.each([
+    [1, validateV1],
+    [2, validateV2],
+  ] as const)("[CHAR-009] format %i has no owned pick", (format, validate) => {
+    expect(
+      validate(edit(owned({ owned: "x" }), ["format"], format)).problems,
+    ).toEqual([{ path: PATH, message: `${OLD_SHAPE} (got an object)` }]);
+  });
+
+  it.each([
+    [1, validateV1],
+    [2, validateV2],
+  ] as const)("[CHAR-009] format %i has no gear", (format, validate) => {
+    const doc = {
+      ...(copy(MINIMAL) as object),
+      format,
+      inventory: [],
+      grantedGear: [],
+      credits: [],
+      hands: 2,
+    };
+    expect(validate(doc).problems).toEqual([
+      { path: "inventory", message: "is not allowed" },
+      { path: "grantedGear", message: "is not allowed" },
+      { path: "credits", message: "is not allowed" },
+      { path: "hands", message: "is not allowed" },
+    ]);
+  });
+});
+
 describe("validateV1", () => {
   const PIN = "player-core@2025-07-30";
   const ERRATA = "player-core-errata@2025-10-01";
   const V1 = edit(
     edit(
-      edit(FULL, ["format"], 1),
+      edit(UNGEARED, ["format"], 1),
       ["ruleset", "added", 0, "reason"],
       "supersedes",
     ),

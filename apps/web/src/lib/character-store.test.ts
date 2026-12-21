@@ -8,7 +8,13 @@ import {
   trimHistory,
 } from "@telescope/character";
 import { describe, expect, it, vi } from "vitest";
-import { CANONICAL, FORMAT_1, FULL, MINIMAL } from "./character-fixtures.ts";
+import {
+  CANONICAL,
+  FORMAT_1,
+  FORMAT_2,
+  FULL,
+  MINIMAL,
+} from "./character-fixtures.ts";
 import {
   createCharacterStore,
   fitToBudget,
@@ -60,6 +66,23 @@ class MemoryStorage {
     this.items.clear();
   }
 }
+
+/** `FULL` without gear. */
+const UNGEARED: CharacterFile = {
+  ...FULL,
+  inventory: [],
+  grantedGear: [],
+  credits: [],
+  hands: undefined,
+};
+
+/** `count` carried custom items, each with a note of `noteBytes` characters. */
+const items = (count: number, noteBytes: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    id: `item-${i}`,
+    custom: { name: `Item ${i}`, note: "n".repeat(noteBytes) },
+    state: "carried" as const,
+  }));
 
 function setup(channel = "delta") {
   const memory = new MemoryStorage();
@@ -288,6 +311,47 @@ describe("character store save", () => {
     });
     expect(memory.writes).toBe(0);
   });
+
+  it("[STORE-004] [CHAR-013] saves and loads an inventory of thousands of entries whole", () => {
+    const file: CharacterFile = { ...MINIMAL, inventory: items(5_000, 20) };
+    const { store } = setup();
+    expect(store.save(file)).toEqual({ trimmed: 0 });
+    expect(store.load(MINIMAL.id)).toEqual({ id: MINIMAL.id, file });
+  });
+
+  it("[STORE-004] [CHAR-013] trims history and keeps every inventory entry", () => {
+    const history: HistoryRecord[] = Array.from({ length: 500 }, (_, i) => ({
+      at: `2026-01-01T00:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}Z`,
+      field: "name",
+      before: "a".repeat(200),
+      after: "b".repeat(200),
+    }));
+    const file: CharacterFile = {
+      ...MINIMAL,
+      inventory: items(800, 1_000),
+      history,
+    };
+    const { store } = setup();
+    const result = store.save(file);
+    expect(result).toEqual({ trimmed: expect.any(Number) });
+    const trimmed = (result as { trimmed: number }).trimmed;
+    expect(trimmed).toBeGreaterThan(0);
+    expect(trimmed).toBeLessThan(history.length);
+    expect(store.load(MINIMAL.id)).toEqual({
+      id: MINIMAL.id,
+      file: { ...file, history: history.slice(trimmed) },
+    });
+  });
+
+  it("[STORE-004] [CHAR-013] refuses an inventory over the budget, and writes nothing", () => {
+    const file: CharacterFile = { ...MINIMAL, inventory: items(200, 5_000) };
+    const { memory, store } = setup();
+    expect(store.save(file)).toEqual({
+      error:
+        "the character is larger than 896 KiB (917,504 bytes of UTF-8) even with no history",
+    });
+    expect(memory.writes).toBe(0);
+  });
 });
 
 describe("character store failures", () => {
@@ -374,13 +438,24 @@ describe("character store failures", () => {
         reason: "earlier-release",
       },
     ];
-    const expected = { ...FULL, ruleset: { ...FULL.ruleset, added } };
+    const expected = { ...UNGEARED, ruleset: { ...FULL.ruleset, added } };
     expect(store.load(FULL.id)).toEqual({ id: FULL.id, file: expected });
+  });
+
+  it("[CHAR-009] the store reads a format-2 file, and saves it as format 3 without gear keys", () => {
+    const { memory, store } = setup();
+    memory.setItem(key(FULL.id), FORMAT_2);
+    expect(store.load(FULL.id)).toEqual({ id: FULL.id, file: UNGEARED });
+    expect(store.save(UNGEARED)).toEqual({ trimmed: 0 });
+    const saved = FORMAT_2.replace("format: 2", "format: 3");
+    expect(memory.items.get(key(FULL.id))).toBe(saved);
+    expect(store.save(UNGEARED)).toEqual({ trimmed: 0 });
+    expect(memory.items.get(key(FULL.id))).toBe(saved);
   });
 
   it("[STORE-005] reports a newer format as a failed entry and never rewrites it", () => {
     const { memory, store } = setup();
-    const newer = CANONICAL.replace("format: 2", "format: 3");
+    const newer = CANONICAL.replace("format: 3", "format: 4");
     memory.setItem(key(FULL.id), newer);
     memory.writes = 0;
     const failed = {
@@ -389,7 +464,7 @@ describe("character store failures", () => {
         {
           path: "format",
           message:
-            "made by a newer Telescope (format 3); this build reads up to 2",
+            "made by a newer Telescope (format 4); this build reads up to 3",
         },
       ],
     };

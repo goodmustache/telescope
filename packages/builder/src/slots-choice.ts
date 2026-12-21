@@ -7,12 +7,16 @@ import type {
 import { TraitsMatch } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import {
   EntityKind,
+  ProficiencyRank,
   Rarity,
+  WeaponCategory,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
+import { isPicked, type ItemView, itemMatches } from "./match.ts";
+import { listedView } from "./owned.ts";
 import { traitName, traitNames } from "./pools.ts";
-import { evaluate } from "./predicate.ts";
+import { evaluate, trainingRank } from "./predicate.ts";
 import {
   dataProblem,
   entitiesOfKind,
@@ -23,11 +27,12 @@ import {
   show,
 } from "./slots.ts";
 import { instanceKey, type Owner, type State } from "./state.ts";
+import { gearRank, withoutChoice } from "./training.ts";
 import type { BuildProblem, ChoiceKind, Pick } from "./types.ts";
 import { divineSkill } from "./worship.ts";
 
-/** The picks a preset fills a choice with, and whether they are all known. */
-export type Preset = { picks: Pick[]; complete: boolean };
+/** The picks a preset fills a choice with, whether they are all known, and the key of the choice they come from. */
+export type Preset = { picks: Pick[]; complete: boolean; reads?: string };
 
 // ---- Presets (BUILD-002, BUILD-016) ----------------------------------------------------------------------------
 
@@ -102,7 +107,8 @@ export function presetsFor(
   return out;
 }
 
-function resolvePreset(
+/** The picks `preset` fills a choice with; a `fromChoice` reads the choice of `grantor`. */
+export function resolvePreset(
   preset: ChoicePreset,
   state: State,
   grantor: Owner,
@@ -118,10 +124,9 @@ function resolvePreset(
     return { picks, complete: true };
   }
   if (v.case === "fromChoice") {
-    const picks = [
-      ...(state.choicePicks.get(ownerChoiceKey(grantor, v.value)) ?? []),
-    ];
-    return { picks, complete: picks.length > 0 };
+    const reads = ownerChoiceKey(grantor, v.value);
+    const picks = [...(state.choicePicks.get(reads) ?? [])];
+    return { picks, complete: picks.length > 0, reads };
   }
   if (v.case === "deityDivineSkill") {
     const skill = divineSkill(state);
@@ -134,9 +139,16 @@ function resolvePreset(
 
 // ---- Choice sets (BUILD-016) -----------------------------------------------------------------------------------
 
-/** An entity's level for a filter's `maxLevel`: a feat's or class feature's level, a spell's rank. */
-function levelOf(e: Entity): number | undefined {
-  const b = e.body;
+/** What a filter judges: an entity, with the item it is when it is one (an owned one has an address). */
+interface Candidate {
+  readonly entity: Entity;
+  readonly item?: ItemView | undefined;
+}
+
+/** A candidate's level for a filter's `maxLevel`: a feat's, class feature's or item's level, a spell's rank. */
+function levelOf({ entity, item }: Candidate): number | undefined {
+  if (item !== undefined) return item.level;
+  const b = entity.body;
   if (b.case === "feat" || b.case === "classFeature") return b.value.level;
   if (b.case === "spell") return b.value.rank;
   return undefined;
@@ -154,20 +166,62 @@ function featLevelReason(e: Entity, state: State): string | undefined {
     : undefined;
 }
 
+/**
+ * Whether the character has the filter's `minRank` with `item`. What the choice's own pick trains does not count, and
+ * while the graph still grants, every item may yet reach the rank (RULING-007).
+ *
+ * Rules: Starfinder Absalom Station: Center of the Galaxy › Factions › Stewards › Peacekeeper › Peacekeeper’s Armory
+ * Modelling choice: an unarmed attack counts as a weapon only for a filter that asks for one (RULING-029).
+ */
+function reachesRank(
+  filter: ChoiceFilter,
+  item: ItemView,
+  state: State,
+  owner: Owner,
+  choiceId: string,
+): boolean {
+  if (filter.minRank === ProficiencyRank.UNSPECIFIED) return true;
+  const namesUnarmed =
+    filter.item?.weapon.some(
+      (w) => w.includeUnarmed || w.categories.includes(WeaponCategory.UNARMED),
+    ) === true;
+  const rank = gearRank(
+    withoutChoice(state, owner, choiceId),
+    item,
+    namesUnarmed,
+  );
+  if (rank === undefined) return false;
+  return (
+    state.ranksPending === true || rank >= (trainingRank(filter.minRank) ?? 0)
+  );
+}
+
+/** Whether `candidate` is one of the picks of the choice `matchesChoice` names. */
+const isMatched = ({ entity, item }: Candidate, picks: readonly Pick[]) =>
+  item?.address === undefined
+    ? picks.includes(entity.id)
+    : isPicked(picks, item);
+
 function filterAccepts(
   filter: ChoiceFilter,
-  e: Entity,
+  candidate: Candidate,
   state: State,
   maxLevel: number | undefined,
-  matched: ReadonlySet<string> | undefined,
+  matched: readonly Pick[] | undefined,
+  owner: Owner,
+  choiceId: string,
 ): string | undefined {
+  const { entity: e, item } = candidate;
   if (filter.kind !== EntityKind.UNSPECIFIED && kindOf(e) !== filter.kind)
     return "it is not of the slot's kind";
   // A Lore is picked by its topic, never as the template skill.
   if (e.body.case === "skill" && e.body.value.isLoreTemplate)
     return "a Lore is picked as a topic";
   if (filter.traits.length > 0) {
-    const has = traitNames(e);
+    const has =
+      item === undefined
+        ? traitNames(e)
+        : new Set(item.traits.map((t) => traitName(t.name)));
     const wanted = filter.traits.map(traitName);
     const ok =
       filter.traitsMatch === TraitsMatch.ALL
@@ -177,7 +231,7 @@ function filterAccepts(
   }
   if (filter.rarity !== Rarity.UNSPECIFIED && e.rarity !== filter.rarity)
     return "it is not of the slot's rarity";
-  const level = levelOf(e);
+  const level = levelOf(candidate);
   if (maxLevel !== undefined && level !== undefined && level > maxLevel)
     return "its level is above the slot's";
   const tooHigh = featLevelReason(e, state);
@@ -191,8 +245,17 @@ function filterAccepts(
   ) {
     return "it is not of the slot's tradition";
   }
-  if (matched !== undefined && !matched.has(e.id))
+  if (matched !== undefined && !isMatched(candidate, matched))
     return "it is not a pick of the matched choice";
+  if (item !== undefined) {
+    if (
+      filter.item !== undefined &&
+      !itemMatches(filter.item, item, { characterLevel: state.level })
+    )
+      return "it is not an item the slot takes";
+    if (!reachesRank(filter, item, state, owner, choiceId))
+      return "the character lacks the proficiency rank it needs";
+  }
   return undefined;
 }
 
@@ -239,18 +302,39 @@ export function choiceSetDef(
     maxLevel = r.value;
   }
   // Modelling choice: the schema names the matched choice but not the match, so `matchesChoice` limits the options to
-  // the entity picks of that choice of the same instance.
+  // the picks of that choice of the same instance.
   const matched =
     opts.case === "filter" && opts.value.matchesChoice !== ""
-      ? new Set(
-          (
-            state.choicePicks.get(
-              ownerChoiceKey(owner, opts.value.matchesChoice),
-            ) ?? []
-          ).filter((p) => typeof p === "string"),
-        )
+      ? (state.choicePicks.get(
+          ownerChoiceKey(owner, opts.value.matchesChoice),
+        ) ?? [])
       : undefined;
   const topics = new Set(cs.loreTopics.map(loreTopicKey));
+
+  const itemFilter =
+    opts.case === "filter" && opts.value.kind === EntityKind.ITEM
+      ? opts.value
+      : undefined;
+  const judge = (filter: ChoiceFilter, candidate: Candidate) =>
+    filterAccepts(filter, candidate, state, maxLevel, matched, owner, cs.id);
+
+  /**
+   * Why the slot refuses the inventory entry `id`.
+   *
+   * Rules: Starfinder Galaxy Guide › Ancestries › Kalo › Kalo Ancestry Feats › 1st Level › Check It Out!
+   * Modelling choice: a custom item has no data a filter can judge, so it is never offered.
+   */
+  const acceptOwned = (id: string): string | undefined => {
+    if (itemFilter?.owned !== true)
+      return "the slot does not take an owned item";
+    const item = state.owned?.get(id);
+    if (item === "custom") return "it is a custom item";
+    const entity =
+      typeof item === "object" ? state.entities.get(item.itemId) : undefined;
+    return typeof item !== "object" || entity === undefined
+      ? "it is not in the ruleset"
+      : judge(itemFilter, { entity, item });
+  };
 
   const acceptEntity = (id: string): string | undefined => {
     const e = state.entities.get(id);
@@ -259,10 +343,13 @@ export function choiceSetDef(
         return "it is not offered";
       return featLevelReason(e, state);
     }
-    if (opts.case === "filter")
+    if (opts.case === "filter") {
+      if (itemFilter?.owned === true)
+        return "the slot takes an item the character owns";
       return e === undefined
         ? "it is not in the ruleset"
-        : filterAccepts(opts.value, e, state, maxLevel, matched);
+        : judge(opts.value, { entity: e, item: listedView(e) });
+    }
     return "the slot does not take an entity";
   };
   const option = (id: string) =>
@@ -297,6 +384,24 @@ export function choiceSetDef(
     loreTopics: cs.loreTopics,
     distinctAcrossInstances: cs.distinctAcrossInstances,
     ...(preset === undefined ? {} : { preset }),
+    ...(itemFilter?.owned === true
+      ? {
+          absent: (pick: Pick) => {
+            if (typeof pick === "string" || !("owned" in pick))
+              return undefined;
+            const entry = state.owned?.get(pick.owned);
+            if (entry === undefined) return "orphaned";
+            return entry === "missing" ? "reported" : undefined;
+          },
+        }
+      : {}),
+    // Rules: Starfinder Player Core › Ancestries & Backgrounds › Shirren › Shirren Ancestry Feats › 1st Level › Unconventional Weaponry
+    // Modelling choice: the rules offer items the data may not have, so a choice that can offer none holds nothing open.
+    mayLackOptions:
+      itemFilter !== undefined && preset === undefined && !cs.allowLoreTopic,
+    ...(opts.case === "filter" && matched?.length === 0
+      ? { waitsFor: ownerChoiceKey(owner, opts.value.matchesChoice) }
+      : {}),
     // Modelling choice: an option with no cost (0, the proto default) costs 1, so every pick spends the budget.
     cost: (pick) => {
       const o =
@@ -320,6 +425,7 @@ export function choiceSetDef(
           ? "the option is not offered"
           : undefined;
       }
+      if ("owned" in pick) return acceptOwned(pick.owned);
       return "the slot does not take this kind of pick";
     },
     options: () => {
@@ -328,7 +434,13 @@ export function choiceSetDef(
         out.push(
           ...opts.value.ids.filter((id) => acceptEntity(id) === undefined),
         );
-      if (opts.case === "filter") {
+      if (itemFilter?.owned === true)
+        out.push(
+          ...[...(state.owned?.keys() ?? [])]
+            .filter((id) => acceptOwned(id) === undefined)
+            .map((owned) => ({ owned })),
+        );
+      else if (opts.case === "filter") {
         const pool =
           opts.value.kind === EntityKind.UNSPECIFIED
             ? [...state.entities.values()].toSorted((a, b) =>

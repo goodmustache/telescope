@@ -1048,7 +1048,7 @@ describe("legality across the walk", () => {
     ).not.toContain("feat.keen");
   });
 
-  it("[BUILD-014] a grant that follows its own entity's grant of the same training is redundant", () => {
+  it("[BUILD-014] a granted entity's training of a skill its grantor trains is the redundant one, wherever the grant is listed", () => {
     const b2 = feat("feat.b", "SKILL", {}, [
       trainSkill("train", "skill.finesse", "ON_REDUNDANT_CHOOSE_SKILL"),
     ]);
@@ -1070,27 +1070,23 @@ describe("legality across the walk", () => {
           (c) => c.slot === "background.fixture/t" || c.slot === "feat.b/train",
         )
         .map((c) => [c.key, c.count]);
-    const after = run(
-      [...background([boosts, grantFixed("g", "feat.b"), train]), b2],
-      [],
-      [lore],
-    );
-    expect(redundantSlots(after)).toEqual([["background.fixture/t@1", 1]]);
-    const filled = run(
-      [...background([boosts, grantFixed("g", "feat.b"), train]), b2],
-      [pickIn("background.fixture/t", "skill.insight")],
-      [lore],
-    );
-    expect(filled.problems).toEqual([]);
-    expect(stat(filled, "skill.insight").base.map((p) => p.label)).toContain(
-      "trained",
-    );
-    const before = run(
-      [...background([boosts, train, grantFixed("g", "feat.b")]), b2],
-      [],
-      [lore],
-    );
-    expect(redundantSlots(before)).toEqual([["feat.b/train@1", 1]]);
+    for (const listed of [
+      [boosts, grantFixed("g", "feat.b"), train],
+      [boosts, train, grantFixed("g", "feat.b")],
+    ]) {
+      const entities = [...background(listed), b2];
+      const open = run(entities, [], [lore]);
+      expect(redundantSlots(open)).toEqual([["feat.b/train@1", 1]]);
+      const filled = run(
+        entities,
+        [pickIn("feat.b/train", "skill.insight")],
+        [lore],
+      );
+      expect(filled.problems).toEqual([]);
+      expect(stat(filled, "skill.insight").base.map((p) => p.label)).toContain(
+        "trained",
+      );
+    }
   });
 
   it.each([
@@ -1366,5 +1362,208 @@ describe("per-instance context", () => {
     expect(stat(b, "lore.mining").base.map((p) => p.label)).toContain(
       "trained",
     );
+  });
+});
+
+describe("weapon and armor proficiency", () => {
+  const grant = (
+    id: string,
+    target: "WEAPON" | "ARMOR",
+    selector: JsonObject,
+    rank = "TRAINED",
+  ): JsonObject => ({
+    id,
+    activation: PASSIVE,
+    grantProficiency: {
+      selector: {
+        target: `SELECTOR_TARGET_${target}_PROFICIENCY`,
+        ...selector,
+      },
+      rank: `PROFICIENCY_RANK_${rank}`,
+    },
+  });
+  const needs = (
+    target: "WEAPON" | "ARMOR",
+    selector: JsonObject,
+    rank = "TRAINED",
+  ): JsonObject => ({
+    term: {
+      kind: "TERM_KIND_PROFICIENCY_AT_LEAST",
+      selector: {
+        target: `SELECTOR_TARGET_${target}_PROFICIENCY`,
+        ...selector,
+      },
+      rank: `PROFICIENCY_RANK_${rank}`,
+    },
+  });
+  const unarmored = { categories: ["ARMOR_CATEGORY_UNARMORED"] };
+  const martial = { categories: ["WEAPON_CATEGORY_MARTIAL"] };
+  const advanced = { categories: ["WEAPON_CATEGORY_ADVANCED"] };
+
+  /** A build whose ancestry feat and then general feat have the given effects. */
+  const withFeats = (
+    first: JsonObject[],
+    second: JsonObject[] = [],
+    more: JsonObject[] = [],
+  ): Build =>
+    run(
+      [
+        ...withGeneralSlot(starterEntities()),
+        feat("feat.first", "ANCESTRY", {}, first, fixtureTrait),
+        feat("feat.second", "GENERAL", {}, second),
+        ...more,
+      ],
+      [pickIn(GENERAL_FEAT, "feat.second")],
+      [pickIn(ANCESTRY_FEAT, "feat.first")],
+    );
+  const sources = (b: Build) => stat(b, "ac").modifiers.map((m) => m.source);
+
+  it("[BUILD-024] [BUILD-031] a `key` grant and the same categories give one rank", () => {
+    const selectors = [
+      { key: "ARMOR_CATEGORY_UNARMORED" },
+      { armor: unarmored },
+    ];
+    for (const selector of selectors) {
+      const b = withFeats([grant("armor", "ARMOR", selector, "EXPERT")]);
+      expect(b.problems).toEqual([]);
+      expect(stat(b, "ac").base).toContainEqual({
+        label: "expert",
+        value: 5,
+        source: "feat.first",
+      });
+    }
+  });
+
+  it("[BUILD-031] an activation predicate sees the trainings before its own instance only", () => {
+    const trains = grant("train", "WEAPON", { weapon: martial });
+    const reads = modifier("gated", "AC", 1, {
+      when: needs("WEAPON", { weapon: martial }),
+    });
+    expect(sources(withFeats([trains], [reads]))).toContain("feat.second");
+    expect(sources(withFeats([reads], [trains]))).not.toContain("feat.first");
+    expect(sources(withFeats([trains, reads]))).not.toContain("feat.first");
+  });
+
+  it("[BUILD-031] familiarity and mirror effects reach the rank", () => {
+    const blade = entity("item.blade", {
+      item: { weapon: { category: "WEAPON_CATEGORY_ADVANCED" } },
+    });
+    const hide = entity("item.hide", {
+      item: { armor: { category: "ARMOR_CATEGORY_MEDIUM" } },
+    });
+    const b = withFeats(
+      [
+        grant("weapons", "WEAPON", { weapon: martial }, "EXPERT"),
+        grant("light", "ARMOR", { key: "ARMOR_CATEGORY_LIGHT" }),
+        {
+          id: "weapon-familiarity",
+          activation: PASSIVE,
+          weaponFamiliarity: { weapon: [advanced] },
+        },
+        {
+          id: "armor-familiarity",
+          activation: PASSIVE,
+          armorFamiliarity: { armor: [{ itemIds: ["item.hide"] }] },
+        },
+        {
+          id: "mirror",
+          activation: PASSIVE,
+          mirrorProficiency: {
+            from: {
+              target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+              weapon: martial,
+            },
+            to: {
+              target: "SELECTOR_TARGET_ARMOR_PROFICIENCY",
+              armor: unarmored,
+            },
+            minRank: "PROFICIENCY_RANK_EXPERT",
+          },
+        },
+      ],
+      [
+        modifier("blade", "AC", 1, {
+          when: needs(
+            "WEAPON",
+            { weapon: { itemIds: ["item.blade"] } },
+            "EXPERT",
+          ),
+        }),
+        modifier("hide", "AC", 1, {
+          when: needs("ARMOR", { armor: { itemIds: ["item.hide"] } }),
+        }),
+      ],
+      [blade, hide],
+    );
+    expect(b.problems).toEqual([]);
+    expect(stat(b, "ac").modifiers.map((m) => m.effectId)).toEqual(
+      expect.arrayContaining(["blade", "hide"]),
+    );
+    expect(stat(b, "ac").base).toContainEqual({
+      label: "expert",
+      value: 5,
+      source: "feat.first",
+    });
+  });
+
+  it("[BUILD-031] a mirror with `class_features_only` ignores a feat's rank", () => {
+    const mirrored = (classFeaturesOnly: boolean) =>
+      withFeats([
+        grant("weapons", "WEAPON", { weapon: martial }),
+        {
+          id: "mirror",
+          activation: PASSIVE,
+          mirrorProficiency: {
+            from: {
+              target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+              weapon: martial,
+            },
+            to: {
+              target: "SELECTOR_TARGET_ARMOR_PROFICIENCY",
+              armor: unarmored,
+            },
+            classFeaturesOnly,
+          },
+        },
+      ]);
+    const labels = (b: Build) => stat(b, "ac").base.map((p) => p.label);
+    expect(labels(mirrored(false))).toContain("trained");
+    expect(labels(mirrored(true))).toContain("untrained");
+  });
+
+  it("[BUILD-020] a proficiency term on a weapon's traits is one data problem for its entity, and false", () => {
+    const bad = needs("WEAPON", { weapon: fixtureTrait });
+    const b = withFeats(
+      [grant("all", "WEAPON", { weapon: {} })],
+      [
+        modifier("one", "AC", 1, { when: bad }),
+        modifier("two", "AC", 1, { when: { not: { all: { items: [bad] } } } }),
+      ],
+    );
+    expect(kinds(b)).toEqual([["data", "feat.second"]]);
+    expect(stat(b, "ac").modifiers.map((m) => m.effectId)).not.toContain("one");
+    expect(stat(b, "ac").modifiers.map((m) => m.effectId)).toContain("two");
+  });
+
+  it("[BUILD-020] such a term in a prerequisite is reported though the feat is dropped", () => {
+    const b = run(
+      [
+        ...starterEntities(),
+        feat(
+          "feat.first",
+          "ANCESTRY",
+          { prerequisites: needs("ARMOR", { armor: {} }) },
+          [],
+          fixtureTrait,
+        ),
+      ],
+      [],
+      [pickIn(ANCESTRY_FEAT, "feat.first")],
+    );
+    expect(
+      b.problems.filter(
+        (p) => p.kind === "data" && p.entityId === "feat.first",
+      ),
+    ).toHaveLength(1);
   });
 });

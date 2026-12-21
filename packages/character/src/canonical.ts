@@ -4,10 +4,15 @@ import {
   type Choice,
   choiceKey,
   compareStrings,
+  type CreditEntry,
   CURRENT_FORMAT,
+  type CustomItem,
+  type GrantedGearEntry,
   type HistoryRecord,
+  type InventoryEntry,
   type JsonObject,
   type JsonValue,
+  type Material,
   MULTI_LINE_DETAILS,
   type Pick,
   type ReleasePin,
@@ -40,6 +45,7 @@ function pickDocument(p: Pick): JsonValue {
   if (isKind(p, "lore")) return { lore: p.lore };
   if (isKind(p, "attribute")) return { attribute: p.attribute };
   if (isKind(p, "option")) return { option: p.option };
+  if (isKind(p, "owned")) return { owned: p.owned };
   return { spell: p.spell, rank: p.rank };
 }
 
@@ -118,6 +124,73 @@ function choiceDocument(c: Choice): JsonObject {
   };
 }
 
+function choicesDocument(choices: readonly Choice[]): JsonObject[] {
+  return choices.toSorted(compareChoices).map(choiceDocument);
+}
+
+/** An object of the entries whose value is defined, in order. */
+function defined(
+  entries: readonly (readonly [string, JsonValue | undefined])[],
+): JsonObject {
+  return Object.fromEntries(
+    entries.filter((e): e is [string, JsonValue] => e[1] !== undefined),
+  );
+}
+
+function materialDocument(m: Material): JsonObject {
+  return { id: m.id, grade: m.grade };
+}
+
+function customDocument(c: CustomItem): JsonObject {
+  return defined([
+    ["name", c.name],
+    ["bulk", c.bulk],
+    ["price", c.price],
+    ["installsInto", c.installsInto && [...c.installsInto]],
+    ["note", c.note],
+  ]);
+}
+
+/** An inventory entry with its keys in CHAR-013's order. */
+function inventoryDocument(e: InventoryEntry): JsonObject {
+  return defined([
+    ["id", e.id],
+    ["item", e.item],
+    ["custom", e.custom && customDocument(e.custom)],
+    ["quantity", e.quantity],
+    ["state", e.state],
+    ["invested", e.invested],
+    ["in", e.in],
+    ["slot", e.slot],
+    ["grade", e.grade],
+    ["size", e.size],
+    ["material", e.material && materialDocument(e.material)],
+    ["shoddy", e.shoddy],
+    ["acquired", e.acquired],
+    ["choices", e.choices && choicesDocument(e.choices)],
+  ]);
+}
+
+/** A granted gear entry with its keys in CHAR-014's order. */
+function grantedDocument(e: GrantedGearEntry): JsonObject {
+  return defined([
+    ["of", e.of],
+    ["state", e.state],
+    ["invested", e.invested],
+    ["in", e.in],
+    ["slot", e.slot],
+    ["item", e.item],
+    ["grade", e.grade],
+    ["material", e.material && materialDocument(e.material)],
+    ["acquired", e.acquired],
+    ["choices", e.choices && choicesDocument(e.choices)],
+  ]);
+}
+
+function creditDocument(c: CreditEntry): JsonObject {
+  return { amount: c.amount, note: c.note };
+}
+
 /** The file as a canonical document (CHAR-010): fixed key order, pins as text, choices sorted, empty parts left out. */
 export function toDocument(file: CharacterFile): JsonObject {
   const details: [string, string][] = [];
@@ -140,7 +213,17 @@ export function toDocument(file: CharacterFile): JsonObject {
       added: file.ruleset.added.map(addedDocument),
       variants: [...file.ruleset.variants],
     },
-    choices: file.choices.toSorted(compareChoices).map(choiceDocument),
+    choices: choicesDocument(file.choices),
+    ...(file.inventory.length === 0
+      ? {}
+      : { inventory: file.inventory.map(inventoryDocument) }),
+    ...(file.grantedGear.length === 0
+      ? {}
+      : { grantedGear: file.grantedGear.map(grantedDocument) }),
+    ...(file.credits.length === 0
+      ? {}
+      : { credits: file.credits.map(creditDocument) }),
+    ...(file.hands === undefined ? {} : { hands: file.hands }),
     ...(file.history.length === 0
       ? {}
       : { history: file.history.map(historyDocument) }),

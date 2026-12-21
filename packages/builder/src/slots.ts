@@ -22,9 +22,10 @@ import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb
 import { evalExpr } from "./expr.ts";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
 import { inFeatPool, traitNames } from "./pools.ts";
-import { evaluate, trainingRank } from "./predicate.ts";
+import { evaluate, readsLoadout, trainingRank } from "./predicate.ts";
 import { characterSlots } from "./slots-character.ts";
 import { choiceSetDef, type Preset, presetsFor } from "./slots-choice.ts";
+import { keyedTrainings } from "./training.ts";
 import {
   instanceOrder,
   type Owner,
@@ -64,7 +65,15 @@ export interface SlotDef {
   readonly preset?: {
     readonly picks: readonly Pick[];
     readonly complete: boolean;
+    /** The key of the choice the picks come from. */
+    readonly reads?: string;
   };
+  /** Why a pick of an owned item does not reach `accept`: its entry is gone, or its item is a fault reported elsewhere. */
+  readonly absent?: (pick: Pick) => "orphaned" | "reported" | undefined;
+  /** With no option to pick, and none to come from the choice it waits for, the choice is complete. */
+  readonly mayLackOptions?: boolean;
+  /** The key of the choice whose picks would be the options, while that one has no picks. */
+  readonly waitsFor?: string;
   /** A completeness rule beyond the count or budget. */
   readonly complete?: (picks: readonly Pick[]) => boolean;
 }
@@ -85,6 +94,7 @@ export function pickKey(pick: Pick): string {
   if ("lore" in pick) return `lore:${loreTopicKey(pick.lore)}`;
   if ("attribute" in pick) return `attribute:${pick.attribute}`;
   if ("option" in pick) return `option:${pick.option}`;
+  if ("owned" in pick) return `owned:${pick.owned}`;
   return `spell:${pick.spell}@${pick.rank}`;
 }
 
@@ -175,7 +185,7 @@ export function evalCount(
   counting?: string,
 ): { value: number } | { problem: string } {
   if (e === undefined) return { value: fallback };
-  const r = evalExpr(e, state, owner, counting);
+  const r = evalExpr(e, state, owner, counting, instanceOrder(state, owner));
   if ("value" in r) return { value: r.value };
   if ("situational" in r)
     return { problem: "depends on a value that is not known at build" };
@@ -198,7 +208,7 @@ export const dataProblem = (
 
 /**
  * Whether a passive effect of instance `owner` applies, reading its activation predicate on the state before that
- * instance (BUILD-020).
+ * instance (BUILD-020). One whose `when` reads the loadout never does: it waits for the owned items (BUILD-037).
  */
 export function effectApplies(
   effect: Effect,
@@ -207,6 +217,7 @@ export function effectApplies(
 ): boolean {
   if (effect.activation !== Activation.PASSIVE) return false;
   if (effect.when === undefined) return true;
+  if (readsLoadout(effect.when)) return false;
   return (
     evaluate(effect.when, state, instanceOrder(state, owner), owner) === true
   );
@@ -221,48 +232,67 @@ export function skillPickKey(pick: Pick): string | undefined {
   return undefined;
 }
 
+const isLoreKey = (key: string): boolean => key.startsWith("lore.");
+
+/** The places of a skill slot: any number that take either kind, or a number of each kind, the skills' first. */
+type SkillPlaces =
+  | { readonly either: number }
+  | { readonly skills: number; readonly lore: number };
+
 /**
- * The training keys already trained, without the trainings the slot's own picks gave. A training is the slot's own
- * when its source is the slot's grantor, its key is one of the slot's picks, and the grantor does not train that key
- * otherwise (`direct`, the keys the grantor's own skill grants train).
+ * Whether slot `key` can take a training key because nothing else trains it: the one rule behind the slot's options
+ * and its legality (BUILD-014). A key the slot holds is judged without its own pick; another one with the picks the
+ * slot holds while a place is free, else in place of one of them. The function reads `state` once, so it is made anew
+ * for each reading.
  */
-function trainedByOthers(
+function untrainedIn(
   state: State,
-  grantor: string,
   key: string,
-  direct: ReadonlySet<string>,
-): Set<string> {
-  const own = new Set(
-    (state.choicePicks.get(key) ?? [])
-      .map(skillPickKey)
-      .filter((k) => k !== undefined),
-  );
-  return new Set(
-    state.trainings
-      .filter(
-        (t) =>
-          t.rank > 0 &&
-          !(
-            t.source === grantor &&
-            own.has(t.selector) &&
-            !direct.has(t.selector)
-          ),
-      )
-      .map((t) => t.selector),
-  );
+  places: SkillPlaces,
+): (training: string) => boolean {
+  const held = (state.choicePicks.get(key) ?? [])
+    .map(skillPickKey)
+    .filter((k) => k !== undefined);
+  const trained = new Map<string | undefined, ReadonlySet<string>>();
+  /** What is trained without the held pick `own`, or with every pick. */
+  const trainedWithout = (own?: string): ReadonlySet<string> => {
+    let keys = trained.get(own);
+    if (keys === undefined) {
+      const seen =
+        own === undefined
+          ? state
+          : (state.withoutSkillPick?.(key, own) ?? {
+              ...state,
+              trainings: state.trainings.filter(
+                (t) => t.choice !== key || t.selector !== own,
+              ),
+            });
+      keys = new Set(
+        keyedTrainings(seen)
+          .filter((t) => t.rank > 0)
+          .map((t) => t.selector),
+      );
+      trained.set(own, keys);
+    }
+    return keys;
+  };
+  return (training) => {
+    if (held.includes(training)) return !trainedWithout(training).has(training);
+    const lore = isLoreKey(training);
+    const [rivals, room] =
+      "either" in places
+        ? [held, places.either]
+        : [
+            held.filter((k) => isLoreKey(k) === lore),
+            lore ? places.lore : places.skills,
+          ];
+    return rivals.length === 0 || rivals.length < room
+      ? !trainedWithout().has(training)
+      : rivals.some((own) => !trainedWithout(own).has(training));
+  };
 }
 
-/** What a skill slot's pick may be: a skill, a `{ lore }` topic, or either. */
-interface SkillAllow {
-  readonly skills: boolean;
-  readonly lore: boolean;
-}
-
-/**
- * A slot taking skills or Lore topics not already trained (BUILD-013, BUILD-014). `allow` is what the slot takes as a
- * whole; `allowAt` narrows it per stored position. `direct` lists the keys the grantor trains through its own skill
- * grants, which stay trained even when a pick names them.
- */
+/** A slot taking skills or Lore topics not already trained (BUILD-013, BUILD-014). */
 export function untrainedSkillDef(
   state: State,
   base: {
@@ -270,29 +300,35 @@ export function untrainedSkillDef(
     slot: string;
     via?: string;
     grantor: string;
-    count: number;
   },
-  allow: SkillAllow,
-  allowAt: (index: number) => SkillAllow = () => allow,
-  direct: ReadonlySet<string> = new Set(),
+  places: SkillPlaces,
 ): SlotDef {
-  const trained = trainedByOthers(state, base.grantor, base.key, direct);
+  const either = "either" in places;
+  const takes = {
+    skills: either || places.skills > 0,
+    lore: either || places.lore > 0,
+  };
   return {
     ...base,
-    kind: allow.skills ? "skill" : "lore",
+    count: either ? places.either : places.skills + places.lore,
+    kind: takes.skills ? "skill" : "lore",
     optional: false,
-    freeLore: allow.lore,
+    freeLore: takes.lore,
     loreTopics: [],
     distinctAcrossInstances: false,
     cost: () => 1,
-    options: () =>
-      allow.skills
-        ? entitiesOfKind(state, EntityKind.SKILL)
-            .filter((e) => isSkillEntity(e) && !trained.has(e.id))
-            .map((e) => e.id)
-        : [],
+    options: () => {
+      if (!takes.skills) return [];
+      const untrained = untrainedIn(state, base.key, places);
+      return entitiesOfKind(state, EntityKind.SKILL)
+        .filter((e) => isSkillEntity(e) && untrained(e.id))
+        .map((e) => e.id);
+    },
     accept: (pick, index) => {
-      const at = allowAt(index);
+      const at =
+        !either && takes.skills && takes.lore
+          ? { skills: index < places.skills, lore: index >= places.skills }
+          : takes;
       if (typeof pick === "string") {
         if (!at.skills) return "the slot takes a Lore topic";
         if (!isSkillEntity(state.entities.get(pick)))
@@ -303,9 +339,9 @@ export function untrainedSkillDef(
           : "the slot takes a skill";
       }
       const k = skillPickKey(pick);
-      return k !== undefined && trained.has(k)
-        ? "it is already trained"
-        : undefined;
+      return k === undefined || untrainedIn(state, base.key, places)(k)
+        ? undefined
+        : "it is already trained";
     },
   };
 }
@@ -480,8 +516,7 @@ export function redundantSkills(
  * Rules: Starfinder Player Core › Skills
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 7: Record Class Details
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Initial Proficiencies
- * Modelling choice: the replacement is mandatory and a Lore is replaced only by a Lore (RULING-001); a skill the
- * grantor trains through any of its applying skill grants counts as already trained.
+ * Modelling choice: the replacement is mandatory and a Lore is replaced only by a Lore (RULING-001).
  */
 function redundantDef(
   effect: Effect,
@@ -493,26 +528,9 @@ function redundantDef(
   const order = instanceOrder(state, owner);
   const redundant =
     state.redundant?.get(ownerChoiceKey(owner, effect.id)) ??
-    redundantSkills(
-      gp,
-      entity,
-      state,
-      owner,
-      state.trainings.filter((t) => t.order < order),
-    );
+    redundantSkills(gp, entity, state, owner, keyedTrainings(state, order));
   if (redundant.length === 0) return undefined;
-  const lore = redundant.filter((k) => k.startsWith("lore.")).length;
-  const skills = redundant.length - lore;
-  const direct = new Set<string>();
-  for (const e of entity.effects) {
-    if (
-      e.kind.case === "grantProficiency" &&
-      e.kind.value.selector?.target === SelectorTarget.SKILL &&
-      effectApplies(e, state, owner)
-    )
-      for (const k of grantedSkills(e.kind.value, entity, state, owner))
-        direct.add(k);
-  }
+  const lore = redundant.filter(isLoreKey).length;
   return untrainedSkillDef(
     state,
     {
@@ -520,11 +538,8 @@ function redundantDef(
       slot: `${entity.id}/${effect.id}`,
       ...(owner.via === undefined ? {} : { via: owner.via }),
       grantor: entity.id,
-      count: redundant.length,
     },
-    { skills: skills > 0, lore: lore > 0 },
-    (index) => ({ skills: index < skills, lore: index >= skills }),
-    direct,
+    { skills: redundant.length - lore, lore },
   );
 }
 
@@ -581,7 +596,7 @@ function sanctificationDef(
  * Modelling choice: uncommon access is not checked, so an uncommon language is offered and its pick stands, flagged
  * unverified (RULING-012).
  */
-function languageDef(
+export function languageDef(
   effect: Effect,
   gl: GrantLanguage,
   entityId: string,
@@ -861,8 +876,74 @@ export function entitySlots(
 
 // ---- Open choices ----------------------------------------------------------------------------------------------
 
-/** The open choice of `def`: its picks are the preset's, or the legal picks `state.choicePicks` holds. */
-export function toChoice(def: SlotDef, state: State): OpenChoice {
+/**
+ * The open choices of `defs`, which hold every choice that one of them can wait for; `state.openDefs` holds those
+ * their presets read. The picks of each are the preset's, or the legal picks `state.choicePicks` holds.
+ */
+export function toChoices(
+  defs: readonly SlotDef[],
+  state: State,
+): OpenChoice[] {
+  const byKey = new Map(defs.map((def) => [def.key, def]));
+  const openDef = (key: string): SlotDef | undefined =>
+    byKey.get(key) ?? state.openDefs?.get(key);
+  const offered = new Map<SlotDef, readonly Pick[]>();
+  const optionsOf = (def: SlotDef): readonly Pick[] => {
+    const known = offered.get(def) ?? def.preset?.picks ?? def.options();
+    offered.set(def, known);
+    return known;
+  };
+  /** Whether the count or budget of `def`, which has an option, leaves room for a pick. */
+  const takesPick = (def: SlotDef): boolean => {
+    const { budget, count } = def;
+    if (budget === undefined) return count === undefined || count > 0;
+    return (
+      (def.freeLore && def.cost({ lore: "" }) <= budget) ||
+      optionsOf(def).some((pick) => def.cost(pick) <= budget)
+    );
+  };
+  /**
+   * Whether `def`, which has no pick, can take none later. One that waits for a choice, or whose preset reads one, can
+   * take a pick if that choice can.
+   *
+   * Modelling choice: no pick can end a wait for a choice that is not open, or for one that waits for this one in turn.
+   * Only the data can open a choice that has a data problem, so what waits for it is not settled.
+   */
+  const neverAnswered = (def: SlotDef): boolean => {
+    const seen = new Set<string>();
+    let at: SlotDef | undefined = def;
+    while (at !== undefined && !seen.has(at.key)) {
+      seen.add(at.key);
+      let next = at.waitsFor;
+      if (at.preset !== undefined) {
+        const { complete, reads } = at.preset;
+        if (reads === undefined) return complete;
+        if (state.openDefs === undefined) return false;
+        next = reads;
+      } else if (at.freeLore || optionsOf(at).length > 0) return !takesPick(at);
+      if (next === undefined) return true;
+      at = openDef(next);
+      if (at === undefined) return state.faultyChoices?.has(next) !== true;
+    }
+    return true;
+  };
+  return defs.map((def) =>
+    toChoice(
+      def,
+      state,
+      optionsOf(def),
+      (def.mayLackOptions === true || def.preset?.reads !== undefined) &&
+        neverAnswered(def),
+    ),
+  );
+}
+
+function toChoice(
+  def: SlotDef,
+  state: State,
+  options: readonly Pick[],
+  neverAnswered: boolean,
+): OpenChoice {
   const picks = def.preset?.picks ?? state.choicePicks.get(def.key) ?? [];
   let complete: boolean;
   if (def.preset !== undefined) complete = def.preset.complete;
@@ -873,6 +954,7 @@ export function toChoice(def: SlotDef, state: State): OpenChoice {
     complete = def.optional || picks.length >= def.count;
   else complete = true;
   if (def.complete !== undefined) complete = complete && def.complete(picks);
+  if (neverAnswered) complete = true;
   return {
     key: def.key,
     slot: def.slot,
@@ -883,7 +965,7 @@ export function toChoice(def: SlotDef, state: State): OpenChoice {
     ...(def.count === undefined ? {} : { count: def.count }),
     ...(def.budget === undefined ? {} : { budget: def.budget }),
     optional: def.optional,
-    options: def.preset?.picks ?? def.options(),
+    options,
     freeLore: def.freeLore,
     loreTopics: def.loreTopics,
     picks,
@@ -901,7 +983,7 @@ export const openSlotsFor = (
   state: State,
   parentKey?: string,
 ): OpenChoice[] =>
-  entitySlots(entityId, state, parentKey).defs.map((d) => toChoice(d, state));
+  toChoices(entitySlots(entityId, state, parentKey).defs, state);
 
 /**
  * The data problems of the slots one instance of `entityId` opens: an id collision, and a count or level `Expr` that
@@ -938,7 +1020,7 @@ export function entityDataProblems(
  * `character/voluntary-flaws` are not here: `settleAttributes` (attributes.ts) opens and checks them.
  */
 export const openCharacterSlots = (state: State): OpenChoice[] =>
-  characterSlots(state).defs.map((d) => toChoice(d, state));
+  toChoices(characterSlots(state).defs, state);
 
 /** The data problems of the `character/*` slots (an additional-skills count that does not evaluate). */
 export const characterSlotProblems = (state: State): BuildProblem[] =>

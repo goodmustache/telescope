@@ -5,8 +5,9 @@ import type { Predicate } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_p
 import type { Gap, Selection } from "@telescope/ruleset";
 import { evalExpr } from "./expr.ts";
 import { compareStrings } from "./keys.ts";
+import type { EvalContext } from "./loadout.ts";
 import { dataProblem, show } from "./slots.ts";
-import type { Owner, State } from "./state.ts";
+import { instanceOrder, type Owner, type State } from "./state.ts";
 import type { BuildProblem } from "./types.ts";
 
 /** The longest message a problem carries (BUILD-030). */
@@ -38,6 +39,7 @@ export function sortProblems(
       p.key,
       p.pick,
       p.entityId,
+      p.item,
       message,
     ]);
     if (seen.has(id)) continue;
@@ -194,11 +196,13 @@ function valueExprs(effect: Effect): Expr[] {
   }
 }
 
-/** The first error of a `Compare` inside `p`, evaluated on `state` for `owner`. */
+/** The first error of a `Compare` inside `p`, evaluated as `evaluate` reads it with the same arguments. */
 function compareError(
   p: Predicate | undefined,
   state: State,
   owner: Owner,
+  before: number,
+  ctx: EvalContext = {},
 ): string | undefined {
   if (p === undefined) return undefined;
   const t = p.test;
@@ -206,16 +210,16 @@ function compareError(
     case "all":
     case "any":
       for (const q of t.value.items) {
-        const e = compareError(q, state, owner);
+        const e = compareError(q, state, owner, before, ctx);
         if (e !== undefined) return e;
       }
       return undefined;
     case "not":
-      return compareError(t.value, state, owner);
+      return compareError(t.value, state, owner, before, ctx);
     case "compare":
       for (const side of [t.value.lhs, t.value.rhs]) {
         if (side === undefined) continue;
-        const r = evalExpr(side, state, owner);
+        const r = evalExpr(side, state, owner, undefined, before, ctx);
         if ("error" in r) return r.error;
       }
       return undefined;
@@ -227,6 +231,7 @@ function compareError(
 /**
  * One `data` problem per effect expression, effect condition or prerequisite whose expression is an error
  * (BUILD-027). Such an effect adds nothing to the sheet, and such a `Compare` reads as situational (BUILD-020).
+ * `ctx` is what the effects are computed with; a prerequisite reads nothing beyond the build (RULING-060).
  */
 export function expressionProblems(
   state: State,
@@ -242,12 +247,14 @@ export function expressionProblems(
     readonly predicate?: Predicate;
     readonly owner: Owner;
   }[],
+  ctx: EvalContext = {},
 ): BuildProblem[] {
   const out: BuildProblem[] = [];
   for (const { entity, owner } of instances) {
+    const before = instanceOrder(state, owner);
     for (const effect of entity.effects) {
       for (const e of valueExprs(effect)) {
-        const r = evalExpr(e, state, owner);
+        const r = evalExpr(e, state, owner, undefined, before, ctx);
         if ("error" in r) {
           out.push(
             dataProblem(
@@ -257,7 +264,7 @@ export function expressionProblems(
           );
         }
       }
-      const err = compareError(effect.when, state, owner);
+      const err = compareError(effect.when, state, owner, before, ctx);
       if (err !== undefined) {
         out.push(
           dataProblem(
@@ -269,7 +276,7 @@ export function expressionProblems(
     }
   }
   for (const { featId, predicate, owner } of prerequisites) {
-    const err = compareError(predicate, state, owner);
+    const err = compareError(predicate, state, owner, Number.POSITIVE_INFINITY);
     if (err !== undefined) {
       out.push(
         dataProblem(

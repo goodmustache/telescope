@@ -8,7 +8,14 @@ import {
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
-import { ownerChoiceKey, trainingKey } from "./keys.ts";
+import {
+  changedSize,
+  type HandPart,
+  handPart,
+  type SizeChange,
+} from "./body.ts";
+import { GRANT, STEPS, stepOf } from "./effect-steps.ts";
+import { compareStrings, ownerChoiceKey, trainingKey } from "./keys.ts";
 import {
   type FeatStageItem,
   categoryRank,
@@ -42,12 +49,23 @@ import {
   skillPickKey,
 } from "./slots.ts";
 import {
+  type GrantedCopy,
   type InstanceGrant,
   instanceKey,
+  type OwnedEntry,
   type Owner,
   type State,
   type Training,
 } from "./state.ts";
+import {
+  type ArmorFamiliarityEntry,
+  type GearTraining,
+  gearSelector,
+  hasBadGearTerm,
+  keyedTrainings,
+  type Mirror,
+  type WeaponFamiliarityEntry,
+} from "./training.ts";
 import type { Attribute, BuildProblem, OpenChoice, Pick } from "./types.ts";
 import { worship } from "./worship.ts";
 
@@ -68,6 +86,14 @@ export interface GraphInput {
   readonly phaseA: ReadonlySet<string>;
   /** The entity ids the ruleset reports missing (`missingIds`), already a `data` problem each. */
   readonly gaps: ReadonlySet<string>;
+  /** The file's number of hands (BUILD-032). */
+  readonly fileHands?: number;
+  /** The inventory as a choice of owned items reads it, by entry id (BUILD-016). */
+  readonly owned?: ReadonlyMap<string, OwnedEntry>;
+  /** The addresses of the granted items whose effects and choice sets the graph skips (BUILD-002). */
+  readonly skipped?: (
+    copies: ReadonlyMap<string, GrantedCopy>,
+  ) => ReadonlySet<string>;
 }
 
 /** One granted instance of an entity, in application order. */
@@ -82,6 +108,8 @@ export interface Instance {
   readonly parent?: Instance;
   /** A pick of an uncommon or rarer entity (RULING-012). */
   readonly uncommonPick: boolean;
+  /** A granted item whose effects and choice sets do not apply here (BUILD-002). */
+  readonly skipped?: boolean;
 }
 
 export type { PlacementInfo } from "./graph-placements.ts";
@@ -123,7 +151,8 @@ type Exclusions = ReadonlyMap<string, ReadonlyMap<number, BuildProblem>>;
 /**
  * Runs phase B with `dropped` placements left out. A choice is judged when the walk opens it, against the state so
  * far; a pick that the final state then refuses (a duplicate or lineage feat held by a choice whose key sorts first,
- * a repeat across instances) is excluded and the walk reruns, until the final state refuses no applying pick.
+ * a repeat across instances, a skill something later trains) is excluded and the walk reruns, until the final state
+ * refuses no applying pick.
  * Exclusions only grow, so this ends within one rerun per stored pick.
  *
  * Modelling choice: legality is judged on the final level-1 state, as prerequisites are (RULING-007).
@@ -136,8 +165,7 @@ export function runGraph(
   const limit =
     [...input.stored.values()].reduce((n, picks) => n + picks.length, 0) + 1;
   for (let i = 0; ; i++) {
-    const walk = new Walk(input, dropped, excluded);
-    walk.run();
+    const walk = settledWalk(input, dropped, excluded);
     const found = walk.recheck();
     if (found.size === 0 || i >= limit) return walk.result();
     const next = new Map<string, Map<number, BuildProblem>>();
@@ -151,6 +179,38 @@ export function runGraph(
   }
 }
 
+/**
+ * The walk that skips exactly the granted items `input.skipped` names among its own copies. Which copies there are, and
+ * which address each has, depends on what the skipped ones no longer grant, so each rerun skips what the walk before it
+ * named. Where the reruns come back to an earlier set (an item in a host it itself grants), every address named within
+ * the loop is skipped in all further walks. That set grows with each loop, so the walk ends, and it takes no side in the
+ * loop, so the order of the file doesn't matter.
+ */
+function settledWalk(
+  input: GraphInput,
+  dropped: ReadonlySet<Placement>,
+  excluded: Exclusions,
+): Walk {
+  const same = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
+    a.size === b.size && [...a].every((address) => b.has(address));
+  let always: ReadonlySet<string> = new Set();
+  let tried: ReadonlySet<string>[] = [always];
+  for (;;) {
+    const skip = tried.at(-1) ?? always;
+    const walk = new Walk(input, dropped, excluded, skip);
+    walk.run();
+    const named = input.skipped?.(walk.copies) ?? [];
+    const next: ReadonlySet<string> = new Set([...always, ...named]);
+    if (same(next, skip)) return walk;
+    const loop = tried.findIndex((earlier) => same(earlier, next));
+    if (loop < 0) tried.push(next);
+    else {
+      always = new Set(tried.slice(loop).flatMap((set) => [...set]));
+      tried = [always];
+    }
+  }
+}
+
 interface GrantOptions {
   readonly grantor?: string;
   readonly parent?: Instance;
@@ -161,8 +221,9 @@ interface GrantOptions {
   readonly ignorePrerequisites?: boolean;
   /** The id of the granting effect, which picks the presets the instance takes (BUILD-016). */
   readonly effectId?: string;
-  /** `<grantor>/<effect id>` of a fixed grant, which tells a second instance under the same `via` apart. */
+  /** `<grantor>/<effect id>` of a fixed grant or of an item's, which tells a second instance under one `via` apart. */
   readonly collisionTag?: string;
+  readonly grant?: GrantEntity;
 }
 
 class Walk {
@@ -172,6 +233,12 @@ class Walk {
     { entity: Entity; grantor?: string; order: number; via?: string }
   >();
   private readonly trainings: Training[] = [];
+  private readonly gearTrainings: GearTraining[] = [];
+  private readonly weaponFamiliarity: WeaponFamiliarityEntry[] = [];
+  private readonly armorFamiliarity: ArmorFamiliarityEntry[] = [];
+  private readonly mirrors: Mirror[] = [];
+  private readonly sizes: SizeChange[] = [];
+  private readonly hands: HandPart[] = [];
   private readonly choicePicks = new Map<string, readonly Pick[]>();
   private readonly grantedIds = new Map<string, number>();
   private readonly selfTraits = new Set<string>();
@@ -180,6 +247,7 @@ class Walk {
   private readonly instances: Instance[] = [];
   /** Judged slots by key: the granted entities' and the character feat and additional-skills slots. */
   private readonly defs = new Map<string, SlotDef>();
+  private readonly faulty = new Set<string>();
   private readonly keyProblems = new Map<string, BuildProblem[]>();
   private readonly problems: BuildProblem[] = [];
   /** The stored index of each applying pick, by choice key (preset picks by their own index). */
@@ -197,11 +265,19 @@ class Walk {
   private readonly deferred: FeatStageItem[] = [];
   private featStage = false;
   private readonly boostWarned = new Set<string>();
+  readonly copies = new Map<string, GrantedCopy>();
+  /** What tells the copies of one item apart: `copyKey` of every copy a later grant merges into. */
+  private readonly copyKeys = new Set<string>();
+  /** The walk has granted everything, so `state` is final. */
+  private finished = false;
+  /** The state of a rerun without one skill pick, by the pick's stored place. */
+  private readonly withoutPick = new Map<string, State>();
 
   constructor(
     private readonly input: GraphInput,
     private readonly dropped: ReadonlySet<Placement>,
     private readonly excluded: Exclusions,
+    private readonly skip: ReadonlySet<string>,
   ) {
     this.state = {
       level: 1,
@@ -213,6 +289,8 @@ class Walk {
       granted: this.granted,
       trainings: this.trainings,
       choicePicks: this.choicePicks,
+      openDefs: this.defs,
+      faultyChoices: this.faulty,
       grantedIds: this.grantedIds,
       selfTraits: this.selfTraits,
       featPoolTraits: this.featPoolTraits,
@@ -220,6 +298,18 @@ class Walk {
       fixedFeats: this.fixedFeats,
       instances: this.byInstance,
       redundant: this.redundant,
+      gearTrainings: this.gearTrainings,
+      weaponFamiliarity: this.weaponFamiliarity,
+      armorFamiliarity: this.armorFamiliarity,
+      mirrors: this.mirrors,
+      sizes: this.sizes,
+      hands: this.hands,
+      ...(input.fileHands === undefined ? {} : { fileHands: input.fileHands }),
+      copies: this.copies,
+      gaps: input.gaps,
+      withoutSkillPick: (key, training) =>
+        this.finished ? this.withoutSkillPick(key, training) : undefined,
+      ...(input.owned === undefined ? {} : { owned: input.owned }),
     };
   }
 
@@ -269,6 +359,7 @@ class Walk {
     this.grantRoot("class");
     this.runFeatStage();
     this.runAdditionalSkills();
+    this.finished = true;
   }
 
   private grantRoot(name: string | undefined, entity?: Entity): void {
@@ -286,7 +377,10 @@ class Walk {
     );
   }
 
-  /** Grants one instance of `entity`, opens its slots and applies its effects in list order. */
+  /**
+   * Grants one instance of `entity`, opens its slots and applies its effects step by step (`STEPS`), each step in list
+   * order, so a granted entity reads what its grantor gives wherever its grant is listed (BUILD-002, BUILD-020).
+   */
   private grant(entity: Entity, owner: Owner, opts: GrantOptions): void {
     const fixedFeat =
       opts.placement !== undefined &&
@@ -317,6 +411,11 @@ class Walk {
       return;
     }
     if (fixedFeat) this.fixedFeats.add(entity.id);
+    if (entity.body.case === "item" && opts.grant?.separate !== true) {
+      const key = this.copyKey(entity, opts);
+      if (this.copyKeys.has(key)) return;
+      this.copyKeys.add(key);
+    }
     const own = this.distinctOwner(entity.id, owner, opts.collisionTag);
     if (opts.parent !== undefined) {
       this.grants.set(instanceKey(own), {
@@ -334,6 +433,8 @@ class Walk {
         ...(own.via === undefined ? {} : { via: own.via }),
       });
     }
+    const skipped =
+      entity.body.case === "item" && this.addCopy(entity, owner, own, opts);
     const inst: Instance = {
       entity,
       owner: own,
@@ -342,15 +443,88 @@ class Walk {
       ...(opts.placement === undefined ? {} : { placement: opts.placement }),
       ...(opts.parent === undefined ? {} : { parent: opts.parent }),
       uncommonPick: opts.uncommonPick ?? false,
+      ...(skipped ? { skipped } : {}),
     };
     this.instances.push(inst);
+    if (skipped) return;
     this.addTraits(entity);
     this.stack.push(entity.id);
     this.openSlots(inst);
-    for (const effect of entity.effects) this.applyEffect(inst, effect);
+    this.warnBoosts(entity);
+    const instead = new Map<Effect, GrantEntity>();
+    for (const step of STEPS) {
+      for (const effect of entity.effects) {
+        if (stepOf(effect) === step) this.applyEffect(inst, effect, instead);
+        const grant = step === GRANT ? instead.get(effect) : undefined;
+        if (grant !== undefined) this.grantFrom(inst, effect, grant);
+      }
+    }
     if (entity.body.case === "class")
       this.grantClassParts(inst, entity.body.value);
+    if (entity.body.case === "progression")
+      this.grantUnarmedAttacks(inst, entity.body.value.unarmedAttackIds);
     this.stack.pop();
+  }
+
+  /** What two grants of one item must share to give one copy: its own grade and the sets of picks that configure it. */
+  private copyKey(entity: Entity, { grant, parent }: GrantOptions): string {
+    const config = grant?.weaponConfig;
+    const picks = [
+      config?.damageTypeChoice,
+      config?.groupChoice,
+      config?.traitsChoice,
+    ].map((id) =>
+      id === undefined || id === "" || parent === undefined
+        ? []
+        : (this.choicePicks.get(ownerChoiceKey(parent.owner, id)) ?? [])
+            .map((pick) => JSON.stringify(pick))
+            .toSorted(compareStrings),
+    );
+    return JSON.stringify([entity.id, grant?.grade ?? 0, picks]);
+  }
+
+  /**
+   * Records a copy of a granted item under its address, and tells whether the graph skips it. `owner` is the grant's
+   * own, before a second instance under one `via` got another; no other copy of the item has that one.
+   *
+   * Rules: Starfinder Player Core › Classes › Solarian › Solarian Feats › 1st Level › Twin Weapons
+   */
+  private addCopy(
+    entity: Entity,
+    owner: Owner,
+    own: Owner,
+    { grant, parent }: GrantOptions,
+  ): boolean {
+    const grantor = parent?.owner ?? { entityId: CHARACTER };
+    const first = `granted:${entity.id}`;
+    const further = `${first}@${owner.via ?? grantor.entityId}`;
+    const address =
+      [first, further].find((a) => !this.copies.has(a)) ??
+      `${first}@${own.via ?? grantor.entityId}`;
+    const skipped = this.skip.has(address);
+    this.copies.set(address, {
+      address,
+      entity,
+      owner: own,
+      grantor,
+      ...(grant === undefined ? {} : { grant }),
+      skipped,
+    });
+    return skipped;
+  }
+
+  /** The unarmed attacks every character has (BUILD-002). */
+  private grantUnarmedAttacks(inst: Instance, ids: readonly string[]): void {
+    for (const id of ids) {
+      const e = this.input.entities.get(id);
+      if (e === undefined) this.missing(inst.entity.id, id);
+      else
+        this.grant(e, viaOf(e.id, inst.owner.via), {
+          grantor: inst.entity.id,
+          parent: inst,
+          collisionTag: `${inst.entity.id}/unarmed-attacks`,
+        });
+    }
   }
 
   /**
@@ -391,8 +565,8 @@ class Walk {
 
   /**
    * The owner of a new instance: `owner`, unless an instance of the same entity already has that `via` (two fixed
-   * grants under one nearest choice), when the fixed grant's `<grantor>/<effect id>@1` extends the `via` so the two
-   * instances' choice keys differ.
+   * grants under one nearest choice, or two grants of one picked item), when the grant's `<grantor>/<effect id>@1`
+   * extends the `via` so the two instances' choice keys differ.
    *
    * Modelling choice: the first instance in application order keeps the plain `via`, so the keys are deterministic.
    */
@@ -406,7 +580,7 @@ class Walk {
       const base = owner.via === undefined ? "" : `${owner.via}>`;
       o = { entityId, via: `${base}${tag}@1` };
       for (let n = 2; this.owners.has(instanceKey(o)); n++)
-        o = { entityId, via: `${base}${tag}#${n}@1` };
+        o = { entityId, via: `${base}${tag}-${n}@1` };
     }
     this.owners.add(instanceKey(o));
     return o;
@@ -447,14 +621,51 @@ class Walk {
     }
     const live = new Set(result.defs.map((d) => d.key));
     for (const key of seen) {
-      if (live.has(key)) continue;
-      this.choicePicks.delete(key);
-      this.defs.delete(key);
-      this.keyProblems.delete(key);
-      this.pickIndex.delete(key);
+      if (!live.has(key)) this.closeSlot(key);
     }
     for (const def of result.defs) this.defs.set(def.key, def);
     this.problems.push(...result.problems);
+    for (const { key } of result.problems)
+      if (key !== undefined) this.faulty.add(key);
+  }
+
+  /**
+   * Opens or closes the slot that conditional `effect` of `inst` gives, when its step comes, on what the effects
+   * before it gave (BUILD-002). A choice set opens before every effect, and `train` opens a replacement slot.
+   */
+  private updateSlot({ entity, owner }: Instance, effect: Effect): void {
+    const kind = effect.kind.case;
+    const replaces = kind === "grantProficiency";
+    if (
+      effect.when === undefined ||
+      !(
+        replaces ||
+        kind === "grantFeatSlot" ||
+        kind === "grantLanguage" ||
+        kind === "grantSanctification"
+      )
+    )
+      return;
+    const key = ownerChoiceKey(owner, effect.id);
+    const open = this.defs.has(key);
+    if (replaces && !open) return;
+    const { defs, problems } = entitySlots(entity.id, this.state, owner.via);
+    const def = defs.find((d) => d.key === key);
+    if (def === undefined) {
+      if (open) this.closeSlot(key);
+    } else if (!open) this.judge(def);
+    for (const p of problems) {
+      if (p.key !== key || this.faulty.has(key)) continue;
+      this.problems.push(p);
+      this.faulty.add(key);
+    }
+  }
+
+  private closeSlot(key: string): void {
+    this.choicePicks.delete(key);
+    this.defs.delete(key);
+    this.keyProblems.delete(key);
+    this.pickIndex.delete(key);
   }
 
   /** The stored picks of `key` that no earlier rerun excluded, with their stored index. */
@@ -471,7 +682,8 @@ class Walk {
     const r = checkPicks(
       choiceOf(def),
       kept.map((e) => e.pick),
-      this.state,
+      { ...this.state, ranksPending: true },
+      kept.map((e) => e.index),
     );
     const problems = r.problems.map((p) =>
       p.pick === undefined ? p : { ...p, pick: kept[p.pick]?.index ?? p.pick },
@@ -483,7 +695,9 @@ class Walk {
       entries = r.legal.map((pick, index) => ({ pick, index }));
     else {
       const bad = new Set(r.problems.map((p) => p.pick));
-      entries = kept.filter((_, i) => !bad.has(i));
+      // A pick of an entry whose item is missing has no problem of its own, and does not apply either.
+      const legal = new Set(r.legal);
+      entries = kept.filter((e, i) => !bad.has(i) && legal.has(e.pick));
     }
     const applying = entries.filter(({ pick, index }) => {
       const p = pickPlacementOf(this.input.entities, def, pick, index);
@@ -503,31 +717,75 @@ class Walk {
     this.defs.set(def.key, def);
   }
 
-  private applyEffect(inst: Instance, effect: Effect): void {
+  /**
+   * Reports the first attribute boost effect of an entity that has none in phase A, once per entity.
+   *
+   * Modelling choice: at level 1 only the ancestry, heritage, background, class and patron deity boost attributes
+   * (RULING-015).
+   */
+  private warnBoosts(entity: Entity): void {
+    const effect = entity.effects.find(
+      (e) => e.kind.case === "attributeBoosts",
+    );
+    if (
+      effect === undefined ||
+      this.input.phaseA.has(entity.id) ||
+      this.boostWarned.has(entity.id)
+    )
+      return;
+    this.boostWarned.add(entity.id);
+    this.problems.push(
+      dataProblem(
+        entity.id,
+        `${show(entity.id)} has an attribute boost effect, ${show(effect.id)}; at 1st level only the ancestry, heritage, background, class and patron deity boost attributes, so it does not apply.`,
+      ),
+    );
+  }
+
+  /** Applies `effect`; `instead` takes what a redundant training grants, for the grants' step. */
+  private applyEffect(
+    inst: Instance,
+    effect: Effect,
+    instead: Map<Effect, GrantEntity>,
+  ): void {
     const { entity, owner } = inst;
     const k = effect.kind;
-    if (k.case === "attributeBoosts") {
-      if (
-        !this.input.phaseA.has(entity.id) &&
-        !this.boostWarned.has(entity.id)
-      ) {
-        this.boostWarned.add(entity.id);
-        // Modelling choice: at level 1 only the ancestry, heritage, background, class and patron deity boost
-        // attributes (RULING-015).
-        this.problems.push(
-          dataProblem(
-            entity.id,
-            `${show(entity.id)} has an attribute boost effect, ${show(effect.id)}; at 1st level only the ancestry, heritage, background, class and patron deity boost attributes, so it does not apply.`,
-          ),
-        );
-      }
-      return;
-    }
+    this.updateSlot(inst, effect);
     if (!effectApplies(effect, this.state, owner)) return;
+    const given = { source: entity.id, order: inst.order, owner };
     switch (k.case) {
       case "grantProficiency":
-        this.train(inst, effect, k.value);
+        this.train(inst, effect, k.value, instead);
         break;
+      case "weaponFamiliarity":
+        this.weaponFamiliarity.push({ matches: k.value.weapon, ...given });
+        break;
+      case "armorFamiliarity":
+        this.armorFamiliarity.push({ matches: k.value.armor, ...given });
+        break;
+      case "mirrorProficiency": {
+        const { from, to, minRank, classFeaturesOnly } = k.value;
+        if (from === undefined || to === undefined) break;
+        this.mirrors.push({
+          from,
+          to,
+          minRank: trainingRank(minRank) ?? 1,
+          classFeaturesOnly,
+          ...given,
+        });
+        break;
+      }
+      case "setSize": {
+        const size = changedSize(this.state, k.value);
+        if (size !== undefined)
+          this.sizes.push({ size, source: entity.id, order: inst.order });
+        break;
+      }
+      case "grantHands": {
+        const part = handPart(k.value, entity.id, inst.order);
+        if (part !== undefined) this.hands.push(part);
+        break;
+      }
       case "grantEntity":
         this.grantFrom(inst, effect, k.value);
         break;
@@ -606,17 +864,35 @@ class Walk {
    * Modelling choice: a redundant `CHOOSE_SKILL` training is replaced by the slot's picks (RULING-001); `NONE` or
    * unset gives nothing in its place (RULING-019).
    */
-  private train(inst: Instance, effect: Effect, gp: GrantProficiency): void {
+  private train(
+    inst: Instance,
+    effect: Effect,
+    gp: GrantProficiency,
+    instead: Map<Effect, GrantEntity>,
+  ): void {
     const rank = trainingRank(gp.rank);
     if (rank === undefined) return;
-    const push = (selector: string): void => {
+    const push = (selector: string, choice?: string): void => {
       this.trainings.push({
         selector,
         rank,
         source: inst.entity.id,
         order: inst.order,
+        ...(choice === undefined ? {} : { choice }),
       });
     };
+    const gear =
+      gp.selector === undefined ? undefined : gearSelector(gp.selector);
+    if (gear !== undefined) {
+      this.gearTrainings.push({
+        ...gear,
+        rank,
+        source: inst.entity.id,
+        order: inst.order,
+        owner: inst.owner,
+      });
+      return;
+    }
     if (gp.selector?.target !== SelectorTarget.SKILL) {
       const key =
         gp.selector === undefined ? undefined : trainingKey(gp.selector);
@@ -629,15 +905,15 @@ class Walk {
       inst.entity,
       this.state,
       inst.owner,
-      this.trainings,
+      keyedTrainings(this.state),
     );
     this.redundant.set(key, redundant);
     for (const k of grantedSkills(gp, inst.entity, this.state, inst.owner))
       push(k);
     if (redundant.length === 0) return;
     if (gp.onRedundant === OnRedundant.CHOOSE_SKILL) {
-      // The instance's slots opened before its effects applied, so a training that one of its own earlier effects
-      // granted is redundant only now: the slot opens, or takes its count, here.
+      // The instance's slots opened before its effects applied, so a training that one of them gives already is
+      // redundant only now: the slot opens, or takes its count, here.
       const def = entitySlots(
         inst.entity.id,
         this.state,
@@ -649,13 +925,13 @@ class Walk {
       }
       for (const p of this.choicePicks.get(key) ?? []) {
         const k = skillPickKey(p);
-        if (k !== undefined) push(k);
+        if (k !== undefined) push(k, key);
       }
     } else if (
       gp.onRedundant === OnRedundant.GRANT_ENTITY &&
       gp.redundantGrant !== undefined
     ) {
-      this.grantFrom(inst, effect, gp.redundantGrant);
+      instead.set(effect, gp.redundantGrant);
     }
   }
 
@@ -682,10 +958,12 @@ class Walk {
         ignorePrerequisites: g.ignorePrerequisites,
         effectId: effect.id,
         collisionTag: `${inst.entity.id}/${effect.id}`,
+        grant: g,
       });
     } else if (g.source.case === "choiceId") {
       this.grantPicks(ownerChoiceKey(inst.owner, g.source.value), inst, {
         effectId: effect.id,
+        grant: g,
       });
     }
   }
@@ -704,7 +982,7 @@ class Walk {
   private grantPicks(
     key: string,
     parent: Instance | undefined,
-    opts: { noVia?: boolean; effectId?: string },
+    opts: { noVia?: boolean; effectId?: string; grant?: GrantEntity },
   ): void {
     const picks = this.choicePicks.get(key) ?? [];
     const indices = this.pickIndex.get(key) ?? [];
@@ -722,9 +1000,15 @@ class Walk {
           ...(e.body.case === "feat"
             ? { placement: pickPlacement(key, indices[i] ?? i) }
             : {}),
+          ...(e.body.case === "item" &&
+          parent !== undefined &&
+          opts.effectId !== undefined
+            ? { collisionTag: `${parent.entity.id}/${opts.effectId}` }
+            : {}),
           picked: true,
           uncommonPick: e.rarity > Rarity.COMMON,
           ...(opts.effectId === undefined ? {} : { effectId: opts.effectId }),
+          ...(opts.grant === undefined ? {} : { grant: opts.grant }),
         },
       );
     });
@@ -815,12 +1099,84 @@ class Walk {
     for (const p of this.choicePicks.get(ADDITIONAL_SKILLS) ?? []) {
       const k = skillPickKey(p);
       if (k !== undefined)
-        this.trainings.push({ selector: k, rank: 1, source: CHARACTER, order });
+        this.trainings.push({
+          selector: k,
+          rank: 1,
+          source: CHARACTER,
+          order,
+          choice: ADDITIONAL_SKILLS,
+        });
     }
   }
 
-  /** The applying picks the final state refuses, by key and stored index, with the problem it gives. */
+  /** The stored index of the applying pick of skill slot `key` that gives `training`. */
+  private skillPickIndex(key: string, training: string): number | undefined {
+    const at = (this.choicePicks.get(key) ?? []).findIndex(
+      (p) => skillPickKey(p) === training,
+    );
+    return this.pickIndex.get(key)?.[at];
+  }
+
+  /**
+   * `State.withoutSkillPick` on the final state, by running the walk again. The other stored picks that do not apply
+   * stay out of the rerun: a pick refused because of this one must not come back and refuse it. The additional skills
+   * need no rerun: they are the walk's last step, so nothing the graph grants can read them.
+   */
+  private withoutSkillPick(key: string, training: string): State | undefined {
+    if (key === ADDITIONAL_SKILLS) return undefined;
+    const index = this.skillPickIndex(key, training);
+    if (index === undefined) return undefined;
+    const place = `${index}:${key}`;
+    let without = this.withoutPick.get(place);
+    if (without === undefined) {
+      const refused: BuildProblem = {
+        kind: "illegal-pick",
+        severity: "error",
+        key,
+        pick: index,
+        message: "",
+      };
+      const excluded = new Map(
+        [...this.input.stored].map(([k, picks]) => {
+          const applying = this.pickIndex.get(k) ?? [];
+          const out = picks
+            .map((_, i) => i)
+            .filter((i) => !applying.includes(i) || (k === key && i === index));
+          return [k, new Map(out.map((i) => [i, refused]))];
+        }),
+      );
+      without = settledWalk(this.input, this.dropped, excluded).state;
+      this.withoutPick.set(place, without);
+    }
+    return without;
+  }
+
+  /**
+   * The applying picks the final state refuses, by key and stored index, with the problem it gives. Picks of skill
+   * slots come last and one at a time, the latest in application order first: leaving one out can make the others
+   * legal (BUILD-014).
+   */
   recheck(): Map<string, Map<number, BuildProblem>> {
+    const refused = this.refusedPicks();
+    const given = this.trainings.flatMap(({ choice, selector }) =>
+      choice === undefined ? [] : [{ key: choice, selector }],
+    );
+    const skillSlots = new Set(given.map(({ key }) => key));
+    const others = new Map(
+      [...refused].filter(([key]) => !skillSlots.has(key)),
+    );
+    if (others.size > 0) return others;
+    for (const { key, selector } of given.toReversed()) {
+      const index = this.skillPickIndex(key, selector);
+      const problem =
+        index === undefined ? undefined : refused.get(key)?.get(index);
+      if (index !== undefined && problem !== undefined)
+        return new Map([[key, new Map([[index, problem]])]]);
+    }
+    return new Map();
+  }
+
+  private refusedPicks(): Map<string, Map<number, BuildProblem>> {
     const found = new Map<string, Map<number, BuildProblem>>();
     const keys = [...this.defs.keys()];
     const divine = characterSlots(this.state).defs.find(
@@ -839,6 +1195,7 @@ class Walk {
         choiceOf(def),
         kept.map((e) => e.pick),
         this.state,
+        kept.map((e) => e.index),
       );
       for (const p of r.problems) {
         const index = p.pick === undefined ? undefined : kept[p.pick]?.index;
@@ -856,9 +1213,29 @@ class Walk {
     return found;
   }
 
+  /** One problem for each entity the run reached, a dropped feat included, that holds a term BUILD-020 rejects. */
+  private badGearTerms(): BuildProblem[] {
+    const reached = new Map<string, Entity>();
+    for (const { entity } of this.instances) reached.set(entity.id, entity);
+    for (const { featId } of this.placements.values()) {
+      const feat =
+        featId === undefined ? undefined : this.input.entities.get(featId);
+      if (feat !== undefined) reached.set(feat.id, feat);
+    }
+    return [...reached.values()]
+      .filter(hasBadGearTerm)
+      .map(({ id }) =>
+        dataProblem(
+          id,
+          `${show(id)} has a weapon or armor proficiency condition that does not name only categories or only items, so it is never met.`,
+        ),
+      );
+  }
+
   result(): GraphRun {
     const problems = [...this.problems];
     for (const ps of this.keyProblems.values()) problems.push(...ps);
+    problems.push(...this.badGearTerms());
     return {
       state: this.state,
       instances: this.instances,

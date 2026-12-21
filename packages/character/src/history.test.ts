@@ -29,6 +29,10 @@ function file(
       variants: [],
     },
     choices,
+    inventory: [{ id: "lamp", item: "gear.lamp", state: "held" }],
+    grantedGear: [{ of: "granted:gear.kit", state: "worn" }],
+    credits: [{ amount: 5, note: "Found" }],
+    hands: 4,
     history,
   };
 }
@@ -426,6 +430,35 @@ describe("recordChanges: rejected inputs", () => {
       },
       { path: "", message: "the time of the change is not a valid date" },
     ]);
+  });
+});
+
+describe("gear and history", () => {
+  const GEAR = {
+    inventory: [{ id: "box", custom: { name: "Box" }, in: "body" }],
+    grantedGear: [],
+    credits: [{ amount: -5, note: "Toll" }],
+    hands: undefined,
+  } as const;
+
+  it("[CHAR-012] recordChanges records no gear change and keeps the new gear", () => {
+    const before = file([ANCESTRY]);
+    const after: CharacterFile = { ...before, ...GEAR };
+    expect(recordChanges(before, after, AT)).toEqual(after);
+    const renamed = recordChanges(before, { ...after, name: "Kir" }, AT);
+    expect(renamed).toMatchObject(GEAR);
+    expect(renamed.history).toEqual([
+      { at: STAMP, field: "name", before: "Kira", after: "Kir" },
+    ]);
+  });
+
+  it("[CHAR-012] trimHistory keeps all the gear", () => {
+    const trimmed = trimHistory({
+      ...file([ANCESTRY], [{ at: STAMP, field: "level", before: 1, after: 2 }]),
+      ...GEAR,
+    });
+    expect(trimmed.history).toEqual([]);
+    expect(trimmed).toMatchObject(GEAR);
   });
 });
 

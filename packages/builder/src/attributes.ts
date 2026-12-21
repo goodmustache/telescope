@@ -2,6 +2,7 @@
 import { Attribute as SchemaAttribute } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { compareStrings } from "./keys.ts";
+import { readsLoadout } from "./predicate.ts";
 import type {
   Attribute,
   AttributeValue,
@@ -467,10 +468,10 @@ export const settleAttributes = (
   }
 };
 
-/** The `attributeBoosts` effects of `entity`, in list order. */
+/** The `attributeBoosts` effects of `entity`, in list order, without those that wait for the loadout (BUILD-037). */
 function boostEffects(entity: Entity) {
   return entity.effects.flatMap((effect) =>
-    effect.kind.case === "attributeBoosts"
+    effect.kind.case === "attributeBoosts" && !readsLoadout(effect.when)
       ? [{ id: effect.id, kind: { value: effect.kind.value } }]
       : [],
   );

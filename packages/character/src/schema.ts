@@ -1,6 +1,10 @@
-import { type DescField, getOption } from "@bufbuild/protobuf";
+import { type DescEnum, type DescField, getOption } from "@bufbuild/protobuf";
 import { field as fieldRules } from "@goodmustache/sf2e-schema/ts/buf/validate/validate_pb.js";
-import { AttributeSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+import {
+  AttributeSchema,
+  ItemGradeSchema,
+  SizeSchema,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import { ChoiceSetSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import { EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { SourceReleaseSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/source_pb.js";
@@ -32,7 +36,18 @@ export const RELEASE_DATE = schemaPattern(
   SourceReleaseSchema.field.releaseDate,
 );
 
+/** The names of `e`'s values without its prefix, lowercased, in enum order, less the unspecified one. */
+function names(e: DescEnum): string[] {
+  return e.values
+    .filter((v) => v.number !== 0)
+    .map((v) => v.localName.toLowerCase());
+}
+
 /** The attributes, in the order of the `Attribute` enum. */
-export const ATTRIBUTES: readonly Attribute[] = AttributeSchema.values
-  .filter((v) => v.number !== 0)
-  .map((v) => v.localName.toLowerCase() as Attribute);
+export const ATTRIBUTES = names(AttributeSchema) as readonly Attribute[];
+
+/** The item grades, in the order of the `ItemGrade` enum. */
+export const GRADES: readonly string[] = names(ItemGradeSchema);
+
+/** The sizes, in the order of the `Size` enum. */
+export const SIZES: readonly string[] = names(SizeSchema);

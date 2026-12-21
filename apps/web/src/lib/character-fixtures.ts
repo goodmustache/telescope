@@ -6,7 +6,7 @@ const CORE = { sourceId: "core", releaseDate: "2025-07-30" };
 const ERRATA = { sourceId: "core-errata", releaseDate: "2025-10-01" };
 const AT_SIGN = { sourceId: "a@b", releaseDate: "2025-11-01" };
 
-/** A valid file with every pick kind, `via`, single- and multi-line details and every history record kind. */
+/** A valid file with every pick kind, `via`, single- and multi-line details, every gear key and every history record kind. */
 export const FULL: CharacterFile = {
   id: "3f1c0a2e-5b6d-4c7e-8f90-a1b2c3d4e5f6",
   name: "Kira \u00e9\u{1F680}",
@@ -50,6 +50,65 @@ export const FULL: CharacterFile = {
       picks: [{ option: "underground" }],
     },
   ],
+  inventory: [
+    {
+      id: "vest",
+      item: "armor.test-vest",
+      state: "worn",
+      invested: true,
+      grade: "tactical",
+      size: "small",
+      material: { id: "material.test-metal", grade: "standard" },
+      shoddy: false,
+      acquired: "found",
+      choices: [
+        {
+          slot: "armor.test-vest/tuned-blade",
+          level: 0,
+          picks: [{ owned: "blade" }],
+        },
+      ],
+    },
+    { id: "blade", item: "weapon.test-blade", quantity: 2, in: "vest" },
+    {
+      id: "charm",
+      custom: {
+        name: "Lucky charm",
+        bulk: "L",
+        price: 5,
+        installsInto: ["armor-upgrade"],
+        note: "Found in a crate.\nStill ticking.",
+      },
+      in: "vest",
+      slot: "armor-upgrade",
+    },
+  ],
+  grantedGear: [
+    {
+      of: "granted:gear.test-lamp@character/ancestry@1",
+      state: "held",
+      invested: false,
+      in: "body",
+      slot: "hand",
+      item: "gear.test-lantern",
+      grade: "advanced",
+      material: { id: "material.test-metal", grade: "low" },
+      acquired: "bought",
+      choices: [
+        {
+          slot: "gear.test-lantern/color",
+          level: 0,
+          picks: [{ option: "blue" }],
+        },
+      ],
+    },
+    { of: "vest+battery", in: "none", state: "carried" },
+  ],
+  credits: [
+    { amount: 250, note: "Courier job" },
+    { amount: -40, note: "Docking fee" },
+  ],
+  hands: 4,
   history: [
     {
       at: "2026-12-11T18:04:05Z",
@@ -83,9 +142,71 @@ export const FULL: CharacterFile = {
   ],
 };
 
+/** The keys of `FULL` that format 3 adds, as the writer writes them. */
+const GEAR = `inventory:
+  - id: vest
+    item: armor.test-vest
+    state: worn
+    invested: true
+    grade: tactical
+    size: small
+    material:
+      id: material.test-metal
+      grade: standard
+    shoddy: false
+    acquired: found
+    choices:
+      - slot: armor.test-vest/tuned-blade
+        level: 0
+        picks:
+          - owned: blade
+  - id: blade
+    item: weapon.test-blade
+    quantity: 2
+    in: vest
+  - id: charm
+    custom:
+      name: Lucky charm
+      bulk: L
+      price: 5
+      installsInto:
+        - armor-upgrade
+      note: |-
+        Found in a crate.
+        Still ticking.
+    in: vest
+    slot: armor-upgrade
+grantedGear:
+  - of: granted:gear.test-lamp@character/ancestry@1
+    state: held
+    invested: false
+    in: body
+    slot: hand
+    item: gear.test-lantern
+    grade: advanced
+    material:
+      id: material.test-metal
+      grade: low
+    acquired: bought
+    choices:
+      - slot: gear.test-lantern/color
+        level: 0
+        picks:
+          - option: blue
+  - of: vest+battery
+    state: carried
+    in: none
+credits:
+  - amount: 250
+    note: Courier job
+  - amount: -40
+    note: Docking fee
+hands: 4
+`;
+
 /** `FULL` as the writer writes it: block style, quoted where YAML 1.1 or 1.2 would read another value. */
 export const CANONICAL = `telescope: character
-format: 2
+format: 3
 id: 3f1c0a2e-5b6d-4c7e-8f90-a1b2c3d4e5f6
 name: Kira \u00e9\u{1F680}
 level: 3
@@ -142,7 +263,7 @@ choices:
     via: character/skill-feat@2
     picks:
       - option: underground
-history:
+${GEAR}history:
   - at: "2026-12-11T18:04:05Z"
     key: class.mystic/repertoire@1
     before: null
@@ -185,7 +306,7 @@ history:
         - variant.free-archetype
 `;
 
-/** A minimal valid file with no details, choices or history. */
+/** A minimal valid file with no details, choices, gear or history. */
 export const MINIMAL: CharacterFile = {
   id: "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
   name: "Ro",
@@ -193,11 +314,21 @@ export const MINIMAL: CharacterFile = {
   details: {},
   ruleset: { request: { pins: [CORE] }, pins: [CORE], added: [], variants: [] },
   choices: [],
+  inventory: [],
+  grantedGear: [],
+  credits: [],
+  hands: undefined,
   history: [],
 };
 
-/** `CANONICAL` as format 1 wrote it, with the retired reasons and entity ids. */
-export const FORMAT_1 = CANONICAL.replace("format: 2", "format: 1").replace(
+/** `CANONICAL` as format 2 wrote it, without gear. */
+export const FORMAT_2 = CANONICAL.replace("format: 3", "format: 2").replace(
+  GEAR,
+  "",
+);
+
+/** `FORMAT_2` as format 1 wrote it, with the retired reasons and entity ids. */
+export const FORMAT_1 = FORMAT_2.replace("format: 2", "format: 1").replace(
   `    - pin: core-errata@2025-10-01
       from: core@2025-07-30
       reason: errata

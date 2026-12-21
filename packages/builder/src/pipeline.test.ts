@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { character } from "../test/fixtures/activate.ts";
+import { armorTraining } from "../test/fixtures/training.ts";
+import { armorClass } from "./armor.ts";
 import {
+  type CharacterSheet as Sheet,
   computeSheet,
+  computeStat,
   type ModifierSource,
   type SheetExtras,
 } from "./pipeline.ts";
@@ -13,7 +18,7 @@ import {
   src,
 } from "./pipeline.testing.ts";
 import type { State, Training } from "./state.ts";
-import type { Attribute, Sheet, Stat } from "./types.ts";
+import type { Attribute, Stat } from "./types.ts";
 
 const ancestry = ent("ancestry.sample", {
   ancestry: { hp: 8, size: "SIZE_MEDIUM" },
@@ -67,15 +72,19 @@ function sampleState(
       train("save.reflex", 1, "class.sample"),
       train("save.will", 2, "class.sample"),
       train("class-dc", 1, "class.sample"),
-      train("armor-proficiency.ARMOR_CATEGORY_UNARMORED", 1, "class.sample"),
       train("skill.insight", 1, "background.sample", 1),
       train("lore.spacefaring", 1, "background.sample", 1),
+    ],
+    gearTrainings: [
+      armorTraining({ categories: ["ARMOR_CATEGORY_UNARMORED"] }, 1),
     ],
     ...over,
   });
 }
 
-function extras(over: Partial<SheetExtras> = {}): SheetExtras {
+type Extras = Omit<SheetExtras, "armor"> & Partial<SheetExtras>;
+
+function extras(over: Partial<SheetExtras> = {}): Extras {
   return {
     attributes: attributeValues(attributes),
     reliable: true,
@@ -90,8 +99,31 @@ function extras(over: Partial<SheetExtras> = {}): SheetExtras {
 const sheetOf = (
   sources: readonly ModifierSource[] = [],
   state = sampleState(),
-  ex = extras(),
-): Sheet => computeSheet(state, sources, ex);
+  ex: Extras = extras(),
+): Sheet =>
+  computeSheet(state, sources, {
+    ...ex,
+    armor:
+      ex.armor ??
+      armorClass({
+        file: character([]).file,
+        items: new Map(),
+        state,
+        ranks: ex.ranks ?? state,
+        sources,
+        loadout: {
+          items: [],
+          hands: 2,
+          handParts: [],
+          handsUnverified: false,
+          freeHands: 2,
+          freeHandsUnverified: false,
+          entries: new Map(),
+        },
+        unverifiedItems: new Set(),
+        unverified: ex.unverifiedEntities ?? new Set(),
+      }).value,
+  });
 
 function stat(sheet: Sheet, id: string): Stat {
   const s = sheet.stats.get(id) ?? sheet.speeds.get(id);
@@ -129,7 +161,7 @@ describe("computeSheet", () => {
   });
 
   it("[BUILD-001] a state with nothing granted computes: attributes +0, max HP 0", () => {
-    const empty = computeSheet(makeState(), [], {
+    const empty = sheetOf([], makeState(), {
       attributes: attributeValues(),
       reliable: true,
       skills: [],
@@ -406,6 +438,38 @@ describe("computeSheet", () => {
     expect(stat(sheet, "lore.spacefaring").notes).toEqual([note]);
     expect(stat(sheet, "save.will").notes).toEqual([]);
     expect(sheet.stats.has("initiative")).toBe(false);
+    expect(sheet.initiative).toEqual([
+      {
+        value: 2,
+        bonusType: "status",
+        source: "feat.a",
+        effectId: "m",
+        status: "applied",
+        unverified: false,
+      },
+    ]);
+  });
+
+  it("[BUILD-021] a situational initiative note says so", () => {
+    const sheet = sheetOf([
+      src("feat.a", modifier("m", "INITIATIVE", 2), { truth: "situational" }),
+    ]);
+    expect(stat(sheet, "perception").notes).toEqual([
+      "Initiative: +2 status from feat.a (m), situational",
+    ]);
+    expect(sheet.initiative.map((m) => m.status)).toEqual(["situational"]);
+  });
+
+  it("[BUILD-021] the sheet lists initiative's lines once, stacked with one another", () => {
+    const { initiative } = sheetOf([
+      src("feat.a", modifier("m", "INITIATIVE", 2)),
+      src("feat.b", modifier("n", "INITIATIVE", 1)),
+    ]);
+    expect(initiative.map((m) => [m.effectId, m.status])).toEqual([
+      ["m", "applied"],
+      ["n", "suppressed"],
+    ]);
+    expect(sheetOf([]).initiative).toEqual([]);
   });
 
   it("[BUILD-020] [BUILD-023] situational and toggled modifiers are listed, never summed; false ones are absent", () => {
@@ -890,6 +954,45 @@ describe("computeSheet", () => {
     expect(stat(trained, "perception").unverified).toBe(true);
   });
 
+  it("[BUILD-026] without a loadout, a value is in doubt by the hands that an unverified source gives before it", () => {
+    const odd = {
+      value: 1,
+      source: "feat.odd",
+      order: 1,
+      holdOnly: false,
+    };
+    const at = (order: number, kind: string, fileHands?: number) => {
+      const reads = eff({
+        id: "m",
+        activation: "ACTIVATION_PASSIVE",
+        modifier: {
+          selector: { target: "SELECTOR_TARGET_PERCEPTION" },
+          bonusType: "BONUS_TYPE_UNTYPED",
+          value: kind === "" ? { constant: 1 } : { ref: { kind } },
+        },
+      });
+      return stat(
+        sheetOf(
+          [src("feat.reader", reads, { order })],
+          {
+            ...sampleState(),
+            granted: new Map([
+              ["feat.reader", { entity: ent("feat.reader"), order }],
+            ]),
+            hands: [odd],
+            ...(fileHands === undefined ? {} : { fileHands }),
+          },
+          extras({ unverifiedEntities: new Set(["feat.odd"]) }),
+        ),
+        "perception",
+      ).unverified;
+    };
+    expect(at(2, "REF_KIND_HANDS")).toBe(true);
+    expect(at(0, "REF_KIND_HANDS")).toBe(false);
+    expect(at(2, "REF_KIND_HANDS", 4)).toBe(false);
+    expect(at(2, "")).toBe(false);
+  });
+
   it("[BUILD-026] worship lists deities and philosophies in order with edicts and anathema, marking the patron", () => {
     const text = (markdown: string) => [
       { origin: "TEXT_ORIGIN_ORIGINAL", markdown },
@@ -970,6 +1073,155 @@ describe("computeSheet", () => {
     expect(total(sheet, "hp.max")).toBe(23);
     expect(total(sheet, "attribute-check.strength")).toBe(1 + 1 - 1);
     expect(total(sheet, "movement.land")).toBe(20);
+  });
+
+  describe("what the armor gives the other stats", () => {
+    const land = (value: number) =>
+      src(
+        "ancestry.sample",
+        eff({
+          id: "land",
+          setSpeed: { movementId: "movement.land", value: { constant: value } },
+        }),
+      );
+    const heavy = (
+      value: number,
+      over: Partial<ModifierSource> = {},
+      type = "UNTYPED",
+    ) =>
+      src(
+        "item.suit",
+        modifier("item:speed-penalty", "SPEED", value, type),
+        over,
+      );
+    const wearing = (
+      sources: readonly ModifierSource[],
+      own: readonly ModifierSource[],
+    ): Sheet =>
+      sheetOf(sources, sampleState(), {
+        ...extras(),
+        armor: {
+          value: computeStat("ac", [], [], sampleState(), () => false),
+          sources: own,
+        },
+      });
+
+    it("[BUILD-038] each Speed penalty stops at 5 feet, after the other modifiers, and its line says what it takes off", () => {
+      const lines = (sheet: Sheet) =>
+        stat(sheet, "movement.land").modifiers.map((m) => [
+          m.effectId,
+          m.value,
+        ]);
+      const slow = wearing([land(10)], [heavy(-10)]);
+      expect(total(slow, "movement.land")).toBe(5);
+      expect(lines(slow)).toEqual([["item:speed-penalty", -5]]);
+      const quick = wearing(
+        [land(10), src("feat.a", modifier("quick", "SPEED", 10))],
+        [heavy(-5), { ...heavy(-15), source: "item.shield" }],
+      );
+      expect(total(quick, "movement.land")).toBe(5);
+      expect(lines(quick)).toEqual([
+        ["quick", 10],
+        ["item:speed-penalty", -5],
+        ["item:speed-penalty", -10],
+      ]);
+      // The worse of two penalties that don't stack counts in full.
+      const twice = wearing(
+        [land(25)],
+        [heavy(-5, {}, "STATUS"), heavy(-15, {}, "STATUS")],
+      );
+      expect(total(twice, "movement.land")).toBe(10);
+      expect(lines(twice).map(([, value]) => value)).toEqual([-5, -15]);
+      // A Speed that something else takes below 5 feet stays there.
+      const stuck = wearing(
+        [land(10), src("feat.a", modifier("mired", "SPEED", -8))],
+        [heavy(-5)],
+      );
+      expect(total(stuck, "movement.land")).toBe(2);
+    });
+
+    it("[BUILD-026] a Speed penalty from an item that stands unverified marks the Speed, and one that holds only sometimes isn't counted", () => {
+      const doubted = wearing([land(25)], [heavy(-5, { unverified: true })]);
+      expect(stat(doubted, "movement.land")).toMatchObject({
+        total: 20,
+        unverified: true,
+      });
+      const sometimes = wearing(
+        [land(25)],
+        [heavy(-5, { truth: "situational" }), heavy(-10, { truth: false })],
+      );
+      expect(stat(sometimes, "movement.land")).toMatchObject({
+        total: 25,
+        unverified: false,
+        modifiers: [{ value: -5, status: "situational" }],
+      });
+    });
+
+    it("[BUILD-038] its modifiers of other stats reach them through their selectors", () => {
+      const sheet = wearing(
+        [],
+        [
+          src(
+            "item.suit",
+            modifier(
+              "item:check-penalty",
+              "SKILL",
+              -2,
+              undefined,
+              "skill.brawn",
+            ),
+          ),
+        ],
+      );
+      expect(total(sheet, "skill.brawn")).toBe(
+        total(sheetOf(), "skill.brawn") - 2,
+      );
+      expect(total(sheet, "skill.finesse")).toBe(
+        total(sheetOf(), "skill.finesse"),
+      );
+    });
+  });
+
+  it("[BUILD-038] an item's own lines stack with the modifiers of a stat, and an applied one that is unverified marks it", () => {
+    const own = (value: number, unverified: boolean) => ({
+      value,
+      bonusType: "item" as const,
+      source: "item.suit",
+      effectId: "item:ac-bonus",
+      status: "applied" as const,
+      unverified,
+    });
+    const ac = (value: number, unverified: boolean) =>
+      computeStat(
+        "ac",
+        [{ label: "base", value: 10 }],
+        [src("feat.a", modifier("a", "AC", 2, "ITEM"))],
+        sampleState(),
+        () => true,
+        [own(value, unverified)],
+      );
+    expect(ac(3, true)).toMatchObject({
+      total: 13,
+      unverified: true,
+      modifiers: [{ status: "suppressed" }, { status: "applied" }],
+    });
+    expect(ac(3, false).unverified).toBe(false);
+    expect(ac(1, true)).toMatchObject({ total: 12, unverified: false });
+  });
+
+  it("[BUILD-038] a base part is unverified when the source it names is one of the unverified entities", () => {
+    const stats = (names: readonly string[]) =>
+      computeStat(
+        "ac",
+        [{ label: "trained", value: 3, source: "item.suit" }],
+        [],
+        sampleState(),
+        () => true,
+        undefined,
+        new Set(names),
+      ).unverified;
+    expect(stats(["item.suit"])).toBe(true);
+    expect(stats(["item.other"])).toBe(false);
   });
 
   it("[BUILD-021] holds every stat id, in a fixed order", () => {

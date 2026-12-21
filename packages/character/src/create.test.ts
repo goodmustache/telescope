@@ -44,6 +44,10 @@ describe("newCharacter", () => {
         variants: ["variant.free-archetype"],
       },
       choices: [],
+      inventory: [],
+      grantedGear: [],
+      credits: [],
+      hands: undefined,
       history: [],
     });
   });
@@ -63,8 +67,8 @@ describe("newCharacter", () => {
 });
 
 describe("newCharacter format", () => {
-  it("[CHAR-001] new files are format 2", () => {
-    expect(toDocument(newCharacter(INIT))["format"]).toBe(2);
+  it("[CHAR-001] new files are format 3", () => {
+    expect(toDocument(newCharacter(INIT))["format"]).toBe(3);
   });
 
   it("[CHAR-011] keeps a request's excludeSources", () => {

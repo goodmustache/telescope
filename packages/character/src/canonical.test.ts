@@ -70,6 +70,66 @@ const FULL: CharacterFile = {
       picks: [{ option: "underground" }],
     },
   ],
+  inventory: [
+    {
+      id: "rifle",
+      item: "weapon.spark-rifle",
+      quantity: 1,
+      state: "wielded",
+      invested: true,
+      in: "none",
+      slot: "barrel",
+      grade: "advanced",
+      size: "large",
+      material: { id: "material.duskglass", grade: "low" },
+      shoddy: false,
+      acquired: "found",
+      choices: [
+        {
+          slot: "weapon.spark-rifle/kind",
+          level: 0,
+          picks: [{ option: "long" }],
+        },
+        {
+          slot: "weapon.spark-rifle/pair",
+          level: 0,
+          picks: [{ owned: "crate" }],
+        },
+      ],
+    },
+    {
+      id: "crate",
+      custom: {
+        name: "Sealed crate",
+        bulk: "L",
+        price: 40,
+        installsInto: ["weapon-mount"],
+        note: "Hums.\nDo not open.",
+      },
+      state: "elsewhere",
+    },
+    { id: "bare", custom: { name: "Bare" }, in: "body" },
+  ],
+  grantedGear: [
+    {
+      of: "granted:weapon.claws@character/claws@1",
+      state: "worn",
+      invested: false,
+      in: "body",
+      slot: "arm",
+      item: "weapon.long-claws",
+      grade: "tactical",
+      material: { id: "material.duskglass", grade: "high" },
+      acquired: "bought",
+      choices: [],
+    },
+    { of: "rifle+scope" },
+  ],
+  credits: [
+    { amount: -25, note: "Docking fee" },
+    { amount: 0, note: "Nothing" },
+  ],
+  hands: 0,
   history: [
     {
       at: "2026-12-11T18:04:05Z",
@@ -111,6 +171,13 @@ const FULL: CharacterFile = {
   ],
 };
 
+const NO_GEAR = {
+  inventory: [],
+  grantedGear: [],
+  credits: [],
+  hands: undefined,
+} as const;
+
 /** The object keys of `value` at every depth, as `path: keys`, in insertion order. */
 function keyOrders(value: JsonValue, path = ""): string[] {
   if (Array.isArray(value))
@@ -129,7 +196,7 @@ describe("toDocument", () => {
   it("[CHAR-010] writes every key in canonical order, pins as text", () => {
     expect(toDocument(FULL)).toEqual({
       telescope: "character",
-      format: 2,
+      format: 3,
       id: FULL.id,
       name: "Kira",
       level: 3,
@@ -193,6 +260,10 @@ describe("toDocument", () => {
           picks: [{ option: "underground" }],
         },
       ],
+      inventory: FULL.inventory,
+      grantedGear: FULL.grantedGear,
+      credits: FULL.credits,
+      hands: 0,
       history: [
         {
           at: "2026-12-11T18:04:05Z",
@@ -250,7 +321,7 @@ describe("toDocument", () => {
 
   it("[CHAR-010] orders the keys of every object", () => {
     expect(keyOrders(toDocument(FULL))).toEqual([
-      ": telescope,format,id,name,level,details,ruleset,choices,history",
+      ": telescope,format,id,name,level,details,ruleset,choices,inventory,grantedGear,credits,hands,history",
       ".details: player,pronouns,age,appearance,notes",
       ".ruleset: request,pins,added,variants",
       ".ruleset.request: sources,excludeSources,asOf",
@@ -267,6 +338,21 @@ describe("toDocument", () => {
       ".choices[4]: slot,level,picks",
       ".choices[5]: slot,level,via,picks",
       ".choices[5].picks[0]: option",
+      ".inventory[0]: id,item,quantity,state,invested,in,slot,grade,size,material,shoddy,acquired,choices",
+      ".inventory[0].material: id,grade",
+      ".inventory[0].choices[0]: slot,level,picks",
+      ".inventory[0].choices[0].picks[0]: option",
+      ".inventory[0].choices[1]: slot,level,picks",
+      ".inventory[0].choices[1].picks[0]: owned",
+      ".inventory[1]: id,custom,state",
+      ".inventory[1].custom: name,bulk,price,installsInto,note",
+      ".inventory[2]: id,custom,in",
+      ".inventory[2].custom: name",
+      ".grantedGear[0]: of,state,invested,in,slot,item,grade,material,acquired,choices",
+      ".grantedGear[0].material: id,grade",
+      ".grantedGear[1]: of",
+      ".credits[0]: amount,note",
+      ".credits[1]: amount,note",
       ".history[0]: at,key,before,after",
       ".history[0].after[0]: spell,rank",
       ".history[1]: at,key,before,after",
@@ -284,6 +370,34 @@ describe("toDocument", () => {
     ]);
   });
 
+  it("[CHAR-010] orders the keys of gear whose objects list them in another order", () => {
+    const reversed = <T extends object>(value: T): T =>
+      Object.fromEntries(Object.entries(value).toReversed()) as T;
+    const doc = toDocument({
+      ...FULL,
+      inventory: FULL.inventory.map((e) =>
+        reversed(
+          e.custom === undefined ? e : { ...e, custom: reversed(e.custom) },
+        ),
+      ),
+      grantedGear: FULL.grantedGear.map(reversed),
+      credits: FULL.credits.map(reversed),
+    });
+    expect(keyOrders(doc)).toEqual(keyOrders(toDocument(FULL)));
+  });
+
+  it("[CHAR-010] sorts a gear entry's choices, and keeps the order of the lists", () => {
+    const [rifle, ...rest] = FULL.inventory;
+    const doc = toDocument({
+      ...FULL,
+      inventory: [
+        ...rest,
+        { ...rifle!, choices: rifle!.choices!.toReversed() },
+      ],
+    });
+    expect(doc["inventory"]).toEqual([...rest, rifle]);
+  });
+
   it("[CHAR-010] writes the details keys in the spec's order", () => {
     const details = Object.fromEntries(
       [...MULTI_LINE_DETAILS, ...SINGLE_LINE_DETAILS]
@@ -297,9 +411,10 @@ describe("toDocument", () => {
     ]);
   });
 
-  it("[CHAR-010] leaves out empty details and history, and an absent asOf", () => {
+  it("[CHAR-010] leaves out empty details, gear and history, and an absent asOf", () => {
     const doc = toDocument({
       ...FULL,
+      ...NO_GEAR,
       details: {},
       ruleset: { ...FULL.ruleset, request: { sources: ["core"] } },
       history: [],
@@ -381,6 +496,16 @@ describe("toDocument", () => {
     const choices = doc["choices"] as readonly JsonObject[];
     expect(choices).not.toBe(FULL.choices);
     expect(choices[0]?.["picks"]).not.toBe(FULL.choices[0]?.picks);
+    const [entry, crate] = doc["inventory"] as readonly JsonObject[];
+    expect(entry?.["material"]).not.toBe(FULL.inventory[0]?.material);
+    expect(entry?.["choices"]).not.toBe(FULL.inventory[0]?.choices);
+    const custom = crate?.["custom"] as JsonObject | undefined;
+    expect(custom?.["installsInto"]).toEqual(
+      FULL.inventory[1]?.custom?.installsInto,
+    );
+    expect(custom?.["installsInto"]).not.toBe(
+      FULL.inventory[1]?.custom?.installsInto,
+    );
     expect(ruleset["variants"]).not.toBe(FULL.ruleset.variants);
     expect((ruleset["request"] as JsonObject)["sources"]).not.toBe(
       (FULL.ruleset.request as { sources: readonly string[] }).sources,
@@ -397,9 +522,10 @@ describe("readCharacter(toDocument(f))", () => {
     expect(readCharacter(toDocument(FULL))).toEqual(FULL);
   });
 
-  it("[CHAR-010] deep-equals f with no details, history or asOf", () => {
+  it("[CHAR-010] deep-equals f with no details, gear, history or asOf", () => {
     const file: CharacterFile = {
       ...FULL,
+      ...NO_GEAR,
       details: {},
       ruleset: { ...FULL.ruleset, request: { pins: [CORE] } },
       history: [],

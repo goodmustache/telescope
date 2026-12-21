@@ -65,8 +65,9 @@ describe("trainingKey", () => {
     [
       selector(SelectorTarget.ARMOR_PROFICIENCY, "ARMOR_CATEGORY_UNARMORED"),
       undefined,
-      "armor-proficiency.ARMOR_CATEGORY_UNARMORED",
+      undefined,
     ],
+    [selector(SelectorTarget.WEAPON_PROFICIENCY), undefined, undefined],
     [selector(SelectorTarget.SPELL_DC, "entry"), undefined, "spell-dc.entry"],
     [selector(SelectorTarget.UNSPECIFIED), undefined, undefined],
     [selector(99 as SelectorTarget), undefined, undefined],

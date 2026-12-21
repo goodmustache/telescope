@@ -533,10 +533,13 @@ function awayReader(
   // A `grantedGear` entry says nothing of an item that isn't there.
   const exists = (address: Address): boolean =>
     entries.has(address) || copies.has(address) || isPart(address);
-  return (start) => {
+  // Every address on a walk ends where the walk ends, so a deep chain is walked once, not once for each item in it.
+  const known = new Map<Address, Away>();
+  const walk = (start: Address): Away => {
     const seen = new Set<Address>();
     let address = start;
     while (!seen.has(address)) {
+      if (known.has(address)) return known.get(address);
       if (address.startsWith(COMPANION)) return "companion";
       if (!exists(address)) return undefined;
       seen.add(address);
@@ -546,6 +549,19 @@ function awayReader(
       address = where.in;
     }
     return undefined;
+  };
+  return (start) => {
+    const away = walk(start);
+    let address: Address | undefined = start;
+    while (
+      address !== undefined &&
+      !address.startsWith(COMPANION) &&
+      !known.has(address)
+    ) {
+      known.set(address, away);
+      address = exists(address) ? whereAt(address).in : undefined;
+    }
+    return away;
   };
 }
 

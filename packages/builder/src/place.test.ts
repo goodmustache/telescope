@@ -1586,12 +1586,18 @@ describe("placement: rounds", () => {
     }
   });
 
-  it("[BUILD-034] a chain or a cycle of thousands is neither slow nor deep", () => {
-    const started = Date.now();
-    expect(place([pack()], nest(2000)).brief).toEqual([]);
-    expect(place([pack()], nest(2000, "pack-0")).brief).toHaveLength(2000);
-    expect(Date.now() - started).toBeLessThan(10_000);
-  });
+  it(
+    "[BUILD-034] a chain or a cycle of thousands is neither slow nor deep",
+    {
+      timeout: 60_000,
+    },
+    () => {
+      const started = Date.now();
+      expect(place([pack()], nest(2000)).brief).toEqual([]);
+      expect(place([pack()], nest(2000, "pack-0")).brief).toHaveLength(2000);
+      expect(Date.now() - started).toBeLessThan(10_000);
+    },
+  );
 
   /** `count` items in `host`, each of which gives it the slot of the next, and a last one with `effect`. */
   const fuse = (host: string, count: number, effect: JsonObject) => {

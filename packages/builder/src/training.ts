@@ -78,12 +78,19 @@ export interface RankWith {
 
 type Given = Pick<Training, "rank" | "source" | "order">;
 
+/** The training that the pick of a replacement slot gives, by the slot's key. */
+interface PickTraining {
+  readonly choice: string;
+  readonly selector: string;
+}
+
 /** What ranks are read from: the entries before one point of the application order. */
 interface Pool {
   readonly state: State;
   readonly before: number;
   readonly gear: readonly GearTraining[];
-  readonly keyed: readonly Training[];
+  /** The trainings of one skill, Lore or other string key. */
+  readonly keyed: (key: string) => readonly Training[];
 }
 
 /** The match of a weapon or armor proficiency selector: its own, or its `key` as one category. */
@@ -202,11 +209,56 @@ export function withoutChoice(
   };
 }
 
-/** The trainings a string key selects, and those mirrors give, whose order is below `before`. */
-export const keyedTrainings = (
+/**
+ * The trainings a string key selects, and those mirrors give, whose order is below `before`. Nothing the graph does
+ * while it grants reads them all: `State.asked` hears only of `trainingsOf`.
+ */
+export function keyedTrainings(
   state: State,
   before = Number.POSITIVE_INFINITY,
-): readonly Training[] => withMirrors(state, before).keyed;
+): readonly Training[] {
+  const pool = direct(state, before);
+  const mirrored = mirrorsBefore(state, before).flatMap((mirror) => {
+    const selector = mirroredKey(mirror);
+    const given = selector === undefined ? undefined : follow(pool, mirror);
+    return selector === undefined || given === undefined
+      ? []
+      : [{ selector, ...given }];
+  });
+  return [...state.trainings.filter((t) => t.order < before), ...mirrored];
+}
+
+/**
+ * The trainings of the one string key `key`, and those mirrors give it, whose order is below `before`. `by` is the
+ * slot whose own judgement asks (`State.asked`), and `without` a pick's training to read past.
+ */
+export function trainingsOf(
+  state: State,
+  key: string,
+  {
+    before = Number.POSITIVE_INFINITY,
+    by,
+    without,
+  }: {
+    readonly before?: number;
+    readonly by?: string;
+    readonly without?: PickTraining | undefined;
+  } = {},
+): readonly Training[] {
+  const given = directOf(state, key, before, without, by);
+  const mirrors = mirrorsBefore(state, before).filter(
+    (m) => mirroredKey(m) === key,
+  );
+  if (mirrors.length === 0) return given;
+  const pool = direct(state, before, without);
+  return [
+    ...given,
+    ...mirrors.flatMap((mirror) => {
+      const followed = follow(pool, mirror);
+      return followed === undefined ? [] : [{ selector: key, ...followed }];
+    }),
+  ];
+}
 
 const rankWith = (given: Given | undefined): RankWith =>
   given === undefined
@@ -317,16 +369,85 @@ function professionalCap(pool: Pool, a: AttackView): number {
     keys.add(`skill.${topic.replaceAll(/\s+/g, "-")}`);
     keys.add(`lore.${topic.replace(/\s+lore$/, "")}`);
   }
-  return best(pool.keyed.filter((t) => keys.has(t.selector)))?.rank ?? 0;
+  return best([...keys].flatMap((key) => pool.keyed(key)))?.rank ?? 0;
 }
 
-/** Only the direct trainings before `before`. */
-const direct = (state: State, before: number): Pool => ({
+interface BySelector {
+  /** How many trainings the index holds. */
+  read: number;
+  readonly trainings: Map<string, Training[]>;
+}
+
+const indexes = new WeakMap<readonly Training[], BySelector>();
+
+/** The entries of `trainings`, a list that only grows, that have the selector `key`. */
+function withSelector(
+  trainings: readonly Training[],
+  key: string,
+): readonly Training[] {
+  let index = indexes.get(trainings);
+  if (index === undefined) {
+    index = { read: 0, trainings: new Map() };
+    indexes.set(trainings, index);
+  }
+  for (; index.read < trainings.length; index.read++) {
+    const training = trainings[index.read];
+    if (training === undefined) continue;
+    const known = index.trainings.get(training.selector);
+    if (known === undefined) index.trainings.set(training.selector, [training]);
+    else known.push(training);
+  }
+  return index.trainings.get(key) ?? [];
+}
+
+/** The direct trainings of `key` before `before`, but for `without`. */
+function directOf(
+  state: State,
+  key: string,
+  before: number,
+  without?: PickTraining,
+  by?: string,
+): readonly Training[] {
+  state.asked?.(key, by);
+  return withSelector(state.trainings, key).filter(
+    (t) =>
+      t.order < before &&
+      (without === undefined ||
+        key !== without.selector ||
+        t.choice !== without.choice),
+  );
+}
+
+/** Only the direct trainings before `before`, but for `without`. */
+const direct = (
+  state: State,
+  before: number,
+  without?: PickTraining,
+): Pool => ({
   state,
   before,
   gear: (state.gearTrainings ?? []).filter((t) => t.order < before),
-  keyed: state.trainings.filter((t) => t.order < before),
+  keyed: (key) => directOf(state, key, before, without),
 });
+
+const mirrorsBefore = (state: State, before: number): readonly Mirror[] =>
+  (state.mirrors ?? []).filter((m) => m.order < before);
+
+/** The string key whose rank `mirror` sets; undefined when it sets the rank with weapons or armor. */
+const mirroredKey = ({ to }: Mirror): string | undefined =>
+  isGear(to) ? undefined : trainingKey(to);
+
+/** What `mirror` gives, when `pool` brings its `from` to its minimum rank. */
+function follow(pool: Pool, mirror: Mirror): Given | undefined {
+  const from = mirroredRank(pool, mirror);
+  return from === undefined || from.rank < mirror.minRank
+    ? undefined
+    : {
+        rank: from.rank,
+        source: mirror.source,
+        order: Math.max(mirror.order, from.order),
+      };
+}
 
 /**
  * The direct trainings, and one more for each mirror whose `from` they bring to its minimum rank. A mirror reads only
@@ -337,26 +458,18 @@ const direct = (state: State, before: number): Pool => ({
  */
 function withMirrors(state: State, before: number): Pool {
   const pool = direct(state, before);
-  const mirrors = (state.mirrors ?? []).filter((m) => m.order < before);
-  if (mirrors.length === 0) return pool;
-  const gear = [...pool.gear];
-  const keyed = [...pool.keyed];
-  for (const mirror of mirrors) {
-    const from = mirroredRank(pool, mirror);
-    if (from === undefined || from.rank < mirror.minRank) continue;
-    const given = {
-      rank: from.rank,
-      source: mirror.source,
-      order: Math.max(mirror.order, from.order),
-    };
+  const mirrored = mirrorsBefore(state, before).flatMap((mirror) => {
     const to = gearSelector(mirror.to);
-    if (to !== undefined) gear.push({ ...to, ...given, owner: mirror.owner });
-    else if (!isGear(mirror.to)) {
-      const selector = trainingKey(mirror.to);
-      if (selector !== undefined) keyed.push({ selector, ...given });
-    }
-  }
-  return { ...pool, gear, keyed };
+    const given = to === undefined ? undefined : follow(pool, mirror);
+    return to === undefined || given === undefined
+      ? []
+      : [{ ...to, ...given, owner: mirror.owner }];
+  });
+  return {
+    ...pool,
+    gear: [...pool.gear, ...mirrored],
+    keyed: (key) => trainingsOf(state, key, { before }),
+  };
 }
 
 function mirroredRank(all: Pool, mirror: Mirror): Given | undefined {
@@ -369,7 +482,7 @@ function mirroredRank(all: Pool, mirror: Mirror): Given | undefined {
   if (from === undefined) {
     if (isGear(mirror.from)) return undefined;
     const key = trainingKey(mirror.from);
-    return best(all.keyed.filter((t) => t.selector === key && counts(t)));
+    return key === undefined ? undefined : best(all.keyed(key).filter(counts));
   }
   const pool = { ...all, gear: all.gear.filter(counts) };
   const { match, target } = from;

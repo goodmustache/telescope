@@ -144,6 +144,12 @@ export interface State {
     key: string,
     training: string,
   ) => State | undefined;
+  /**
+   * Hears of every reading of whether or how the skill or Lore `skill` is trained, with the key `by` of the slot whose
+   * own judgement reads it. `withoutSkillPick` leaves out only the training for a pick whose skill nothing else reads,
+   * so a reading that is not heard gives wrong results. `trainingsOf` is the one place that reads single skills.
+   */
+  readonly asked?: (skill: string, by?: string) => void;
 }
 
 /** An inventory entry: its item, or why it has none the rules know. */

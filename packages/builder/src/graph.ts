@@ -43,7 +43,8 @@ import {
   effectApplies,
   entitySlots,
   grantedSkills,
-  redundantSkills,
+  pickKey,
+  redundantBefore,
   type SlotDef,
   show,
   skillPickKey,
@@ -62,7 +63,6 @@ import {
   type GearTraining,
   gearSelector,
   hasBadGearTerm,
-  keyedTrainings,
   type Mirror,
   type WeaponFamiliarityEntry,
 } from "./training.ts";
@@ -127,6 +127,8 @@ export interface GraphRun {
 
 const DIVINE_SKILL = `${CHARACTER}/divine-skill@1`;
 const ADDITIONAL_SKILLS = `${CHARACTER}/additional-skills@1`;
+/** Who asks for a skill when no slot does so for its own judgement. */
+const ANYONE = "";
 
 /** The open choice `checkPicks` needs to find `def` again: its key, slot, grantor and `via`. */
 export function choiceOf(def: SlotDef): OpenChoice {
@@ -283,6 +285,12 @@ class Walk {
   private finished = false;
   /** The state of a rerun without one skill pick, by the pick's stored place. */
   private readonly withoutPick = new Map<string, State>();
+  /** Who asked for each skill or Lore while the walk granted: the one slot, by key, or `ANYONE`. */
+  private readonly askers = new Map<string, string>();
+  /** The replacement slots whose picks nothing reads but through the trainings they give. */
+  private readonly trainOnly = new Set<string>();
+  /** A pick that applied for a while went again, so what the walk granted meanwhile can rest on it. */
+  private pickWent = false;
 
   constructor(
     private readonly input: GraphInput,
@@ -320,6 +328,12 @@ class Walk {
       gaps: input.gaps,
       withoutSkillPick: (key, training) =>
         this.finished ? this.withoutSkillPick(key, training) : undefined,
+      asked: (skill, by = ANYONE) => {
+        if (this.finished) return;
+        const known = this.askers.get(skill);
+        if (known !== by)
+          this.askers.set(skill, known === undefined ? by : ANYONE);
+      },
       ...(input.owned === undefined ? {} : { owned: input.owned }),
     };
   }
@@ -660,23 +674,37 @@ class Walk {
     const key = ownerChoiceKey(owner, effect.id);
     const open = this.defs.has(key);
     if (replaces && !open) return;
-    const { defs, problems } = entitySlots(entity.id, this.state, owner.via);
-    const def = defs.find((d) => d.key === key);
+    const { defs, problems } = entitySlots(
+      entity.id,
+      this.state,
+      owner.via,
+      effect.id,
+    );
+    const def = defs[0];
     if (def === undefined) {
       if (open) this.closeSlot(key);
     } else if (!open) this.judge(def);
     for (const p of problems) {
-      if (p.key !== key || this.faulty.has(key)) continue;
+      if (this.faulty.has(key)) continue;
       this.problems.push(p);
       this.faulty.add(key);
     }
   }
 
   private closeSlot(key: string): void {
+    this.setPicks(key, []);
     this.choicePicks.delete(key);
     this.defs.delete(key);
     this.keyProblems.delete(key);
     this.pickIndex.delete(key);
+  }
+
+  private setPicks(key: string, picks: readonly Pick[]): void {
+    // By value: a preset gives new picks each time its slot is worked out.
+    const now = new Set(picks.map(pickKey));
+    const earlier = this.choicePicks.get(key) ?? [];
+    if (earlier.some((pick) => !now.has(pickKey(pick)))) this.pickWent = true;
+    this.choicePicks.set(key, picks);
   }
 
   /** The stored picks of `key` that no earlier rerun excluded, with their stored index. */
@@ -716,7 +744,7 @@ class Walk {
       this.placements.set(p.placement, p.info);
       return !this.dropped.has(p.placement);
     });
-    this.choicePicks.set(
+    this.setPicks(
       def.key,
       applying.map((e) => e.pick),
     );
@@ -911,13 +939,7 @@ class Walk {
       return;
     }
     const key = ownerChoiceKey(inst.owner, effect.id);
-    const redundant = redundantSkills(
-      gp,
-      inst.entity,
-      this.state,
-      inst.owner,
-      keyedTrainings(this.state),
-    );
+    const redundant = redundantBefore(gp, inst.entity, this.state, inst.owner);
     this.redundant.set(key, redundant);
     for (const k of grantedSkills(gp, inst.entity, this.state, inst.owner))
       push(k);
@@ -929,11 +951,13 @@ class Walk {
         inst.entity.id,
         this.state,
         inst.owner.via,
-      ).defs.find((d) => d.key === key);
+        effect.id,
+      ).defs[0];
       if (def !== undefined) {
         this.judge(def);
         this.defs.set(key, def);
       }
+      if (!namesChoice(inst.entity, effect.id)) this.trainOnly.add(key);
       for (const p of this.choicePicks.get(key) ?? []) {
         const k = skillPickKey(p);
         if (k !== undefined) push(k, key);
@@ -1131,10 +1155,19 @@ class Walk {
   /**
    * `State.withoutSkillPick` on the final state, by running the walk again. The other stored picks that do not apply
    * stay out of the rerun: a pick refused because of this one must not come back and refuse it. The additional skills
-   * need no rerun: they are the walk's last step, so nothing the graph grants can read them.
+   * need no rerun: they are the walk's last step, so nothing the graph grants can read them. Nor does the pick of a
+   * replacement slot when nothing but the slot's own judgement read, while the walk granted, whether its skill is
+   * trained: then only the training goes. A pick that applied only for a while stays out of the rerun from the start, so
+   * with one, every pick is judged by the rerun.
    */
   private withoutSkillPick(key: string, training: string): State | undefined {
     if (key === ADDITIONAL_SKILLS) return undefined;
+    if (
+      !this.pickWent &&
+      this.trainOnly.has(key) &&
+      (this.askers.get(training) ?? key) === key
+    )
+      return undefined;
     const index = this.skillPickIndex(key, training);
     if (index === undefined) return undefined;
     const place = `${index}:${key}`;
@@ -1259,6 +1292,30 @@ class Walk {
     };
   }
 }
+
+const strings = new WeakMap<Entity, ReadonlyMap<string, number>>();
+
+/** How often each string stands in the data of `entity`. */
+function stringsOf(entity: Entity): ReadonlyMap<string, number> {
+  const known = strings.get(entity);
+  if (known !== undefined) return known;
+  const found = new Map<string, number>();
+  const rest: unknown[] = [entity];
+  for (let v = rest.pop(); v !== undefined; v = rest.pop()) {
+    if (typeof v === "string") found.set(v, (found.get(v) ?? 0) + 1);
+    else if (typeof v === "object" && v !== null)
+      rest.push(...Object.values(v).filter((e) => e !== undefined));
+  }
+  strings.set(entity, found);
+  return found;
+}
+
+/**
+ * Whether the data of `entity` names its effect `id` anywhere but as the effect's own id, so that something can read
+ * the picks of its slot. An entity's data names only its own choices.
+ */
+const namesChoice = (entity: Entity, id: string): boolean =>
+  (stringsOf(entity).get(id) ?? 0) > 1;
 
 function viaOf(entityId: string, via: string | undefined): Owner {
   return via === undefined ? { entityId } : { entityId, via };

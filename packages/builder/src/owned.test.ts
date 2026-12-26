@@ -1496,6 +1496,137 @@ describe("owned items", () => {
       expect(r.get("blade-1").grade).toBe(ItemGrade.ADVANCED);
     });
 
+    describe("of an item that other changes reach too", () => {
+      const racks = { itemIds: ["item.rack"] };
+      const arm = (name: string) => ({
+        builtIn: [{ id: "arm", itemId: `item.${name}` }],
+      });
+
+      it("[BUILD-048] its change is read when a later one gives it back", () => {
+        const flips = { itemIds: ["item.flip"] };
+        const r = own(
+          [
+            item("blade"),
+            item(
+              "flip",
+              {
+                variants: [
+                  variant("COMMERCIAL"),
+                  variant("TACTICAL"),
+                  variant("ADVANCED", { effects: [modifier("x", "AC", 1)] }),
+                ],
+              },
+              { effects: [upgrade("TACTICAL", blades)] },
+            ),
+            stone("off", "ADVANCED", flips),
+            stone("on", "TACTICAL", flips),
+          ],
+          {
+            inventory: [
+              carried("a-1", "off"),
+              carried("b-1", "flip"),
+              carried("blade-1", "blade"),
+              carried("c-1", "on"),
+            ],
+          },
+        );
+        expect(r.get("blade-1").grade).toBe(ItemGrade.TACTICAL);
+      });
+
+      it("[BUILD-048] a part that comes later has every change before it, in order", () => {
+        const r = own(
+          [
+            item("blade", { weapon: {} }),
+            item("rack", { variants: [variant("TACTICAL", arm("blade"))] }),
+            stone("first", "TACTICAL"),
+            stone("second", "ADVANCED", { weapon: [{}] }),
+            stone("third", "TACTICAL", racks),
+          ],
+          {
+            inventory: [
+              carried("a-1", "first"),
+              carried("b-1", "second"),
+              carried("c-1", "third"),
+              carried("rack-1", "rack", { grade: "commercial" }),
+            ],
+          },
+        );
+        expect(r.get("rack-1+arm").grade).toBe(ItemGrade.ADVANCED);
+      });
+
+      it("[BUILD-048] a part that is gone before its change is read changes nothing", () => {
+        const r = own(
+          [
+            item("blade"),
+            item("rack", {
+              variants: [
+                variant("COMMERCIAL", arm("gem")),
+                variant("TACTICAL"),
+              ],
+            }),
+            stone("gem", "ADVANCED"),
+            stone("stone", "TACTICAL", racks),
+          ],
+          {
+            inventory: [
+              carried("a-1", "stone"),
+              carried("blade-1", "blade"),
+              carried("rack-1", "rack"),
+            ],
+          },
+        );
+        expect(r.items.map((i) => i.address)).toEqual([
+          "a-1",
+          "blade-1",
+          "rack-1",
+        ]);
+        expect(r.get("blade-1").grade).toBeUndefined();
+      });
+
+      it("[BUILD-048] a part that the same item's change takes away gives nothing", () => {
+        const r = own(
+          [
+            item("blade"),
+            item("gem", {}, { effects: [upgrade("ADVANCED", blades)] }),
+            item("edge", {
+              variants: [
+                variant("COMMERCIAL"),
+                variant("TACTICAL", {
+                  builtIn: [{ id: "gem", itemId: "item.gem" }],
+                }),
+              ],
+            }),
+            item("rack", {
+              variants: [
+                variant("COMMERCIAL", arm("edge")),
+                variant("TACTICAL", arm("blade")),
+              ],
+            }),
+            stone(
+              "stone",
+              "TACTICAL",
+              { itemIds: ["item.edge"] },
+              { ...upgrade("TACTICAL", racks), id: "racks" },
+            ),
+          ],
+          {
+            inventory: [
+              carried("a-1", "stone"),
+              carried("blade-1", "blade"),
+              carried("rack-1", "rack"),
+            ],
+          },
+        );
+        expect(r.items.map((i) => i.address)).toEqual([
+          "a-1",
+          "blade-1",
+          "rack-1",
+          "rack-1+arm",
+        ]);
+        expect(r.get("blade-1").grade).toBeUndefined();
+      });
+    });
+
     it("[BUILD-048] granted entities' changes apply in application order", () => {
       const r = own(
         [
@@ -2477,6 +2608,68 @@ describe("a change of grade by a stowed item", () => {
       expect(brief(b)).toContainEqual(lost("a-1", "has no place"));
       expect(b.gradeOf("box-1")).toBe("commercial");
       expect(b.gradeOf("tool-1")).toBe("commercial");
+    });
+
+    /**
+     * `k0-1` is sealed, and each other `k<i>-1` is in `bag<i>-1`, whose slot the change by the one before it takes away.
+     * So the changes by the odd ones count, and the even ones have no place. Each round finds the next even one.
+     */
+    const staircase = (steps: number) => {
+      const indexes = Array.from({ length: steps }, (_, i) => i);
+      const b = both(
+        [
+          ...hosts,
+          ...[...indexes, steps].map((i) => ({
+            ...bag(slot("other")),
+            id: `item.bag${i}`,
+          })),
+          ...indexes.map((i) => changer(`k${i}`, `bag${i + 1}`)),
+        ],
+        [
+          entry("void-1", worn),
+          ...[...indexes, steps].map((i) => entry(`bag${i}-1`, worn)),
+          ...indexes.map((i) =>
+            entry(
+              `k${i}-1`,
+              i === 0 ? { in: "void-1" } : { in: `bag${i}-1`, slot: "main" },
+            ),
+          ),
+        ],
+      );
+      return {
+        problems: new Map(b.problems.map((p) => [p.item, p.message])),
+        count: b.problems.length,
+        /** The indexes of the items whose change counts. */
+        counting: indexes.filter(
+          (i) => b.gradeOf(`bag${i + 1}-1`) === "tactical",
+        ),
+      };
+    };
+    const noSlot = (i: number): [string, string] => [
+      `k${i}-1`,
+      `"k${i}-1" can't be in "bag${i}-1": it has no slot "main".`,
+    ];
+
+    it("[BUILD-048] is right for each item of a chain that takes 8 rounds", () => {
+      const { problems, count, counting } = staircase(16);
+      expect(counting).toEqual([1, 3, 5, 7, 9, 11, 13, 15]);
+      expect(problems).toEqual(new Map([2, 4, 6, 8, 10, 12, 14].map(noSlot)));
+      expect(count).toBe(7);
+    });
+
+    it("[BUILD-048] leaves out all that are lost from the 9th round on, each with its problem", () => {
+      const { problems, count, counting } = staircase(20);
+      expect(counting).toEqual([1, 3, 5, 7, 9, 11, 13, 15]);
+      expect(problems).toEqual(
+        new Map([
+          ...[2, 4, 6, 8, 10, 12, 14, 16].map(noSlot),
+          ...[17, 18, 19].map((i): [string, string] => [
+            `k${i}-1`,
+            `"k${i}-1" has no place once grades change, so the changes of grade it makes don't count.`,
+          ]),
+        ]),
+      );
+      expect(count).toBe(11);
     });
 
     it.each([

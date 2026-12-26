@@ -8,7 +8,7 @@ import {
 import { attributeName } from "./expr.ts";
 import { compareStrings } from "./keys.ts";
 import type { State } from "./state.ts";
-import { keyedTrainings, type RankWith } from "./training.ts";
+import { keyedTrainings, type RankWith, trainingsOf } from "./training.ts";
 import type { Attribute, Part } from "./types.ts";
 
 /** The attributes in the order the sheet lists their checks. */
@@ -61,8 +61,8 @@ export function untrainedBonus(): number {
 /** The proficiency part for the training key `key`: the highest rank, from its first grant in order. */
 export function proficiencyPart(state: State, key: string): Part {
   let best: { rank: number; source: string; order: number } | undefined;
-  for (const t of keyedTrainings(state)) {
-    if (t.selector !== key || t.rank <= 0) continue;
+  for (const t of trainingsOf(state, key)) {
+    if (t.rank <= 0) continue;
     if (
       best === undefined ||
       t.rank > best.rank ||

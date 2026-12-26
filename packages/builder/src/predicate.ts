@@ -25,7 +25,7 @@ import type { EvalContext, Loadout, LoadoutEntry } from "./loadout.ts";
 import { isPicked, itemMatches } from "./match.ts";
 import { instanceKey, type Owner, type State } from "./state.ts";
 import type { Pick } from "./types.ts";
-import { gearProficiencyAtLeast, keyedTrainings } from "./training.ts";
+import { gearProficiencyAtLeast, trainingsOf } from "./training.ts";
 
 export type Truth = true | false | "situational";
 
@@ -203,8 +203,9 @@ function evaluateTerm(
       const gear = gearProficiencyAtLeast(state, term.selector, wanted, before);
       if (gear !== undefined) return gear;
       const key = trainingKey(term.selector);
-      return keyedTrainings(state, before).some(
-        (t) => t.selector === key && t.rank >= wanted,
+      return (
+        key !== undefined &&
+        trainingsOf(state, key, { before }).some((t) => t.rank >= wanted)
       );
     }
     case TermKind.CHOICE_EQUALS:

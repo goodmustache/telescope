@@ -747,10 +747,19 @@ interface SettledItems {
 }
 
 /**
+ * How many rounds with lost items look for those that are lost whatever the others change.
+ *
+ * Modelling choice: each such round can cost two runs over all items, and a chain of items that take away each other's
+ * places needs one round per two items. So a long chain, which only a contrived file has, ends in one go (BUILD-048).
+ */
+const SEARCHED_ROUNDS = 8;
+
+/**
  * The owned items in their places (BUILD-033). A change of grade counts only while the item that makes it has a place
  * outside every extradimensional space, and may itself give or take places, so everything is worked out again without
  * the changes of the items that lose their place (BUILD-048): without those that have none even when none of these
- * changes counts, or without all when there are no such items. An item left out once stays out, so this ends.
+ * changes counts, or without all when there are no such items or after `SEARCHED_ROUNDS`. An item left out once stays
+ * out, so this ends.
  */
 function settleItems(
   file: CharacterFile,
@@ -769,11 +778,10 @@ function settleItems(
   };
   /** Whether the item was in an extradimensional space when it was left out, by its address. */
   const without = new Map<Address, boolean>();
-  for (let run = settle(new Set()); ;) {
+  for (let run = settle(new Set()), round = 1; ; round++) {
     const { owned, placed } = run;
     const lost = placed.items.filter(
-      (i) =>
-        owned.regraders.has(i.address) && !hasWorkingPlace(i) && !i.notComputed,
+      (i) => owned.regraders.has(i.address) && !hasWorkingPlace(i),
     );
     if (lost.length === 0)
       return {
@@ -794,7 +802,10 @@ function settleItems(
     const working = new Set(
       none.placed.items.filter(hasWorkingPlace).map((i) => i.address),
     );
-    const still = lost.filter((i) => !working.has(i.address));
+    const still =
+      round > SEARCHED_ROUNDS
+        ? lost
+        : lost.filter((i) => !working.has(i.address));
     const out = still.length === 0 ? lost : still;
     for (const { address, stowed } of out)
       without.set(address, stowed === "sealed");

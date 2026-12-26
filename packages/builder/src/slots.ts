@@ -25,7 +25,7 @@ import { inFeatPool, traitNames } from "./pools.ts";
 import { evaluate, readsLoadout, trainingRank } from "./predicate.ts";
 import { characterSlots } from "./slots-character.ts";
 import { choiceSetDef, type Preset, presetsFor } from "./slots-choice.ts";
-import { keyedTrainings } from "./training.ts";
+import { trainingsOf } from "./training.ts";
 import {
   instanceOrder,
   type Owner,
@@ -242,8 +242,8 @@ type SkillPlaces =
 /**
  * Whether slot `key` can take a training key because nothing else trains it: the one rule behind the slot's options
  * and its legality (BUILD-014). A key the slot holds is judged without its own pick; another one with the picks the
- * slot holds while a place is free, else in place of one of them. The function reads `state` once, so it is made anew
- * for each reading.
+ * slot holds while a place is free, else in place of one of them. The function reads the slot's picks once, so it is
+ * made anew for each reading.
  */
 function untrainedIn(
   state: State,
@@ -253,31 +253,22 @@ function untrainedIn(
   const held = (state.choicePicks.get(key) ?? [])
     .map(skillPickKey)
     .filter((k) => k !== undefined);
-  const trained = new Map<string | undefined, ReadonlySet<string>>();
-  /** What is trained without the held pick `own`, or with every pick. */
-  const trainedWithout = (own?: string): ReadonlySet<string> => {
-    let keys = trained.get(own);
-    if (keys === undefined) {
-      const seen =
-        own === undefined
-          ? state
-          : (state.withoutSkillPick?.(key, own) ?? {
-              ...state,
-              trainings: state.trainings.filter(
-                (t) => t.choice !== key || t.selector !== own,
-              ),
-            });
-      keys = new Set(
-        keyedTrainings(seen)
-          .filter((t) => t.rank > 0)
-          .map((t) => t.selector),
-      );
-      trained.set(own, keys);
-    }
-    return keys;
+  const states = new Map<string, State | undefined>();
+  /** Whether `training` is trained without the held pick `own`, or with every pick. */
+  const trained = (training: string, own?: string): boolean => {
+    if (own !== undefined && !states.has(own))
+      states.set(own, state.withoutSkillPick?.(key, own));
+    const rerun = own === undefined ? undefined : states.get(own);
+    return trainingsOf(rerun ?? state, training, {
+      by: key,
+      without:
+        own === undefined || rerun !== undefined
+          ? undefined
+          : { choice: key, selector: own },
+    }).some((t) => t.rank > 0);
   };
   return (training) => {
-    if (held.includes(training)) return !trainedWithout(training).has(training);
+    if (held.includes(training)) return !trained(training, training);
     const lore = isLoreKey(training);
     const [rivals, room] =
       "either" in places
@@ -287,9 +278,60 @@ function untrainedIn(
             lore ? places.lore : places.skills,
           ];
     return rivals.length === 0 || rivals.length < room
-      ? !trainedWithout().has(training)
-      : rivals.some((own) => !trainedWithout(own).has(training));
+      ? !trained(training)
+      : rivals.some((own) => !trained(training, own));
   };
+}
+
+const untrainedCache = new WeakMap<
+  readonly Training[],
+  { readonly read: number; readonly ids: readonly string[] }
+>();
+
+/** The skills no training gives, in id order; made once for the same trainings, and only for a state without mirrors. */
+function untrainedSkills(state: State): readonly string[] {
+  const known = untrainedCache.get(state.trainings);
+  if (known?.read === state.trainings.length) return known.ids;
+  const ids = entitiesOfKind(state, EntityKind.SKILL)
+    .filter(
+      (e) =>
+        isSkillEntity(e) && !trainingsOf(state, e.id).some((t) => t.rank > 0),
+    )
+    .map((e) => e.id);
+  untrainedCache.set(state.trainings, { read: state.trainings.length, ids });
+  return ids;
+}
+
+/** The skills that slot `key` can take, in id order (`untrainedIn`). */
+function skillOptions(
+  state: State,
+  key: string,
+  places: SkillPlaces,
+): string[] {
+  const untrained = untrainedIn(state, key, places);
+  const held = (state.choicePicks.get(key) ?? [])
+    .map(skillPickKey)
+    .filter((k) => k !== undefined);
+  if (
+    (state.mirrors ?? []).length > 0 ||
+    held.some((own) => state.withoutSkillPick?.(key, own) !== undefined)
+  )
+    return entitiesOfKind(state, EntityKind.SKILL)
+      .filter((e) => isSkillEntity(e) && untrained(e.id))
+      .map((e) => e.id);
+  // Leaving out a held pick takes only its own training away, so the slot offers what every slot does, and its picks.
+  const ids = [...untrainedSkills(state)];
+  for (const own of held) {
+    if (
+      ids.includes(own) ||
+      !isSkillEntity(state.entities.get(own)) ||
+      !untrained(own)
+    )
+      continue;
+    const at = ids.findIndex((id) => compareStrings(id, own) > 0);
+    ids.splice(at < 0 ? ids.length : at, 0, own);
+  }
+  return ids;
 }
 
 /** A slot taking skills or Lore topics not already trained (BUILD-013, BUILD-014). */
@@ -317,13 +359,7 @@ export function untrainedSkillDef(
     loreTopics: [],
     distinctAcrossInstances: false,
     cost: () => 1,
-    options: () => {
-      if (!takes.skills) return [];
-      const untrained = untrainedIn(state, base.key, places);
-      return entitiesOfKind(state, EntityKind.SKILL)
-        .filter((e) => isSkillEntity(e) && untrained(e.id))
-        .map((e) => e.id);
-    },
+    options: () => (takes.skills ? skillOptions(state, base.key, places) : []),
     accept: (pick, index) => {
       const at =
         !either && takes.skills && takes.lore
@@ -501,12 +537,35 @@ export function redundantSkills(
   owner: Owner,
   earlier: readonly Training[],
 ): string[] {
+  return redundantAmong(gp, entity, state, owner, (key) =>
+    earlier.filter((t) => t.selector === key),
+  );
+}
+
+/** `redundantSkills` for the trainings whose order is below `before`. */
+export const redundantBefore = (
+  gp: GrantProficiency,
+  entity: Entity,
+  state: State,
+  owner: Owner,
+  before = Number.POSITIVE_INFINITY,
+): string[] =>
+  redundantAmong(gp, entity, state, owner, (key) =>
+    trainingsOf(state, key, { before }),
+  );
+
+function redundantAmong(
+  gp: GrantProficiency,
+  entity: Entity,
+  state: State,
+  owner: Owner,
+  earlier: (key: string) => readonly Training[],
+): string[] {
   const rank = trainingRank(gp.rank);
   if (rank === undefined || rank < 1) return [];
-  const held = new Set(
-    earlier.filter((t) => t.rank >= rank).map((t) => t.selector),
+  return grantedSkills(gp, entity, state, owner).filter((k) =>
+    earlier(k).some((t) => t.rank >= rank),
   );
-  return grantedSkills(gp, entity, state, owner).filter((k) => held.has(k));
 }
 
 /**
@@ -528,7 +587,7 @@ function redundantDef(
   const order = instanceOrder(state, owner);
   const redundant =
     state.redundant?.get(ownerChoiceKey(owner, effect.id)) ??
-    redundantSkills(gp, entity, state, owner, keyedTrainings(state, order));
+    redundantBefore(gp, entity, state, owner, order);
   if (redundant.length === 0) return undefined;
   const lore = redundant.filter(isLoreKey).length;
   return untrainedSkillDef(
@@ -643,9 +702,26 @@ export function languageDef(
   };
 }
 
+const effectsBySlotCache = new WeakMap<
+  Entity,
+  ReadonlyMap<string, readonly Effect[]>
+>();
+
+/** The effects of `entity` by the id of the slot each could open, in list order; cached per entity. */
+function effectsBySlot(entity: Entity): ReadonlyMap<string, readonly Effect[]> {
+  let effects = effectsBySlotCache.get(entity);
+  if (effects === undefined) {
+    effects = Map.groupBy(entity.effects, ({ id, kind }) =>
+      kind.case === "choiceSet" ? kind.value.id : id,
+    );
+    effectsBySlotCache.set(entity, effects);
+  }
+  return effects;
+}
+
 /**
- * The slots `entity` could open. Nothing is built until a candidate's `build` runs; `problems` gets the problems of
- * this instance's slots.
+ * The slots `entity` could open, or only those with the id `only`. Nothing is built until a candidate's `build` runs;
+ * `problems` gets the problems of this instance's slots.
  */
 function candidatesFor(
   entity: Entity,
@@ -653,12 +729,13 @@ function candidatesFor(
   state: State,
   presets: Map<string, Preset>,
   problems: BuildProblem[],
+  only?: string,
 ): Candidate[] {
   const out: Candidate[] = [];
   const body = entity.body;
   if (body.case === "class") {
     for (const sub of body.value.subclassSlots.filter(
-      (s) => s.level <= state.level,
+      (s) => s.level <= state.level && (only === undefined || s.id === only),
     )) {
       out.push({
         id: sub.id,
@@ -668,7 +745,11 @@ function candidatesFor(
       });
     }
   }
-  for (const effect of entity.effects) {
+  const effects =
+    only === undefined
+      ? entity.effects
+      : (effectsBySlot(entity).get(only) ?? []);
+  for (const effect of effects) {
     const k = effect.kind;
     if (k.case === "choiceSet") {
       const cs = k.value;
@@ -832,12 +913,13 @@ function ownDataProblems(
 
 /**
  * Every slot `entityId` opens on `state`, and the data problems of this instance's slots. A slot with no id does not
- * open; `entityDataProblems` reports it.
+ * open; `entityDataProblems` reports it. With `only`, just the slot with that id.
  */
 export function entitySlots(
   entityId: string,
   state: State,
   parentKey?: string,
+  only?: string,
 ): { defs: SlotDef[]; problems: BuildProblem[] } {
   const entity = state.entities.get(entityId);
   if (entity === undefined) return { defs: [], problems: [] };
@@ -852,9 +934,9 @@ export function entitySlots(
     state,
     presetsFor(entityId, state, parentKey),
     problems,
+    only,
   );
-  const byId = new Map<string, Candidate[]>();
-  for (const c of candidates) byId.set(c.id, [...(byId.get(c.id) ?? []), c]);
+  const byId = Map.groupBy(candidates, (c) => c.id);
   const defs: SlotDef[] = [];
   for (const [id, group] of byId) {
     if (id === "") continue;

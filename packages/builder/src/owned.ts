@@ -244,11 +244,33 @@ function defaultGrade(body: ItemBody): ItemGrade | undefined {
     : undefined;
 }
 
-/** Whether the book prints the item's statistics at `grade`. */
-const isPrinted = (body: ItemBody, grade: ItemGrade): boolean =>
-  variantOf(body, grade) !== undefined ||
-  grade === body.baseGrade ||
-  grade === defaultGrade(body);
+/** Whether the book doesn't print the item's statistics at `grade`. */
+const isUnprinted = (
+  body: ItemBody | undefined,
+  grade: ItemGrade | undefined,
+): boolean =>
+  body !== undefined &&
+  grade !== undefined &&
+  variantOf(body, grade) === undefined &&
+  grade !== body.baseGrade &&
+  grade !== defaultGrade(body);
+
+/** By the item's data, then by both grades: the copy is the costly part of a pass over the items. */
+const gradedBodies = new WeakMap<ItemBody, Map<string, ItemBody>>();
+
+/** `regradedBody`, worked out once for each item of the ruleset and pair of grades. Callers must not change it. */
+function gradedBody(
+  body: ItemBody,
+  grade: ItemGrade | undefined,
+  listGrade: ItemGrade | undefined,
+): ItemBody {
+  const known = gradedBodies.get(body) ?? new Map<string, ItemBody>();
+  gradedBodies.set(body, known);
+  const key = `${grade ?? ""}/${listGrade ?? ""}`;
+  const graded = known.get(key) ?? regradedBody(body, grade, listGrade);
+  known.set(key, graded);
+  return graded;
+}
 
 /**
  * The item's data with what its grades replace: the statistics of `grade`, and the slots and parts of `listGrade`.
@@ -256,7 +278,7 @@ const isPrinted = (body: ItemBody, grade: ItemGrade): boolean =>
  *
  * Rules: Starfinder Player Core › Equipment › Improving Equipment › Grades of Equipment
  */
-function gradedBody(
+function regradedBody(
   body: ItemBody,
   grade: ItemGrade | undefined,
   listGrade: ItemGrade | undefined,
@@ -321,6 +343,7 @@ export function ownedEntries(
   file: CharacterFile,
   entities: ReadonlyMap<string, Entity>,
 ): ReadonlyMap<string, OwnedEntry> {
+  const inside = Map.groupBy(file.inventory, (e) => e.in);
   return new Map(
     file.inventory.map((entry): [string, OwnedEntry] => {
       if (entry.item === undefined) return [entry.id, "custom"];
@@ -336,9 +359,7 @@ export function ownedEntries(
           address: entry.id,
           installedIds: [
             ...view.body.builtIn.map((part) => part.itemId),
-            ...file.inventory.flatMap((e) =>
-              e.in === entry.id && e.item !== undefined ? [e.item] : [],
-            ),
+            ...(inside.get(entry.id) ?? []).flatMap((e) => e.item ?? []),
           ],
         },
       ];
@@ -737,13 +758,78 @@ const itemProblem = (
   message,
 });
 
-/** One pass over everything owned, with the grade changes known so far. */
+/** A problem, or an address with no item because of a fault, which is a problem too unless the ruleset reports it. */
+interface Fault {
+  readonly problem?: BuildProblem;
+  readonly cut?: Address;
+}
+
+/** What the grade of an owned item doesn't change. */
+interface Fixed {
+  readonly seed: Seed;
+  readonly gear: GrantedGearEntry | undefined;
+  readonly entity: Entity | undefined;
+  /** Another item, which the file names, stands in for the granted one. */
+  readonly replaced: boolean;
+  /** The grade before any change. */
+  readonly listed: ItemGrade | undefined;
+  /** The granted item, when the file upgrades it. */
+  readonly original: OwnedItem["original"];
+  /**
+   * It stands unverified by itself (BUILD-033): an uncommon or rarer item that was bought or stands in for a granted
+   * one, one granted by something unverified, or what is built into any of them.
+   */
+  readonly doubted: boolean;
+  readonly faults: readonly Fault[];
+}
+
+/** An owned item, with the faults of its grade and its built-in parts in the order they were found. */
+interface Node extends Fixed {
+  item: OwnedItem;
+  contents: (Fault | Node)[];
+}
+
+/** The changes of grade so far, in order, by the items they name. */
+class ChangeIndex {
+  private count = 0;
+  private readonly named = new Map<string, [number, GradeChange][]>();
+  /** Those that only describe the items they change. */
+  private readonly others: [number, GradeChange][] = [];
+
+  add(change: GradeChange): void {
+    const numbered: [number, GradeChange] = [this.count++, change];
+    const { itemIds } = change.items;
+    if (itemIds.length === 0) this.others.push(numbered);
+    for (const id of itemIds) {
+      const known = this.named.get(id);
+      if (known === undefined) this.named.set(id, [numbered]);
+      else known.push(numbered);
+    }
+  }
+
+  /** The changes that may match an item with these `ids`. One that names both is there twice in a row. */
+  of(ids: readonly string[]): GradeChange[] {
+    if (this.count === 0) return [];
+    return [this.others, ...ids.map((id) => this.named.get(id) ?? [])]
+      .flat()
+      .toSorted(([a], [b]) => a - b)
+      .map(([, change]) => change);
+  }
+}
+
+/** The ids by which a match's `item_ids` finds an item. */
+const idsOf = ({ id, body }: ItemEntity): string[] =>
+  body.value.baseItemId === "" ? [id] : [id, body.value.baseItemId];
+
+/** Everything owned, with the grade changes known so far. */
 class Collection {
-  readonly items: OwnedItem[] = [];
-  readonly problems: BuildProblem[] = [];
-  /** The addresses with no item, or not all its parts, because of a fault that is already a problem. */
-  private readonly cut: Address[] = [];
-  private readonly checked = new Set<string>();
+  private readonly roots: Node[] = [];
+  private readonly nodes = new Map<Address, Node>();
+  /** The nodes whose grade can change. */
+  private readonly changeable = new Set<Node>();
+  /** The same nodes by `idsOf`. */
+  private readonly byId = new Map<string, Set<Node>>();
+  private readonly changes = new ChangeIndex();
   private readonly gear: ReadonlyMap<Address, GrantedGearEntry>;
   private readonly characterSize: Size;
 
@@ -751,32 +837,107 @@ class Collection {
     private readonly file: CharacterFile,
     private readonly state: State,
     private readonly away: (address: Address) => Away,
-    private readonly changes: readonly GradeChange[],
+    private readonly unverifiedOwners: ReadonlySet<string>,
+    changes: readonly GradeChange[],
   ) {
     this.gear = gearByAddress(file);
     // Modelling choice: a character without a size has gear made for a Medium creature, as most is.
     this.characterSize = sizeAt(state) || Size.MEDIUM;
+    for (const change of changes) this.changes.add(change);
     for (const copy of state.copies?.values() ?? []) this.addCopy(copy);
     for (const entry of file.inventory) this.addEntry(entry);
-    this.orphans();
+  }
+
+  at(address: Address): Node | undefined {
+    return this.nodes.get(address);
+  }
+
+  /** The nodes, each followed by those of its built-in parts. */
+  all(from: readonly (Fault | Node)[] = this.roots, into: Node[] = []): Node[] {
+    for (const found of from)
+      if ("seed" in found) {
+        into.push(found);
+        this.all(found.contents, into);
+      }
+    return into;
+  }
+
+  items(): OwnedItem[] {
+    return this.all().map((node) => node.item);
+  }
+
+  problems(): BuildProblem[] {
+    const faultsOf = (found: Fault | Node): readonly Fault[] =>
+      "seed" in found
+        ? [...found.faults, ...found.contents.flatMap(faultsOf)]
+        : [found];
+    const faults = this.roots.flatMap(faultsOf);
+    return [
+      ...faults.flatMap(({ problem }) => problem ?? []),
+      ...this.orphans(faults.flatMap(({ cut }) => cut ?? [])),
+    ];
+  }
+
+  /**
+   * Makes further changes, after those so far, and builds again only the items whose grade they change, with their
+   * built-in parts. Returns the addresses of what it built.
+   */
+  regrade(changes: readonly GradeChange[]): readonly Address[] {
+    const reached = new Map<Node, GradeChange[]>();
+    for (const change of changes) {
+      this.changes.add(change);
+      const { itemIds } = change.items;
+      const found =
+        itemIds.length === 0
+          ? [this.changeable]
+          : itemIds.map((id) => this.byId.get(id) ?? []);
+      for (const nodes of found)
+        for (const node of nodes) {
+          const known = reached.get(node);
+          if (known === undefined) reached.set(node, [change]);
+          else known.push(change);
+        }
+    }
+    const rebuilt: Node[] = [];
+    for (const [node, further] of reached) {
+      // The part of a host that was built again is gone, and every change was made to the one in its place.
+      if (!this.changeable.has(node)) continue;
+      const grade = this.changedGrade(node, node.item.grade, further);
+      if (grade === node.item.grade) continue;
+      for (const part of this.all(node.contents)) this.drop(part);
+      node.item = this.itemOf(node, grade);
+      this.fill(node);
+      rebuilt.push(node);
+    }
+    return this.all(rebuilt).map((node) => node.seed.address);
+  }
+
+  private drop(node: Node): void {
+    this.nodes.delete(node.seed.address);
+    this.changeable.delete(node);
+    if (isItem(node.entity))
+      for (const id of idsOf(node.entity)) this.byId.get(id)?.delete(node);
   }
 
   private addCopy(copy: GrantedCopy): void {
-    this.add({
-      address: copy.address,
-      origin: "granted",
-      entity: copy.entity,
-      ...opt("grade", setGrade(copy.grant?.grade)),
-      size: this.characterSize,
-      ...grantWhere(copy.grant),
-      copy,
-      presets: copy.grant?.presets ?? [],
-      hosts: [],
-    });
+    this.roots.push(
+      this.place({
+        address: copy.address,
+        origin: "granted",
+        entity: copy.entity,
+        ...opt("grade", setGrade(copy.grant?.grade)),
+        size: this.characterSize,
+        ...grantWhere(copy.grant),
+        copy,
+        presets: copy.grant?.presets ?? [],
+        hosts: [],
+      }),
+    );
   }
 
   private addEntry(entry: InventoryEntry): void {
     const { id, custom } = entry;
+    const faults: Fault[] = [];
     const entity =
       entry.item === undefined
         ? undefined
@@ -788,19 +949,22 @@ class Collection {
               id,
               `The inventory has ${show(entry.item)}, which is not an item of the ruleset.`,
             ),
+            faults,
           );
-    this.add({
+    const seed: Seed = {
       address: id,
       origin: "inventory",
       ...opt("entity", entity),
       ...opt("custom", custom),
-      ...opt("grade", this.named(GRADES, "grade", entry.grade, id)),
-      size: this.named(SIZES, "size", entry.size, id) ?? this.characterSize,
+      ...opt("grade", this.named(GRADES, "grade", entry.grade, id, faults)),
+      size:
+        this.named(SIZES, "size", entry.size, id, faults) ?? this.characterSize,
       ...entryWhere(entry),
       entry,
       presets: [],
       hosts: [],
-    });
+    };
+    this.roots.push(this.place(seed, { faults }));
   }
 
   /** The item entity `id` at `address`. One that is missing is `problem`, unless the ruleset already reports it. */
@@ -808,11 +972,14 @@ class Collection {
     id: string,
     address: Address,
     problem: BuildProblem,
+    faults: (Fault | Node)[],
   ): ItemEntity | undefined {
     const entity = this.state.entities.get(id);
     if (isItem(entity)) return entity;
-    this.cut.push(address);
-    if (this.state.gaps?.has(id) !== true) this.problems.push(problem);
+    faults.push({
+      cut: address,
+      ...(this.state.gaps?.has(id) === true ? {} : { problem }),
+    });
     return undefined;
   }
 
@@ -821,21 +988,29 @@ class Collection {
     what: "grade" | "size",
     name: string | undefined,
     item: Address,
+    faults: Fault[],
   ): T | undefined {
     if (name === undefined) return undefined;
     const value = values.get(name);
     if (value === undefined)
-      this.problems.push(
-        itemProblem(
+      faults.push({
+        problem: itemProblem(
           "data",
           item,
           `${show(name)} is not an item ${what} the ruleset has; it is ignored.`,
         ),
-      );
+      });
     return value;
   }
 
-  private add(seed: Seed): void {
+  /** The item of `seed` and its built-in parts, at the grades that every change so far leaves them. */
+  private place(
+    seed: Seed,
+    {
+      host,
+      faults = [],
+    }: { readonly host?: Node; readonly faults?: Fault[] } = {},
+  ): Node {
     const { address, origin, copy, entry } = seed;
     const gear = entry === undefined ? this.gear.get(address) : undefined;
     const replacement =
@@ -849,51 +1024,14 @@ class Collection {
               address,
               `${show(gear.item)} is to replace ${show(address)}, but it is not an item of the ruleset.`,
             ),
+            faults,
           );
     const entity = replacement ?? seed.entity;
-    const body = isItem(entity) ? entity.body.value : undefined;
-    const gearGrade = this.named(GRADES, "grade", gear?.grade, address);
+    const gearGrade = this.named(GRADES, "grade", gear?.grade, address, faults);
     const listed =
       gearGrade ??
       seed.grade ??
-      (body === undefined ? undefined : defaultGrade(body));
-    const grade =
-      gearGrade !== undefined || entity === undefined || body === undefined
-        ? listed
-        : this.changedGrade(
-            { ...entity, body: { case: "item", value: body } },
-            address,
-            listed,
-            origin === "granted",
-          );
-    const listGrade = origin === "granted" ? listed : grade;
-    const variant = body === undefined ? undefined : variantOf(body, listGrade);
-    const graded =
-      body === undefined ? undefined : gradedBody(body, grade, listGrade);
-
-    if (entity !== undefined) this.checkGearTerms(entity);
-    const where = upgradedWhere(seed, gear);
-    const onCompanion = this.away(address) === "companion";
-    const ownPlace = entry === undefined ? gear?.in : entry.in;
-    if (ownPlace?.startsWith(COMPANION) === true)
-      this.notComputed(
-        address,
-        `${show(address)} is on a companion, whose gear is not computed.`,
-      );
-    const unprinted =
-      body !== undefined && grade !== undefined && !isPrinted(body, grade);
-    if (!onCompanion && unprinted)
-      this.notComputed(
-        address,
-        `${show(entity?.id)} has no printed statistics for the ${ItemGrade[grade].toLowerCase()} grade; its base numbers are used.`,
-      );
-    const material = (entry ?? gear)?.material;
-    if (!onCompanion && material !== undefined)
-      this.notComputed(
-        address,
-        `The material ${show(material.id)} of ${show(address)} is not computed.`,
-      );
-
+      (isItem(entity) ? defaultGrade(entity.body.value) : undefined);
     const original =
       isItem(seed.entity) &&
       (replacement !== undefined || gearGrade !== undefined)
@@ -902,11 +1040,59 @@ class Collection {
             ...opt("grade", seed.grade ?? defaultGrade(seed.entity.body.value)),
           }
         : undefined;
+    // Modelling choice: access isn't in the data, and a granted item needs none beyond its grant (RULING-012).
+    const isChosen =
+      origin === "inventory" ||
+      (original !== undefined && original.entity.id !== entity?.id);
+    const fixed: Fixed = {
+      seed,
+      gear,
+      entity,
+      replaced: replacement !== undefined,
+      listed,
+      original,
+      doubted:
+        host?.doubted === true ||
+        (copy !== undefined &&
+          this.unverifiedOwners.has(instanceKey(copy.owner))) ||
+        (isChosen && (entity?.rarity ?? 0) > Rarity.COMMON),
+      faults,
+    };
+    // Nothing changes the grade that the file gives in `grantedGear`.
+    const ids = gearGrade === undefined && isItem(entity) ? idsOf(entity) : [];
+    const grade =
+      ids.length === 0
+        ? listed
+        : this.changedGrade(fixed, listed, this.changes.of(ids));
+    const node = { ...fixed, item: this.itemOf(fixed, grade), contents: [] };
+    this.nodes.set(address, node);
+    if (ids.length > 0) this.changeable.add(node);
+    for (const id of ids) {
+      const known = this.byId.get(id);
+      if (known === undefined) this.byId.set(id, new Set([node]));
+      else known.add(node);
+    }
+    this.fill(node);
+    return node;
+  }
+
+  private itemOf(
+    { seed, gear, entity, replaced, listed, original }: Fixed,
+    grade: ItemGrade | undefined,
+  ): OwnedItem {
+    const { address, origin, copy, entry } = seed;
+    const body = isItem(entity) ? entity.body.value : undefined;
+    const listGrade = origin === "granted" ? listed : grade;
+    const variant = body === undefined ? undefined : variantOf(body, listGrade);
+    const graded =
+      body === undefined ? undefined : gradedBody(body, grade, listGrade);
+    const where = upgradedWhere(seed, gear);
     const state =
       where.state ??
       (where.in === undefined ? defaultState(graded) : undefined);
-    const viaGraph = copy !== undefined && !copy.skipped;
-    this.items.push({
+    const hasBaseNumbers =
+      isUnprinted(body, grade) || (entry ?? gear)?.material !== undefined;
+    return {
       address,
       origin,
       ...opt("entity", entity),
@@ -915,14 +1101,14 @@ class Collection {
       effects: gradedList(entity?.effects ?? [], variant?.effects),
       traits: gradedList(entity?.traits ?? [], variant?.traits),
       ...opt("grade", grade),
-      viaGraph,
+      viaGraph: copy !== undefined && !copy.skipped,
       ...opt("state", state),
       invested: (entry ?? gear)?.invested ?? copy?.grant?.invested ?? false,
       quantity: entry?.quantity ?? 1,
       shoddy: entry?.shoddy ?? false,
       size: seed.size,
-      notComputed: onCompanion,
-      ...(unprinted || material !== undefined ? { baseNumbers: true } : {}),
+      notComputed: this.away(address) === "companion",
+      ...(hasBaseNumbers ? { baseNumbers: true } : {}),
       ...opt("in", where.in),
       ...opt("slot", where.slot),
       ...opt("grantor", copy?.grantor ?? seed.grantor),
@@ -934,37 +1120,78 @@ class Collection {
       ...opt("original", original),
       ...opt("weaponConfig", copy?.grant?.weaponConfig),
       acquired: (entry ?? gear)?.acquired ?? "bought",
-      presets: replacement === undefined ? seed.presets : [],
+      presets: replaced ? [] : seed.presets,
       choices: [
         ...((entry ?? gear)?.choices ?? []),
-        ...(replacement === undefined ? this.keptChoices(copy, gear) : []),
+        ...(replaced ? [] : this.keptChoices(copy, gear)),
       ],
-    });
-    if (entity !== undefined && graded !== undefined)
+    };
+  }
+
+  /** Finds the contents of `node` at its item's grade, in place of any it had. */
+  private fill(node: Node): void {
+    const { seed, gear, entity, replaced, item } = node;
+    const { address, entry } = seed;
+    node.contents = [];
+    const notComputed = (message: string): void => {
+      node.contents.push({
+        problem: itemProblem("not-computed", address, message),
+      });
+    };
+    // The graph checks the entities it granted; this checks the items it never saw (BUILD-020).
+    if (
+      entity !== undefined &&
+      !this.state.granted.has(entity.id) &&
+      hasBadGearTerm(entity)
+    )
+      node.contents.push({
+        problem: dataProblem(
+          entity.id,
+          `${show(entity.id)} has a weapon or armor proficiency condition that does not name only categories or only items, so it is never met.`,
+        ),
+      });
+    const ownPlace = entry === undefined ? gear?.in : entry.in;
+    if (ownPlace?.startsWith(COMPANION) === true)
+      notComputed(
+        `${show(address)} is on a companion, whose gear is not computed.`,
+      );
+    const { grade } = item;
+    if (
+      !item.notComputed &&
+      grade !== undefined &&
+      isUnprinted(isItem(entity) ? entity.body.value : undefined, grade)
+    )
+      notComputed(
+        `${show(entity?.id)} has no printed statistics for the ${ItemGrade[grade].toLowerCase()} grade; its base numbers are used.`,
+      );
+    const material = (entry ?? gear)?.material;
+    if (!item.notComputed && material !== undefined)
+      notComputed(
+        `The material ${show(material.id)} of ${show(address)} is not computed.`,
+      );
+    if (entity !== undefined && item.body !== undefined)
       this.addParts(
-        address,
-        ownerOf({ address, entity, viaGraph }, this.state),
-        graded,
-        seed.size,
-        replacement === undefined ? [...seed.hosts, entity.id] : [entity.id],
+        node,
+        ownerOf({ address, entity, viaGraph: item.viaGraph }, this.state),
+        item.body,
+        replaced ? [entity.id] : [...seed.hosts, entity.id],
       );
   }
 
   /**
-   * `grade` after the changes, each of which matches the item as the ones before it left it: a granted item
-   * (`keepsLists`) with the lists of the grade it was listed with, any other with those of its new one.
+   * `grade` after `changes`, each of which matches the item as the ones before it left it: a granted item with the
+   * lists of the grade it was listed with, any other with those of its new one.
    */
   private changedGrade(
-    entity: ItemEntity,
-    address: Address,
+    { seed: { address, origin }, entity, listed }: Fixed,
     grade: ItemGrade | undefined,
-    keepsLists: boolean,
+    changes: readonly GradeChange[],
   ): ItemGrade | undefined {
-    return this.changes.reduce((current, change) => {
-      const view: ItemView = {
-        ...viewOf(entity, current, keepsLists ? grade : current),
-        address,
-      };
+    if (!isItem(entity)) return grade;
+    return changes.reduce((current, change) => {
+      if (change.grade === current) return current;
+      const lists = origin === "granted" ? listed : current;
+      const view: ItemView = { ...viewOf(entity, current, lists), address };
       return itemMatches(change.items, view, {
         characterLevel: this.state.level,
         picks: change.picks,
@@ -995,23 +1222,23 @@ class Collection {
 
   /** The parts built into an item, at any depth. A part that is one of its own hosts ends the chain. */
   private addParts(
-    host: Address,
+    host: Node,
     owner: Owner,
     body: ItemBody,
-    size: Size,
     hosts: readonly string[],
   ): void {
+    const { seed, contents } = host;
     const hostId = owner.entityId;
     const ids = new Set<string>();
     for (const part of body.builtIn) {
-      const address = `${host}+${part.id}`;
+      const address = `${seed.address}+${part.id}`;
       if (ids.has(part.id)) {
-        this.problems.push(
-          dataProblem(
+        contents.push({
+          problem: dataProblem(
             hostId,
             `${show(hostId)} has two built-in parts with the id ${show(part.id)}; only the first is used.`,
           ),
-        );
+        });
         continue;
       }
       ids.add(part.id);
@@ -1022,8 +1249,10 @@ class Collection {
         isItem(this.state.entities.get(replacement));
       const at = replaced ? -1 : hosts.indexOf(part.itemId);
       if (at >= 0) {
-        this.cut.push(address);
-        this.problems.push(cycleProblem(hosts.slice(at)));
+        contents.push({
+          cut: address,
+          problem: cycleProblem(hosts.slice(at)),
+        });
         continue;
       }
       const entity = this.find(
@@ -1033,68 +1262,57 @@ class Collection {
           hostId,
           `${show(hostId)} has the built-in part ${show(part.itemId)}, which is not an item of the ruleset.`,
         ),
+        contents,
       );
       if (entity === undefined) continue;
-      this.add({
-        address,
-        origin: "built-in",
-        entity,
-        ...opt("grade", setGrade(part.grade)),
-        size,
-        in: host,
-        grantor: owner,
-        presets: part.presets,
-        hosts,
-      });
+      contents.push(
+        this.place(
+          {
+            address,
+            origin: "built-in",
+            entity,
+            ...opt("grade", setGrade(part.grade)),
+            size: seed.size,
+            in: seed.address,
+            grantor: owner,
+            presets: part.presets,
+            hosts,
+          },
+          { host },
+        ),
+      );
     }
   }
 
-  private notComputed(address: Address, message: string): void {
-    this.problems.push(itemProblem("not-computed", address, message));
-  }
-
-  /** The graph checks the entities it granted; this checks the items it never saw (BUILD-020). */
-  private checkGearTerms(entity: Entity): void {
-    const { id } = entity;
-    if (this.state.granted.has(id) || this.checked.has(id)) return;
-    this.checked.add(id);
-    if (hasBadGearTerm(entity))
-      this.problems.push(
-        dataProblem(
-          id,
-          `${show(id)} has a weapon or armor proficiency condition that does not name only categories or only items, so it is never met.`,
-        ),
-      );
-  }
-
   /** The `grantedGear` entries that name no granted item and no part, unless a fault already says why. */
-  private orphans(): void {
+  private orphans(cut: readonly Address[]): BuildProblem[] {
     const upgradable = new Set(
-      this.items.filter((i) => i.origin !== "inventory").map((i) => i.address),
+      this.items()
+        .filter((i) => i.origin !== "inventory")
+        .map((i) => i.address),
     );
     const missing = [
-      ...this.cut,
+      ...cut,
       ...[...(this.state.gaps ?? [])].map((id) => `granted:${id}`),
     ];
-    for (const { of } of this.file.grantedGear) {
-      if (
-        upgradable.has(of) ||
-        missing.some(
-          (a) =>
-            of === a ||
-            of.startsWith(`${a}+`) ||
-            (a.startsWith("granted:") && of.startsWith(`${a}@`)),
-        )
+    return this.file.grantedGear
+      .filter(
+        ({ of }) =>
+          !upgradable.has(of) &&
+          !missing.some(
+            (a) =>
+              of === a ||
+              of.startsWith(`${a}+`) ||
+              (a.startsWith("granted:") && of.startsWith(`${a}@`)),
+          ),
       )
-        continue;
-      this.problems.push(
+      .map(({ of }) =>
         itemProblem(
           "orphaned-pick",
           of,
           `${show(of)} in the granted gear names no item the character is granted and no built-in part.`,
         ),
       );
-    }
   }
 }
 
@@ -1109,36 +1327,6 @@ function cycleProblem(cycle: readonly string[]): BuildProblem {
   );
 }
 
-/**
- * The addresses of the items that stand unverified by themselves (BUILD-033): an uncommon or rarer one that was bought
- * or stands in for a granted one, one granted by one of `owners`, and what is built into any of them. A host comes
- * before its parts.
- *
- * Modelling choice: access isn't in the data, and a granted item needs none beyond its grant (RULING-012).
- */
-function unverifiedAddresses(
-  items: readonly OwnedItem[],
-  state: State,
-  owners: ReadonlySet<string>,
-): ReadonlySet<Address> {
-  const doubted = new Set<Address>();
-  for (const { address, origin, entity, original } of items) {
-    const host =
-      origin === "built-in" ? address.slice(0, address.lastIndexOf("+")) : "";
-    const owner = state.copies?.get(address)?.owner;
-    const isChosen =
-      origin === "inventory" ||
-      (original !== undefined && original.entity.id !== entity?.id);
-    if (
-      doubted.has(host) ||
-      (owner !== undefined && owners.has(instanceKey(owner))) ||
-      (isChosen && (entity?.rarity ?? 0) > Rarity.COMMON)
-    )
-      doubted.add(address);
-  }
-  return doubted;
-}
-
 /** What `collectOwned` takes from the rest of the build. */
 export interface CollectOptions {
   /** The instances, by `instanceKey`, that are unverified. */
@@ -1149,12 +1337,40 @@ export interface CollectOptions {
   readonly onlyVerified?: boolean;
 }
 
+/** Whether a change of grade depends on what its item's choice picked. */
+const readsPicks = (effect: Effect): boolean =>
+  effect.kind.case === "modifyItem" &&
+  changesGrade(effect) &&
+  effect.kind.value.items?.weapon.some((w) => w.fromChoice !== "") === true;
+
+/** Addresses in order. */
+class AddressQueue {
+  /** The last is the next. */
+  private readonly waiting: Address[] = [];
+
+  add(address: Address): void {
+    let low = 0;
+    let high = this.waiting.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (compareStrings(this.waiting[middle] ?? "", address) > 0)
+        low = middle + 1;
+      else high = middle;
+    }
+    this.waiting.splice(low, 0, address);
+  }
+
+  take(): Address | undefined {
+    return this.waiting.pop();
+  }
+}
+
 /**
  * Everything the character owns (BUILD-033): the granted items in application order, then the inventory in file order,
  * each followed by its built-in parts.
  *
- * A grade change may come from an owned item, and may itself change which parts and effects there are, so the list is
- * collected again after each item whose changes were read, in address order. Every item is read once, so it ends.
+ * A grade change may come from an owned item, and may itself change which parts and effects there are, so the changes
+ * of one item are made before those of the next are read, in address order. Every item is read once, so it ends.
  */
 export function collectOwned(
   file: CharacterFile,
@@ -1170,52 +1386,67 @@ export function collectOwned(
   const { problems, notes } = granted;
   const counts = (c: GradeChange): boolean => !(onlyVerified && c.unverified);
   const changes = granted.changes.filter(counts);
+  let isDoubtful = changes.some((c) => c.unverified);
   const regraders = new Set(granted.regraders);
+  const list = new Collection(file, state, away, unverifiedOwners, changes);
   const read = new Set<Address>();
-  for (;;) {
-    const list = new Collection(file, state, away, changes);
-    const unverified = unverifiedAddresses(list.items, state, unverifiedOwners);
-    const next = list.items
-      .filter(
-        (i) =>
-          !i.viaGraph &&
-          !read.has(i.address) &&
-          i.effects.some(changesGrade) &&
-          away(i.address) === undefined,
-      )
-      .toSorted((a, b) => compareStrings(a.address, b.address))[0];
-    if (next === undefined)
-      return {
-        items: list.items,
-        unverified,
-        isDoubtful: changes.some((c) => c.unverified),
-        regraders,
-        problems: distinct([...problems, ...list.problems], (p) =>
-          JSON.stringify(p),
-        ),
-        notes,
-      };
-    read.add(next.address);
-    const owner = {
-      entityId: next.entity?.id ?? next.address,
-      via: next.address,
-    };
-    // Judging every item's picks is the costly part, so it is done once for all the matches of `next`.
-    let picks: State["choicePicks"] | undefined;
+  const queue = new AddressQueue();
+  const unread = (address: Address): Node | undefined => {
+    const node = list.at(address);
+    return node !== undefined &&
+      !node.item.viaGraph &&
+      !read.has(address) &&
+      node.item.effects.some(changesGrade) &&
+      away(address) === undefined
+      ? node
+      : undefined;
+  };
+  const enqueue = (addresses: readonly Address[]): void => {
+    for (const address of addresses)
+      if (unread(address) !== undefined) queue.add(address);
+  };
+  enqueue(list.items().map((i) => i.address));
+  for (
+    let address = queue.take();
+    address !== undefined;
+    address = queue.take()
+  ) {
+    // It may be read already, and its part or its effect may be gone since it was queued.
+    const node = unread(address);
+    if (node === undefined) continue;
+    read.add(address);
+    const { effects, entity } = node.item;
+    const owner = { entityId: entity?.id ?? address, via: address };
+    // Judging every item's picks is the costly part, and `regrade` changes the items they are judged by.
+    const picks = effects.some(readsPicks)
+      ? withItemPicks(list.items(), state).choicePicks
+      : undefined;
     const found = gradeChanges(
-      next.effects,
+      effects,
       owner,
       state,
-      (id) => {
-        picks ??= withItemPicks(list.items, state).choicePicks;
-        return picks.get(ownerChoiceKey(owner, id)) ?? [];
-      },
-      unverified.has(next.address),
+      (id) => picks?.get(ownerChoiceKey(owner, id)) ?? [],
+      node.doubted,
     );
     problems.push(...found.problems);
-    if (without.has(next.address)) continue;
-    if (found.changes.length > 0) regraders.add(next.address);
-    changes.push(...found.changes.filter(counts));
+    if (without.has(address)) continue;
+    if (found.changes.length > 0) regraders.add(address);
     notes.push(...found.notes);
+    const further = found.changes.filter(counts);
+    isDoubtful ||= further.some((c) => c.unverified);
+    enqueue(list.regrade(further));
   }
+  const nodes = list.all();
+  return {
+    items: nodes.map((node) => node.item),
+    unverified: new Set(
+      nodes.filter((node) => node.doubted).map((node) => node.seed.address),
+    ),
+    isDoubtful,
+    regraders,
+    problems: distinct([...problems, ...list.problems()], (p) =>
+      JSON.stringify(p),
+    ),
+    notes,
+  };
 }

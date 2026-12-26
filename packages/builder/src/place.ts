@@ -116,8 +116,12 @@ interface Room {
   readonly occupants: Address[];
   /** How many items are in it, each stack counted in full. */
   count: number;
-  /** The Bulk in it, and in what is in it, in tenths. */
+  /** The Bulk in it, and in what is in it, in tenths. Only kept for a slot with a capacity. */
   load: number;
+  /** The next slot outwards that its contents count in and that has a capacity. `limitsAround` sets it, and `sizes`. */
+  outer: Room | undefined;
+  /** The sizes its contents are counted for: of its host and those outwards, where the slot has a capacity. */
+  sizes: ReadonlySet<Size>;
 }
 
 /** The body, or an item that can hold others. */
@@ -1054,6 +1058,8 @@ class Placer {
     occupants: [],
     count: 0,
     load: 0,
+    outer: undefined,
+    sizes: new Set(),
   });
 
   /**
@@ -1266,23 +1272,34 @@ class Placer {
     return units;
   }
 
-  /** The slots whose capacity the item counts against in `room`, each with what it would then hold. */
+  /**
+   * The slots whose capacity the item counts against in `room`, innermost first, each with what it would then hold;
+   * only `room` if it adds nothing to any.
+   */
   private loadsWith(
     item: OwnedItem,
     room: Room,
   ): readonly { readonly around: Room; readonly load: number }[] {
     const bulk = stowedBulk(item);
-    const counts = !partOfBody({
-      ...item,
-      effectiveState: this.stateIn(item, room.host, room.slot),
-    });
-    return roomsAround(room).map((around) => ({
-      around,
-      load:
-        around.load +
-        (counts ? this.unitsIn(item, around.host) : 0) *
-          tenthsOf(countedBy(bulk, around.host.size)),
-    }));
+    const tenthsFor = (size: Size) => tenthsOf(countedBy(bulk, size));
+    const { first, sizes } = limitsAround(room);
+    // A slot of negative capacity takes nothing, not even that. The slots around `room` have something in them, so they
+    // hold it.
+    if (
+      [...sizes].every((size) => tenthsFor(size) === 0) ||
+      partOfBody({
+        ...item,
+        effectiveState: this.stateIn(item, room.host, room.slot),
+      })
+    )
+      return [{ around: room, load: room.load }];
+    const loads: { around: Room; load: number }[] = [];
+    for (let at = first; at !== undefined; at = at.outer)
+      loads.push({
+        around: at,
+        load: at.load + this.unitsIn(item, at.host) * tenthsFor(at.host.size),
+      });
+    return loads;
   }
 
   /**
@@ -1499,11 +1516,43 @@ class Placer {
         return;
       case "items":
         this.itemGrants.push(grant);
-        for (const host of this.hosts.values()) this.grantTo(host, grant);
+        for (const host of this.hostsLike(grant.target.value, grant.from))
+          this.grantTo(host, grant);
         return;
       default:
         return;
     }
+  }
+
+  /**
+   * The hosts that the match could select: only the one the giver is in (`from`) if it asks for that, else those of the
+   * items it names, if it names any.
+   */
+  private hostsLike(
+    { host, weapon, itemIds }: ItemMatch,
+    from: string | undefined,
+  ): Iterable<Host> {
+    if (host || (weapon.length > 0 && weapon.every((w) => w.host))) {
+      const own = this.hosts.get(from ?? "");
+      return own === undefined ? [] : [own];
+    }
+    if (itemIds.length === 0) return this.hosts.values();
+    const byItem = (this.hostsByItem ??= this.indexHosts());
+    return new Set(itemIds.flatMap((id) => byItem.get(id) ?? []));
+  }
+  private hostsByItem: ReadonlyMap<string, readonly Host[]> | undefined;
+
+  /** The hosts by the id of their item, and by that of the item it is a variant of. */
+  private indexHosts(): ReadonlyMap<string, readonly Host[]> {
+    const byItem = new Map<string, Host[]>();
+    for (const host of this.hosts.values())
+      for (const id of [host.item?.entity?.id, host.item?.body?.baseItemId]) {
+        if (id === undefined || id === "") continue;
+        const known = byItem.get(id);
+        if (known === undefined) byItem.set(id, [host]);
+        else known.push(host);
+      }
+    return byItem;
   }
 
   private grantTo(host: Host, grant: SlotGrant): void {
@@ -1708,19 +1757,32 @@ class Placer {
 }
 
 /**
- * The slot and every one around it that its contents count in, innermost first.
+ * The first slot with a capacity that the contents of `room` count in, itself or around it, and the sizes they are
+ * counted for. `outer` leads on from there.
+ *
+ * Once something is in a slot, neither the slot nor the place of its host changes, so what is around it is kept.
  *
  * Rules: Starfinder Player Core › Equipment › Magic Items › Specific Magic Items › Null Space Chamber
  * Modelling choice: what is in an extradimensional space counts only there, and what a slot includes in its owner's
  * Bulk counts with the owner (RULING-050, RULING-054).
  */
-function roomsAround(room: Room): readonly Room[] {
-  const path: Room[] = [];
-  for (let at: Room | undefined = room; at !== undefined; at = at.host.inside) {
-    path.push(at);
-    if (at.slot.bulkIncluded || isExtradimensional(at.slot)) break;
+function limitsAround(room: Room): {
+  readonly first: Room | undefined;
+  readonly sizes: ReadonlySet<Size>;
+} {
+  const { slot, host, occupants } = room;
+  const limited = slot.capacityBulk !== undefined;
+  if (occupants.length === 0) {
+    const next =
+      host.inside === undefined || slot.bulkIncluded || isExtradimensional(slot)
+        ? undefined
+        : limitsAround(host.inside);
+    room.outer = next?.first;
+    const sizes = next?.sizes ?? new Set();
+    room.sizes =
+      !limited || sizes.has(host.size) ? sizes : new Set([...sizes, host.size]);
   }
-  return path;
+  return { first: limited ? room : room.outer, sizes: room.sizes };
 }
 
 /**

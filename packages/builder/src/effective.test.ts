@@ -1854,6 +1854,61 @@ describe("effectiveItems: order and conditions", () => {
     ]);
   });
 
+  it.each([
+    ["its own id", { itemIds: ["item.gun"] }, [2, 1, 1]],
+    ["the id of its base item", { itemIds: ["item.base"] }, [1, 2, 1]],
+    ["one of several ids", { itemIds: ["item.none", "item.gun"] }, [2, 1, 1]],
+    ["no id", {}, [2, 2, 2]],
+    [
+      "one of two weapon terms, of which one names an id",
+      {
+        weapon: [{ itemIds: ["item.gun"] }, { traits: [{ name: "agile" }] }],
+      },
+      [2, 2, 1],
+    ],
+    [
+      "an id and a trait it lacks",
+      { itemIds: ["item.gun"], traits: [{ name: "tech" }] },
+      [1, 1, 1],
+    ],
+    [
+      "ids, with another term that only one of them meets",
+      { itemIds: ["item.gun", "item.base"], traits: [{ name: "agile" }] },
+      [1, 2, 1],
+    ],
+  ])("[BUILD-036] a change reaches an item by %s", (_, items, dice) => {
+    const { get } = effective(
+      [
+        origin(change({ dice: 2 }, items)),
+        gun(),
+        gun({}, [{ name: "agile" }], "copy", { baseItemId: "item.base" }),
+        gun({}, [], "other"),
+      ],
+      { inventory: ["gun-1", "copy-1", "other-1"].map((id) => entry(id)) },
+    );
+    expect(
+      ["gun-1", "copy-1", "other-1"].map((id) => only(get(id)).damage?.dice),
+    ).toEqual(dice);
+  });
+
+  it("[BUILD-036] extra damage that can't be computed is a problem though no item is the one it names", () => {
+    const { problems } = effective(
+      [
+        origin(
+          change(
+            { extraDamage: [{ value: ERROR }] },
+            { itemIds: ["item.none"] },
+          ),
+        ),
+        gun(),
+      ],
+      { inventory: [entry("gun-1")] },
+    );
+    expect(problems.map((p) => [p.kind, p.entityId])).toEqual([
+      ["data", "background.gear"],
+    ]);
+  });
+
   it("[BUILD-036] extra damage reads the loadout", () => {
     const perHand = {
       op: {

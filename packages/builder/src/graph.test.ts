@@ -1649,3 +1649,349 @@ describe("weapon and armor proficiency", () => {
     ).toHaveLength(1);
   });
 });
+
+describe("a held pick of a replacement slot, judged as if its slot were empty", () => {
+  const MARTIAL = {
+    target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+    weapon: { categories: ["WEAPON_CATEGORY_MARTIAL"] },
+  };
+  const SKILL = { target: "SELECTOR_TARGET_SKILL" };
+  const trained = (selector: JsonObject): JsonObject => ({
+    term: {
+      kind: "TERM_KIND_PROFICIENCY_AT_LEAST",
+      selector,
+      rank: "PROFICIENCY_RANK_TRAINED",
+    },
+  });
+  const isTrained = (id: string) => trained({ ...SKILL, key: id });
+  const picked = (choiceId: string, value: string): JsonObject => ({
+    term: { kind: "TERM_KIND_CHOICE_EQUALS", choiceId, value },
+  });
+  const replaced = (id: string, skillId: string): JsonObject =>
+    trainSkill(id, skillId, "ON_REDUNDANT_CHOOSE_SKILL");
+  /** Trains `skill.three`, the skill whose place among the offers shows whether the reader reacted to the pick. */
+  const three = (when: JsonObject): JsonObject => ({
+    ...trainSkill("three", "skill.three"),
+    when,
+  });
+  const mirror = (from: JsonObject, to: string): JsonObject => ({
+    id: `to-${to}`,
+    activation: PASSIVE,
+    mirrorProficiency: { from, to: { ...SKILL, key: to } },
+  });
+  const ofChoice = (id: string, choiceId: string): JsonObject => ({
+    id,
+    activation: PASSIVE,
+    grantProficiency: {
+      selector: SKILL,
+      rank: "PROFICIENCY_RANK_TRAINED",
+      choiceId,
+      onRedundant: "ON_REDUNDANT_CHOOSE_SKILL",
+    },
+  });
+  const topic = (id: string): JsonObject => ({
+    id,
+    activation: PASSIVE,
+    choiceSet: { id, count: { constant: 1 }, allowLoreTopic: true },
+  });
+  const NAMES = ["one", "two", "three", "four", "five", "six"];
+
+  /** The first feat trains `skill.one` twice, so its slot `held` holds `skill.two`; the second feat comes after. */
+  const holding = (
+    first: JsonObject[],
+    second: JsonObject[],
+    picks: Choice[] = [],
+  ): Build =>
+    run(
+      [
+        ...withGeneralSlot(starterEntities()),
+        ...NAMES.map((name) =>
+          entity(`skill.${name}`, {
+            skill: { attribute: "ATTRIBUTE_INTELLIGENCE" },
+          }),
+        ),
+        entity("trait.professional"),
+        entity("item.trade", {
+          traits: [{ name: "professional", value: "two" }],
+          item: { weapon: { category: "WEAPON_CATEGORY_MARTIAL" } },
+        }),
+        entity("deity.sample", {
+          deity: { divineSkillIds: ["skill.three", "skill.four"] },
+        }),
+        feat(
+          "feat.first",
+          "ANCESTRY",
+          {},
+          [
+            trainSkill("one", "skill.one"),
+            replaced("held", "skill.one"),
+            ...first,
+          ],
+          fixtureTrait,
+        ),
+        feat("feat.second", "GENERAL", {}, second),
+        feat("feat.extra", "GENERAL"),
+      ],
+      [
+        pickIn(GENERAL_FEAT, "feat.second"),
+        {
+          ...pickIn("feat.first/held", "skill.two"),
+          via: `${ANCESTRY_FEAT}@1`,
+        },
+        ...picks,
+      ],
+      [pickIn(ANCESTRY_FEAT, "feat.first")],
+    );
+  const offers = (b: Build, slot: string) =>
+    b.choices
+      .find((c) => c.slot === slot)
+      ?.options.map(String)
+      .filter((id) => NAMES.some((name) => id === `skill.${name}`))
+      .map((id) => id.slice("skill.".length));
+  const inSecond = (slot: string, ...picks: Choice["picks"]): Choice => ({
+    ...pickIn(`feat.second/${slot}`, ...picks),
+    via: `${GENERAL_FEAT}@1`,
+  });
+  const simple: JsonObject = {
+    id: "simple",
+    activation: PASSIVE,
+    grantProficiency: {
+      selector: {
+        target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+        weapon: { categories: ["WEAPON_CATEGORY_SIMPLE"] },
+      },
+      rank: "PROFICIENCY_RANK_TRAINED",
+    },
+  };
+
+  it.each<[string, JsonObject[], JsonObject[], Choice[], string[], string[]]>([
+    ["nothing", [], [], [], ["five", "four", "six", "three", "two"], []],
+    [
+      "a later check for redundancy",
+      [],
+      [replaced("again", "skill.two")],
+      [inSecond("again", "skill.three")],
+      ["five", "four", "six", "three"],
+      ["illegal-pick", "orphaned-pick"],
+    ],
+    [
+      "a later check for redundancy, through a mirror",
+      [mirror({ ...SKILL, key: "skill.two" }, "skill.five")],
+      [replaced("again", "skill.five")],
+      [inSecond("again", "skill.three")],
+      ["four", "six", "three", "two"],
+      [],
+    ],
+    [
+      "a proficiency condition",
+      [],
+      [three(isTrained("skill.two"))],
+      [],
+      ["five", "four", "six", "three", "two"],
+      [],
+    ],
+    [
+      "the pick of another slot",
+      [],
+      [replaced("other", "skill.one"), three({ not: isTrained("skill.two") })],
+      [inSecond("other", "skill.two")],
+      ["five", "four", "six", "two"],
+      ["illegal-pick"],
+    ],
+    [
+      "a mirror",
+      [mirror({ ...SKILL, key: "skill.two" }, "skill.five")],
+      [three(isTrained("skill.five"))],
+      [],
+      ["five", "four", "six", "three", "two"],
+      [],
+    ],
+    [
+      "the cap of a professional weapon",
+      [simple],
+      [
+        three(
+          trained({
+            ...MARTIAL,
+            weapon: { itemIds: ["item.trade"] },
+          }),
+        ),
+      ],
+      [],
+      ["five", "four", "six", "three", "two"],
+      [],
+    ],
+    [
+      "a mirror from a professional weapon",
+      [
+        simple,
+        mirror(
+          { ...MARTIAL, weapon: { itemIds: ["item.trade"] } },
+          "skill.five",
+        ),
+      ],
+      [three(isTrained("skill.five"))],
+      [],
+      ["five", "four", "six", "three", "two"],
+      [],
+    ],
+    [
+      "a condition on the choice",
+      [three(picked("held", "skill.two"))],
+      [],
+      [],
+      ["five", "four", "six", "three", "two"],
+      [],
+    ],
+    [
+      "a training of the choice's picks",
+      [ofChoice("same", "held"), three({ not: isTrained("skill.four") })],
+      [],
+      [
+        {
+          ...pickIn("feat.first/same", "skill.four"),
+          via: `${ANCESTRY_FEAT}@1`,
+        },
+      ],
+      ["five", "four", "six", "two"],
+      [],
+    ],
+    [
+      "nothing, beside another pick that applies for a while and trains a skill meanwhile",
+      [],
+      [
+        trainSkill("late", "skill.four"),
+        ofChoice("reads", "drops"),
+        replaced("drops", "skill.one"),
+      ],
+      [inSecond("drops", "skill.four"), inSecond("reads", "skill.three")],
+      ["five", "six", "three", "two"],
+      ["illegal-pick"],
+    ],
+    [
+      "nothing, beside a slot whose pick gives way to its next one after it was read",
+      [],
+      [
+        trainSkill("late", "skill.four"),
+        ofChoice("reads", "drops"),
+        replaced("drops", "skill.one"),
+      ],
+      [
+        inSecond("drops", "skill.four", "skill.five"),
+        inSecond("reads", "skill.three"),
+      ],
+      ["six", "three", "two"],
+      ["illegal-pick"],
+    ],
+    [
+      "nothing, beside a Lore topic that applies for a while and is trained meanwhile",
+      [topic("mining"), ofChoice("mines", "mining")],
+      [
+        topic("mining"),
+        topic("piloting"),
+        ofChoice("late", "piloting"),
+        ofChoice("reads", "drops"),
+        mirror({ ...SKILL, key: "lore.cooking" }, "skill.three"),
+        ofChoice("drops", "mining"),
+      ],
+      [
+        {
+          ...pickIn("feat.first/mining", { lore: "Mining" }),
+          via: `${ANCESTRY_FEAT}@1`,
+        },
+        inSecond("mining", { lore: "Mining" }),
+        inSecond("piloting", { lore: "Piloting" }),
+        inSecond("drops", { lore: "Piloting" }),
+        inSecond("reads", { lore: "Cooking" }),
+      ],
+      ["five", "four", "six", "three", "two"],
+      // The mirror reads a Lore skill that the ruleset has no entity for.
+      ["data", "illegal-pick"],
+    ],
+    [
+      "nothing, beside a feat slot that closes after its pick was read",
+      [],
+      [
+        {
+          id: "extra",
+          activation: PASSIVE,
+          when: { not: picked("opens", "skill.four") },
+          grantFeatSlot: { level: 1, category: "FEAT_CATEGORY_GENERAL" },
+        },
+        three(picked("extra", "feat.extra")),
+        trainSkill("five", "skill.five"),
+        replaced("opens", "skill.five"),
+      ],
+      [inSecond("extra", "feat.extra"), inSecond("opens", "skill.four")],
+      ["six", "three", "two"],
+      ["orphaned-pick"],
+    ],
+  ])("[BUILD-014] read by %s", (_, first, second, picks, offered, problems) => {
+    const b = holding(first, second, picks);
+    expect(offers(b, "feat.first/held")).toEqual(offered);
+    expect(b.problems.map((p) => p.kind)).toEqual(problems);
+  });
+});
+
+describe("a slot looked up again by its id", () => {
+  it("[BUILD-003] a choice set keeps its pick when its effect has another id", () => {
+    const b = run(
+      [
+        ...starterEntities(),
+        feat(
+          "feat.chooser",
+          "ANCESTRY",
+          {},
+          [
+            { ...choose("pick", "FEAT"), id: "effect" },
+            grantPicks("grant", "pick"),
+          ],
+          fixtureTrait,
+        ),
+        feat("feat.keen", "GENERAL", {}, [modifier("keen", "PERCEPTION", 1)]),
+      ],
+      [
+        {
+          ...pickIn("feat.chooser/pick", "feat.keen"),
+          via: `${ANCESTRY_FEAT}@1`,
+        },
+      ],
+      [pickIn(ANCESTRY_FEAT, "feat.chooser")],
+    );
+    expect(kinds(b)).toEqual([]);
+    expect(
+      stat(b, "perception").modifiers.filter((m) => m.source === "feat.keen"),
+    ).toHaveLength(1);
+  });
+
+  it("[BUILD-014] a class with a subclass slot opens the replacement slot of its own redundant training", () => {
+    const b = run(
+      [
+        ...starterEntities().map((e) =>
+          e["id"] === "class.fixture"
+            ? {
+                ...e,
+                effects: [
+                  ...(e["effects"] as JsonObject[]),
+                  trainSkill(
+                    "again",
+                    "skill.brawn",
+                    "ON_REDUNDANT_CHOOSE_SKILL",
+                  ),
+                ],
+              }
+            : e,
+        ),
+        entity("skill.other", {
+          skill: { attribute: "ATTRIBUTE_INTELLIGENCE" },
+        }),
+      ],
+      [pickIn("class.fixture/again", "skill.other")],
+    );
+    expect(kinds(b)).toEqual([]);
+    expect(choice(b, "class.fixture/again@1")?.picks).toEqual(["skill.other"]);
+    expect(choice(b, "class.fixture/path@1")?.picks).toEqual([
+      "subclass.fixture-path",
+    ]);
+  });
+});

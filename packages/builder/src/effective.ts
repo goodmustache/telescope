@@ -915,7 +915,16 @@ function matcher(
         });
   const asksHost = items.host || weapon.some((w) => w.host);
   const picks: MatchContext["picks"] = (id) => picksAt(state, owner, id);
+  const ids = new Set(items.itemIds);
   return (work) => {
+    const { itemId, baseItemId } = work.view;
+    // Most changes name an item, so the rest of the match is judged only for an item they name.
+    if (
+      ids.size > 0 &&
+      !ids.has(itemId) &&
+      (baseItemId === undefined || !ids.has(baseItemId))
+    )
+      return undefined;
     const { address } = work.placed;
     const other =
       asksHost && host !== undefined && address !== host

@@ -2399,6 +2399,240 @@ describe("an effect whose condition only an attack makes fail", () => {
     ).toEqual([2, ["backstabber"], ["c"]]);
   });
 
+  /** Can't be computed with `n` dice. */
+  const byDice = (n: number): JsonObject => ({
+    op: {
+      operator: "OPERATOR_DIV_FLOOR",
+      args: [
+        { constant: 1 },
+        {
+          op: {
+            operator: "OPERATOR_SUB",
+            args: [{ ref: { kind: "REF_KIND_WEAPON_DICE" } }, { constant: n }],
+          },
+        },
+      ],
+    },
+  });
+  /** Holds without an attack, and can't be computed for one with any of these numbers of dice. */
+  const failsAt = (...dice: number[]) => ({
+    when: both(
+      holds,
+      ...dice.map((n) => ({
+        compare: {
+          lhs: byDice(n),
+          op: "COMPARE_OP_GE",
+          rhs: { constant: 1 },
+        },
+      })),
+    ),
+  });
+  /** A gun with that many dice: its dice, its traits, and the part, effect and message of each problem. */
+  const outcome = (dice: number, ...background: JsonObject[]) => {
+    const { sheet, problems } = armed(
+      [gun("many", { damage: { dice, die: 6, damageTypeId: FIRE } })],
+      { background, inventory: [entry("many-1", wielded)] },
+    );
+    const [s] = sheet.strikes;
+    return {
+      dice: s?.damage.dice,
+      traits: s?.traits,
+      problems: problems.flatMap(({ effectId, message, part }) =>
+        message.includes("cannot be computed")
+          ? [
+              [
+                part,
+                effectId,
+                message.includes("for an attack that effects have changed"),
+              ],
+            ]
+          : [],
+      ),
+    };
+  };
+  const adds = (id: string, name: string, extra: JsonObject) =>
+    change(id, { addTraits: [{ name }] }, undefined, extra);
+  const sets = (id: string, dice: number, extra: JsonObject) =>
+    change(id, { dice }, undefined, extra);
+
+  it("[BUILD-036] effects that fail only by another that stays left out come back together", () => {
+    const e = adds("e", "agile", failsAt(1));
+    const d = adds("d", "deadly", failsAt(1));
+    const one = sets("one", 1, failsAt(1, 2));
+    for (const effects of [
+      [e, d, one],
+      [one, e, d],
+    ])
+      expect(outcome(2, ...effects)).toEqual({
+        dice: 2,
+        traits: ["agile", "deadly"],
+        problems: [["when", "one", false]],
+      });
+  });
+
+  it("[BUILD-036] effects left out stay so together when one fails once all are back", () => {
+    const e = adds("e", "agile", failsAt(1));
+    const one = sets("one", 1, failsAt(1));
+    expect(outcome(2, e, one)).toEqual({
+      dice: 2,
+      traits: [],
+      problems: [
+        ["when", "e", true],
+        ["when", "one", true],
+      ],
+    });
+    // Once the first is left out, the second doesn't fail.
+    expect(outcome(2, one, e)).toEqual({
+      dice: 2,
+      traits: ["agile"],
+      problems: [["when", "one", true]],
+    });
+    // Without the others the gun has three dice, for which none of them fails.
+    const y = adds("y", "agile", failsAt(2));
+    const x = sets("x", 2, failsAt(1));
+    expect(outcome(3, x, y)).toEqual({
+      dice: 2,
+      traits: [],
+      problems: [["when", "y", false]],
+    });
+    expect(outcome(3, x, y, sets("z", 1, failsAt(1)))).toEqual({
+      dice: 3,
+      traits: ["agile"],
+      problems: [
+        ["when", "x", true],
+        ["when", "z", true],
+      ],
+    });
+  });
+
+  it("[BUILD-036] the problems of an effect left out are those it has for the attack in the end", () => {
+    const e = (...dice: number[]) =>
+      change(
+        "e",
+        { extraDamage: [{ value: byDice(1), damageTypeId: COLD }] },
+        undefined,
+        failsAt(...dice),
+      );
+    const z = sets("z", 1, failsAt(1));
+    expect(outcome(2, e(1, 2)).problems).toEqual([["when", "e", false]]);
+    expect(outcome(2, e(1, 2), z).problems).toEqual([
+      ["when", "e", false],
+      ["when", "z", true],
+    ]);
+    // Nothing of it fails for the attack in the end, so they are those from the last time that it failed.
+    expect(outcome(2, e(1), z).problems).toEqual([
+      ["value", "e", true],
+      ["when", "e", true],
+      ["when", "z", true],
+    ]);
+  });
+
+  describe("an effect that decides which attacks there are", () => {
+    /** The names of the Strikes, and the effect of each problem with whether only effects make it fail. */
+    const found = (weapon: JsonObject, ...background: JsonObject[]) => {
+      const { sheet, problems } = armed([weapon], {
+        background,
+        inventory: [entry("one-1", wielded)],
+      });
+      return {
+        strikes: sheet.strikes.map(nameOf),
+        problems: problems.flatMap(({ effectId, message }) =>
+          message.includes("cannot be computed")
+            ? [[effectId, message.includes("effects have changed")]]
+            : [],
+        ),
+      };
+    };
+    const thrown = [{ name: "thrown", value: "20" }];
+    const all = { weapon: [{}] };
+
+    it("[BUILD-036] gives no thrown Strike where another effect fails for the attack it makes", () => {
+      const makes = change("makes", { addTraits: thrown }, all, failsAt(2));
+      const two = change("two", { dice: 2 }, all, failsAt(1, 2));
+      expect(found(blade("one"), makes, two)).toEqual({
+        strikes: ["one-1 melee"],
+        problems: [
+          ["makes", true],
+          ["two", false],
+        ],
+      });
+      expect(found(blade("one"), makes).strikes).toEqual([
+        "one-1 melee",
+        "one-1 thrown",
+      ]);
+    });
+
+    it("[BUILD-036] allows no Strike with an area weapon where another effect fails for the attack it allows", () => {
+      // The thrown Strike of a mode with an area is there only by `allowAreaStrike`.
+      const weapon = blade(
+        "one",
+        { modes: [{ id: "a", range: 0, area: AREA }] },
+        { traits: ["thrown:20"] },
+      );
+      const allow = { allowAreaStrike: true };
+      const first = change("first", allow, undefined, failsAt(2));
+      const two = sets("two", 2, failsAt(1, 2));
+      const second = change("second", allow, undefined, failsAt(1));
+      const e = adds("e", "agile", failsAt(1));
+      expect(found(weapon, first, two, second, e)).toEqual({
+        strikes: [],
+        problems: [
+          ["e", false],
+          ["first", true],
+          ["second", false],
+          ["two", false],
+        ],
+      });
+      expect(found(weapon, first, two, second).strikes).toEqual([
+        "one-1 a melee",
+        "one-1 a thrown",
+      ]);
+    });
+  });
+
+  it("[BUILD-036] of the messages for several attacks, one that says that effects changed them comes last", () => {
+    const e = change(
+      "e",
+      {
+        addTraits: body.addTraits,
+        extraDamage: [{ value: byDice(1), damageTypeId: COLD }],
+      },
+      undefined,
+      failsAt(1),
+    );
+    // It fails for the second gun too, and only it makes the first effect fail there.
+    const z = change("z", { dice: 1 }, { itemIds: ["item.two"] }, failsAt(1));
+    const messages = (ids: string[]) =>
+      at([e, z], ids).problems.map((p) => [
+        p.part,
+        p.effectId,
+        p.message.includes("for an attack that effects have changed"),
+      ]);
+    for (const ids of orders)
+      expect(messages(ids)).toEqual([
+        ["value", "e", false],
+        ["when", "e", false],
+        ["when", "z", true],
+      ]);
+    expect(messages(["two-1"])).toEqual([
+      ["value", "e", true],
+      ["when", "e", true],
+      ["when", "z", true],
+    ]);
+  });
+
+  it("[BUILD-036] many effects whose conditions read what the others change don't exhaust the stack", () => {
+    const n = 600;
+    const many = Array.from({ length: n }, (_, i) =>
+      change(`c${i}`, { dice: 1 }, undefined, { when: both(holds, bad) }),
+    );
+    // Arguments stay on the stack during the call. These take about 720 of the 984 KB that Node gives it, so few
+    // effects are enough to exhaust the rest.
+    const problems: (...held: readonly number[]) => unknown[] = () =>
+      at(many, ["gun-1"]).problems;
+    expect(problems(...Array<number>(90_000).fill(0))).toHaveLength(n);
+  });
+
   it("[BUILD-036] a condition that is false for the attack gives it no note and no problem", () => {
     const enough = {
       compare: {

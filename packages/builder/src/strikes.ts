@@ -51,10 +51,7 @@ import { weaponRank } from "./training.ts";
 import type { BuildProblem, DamagePart, Part, Strike } from "./types.ts";
 
 /** Every Strike the character can make. `problems` takes what only an attack makes fail. */
-export function strikes(
-  gear: Gear,
-  problems: DamageRun["problems"],
-): readonly Strike[] {
+export function strikes(gear: Gear, problems: Reports): readonly Strike[] {
   const run: Run = {
     ...damageRun(gear, problems),
     sources: strikeSources(gear),
@@ -536,24 +533,40 @@ function sourcesOf(
   return out;
 }
 
+/** What fails, by its key in `report`. */
+export type Reports = Map<string, Report>;
+
+interface Report {
+  readonly problem: BuildProblem;
+  /** As in `Fault`. */
+  readonly asChanged: boolean;
+}
+
 /**
  * One problem for each thing that fails, which `key` names, however many attacks it fails with. Of several messages
- * the one that sorts first stays, so the order of the attacks doesn't matter.
+ * the one that sorts first stays, so the order of the attacks doesn't matter. One `asChanged` gives way to any other,
+ * since that one fails for an attack as it is in the end.
  */
 export function report(
-  problems: Map<string, BuildProblem>,
+  reports: Reports,
   key: readonly (string | undefined)[],
   problem: BuildProblem,
+  asChanged = false,
 ): void {
   const id = JSON.stringify(key);
-  const known = problems.get(id);
-  if (known === undefined || compareStrings(problem.message, known.message) < 0)
-    problems.set(id, problem);
+  const known = reports.get(id);
+  if (
+    known === undefined ||
+    (known.asChanged === asChanged
+      ? compareStrings(problem.message, known.problem.message) < 0
+      : known.asChanged)
+  )
+    reports.set(id, { problem, asChanged });
 }
 
 /** Reports what can't be computed of the effect with `ctx`, and says whether there is something. */
 export function reportEffect(
-  problems: Map<string, BuildProblem>,
+  problems: Reports,
   effect: Effect,
   owner: Owner,
   state: State,
@@ -594,8 +607,8 @@ export function playNotes(
 ): string[] {
   const { state } = gear;
   const notes = new Set<string>();
-  for (const { part, effectId, problem } of attack.mode.faults)
-    report(problems, [part, problem.entityId, effectId], problem);
+  for (const { part, effectId, problem, asChanged } of attack.mode.faults)
+    report(problems, [part, problem.entityId, effectId], problem, asChanged);
   for (const { text, condition } of attack.mode.notes) {
     if (condition !== undefined) {
       const { effectId, when, owner, order } = condition;
@@ -621,13 +634,14 @@ export interface DamageRun {
   /** The effect that added some damage. */
   readonly sourceOf: (damage: EffectDamage) => ModifierSource | undefined;
   /** By what fails, for Strikes and area attacks alike. */
-  readonly problems: Map<string, BuildProblem>;
+  readonly problems: Reports;
 }
 
-export const damageRun = (
-  gear: Gear,
-  problems: DamageRun["problems"],
-): DamageRun => ({ gear, sourceOf: changesOf(gear), problems });
+export const damageRun = (gear: Gear, problems: Reports): DamageRun => ({
+  gear,
+  sourceOf: changesOf(gear),
+  problems,
+});
 
 function changesOf({ sources }: Gear): DamageRun["sourceOf"] {
   let index: Map<string, ModifierSource> | undefined;

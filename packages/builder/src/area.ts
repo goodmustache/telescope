@@ -48,6 +48,7 @@ import {
   playNotes,
   report,
   reportEffect,
+  type Reports,
   shoddyLines,
   sizeNotes,
   strikes,
@@ -73,24 +74,32 @@ export function attacks(gear: Gear): {
   notes: readonly Granted[];
   problems: readonly BuildProblem[];
 } {
-  const problems: DamageRun["problems"] = new Map();
+  const problems: Reports = new Map();
   const area = areaAttacks(gear, problems);
   return {
     strikes: strikes(gear, problems),
     areaAttacks: area.value,
     notes: area.notes,
-    problems: [
-      ...[...problems]
-        .toSorted(([a], [b]) => compareStrings(a, b))
-        .map(([, problem]) => problem),
-      ...area.unsized,
-    ],
+    problems: [...inOrder(gear, problems), ...area.unsized],
   };
+}
+
+/** Those of the items themselves in the order of the owned items, then those of effects, in no order of the file. */
+function inOrder(gear: Gear, problems: Reports): readonly BuildProblem[] {
+  const places = new Map([...gear.items.keys()].map((a, i) => [a, i]));
+  const placeOf = ({ item }: BuildProblem): number =>
+    (item === undefined ? undefined : places.get(item)) ?? places.size;
+  return [...problems]
+    .toSorted(
+      ([a, p], [b, q]) =>
+        placeOf(p.problem) - placeOf(q.problem) || compareStrings(a, b),
+    )
+    .map(([, { problem }]) => problem);
 }
 
 function areaAttacks(
   gear: Gear,
-  problems: DamageRun["problems"],
+  problems: Reports,
 ): {
   value: readonly AreaAttack[];
   notes: readonly Granted[];
@@ -126,7 +135,11 @@ function areaAttacks(
       if (!isTwin(launcher))
         value.push(...launched(run, launcher, launches, taken));
   }
-  return { value, notes, unsized: [...run.unsized.values()] };
+  return {
+    value,
+    notes,
+    unsized: [...run.unsized.values()].map((r) => r.problem),
+  };
 }
 
 interface Run extends DamageRun {
@@ -136,7 +149,7 @@ interface Run extends DamageRun {
   /** Of every mode so far: each launcher of a grenade deals the same. */
   readonly damage: Map<ReadyAttack["mode"], AreaAttack["damage"]>;
   /** The problems of areas without a size, by the item or the effect that has the area. */
-  readonly unsized: Map<string, BuildProblem>;
+  readonly unsized: Reports;
 }
 
 // ---- The attacks of a weapon -------------------------------------------------------------------------------------
@@ -224,8 +237,9 @@ function shotOf(
     return [{ action: "area", area, shape: SHAPES[area.shape], size, added }];
   if (added === undefined) {
     const id = item.placed.entity?.id ?? "";
-    unsized.set(
-      id,
+    report(
+      unsized,
+      ["area", id],
       dataProblem(
         id,
         `${show(nameOf(item))} has an area attack without a size, so the sheet leaves it out.`,

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { character, type Play } from "../test/fixtures/activate.ts";
 import {
   BOUND,
+  failingChanges,
   gradeChangers,
   growth,
   maker,
@@ -18,6 +19,7 @@ import {
 import { bulk } from "../test/fixtures/bulk.ts";
 import { slot } from "../test/fixtures/gear.ts";
 import { entry } from "../test/fixtures/loadout.ts";
+import { change } from "../test/fixtures/strikes.ts";
 import { build } from "./build.ts";
 import { item } from "./owned.testing.ts";
 import type { Build } from "./types.ts";
@@ -181,7 +183,7 @@ describe("the results of placement", () => {
     expect(mains.slice(0, 3)).toEqual(given);
   });
 
-  it("[BUILD-034] an empty slot that is replaced counts in the slots around it from then on", () => {
+  it("[BUILD-034] [BUILD-047] an empty slot that is replaced counts in the slots around it from then on", () => {
     const main = (value: number, ignored?: number) =>
       slot("main", "STORAGE", {
         capacityBulk: bulk(value),
@@ -292,7 +294,7 @@ describe("the results of skill picks", () => {
 });
 
 describe("how build time grows", () => {
-  // At each `n` a build takes 20 ms or more on the machine it was chosen on.
+  // Each `n` leaves a machine several times as fast above the 5 ms that BUILD-046 asks for.
   it.each([
     ["nested packs of negligible Bulk", nestedPacks("negligible"), 2000],
     ["nested packs without a capacity", nestedPacks("no-capacity"), 2000],
@@ -314,13 +316,25 @@ describe("how build time grows", () => {
     ],
     ["items that each raise the grade of another", gradeChangers, 500],
     ["replacement slots", replacements, 1024],
+    ["effects that can't be computed for a gun", failingChanges(), 600],
+    [
+      "effects that can't be computed for a gun, beside a match by another trait",
+      failingChanges([
+        change(
+          "other",
+          { dieSteps: 1 },
+          { itemIds: ["item.other"], traits: [{ name: "sweep" }] },
+        ),
+      ]),
+      600,
+    ],
   ] as const)("[BUILD-046] %s", { timeout: 60_000 }, (_, make, n) => {
     const { small, ratio } = growth(make, n);
     expect(small).toBeGreaterThanOrEqual(5);
     expect(ratio).toBeLessThan(BOUND);
   });
 
-  it("[BUILD-045] one uncommon item makes a build take less than three times as long", () => {
+  it("[BUILD-046] one uncommon item makes a build take less than three times as long", () => {
     const { entities, ...gear } = randomGear("roomy", 1);
     const [common, uncommon] = ["RARITY_COMMON", "RARITY_UNCOMMON"].map(
       (rarity) => {

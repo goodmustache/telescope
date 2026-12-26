@@ -245,15 +245,20 @@ export function predicateError(
   }
 }
 
+/** `asChanged` when it fails only with changes that the attack doesn't get in the end. */
+const notComputed = (asChanged: boolean): string =>
+  `cannot be computed${asChanged ? " for an attack that effects have changed" : ""}`;
+
 /** The problem of an effect whose value can't be computed. */
 export const valueProblem = (
   entityId: string,
   effectId: string,
   error: string,
+  asChanged = false,
 ): BuildProblem => ({
   ...dataProblem(
     entityId,
-    `Effect ${show(effectId)} of ${show(entityId)} cannot be computed: ${show(error)}.`,
+    `Effect ${show(effectId)} of ${show(entityId)} ${notComputed(asChanged)}: ${show(error)}.`,
   ),
   effectId,
   part: "value",
@@ -264,10 +269,11 @@ export const conditionProblem = (
   entityId: string,
   effectId: string,
   error: string,
+  asChanged = false,
 ): BuildProblem => ({
   ...dataProblem(
     entityId,
-    `The condition of effect ${show(effectId)} of ${show(entityId)} cannot be computed: ${show(error)}.`,
+    `The condition of effect ${show(effectId)} of ${show(entityId)} ${notComputed(asChanged)}: ${show(error)}.`,
   ),
   effectId,
   part: "when",

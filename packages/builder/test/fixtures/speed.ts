@@ -13,7 +13,7 @@ import { bulk, sized } from "./bulk.ts";
 import { slot } from "./gear.ts";
 import { skill } from "./index.ts";
 import { entry } from "./loadout.ts";
-import { gun } from "./strikes.ts";
+import { change, COLD, gun } from "./strikes.ts";
 
 export type Sized = (n: number) => ReturnType<typeof character>;
 
@@ -233,6 +233,48 @@ export const gradeChangers: Sized = (n) => {
     },
   );
 };
+
+/** `n` effects on one gun, which each hold without an attack and can't be computed for this one, then `others`. */
+export const failingChanges =
+  (others: JsonObject[] = []): Sized =>
+  (n) => {
+    const one = { constant: 1 };
+    const atLeastOne = (lhs: JsonObject): JsonObject => ({
+      compare: { lhs, op: "COMPARE_OP_GE", rhs: one },
+    });
+    const byDice = {
+      op: {
+        operator: "OPERATOR_DIV_FLOOR",
+        args: [
+          one,
+          {
+            op: {
+              operator: "OPERATOR_SUB",
+              args: [{ ref: { kind: "REF_KIND_WEAPON_DICE" } }, one],
+            },
+          },
+        ],
+      },
+    };
+    const when = { any: { items: [atLeastOne(one), atLeastOne(byDice)] } };
+    return character([gun()], {
+      background: [
+        ...Array.from({ length: n }, (_, i) =>
+          change(
+            `c${i}`,
+            {
+              addTraits: [{ name: "agile" }],
+              extraDamage: [{ dice: 1, die: 4, damageTypeId: COLD }],
+            },
+            undefined,
+            { when },
+          ),
+        ),
+        ...others,
+      ],
+      inventory: [entry("gun-1", { state: "wielded" })],
+    });
+  };
 
 const HOSTS = [
   "pack",

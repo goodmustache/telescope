@@ -1672,6 +1672,26 @@ describe("the notes of an attack's conditions and hands", () => {
     expect(data(play)).toEqual([]);
   });
 
+  it("[BUILD-030] the problems of the items themselves are in the order of the owned items, before those of effects", () => {
+    const swing = gun("swing", {}, { body: { strikeWhen: bad } });
+    const b = wield(
+      [cone({}, { body: { strikeWhen: bad } }), swing],
+      ["d", "c"].map((id) => change(id, { strikeWhen: bad })),
+      [
+        entry("swing-1", wielded),
+        entry("gun-10", wielded),
+        entry("gun-9", wielded),
+      ],
+    );
+    expect(data(b)).toEqual([
+      ["swing-1", "item.swing", undefined],
+      ["gun-10", "item.gun", undefined],
+      ["gun-9", "item.gun", undefined],
+      [undefined, "background.fixture", "c"],
+      [undefined, "background.fixture", "d"],
+    ]);
+  });
+
   it("[BUILD-043] a weapon with a Strike and an area attack has the problem once", () => {
     for (const [strikeWhen, effects, found] of [
       [bad, [], ["gun-1", "item.gun", undefined]],

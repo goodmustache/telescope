@@ -100,13 +100,12 @@ type Picks = NonNullable<MatchContext["picks"]>;
 
 /** A slot and what is in it. */
 interface Room {
+  /** Stays the same once something is in it. */
   slot: Slot;
   readonly host: Host;
-  /** The picks of the instance that granted the slot. */
-  picks: Picks | undefined;
+  /** What gave the slot; unset for one the host has by itself. */
+  grant: SlotGrant | undefined;
   readonly occupants: Address[];
-  /** The hosts whose `inside` is this slot. */
-  readonly inner: Host[];
   /** How many items are in it, each stack counted in full. */
   count: number;
   /** The Bulk in it, and in what is in it, in tenths. */
@@ -140,11 +139,45 @@ interface SlotGrant {
   readonly picks: Picks;
   /** The address the granting item is in. */
   readonly from?: string;
+  /** The instance's place in the application order; past every instance for an item the graph doesn't have. */
+  readonly order: number;
+  /** Tells apart what has the same `order`: the item's address, or the instance's key. */
+  readonly maker: string;
+  readonly effectId: string;
+  readonly entityId: string;
+  /** The granting item, if one grants it. */
+  readonly item?: Address;
+}
+
+type Giver = Pick<SlotGrant, "picks" | "from" | "order" | "maker" | "item">;
+
+/** A grant and the host whose slot of the same id it replaces. */
+interface Replacement {
+  readonly grant: SlotGrant;
+  readonly host: Host;
+}
+
+/** A slot that an item names and its host doesn't have. */
+interface MissingSlot {
+  readonly host: Host;
+  readonly slotId: string;
+}
+
+type Against = readonly (Room | MissingSlot)[];
+
+/** What a run of the rounds takes from the runs before it. */
+interface Restart {
+  /** By `slotKey`: the replacement that stands from the moment the host has the slot. */
+  readonly forced: ReadonlyMap<string, Replacement>;
+  /** By `replacementKey`: the replacements that don't count, since nothing gives them once they stand. */
+  readonly undone: ReadonlySet<string>;
 }
 
 /** Why an item has no place in its host. */
 interface Refusal {
   readonly why: () => string;
+  /** The slots that refuse it; another one in place of any of them could take it. */
+  readonly by: () => readonly Room[];
   /** No slot takes the item, or the ones that do hold too few items: another slot could help. */
   readonly short?: boolean;
   readonly notComputed?: boolean;
@@ -160,6 +193,64 @@ interface Change {
   readonly rooms: Set<Room>;
   /** One of the `rooms` took the place of another, so one that no longer takes an item counts too. */
   replaced: boolean;
+}
+
+const slotGrant = (
+  { id, kind }: Effect,
+  entityId: string,
+  by: Giver,
+): SlotGrant | undefined => {
+  if (kind.case !== "grantSlot") return undefined;
+  const { slot, target } = kind.value;
+  return slot && { slot, target, effectId: id, entityId, ...by };
+};
+
+const hostKey = (host: Host): string => host.item?.address ?? "body";
+
+const slotKey = (host: Host, slotId: string): string =>
+  JSON.stringify([hostKey(host), slotId]);
+
+const replacementKey = ({ grant, host }: Replacement): string =>
+  JSON.stringify([hostKey(host), grant.slot.id, grant.maker, grant.effectId]);
+
+const compareMakers = (a: SlotGrant, b: SlotGrant): number =>
+  a.order - b.order || compareStrings(a.maker, b.maker);
+
+/** Whether `a` counts over `b` for one slot; unset for the slot the host has by itself, the last of which counts. */
+const outranks = (
+  a: SlotGrant | undefined,
+  b: SlotGrant | undefined,
+): boolean =>
+  b === undefined ||
+  (a !== undefined &&
+    (compareMakers(a, b) || compareStrings(a.effectId, b.effectId)) > 0);
+
+/** Sorts replacements of any slots, the lowest in rank first. */
+const compareReplacements = (a: Replacement, b: Replacement): number =>
+  compareMakers(a.grant, b.grant) ||
+  compareStrings(hostKey(a.host), hostKey(b.host)) ||
+  compareStrings(a.grant.slot.id, b.grant.slot.id) ||
+  compareStrings(a.grant.effectId, b.grant.effectId);
+
+/** The circles that following `next` from any of `all` leads into. Each value is walked once. */
+function circlesOf<T>(
+  all: Iterable<T>,
+  next: (value: T) => T | undefined,
+): readonly (readonly T[])[] {
+  const circles: T[][] = [];
+  const walkOf = new Map<T, T>();
+  for (const start of all) {
+    const path: T[] = [];
+    let at: T | undefined = start;
+    while (at !== undefined && !walkOf.has(at)) {
+      walkOf.set(at, start);
+      path.push(at);
+      at = next(at);
+    }
+    if (at !== undefined && walkOf.get(at) === start)
+      circles.push(path.slice(path.indexOf(at)));
+  }
+  return circles;
 }
 
 /** The states of an item the character has with them. */
@@ -353,8 +444,14 @@ class Placer {
   private readonly waiting = new Map<string, Set<number>>();
   /** The hosts that changed, so that what waits for them is tried in the next round. */
   private dirty = new Map<Host, Change>();
-  /** The replaced slots, whose capacity also limits what is in the items inside them. */
-  private grown = new Set<Room>();
+  /** The grants that would replace a slot with something in it. */
+  private readonly pending: Replacement[] = [];
+  /** By `replacementKey`: the grants that this run came to, and those of them that are undone. */
+  private readonly reached = new Set<string>();
+  private readonly refused: Replacement[] = [];
+  /** By `slotKey`: what `againstSlot` found, and `possibleGrants` once it is read. */
+  private readonly slotAgainst = new Map<string, Against>();
+  private grantsById: ReadonlyMap<string, readonly SlotGrant[]> | undefined;
   private readonly itemGrants: SlotGrant[] = [];
   private readonly armorGrants: SlotGrant[] = [];
   private armor: Host | undefined;
@@ -371,6 +468,7 @@ class Placer {
   constructor(
     private readonly items: readonly OwnedItem[],
     private readonly state: State,
+    private readonly restart: Restart,
   ) {
     this.size = sizeAt(state) || Size.MEDIUM;
     this.results = items.map(() => undefined);
@@ -384,7 +482,8 @@ class Placer {
     });
   }
 
-  run(sources: readonly ModifierSource[]): Placement {
+  /** Places what has a place. Returns what to start again with when a filled slot isn't the one that counts. */
+  run(sources: readonly ModifierSource[]): Restart | undefined {
     for (const source of sources) this.applySource(source);
     const first: number[] = [];
     this.items.forEach((item, index) => {
@@ -398,11 +497,194 @@ class Placer {
       this.waiting.set(item.in, waiting.add(index));
     });
     this.finishRound(first);
-    while (this.round() || this.findArmor());
+    while (this.pending.length === 0 && (this.round() || this.findArmor()));
+    return this.nextRestart();
+  }
+
+  /**
+   * Lets the highest pending replacement of each slot stand. Without any, undoes replacements that nothing gave, but not
+   * one that only waits for another of them to be undone.
+   */
+  private nextRestart(): Restart | undefined {
+    const forced = new Map(this.restart.forced);
+    if (this.pending.length > 0) {
+      for (const r of this.pending.toSorted(compareReplacements))
+        forced.set(slotKey(r.host, r.grant.slot.id), r);
+      return { ...this.restart, forced };
+    }
+    const missing = [...forced.values()]
+      .filter((r) => !this.reached.has(replacementKey(r)))
+      .toSorted(compareReplacements);
+    if (missing.length === 0) return undefined;
+    const blockers = new Map(missing.map((r) => [r, this.blockerOf(r)]));
+    const circles = circlesOf(missing, (r) => {
+      const blocker = blockers.get(r);
+      return blocker !== undefined && blockers.has(blocker)
+        ? blocker
+        : undefined;
+    });
+    const undone = new Set(this.restart.undone);
+    for (const r of circles.length > 0
+      ? circles.flatMap((c) => c.toSorted(compareReplacements)[0] ?? [])
+      : missing.filter((m) => {
+          const blocker = blockers.get(m);
+          return blocker === undefined || !blockers.has(blocker);
+        })) {
+      forced.delete(slotKey(r.host, r.grant.slot.id));
+      undone.add(replacementKey(r));
+    }
+    return { forced, undone };
+  }
+
+  /** The replacement in place because of which nothing gives this one, if there is one: the highest in rank of several. */
+  private blockerOf({ grant, host }: Replacement): Replacement | undefined {
+    const standing = new Set<Replacement>();
+    const missing = new Map<string, MissingSlot>();
+    const add = (against: Against) => {
+      for (const a of against)
+        if ("slotId" in a) missing.set(slotKey(a.host, a.slotId), a);
+        else {
+          const replacement = this.standing(a);
+          if (replacement !== undefined) standing.add(replacement);
+        }
+    };
+    add(this.against(grant, hostKey(host)));
+    // Goes on through what it adds, and through each slot once.
+    for (const slot of missing.values()) add(this.againstSlot(slot));
+    return [...standing].toSorted(compareReplacements).at(-1);
+  }
+
+  /** What keeps each grant that could give the missing slot from giving it. */
+  private againstSlot({ host, slotId }: MissingSlot): Against {
+    const key = slotKey(host, slotId);
+    let against = this.slotAgainst.get(key);
+    if (against === undefined) {
+      against = (this.possibleGrants.get(slotId) ?? [])
+        .filter(
+          (grant) =>
+            !this.restart.undone.has(replacementKey({ grant, host })) &&
+            this.isFor(grant, host),
+        )
+        .flatMap((grant) => this.against(grant, hostKey(host)));
+      this.slotAgainst.set(key, against);
+    }
+    return against;
+  }
+
+  /** By slot id: what the owned items grant, wherever they are, and what the graph's instances grant items. */
+  private get possibleGrants(): ReadonlyMap<string, readonly SlotGrant[]> {
+    this.grantsById ??= Map.groupBy(
+      [
+        ...this.itemGrants.filter((grant) => grant.item === undefined),
+        ...this.items.flatMap((item) =>
+          item.effects.flatMap((effect) =>
+            effect.activation === Activation.TOGGLED ||
+            (effect.activation === Activation.WHILE_INVESTED &&
+              !item.invested) ||
+            readsLoadout(effect.when) ||
+            this.truthFor(item, effect) !== true
+              ? []
+              : (slotGrant(effect, item.entity?.id ?? "", this.givenBy(item)) ??
+                []),
+          ),
+        ),
+      ],
+      (grant) => grant.slot.id,
+    );
+    return this.grantsById;
+  }
+
+  /** Whether the grant gives the host its slot once an item that its target names is installed there. */
+  private isFor(grant: SlotGrant, host: Host): boolean {
+    switch (grant.target.case) {
+      case "body":
+        return host === this.body;
+      case "wornArmor":
+        return host === this.acArmor();
+      case "items":
+        return this.targets(grant, host, grant.target.value.hasInstalledIds);
+      default:
+        return false;
+    }
+  }
+
+  /** The replacement that an earlier run put in place for the slot, if it is the one there. */
+  private standing({ slot, host, grant }: Room): Replacement | undefined {
+    const forced = this.restart.forced.get(slotKey(host, slot.id));
+    return forced !== undefined &&
+      grant !== undefined &&
+      replacementKey(forced) === replacementKey({ grant, host })
+      ? forced
+      : undefined;
+  }
+
+  /** The slots, in place or missing, because of which `grant` gives the item or body at `address` nothing. */
+  private against(grant: SlotGrant, address: string): Against {
+    const maker = this.byAddress.get(grant.item ?? "");
+    if (maker !== undefined && this.results[maker] === undefined)
+      return this.refusing(maker);
+    const ids =
+      grant.target.case === "items" ? grant.target.value.hasInstalledIds : [];
+    const installed = this.hosts.get(address)?.installedIds ?? [];
+    if (!ids.some((id) => installed.includes(id))) {
+      const against = this.items.flatMap((item, index) =>
+        item.in === address &&
+        ids.includes(item.entity?.id ?? "") &&
+        this.results[index] === undefined
+          ? this.refusing(index)
+          : [],
+      );
+      if (against.length > 0) return against;
+    }
+    const item = this.items[maker ?? -1];
+    const state = this.results[maker ?? -1]?.effectiveState;
+    const effect = item?.effects.find((e) => e.id === grant.effectId);
+    if (
+      item === undefined ||
+      state === undefined ||
+      effect === undefined ||
+      isActive(effect.activation, state, item.invested)
+    )
+      return [];
+    let room = this.hosts.get(item.address)?.inside;
+    while (room !== undefined && this.standing(room) === undefined)
+      room = room.host.inside;
+    return room === undefined ? [] : [room];
+  }
+
+  /**
+   * The slots that refuse the item without a place, or the outermost one without a place that it is in; the slot that
+   * it names if its host doesn't have it.
+   */
+  private refusing(index: number): Against {
+    const seen = new Set<number>();
+    let at: number | undefined = index;
+    while (at !== undefined && !seen.has(at)) {
+      seen.add(at);
+      const item: OwnedItem | undefined = this.items[at];
+      if (item?.in === undefined) return [];
+      const host = item.in === "body" ? this.body : this.hosts.get(item.in);
+      if (host?.placed === true) {
+        if (item.slot !== undefined && !host.byId.has(item.slot))
+          return [{ host, slotId: item.slot }];
+        const refusal = this.choose(item, host);
+        return "why" in refusal ? refusal.by() : [];
+      }
+      at = this.byAddress.get(item.in);
+    }
+    return [];
+  }
+
+  /** Where everything is after `run`. */
+  placement(): Placement {
     return {
       items: this.items.map((item, index) => this.placedItem(item, index)),
       hands: this.hands.toSorted((a, b) => a.order - b.order),
-      problems: [...this.problems, ...this.itemProblems()],
+      problems: [
+        ...this.problems,
+        ...this.itemProblems(),
+        ...this.undoneProblems(),
+      ],
       notes: this.notes,
     };
   }
@@ -421,20 +703,8 @@ class Placer {
     return change;
   }
 
-  /** Marks every host inside a replaced slot, each once. */
-  private spread(): void {
-    for (const room of this.grown)
-      for (const host of room.inner) {
-        this.changeOf(host).all = true;
-        // A set visits what is added to it on the way, and nothing twice.
-        for (const inner of host.rooms) this.grown.add(inner);
-      }
-    this.grown = new Set();
-  }
-
   /** Tries what waits for a changed host; false when none changed. */
   private round(): boolean {
-    this.spread();
     if (this.dirty.size === 0) return false;
     const tried: number[] = [];
     for (const [host, change] of this.dirty) {
@@ -513,14 +783,23 @@ class Placer {
    */
   private findArmor(): boolean {
     if (this.armorKnown || this.armorGrants.length === 0) return false;
-    this.armorKnown = true;
-    const { armor } = wornArmor(
-      this.items.map((item, index) => this.placedItem(item, index)),
-    );
-    this.armor = armor && this.hosts.get(armor.address);
-    if (this.armor !== undefined)
-      for (const grant of this.armorGrants) this.addRoom(this.armor, grant);
-    return this.armor !== undefined;
+    const armor = this.acArmor();
+    if (armor !== undefined)
+      for (const grant of this.armorGrants)
+        this.addRoom(armor, grant.slot, grant);
+    return armor !== undefined;
+  }
+
+  /** The armor that counts for AC, as found the first time. */
+  private acArmor(): Host | undefined {
+    if (!this.armorKnown) {
+      this.armorKnown = true;
+      const { armor } = wornArmor(
+        this.items.map((item, index) => this.placedItem(item, index)),
+      );
+      this.armor = armor && this.hosts.get(armor.address);
+    }
+    return this.armor;
   }
 
   private tryPlace(index: number): boolean {
@@ -620,45 +899,75 @@ class Placer {
     const host = this.newHost(item.size, item);
     const { body } = item;
     if (body === undefined) return host;
-    for (const slot of body.slots) this.addRoom(host, { slot });
+    for (const slot of body.slots) this.addRoom(host, slot);
     const count =
       (body.weapon?.upgradeSlots ?? 0) + (body.armor?.upgradeSlots ?? 0);
     if (count > 0)
-      this.addRoom(host, {
-        slot: create(SlotSchema, { kind: SlotKind.UPGRADE, count }),
-      });
+      this.addRoom(host, create(SlotSchema, { kind: SlotKind.UPGRADE, count }));
     return host;
   }
 
-  private addRoom(
-    host: Host,
-    { slot, picks }: Pick<SlotGrant, "slot"> & Partial<SlotGrant>,
-  ): void {
+  /**
+   * Gives the host the slot, or the one that counts for its id. A slot with something in it stays as it is: a grant that
+   * outranks it is pending instead.
+   */
+  private addRoom(host: Host, slot: Slot, grant?: SlotGrant): void {
     if (host.item?.body?.shield !== undefined && slot.kind === SlotKind.UPGRADE)
       return;
+    if (grant !== undefined && this.isUndone({ grant, host })) return;
     const { id } = slot;
-    const same = host.byId.get(id);
-    const change = this.changeOf(host);
-    if (same === undefined) {
-      const room = this.newRoom(host, slot, picks);
-      host.rooms.push(room);
-      if (id !== "") host.byId.set(id, room);
-      change.rooms.add(room);
+    const room = host.byId.get(id);
+    if (room === undefined) {
+      const added = this.newRoom(host, slot, grant);
+      const forced = this.forcedFor(host, id);
+      if (forced !== undefined && outranks(forced, grant)) {
+        added.slot = forced.slot;
+        added.grant = forced;
+      }
+      host.rooms.push(added);
+      if (id !== "") host.byId.set(id, added);
+      this.changeOf(host).rooms.add(added);
       return;
     }
-    same.slot = slot;
-    same.picks = picks;
-    change.rooms.add(same);
+    if (!outranks(grant, room.grant)) return;
+    if (grant !== undefined && room.occupants.length > 0) {
+      this.pending.push({ grant, host });
+      return;
+    }
+    room.slot = slot;
+    room.grant = grant;
+    const change = this.changeOf(host);
+    change.rooms.add(room);
     change.replaced = true;
-    this.grown.add(same);
   }
 
-  private readonly newRoom = (host: Host, slot: Slot, picks?: Picks): Room => ({
+  /** Whether the grant doesn't count for the host. Notes that the run came to it. */
+  private isUndone(replacement: Replacement): boolean {
+    const { forced, undone } = this.restart;
+    if (forced.size === 0 && undone.size === 0) return false;
+    const key = replacementKey(replacement);
+    this.reached.add(key);
+    if (!undone.has(key)) return false;
+    this.refused.push(replacement);
+    return true;
+  }
+
+  private forcedFor(host: Host, slotId: string): SlotGrant | undefined {
+    const { forced } = this.restart;
+    return forced.size === 0 || slotId === ""
+      ? undefined
+      : forced.get(slotKey(host, slotId))?.grant;
+  }
+
+  private readonly newRoom = (
+    host: Host,
+    slot: Slot,
+    grant?: SlotGrant,
+  ): Room => ({
     slot,
     host,
-    picks,
+    grant,
     occupants: [],
-    inner: [],
     count: 0,
     load: 0,
   });
@@ -692,6 +1001,7 @@ class Placer {
     return this.misfit(item, more) === undefined &&
       this.noRoom(item, more) === undefined
       ? {
+          ...refusal,
           notComputed: true,
           why: () =>
             "it needs more upgrade slots than are there before the grade and material, whose statistics are not computed",
@@ -705,9 +1015,9 @@ class Placer {
       const { slot } = item;
       const room = host.byId.get(slot);
       if (room === undefined)
-        return { why: () => `it has no slot ${show(slot)}` };
+        return { by: () => [], why: () => `it has no slot ${show(slot)}` };
       const why = this.misfit(item, room);
-      return why === undefined ? room : { why: () => why };
+      return why === undefined ? room : { by: () => [room], why: () => why };
     }
     let counted: Room | undefined;
     let listed: Room | undefined;
@@ -717,6 +1027,8 @@ class Placer {
       else if (listed === undefined) listed = room;
       else
         return {
+          by: () =>
+            host.rooms.filter((r) => this.misfit(item, r) === undefined),
           why: () =>
             `more than one slot takes it, and it names none of ${host.rooms
               .filter(
@@ -737,6 +1049,7 @@ class Placer {
     return (
       listed ?? {
         short: true,
+        by: () => host.rooms,
         why: () =>
           this.roomsFor(item, host)
             .flatMap((room) => this.misfit(item, room) ?? [])
@@ -758,7 +1071,7 @@ class Placer {
   /** Why the slot doesn't take the item; undefined when it does, with or without room. */
   private misfit(
     item: OwnedItem,
-    { slot, host, picks }: Room,
+    { slot, host, grant }: Room,
   ): string | undefined {
     if (!kindFits(item, slot))
       return `${slotName(slot)} takes no item of its kind`;
@@ -768,7 +1081,7 @@ class Placer {
       ...(host.item === undefined
         ? {}
         : { host: viewOf(host.item, host.installedIds) }),
-      ...(picks === undefined ? {} : { picks }),
+      ...(grant === undefined ? {} : { picks: grant.picks }),
     };
     const view = viewOf(item, this.hosts.get(item.address)?.installedIds ?? []);
     if (
@@ -903,7 +1216,7 @@ class Placer {
       groups.length > 0 &&
       (units > 1 || groups.some((group) => host.groups.has(group)))
     )
-      return { why: () => "it takes only one item like it" };
+      return { by: () => [room], why: () => "it takes only one item like it" };
     const count = room.count + units;
     const short = !stored && count > (slot.count || 1);
     if (
@@ -911,13 +1224,18 @@ class Placer {
       (slot.maxItems !== 0 &&
         count > slot.maxItems * (stored ? slot.count || 1 : 1))
     )
-      return { short, why: () => `${slotName(slot)} is full` };
+      return {
+        short,
+        by: () => [room],
+        why: () => `${slotName(slot)} is full`,
+      };
     const full = this.loadsWith(item, room).find(
       ({ around, load }) => !holds(around, load),
     )?.around;
     return full === undefined
       ? undefined
       : {
+          by: () => [full],
           why: () =>
             `${slotName(full.slot)}${full === room ? "" : ` in ${hostName(full.host)}, around it,`} has no room for its Bulk`,
         };
@@ -937,9 +1255,7 @@ class Placer {
 
   private putInside(item: OwnedItem, room: Room): void {
     const own = this.hosts.get(item.address);
-    if (own === undefined) return;
-    own.inside = room;
-    room.inner.push(own);
+    if (own !== undefined) own.inside = room;
   }
 
   // ---- What effects grant ----------------------------------------------------------------------------------------
@@ -961,6 +1277,8 @@ class Placer {
     this.applyEffect(effect, owner, this.firstOrder - 1, () => truth, {
       picks: (id) =>
         this.state.choicePicks.get(ownerChoiceKey(owner, id)) ?? [],
+      order: instanceOrder(this.state, owner),
+      maker: instanceKey(owner),
     });
   }
 
@@ -991,7 +1309,7 @@ class Placer {
     const state = this.results[index]?.effectiveState ?? "carried";
     const owner = ownerOf(item, this.state);
     for (const effect of item.effects) {
-      const { activation, kind, when } = effect;
+      const { activation, kind } = effect;
       if (
         !isActive(activation, state, item.invested) ||
         (item.viaGraph &&
@@ -1006,16 +1324,36 @@ class Placer {
         item.viaGraph
           ? instanceOrder(this.state, owner)
           : this.firstOrder + index,
-        () =>
-          when === undefined ||
-          evaluate(when, this.state, Number.POSITIVE_INFINITY, owner),
-        {
-          picks: (id) => this.picksOf(item, id),
-          ...(item.in === undefined ? {} : { from: item.in }),
-        },
-        item.address,
+        () => this.truthFor(item, effect),
+        this.givenBy(item),
       );
     }
+  }
+
+  private truthFor(item: OwnedItem, { when }: Effect): Truth {
+    return (
+      when === undefined ||
+      evaluate(
+        when,
+        this.state,
+        Number.POSITIVE_INFINITY,
+        ownerOf(item, this.state),
+      )
+    );
+  }
+
+  /** What a slot that the item gives has from it. */
+  private givenBy(item: OwnedItem): Giver {
+    return {
+      picks: (id) => this.picksOf(item, id),
+      ...(item.in === undefined ? {} : { from: item.in }),
+      // The file order, which the hands follow, says nothing about which slot counts.
+      order: item.viaGraph
+        ? instanceOrder(this.state, ownerOf(item, this.state))
+        : this.firstOrder,
+      maker: item.address,
+      item: item.address,
+    };
   }
 
   private applyEffect(
@@ -1023,8 +1361,7 @@ class Placer {
     owner: Owner,
     order: number,
     truthOf: () => Truth,
-    by: Pick<SlotGrant, "picks" | "from">,
-    item?: Address,
+    by: Giver,
   ): void {
     const { kind } = effect;
     if (kind.case !== "grantSlot" && kind.case !== "grantHands") return;
@@ -1052,21 +1389,25 @@ class Placer {
     if (kind.case === "grantHands") {
       const part = handPart(kind.value, owner.entityId, order);
       if (part !== undefined)
-        this.hands.push({ ...part, ...(item === undefined ? {} : { item }) });
+        this.hands.push({
+          ...part,
+          ...(by.item === undefined ? {} : { item: by.item }),
+        });
       return;
     }
-    const { slot, target } = kind.value;
-    if (slot !== undefined) this.grantSlot({ slot, target, ...by });
+    const grant = slotGrant(effect, owner.entityId, by);
+    if (grant !== undefined) this.grantSlot(grant);
   }
 
   private grantSlot(grant: SlotGrant): void {
     switch (grant.target.case) {
       case "body":
-        this.addRoom(this.body, grant);
+        this.addRoom(this.body, grant.slot, grant);
         return;
       case "wornArmor":
         this.armorGrants.push(grant);
-        if (this.armor !== undefined) this.addRoom(this.armor, grant);
+        if (this.armor !== undefined)
+          this.addRoom(this.armor, grant.slot, grant);
         return;
       case "items":
         this.itemGrants.push(grant);
@@ -1078,20 +1419,30 @@ class Placer {
   }
 
   private grantTo(host: Host, grant: SlotGrant): void {
-    const { item } = host;
     if (
-      item?.body !== undefined &&
-      grant.target.case === "items" &&
       !host.grants.has(grant) &&
-      itemMatches(grant.target.value, viewOf(item, host.installedIds), {
-        characterLevel: this.state.level,
-        self: grant.from === item.address,
-        picks: grant.picks,
-      })
+      this.targets(grant, host, host.installedIds)
     ) {
       host.grants.add(grant);
-      this.addRoom(host, grant);
+      this.addRoom(host, grant.slot, grant);
     }
+  }
+
+  /** Whether a grant for items is for the host with those items installed in it. */
+  private targets(
+    { target, from, picks }: SlotGrant,
+    { item }: Host,
+    installedIds: readonly string[],
+  ): boolean {
+    return (
+      item?.body !== undefined &&
+      target.case === "items" &&
+      itemMatches(target.value, viewOf(item, installedIds), {
+        characterLevel: this.state.level,
+        self: from === item.address,
+        picks,
+      })
+    );
   }
 
   // ---- Results ---------------------------------------------------------------------------------------------------
@@ -1160,26 +1511,44 @@ class Placer {
     });
   }
 
-  /** The unplaced items that are in themselves. Each item is walked once. */
+  /** One for each giver and slot whose undone replacement would count, however many of its effects give the slot. */
+  private undoneProblems(): readonly BuildProblem[] {
+    const byGiver = new Map(
+      this.refused
+        .filter(({ grant, host }) =>
+          outranks(grant, host.byId.get(grant.slot.id)?.grant),
+        )
+        .toSorted(compareReplacements)
+        .map((r) => [
+          JSON.stringify([r.grant.maker, slotKey(r.host, r.grant.slot.id)]),
+          r,
+        ]),
+    );
+    return [...byGiver.values()].map(
+      ({ grant: { slot, item, entityId }, host }) => ({
+        kind: "bad-placement",
+        severity: "warning",
+        ...(item === undefined ? { entityId } : { item }),
+        message: capMessage(
+          `${show(item ?? entityId)} can't replace the slot ${show(slot.id)} of ${hostName(host)}: no way was found to keep the new slot with the items where they are.`,
+        ),
+      }),
+    );
+  }
+
+  /** The unplaced items that are in themselves. */
   private inCycles(): ReadonlySet<number> {
-    const cyclic = new Set<number>();
-    const walkOf = new Map<number, number>();
-    for (let start = 0; start < this.items.length; start++) {
-      const path: number[] = [];
-      let at: number | undefined = start;
-      while (
-        at !== undefined &&
-        this.results[at] === undefined &&
-        !walkOf.has(at)
-      ) {
-        walkOf.set(at, start);
-        path.push(at);
-        at = this.byAddress.get(this.items[at]?.in ?? "");
-      }
-      if (at !== undefined && walkOf.get(at) === start)
-        for (const index of path.slice(path.indexOf(at))) cyclic.add(index);
-    }
-    return cyclic;
+    const unplaced = [...this.items.keys()].filter(
+      (index) => this.results[index] === undefined,
+    );
+    return new Set(
+      circlesOf(unplaced, (index) => {
+        const around = this.byAddress.get(this.items[index]?.in ?? "");
+        return around !== undefined && this.results[around] === undefined
+          ? around
+          : undefined;
+      }).flat(),
+    );
   }
 
   /** Why the item can't be in the state it has. */
@@ -1295,12 +1664,27 @@ function holds({ slot, host }: Room, load: number): boolean {
  * Puts every owned item in its place. `state` is the one `withItemPicks` returns for these items: without it, an item
  * the graph doesn't have has no picks. `sources` are the passive and toggled effects of the graph's instances: those
  * that grant slots apply before the first round.
+ *
+ * Modelling choice: of the slots given for one id of one host, the highest in rank counts from the start, unless nothing
+ * would give it then. So placement starts again whenever a filled slot turns out not to be that one.
+ *
+ * This ends: a replacement that is undone stays so, and between two of those each start only raises the rank of what
+ * stands for a slot. Of those that nothing gives, at least one is undone: each names at most one other, so without a
+ * circle some name none.
  */
 export const placeOwned = (
   items: readonly OwnedItem[],
   state: State,
   sources: readonly ModifierSource[],
-): Placement => new Placer(items, state).run(sources);
+): Placement => {
+  let restart: Restart = { forced: new Map(), undone: new Set() };
+  for (;;) {
+    const placer = new Placer(items, state, restart);
+    const next = placer.run(sources);
+    if (next === undefined) return placer.placement();
+    restart = next;
+  }
+};
 
 /**
  * The armor that counts for AC: the one that can't be removed, else the first worn one. `beside` is what is worn with

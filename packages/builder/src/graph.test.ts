@@ -853,6 +853,88 @@ describe("legality across the walk", () => {
     ]);
   });
 
+  it("[BUILD-014][BUILD-017] a feat that only a refused skill pick makes the graph grant is no duplicate", () => {
+    const late = feat("feat.late", "GENERAL", {}, [
+      trainSkill("a", "skill.x0"),
+      trainSkill("b", "skill.x0", "ON_REDUNDANT_CHOOSE_SKILL"),
+      {
+        id: "c",
+        activation: PASSIVE,
+        grantProficiency: {
+          selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.x1" },
+          rank: "PROFICIENCY_RANK_TRAINED",
+          onRedundant: "ON_REDUNDANT_GRANT_ENTITY",
+          redundantGrant: { entityId: "feat.gift" },
+        },
+      },
+    ]);
+    const b = run(
+      [
+        ...withGeneralSlot(starterEntities()),
+        ...["skill.x0", "skill.x1"].map((id) =>
+          entity(id, { skill: { attribute: "ATTRIBUTE_WISDOM" } }),
+        ),
+        feat("feat.gift", "ANCESTRY", {}, [], fixtureTrait),
+        late,
+      ],
+      [
+        pickIn(GENERAL_FEAT, "feat.late"),
+        {
+          ...pickIn("feat.late/b", "skill.x1"),
+          via: `${GENERAL_FEAT}@1`,
+        },
+      ],
+      [pickIn(ANCESTRY_FEAT, "feat.gift")],
+    );
+    expect(b.problems).toMatchObject([
+      {
+        kind: "illegal-pick",
+        pick: 0,
+        message: expect.stringContaining("skill.x1"),
+      },
+    ]);
+    expect(b.problems[0]?.key).toContain("feat.late/b");
+    expect(choice(b, `${ANCESTRY_FEAT}@1`)?.picks).toEqual(["feat.gift"]);
+  });
+
+  it("[BUILD-014] refuses each of many illegal skill picks, with another pick that is refused anew after each", () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `y${i}`);
+    const b = run(
+      [
+        ...withGeneralSlot(starterEntities()),
+        ...["x", ...ids].map((id) =>
+          entity(`skill.${id}`, { skill: { attribute: "ATTRIBUTE_WISDOM" } }),
+        ),
+        feat("feat.gift", "ANCESTRY", {}, [], fixtureTrait),
+        feat("feat.late", "GENERAL", {}, [
+          ...ids.map((id) => trainSkill(id, `skill.${id}`)),
+          grantFixed("gift", "feat.gift"),
+        ]),
+        feat("feat.many", "GENERAL", {}, [
+          trainSkill("x", "skill.x"),
+          ...ids.map((id) =>
+            trainSkill(id, "skill.x", "ON_REDUNDANT_CHOOSE_SKILL"),
+          ),
+          grantFixed("late", "feat.late"),
+        ]),
+      ],
+      [
+        pickIn(GENERAL_FEAT, "feat.many"),
+        ...ids.map((id) => ({
+          ...pickIn(`feat.many/${id}`, `skill.${id}`),
+          via: `${GENERAL_FEAT}@1`,
+        })),
+      ],
+      [pickIn(ANCESTRY_FEAT, "feat.gift")],
+    );
+    expect(b.problems.filter((p) => p.kind === "illegal-pick")).toHaveLength(
+      ids.length,
+    );
+    expect(b.problems.filter((p) => p.kind === "duplicate-feat")).toHaveLength(
+      1,
+    );
+  });
+
   it("[BUILD-017] a feat a background grants by choice and picked again in a later slot is one duplicate-feat on the later pick", () => {
     const background = entity("background.fixture", {
       background: {},

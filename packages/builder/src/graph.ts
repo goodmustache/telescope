@@ -148,12 +148,23 @@ export function choiceOf(def: SlotDef): OpenChoice {
 
 type Exclusions = ReadonlyMap<string, ReadonlyMap<number, BuildProblem>>;
 
+/** `a` with what `b` leaves out too. */
+function withExclusions(a: Exclusions, b: Exclusions): Exclusions {
+  const all = new Map(a);
+  for (const [key, picks] of b)
+    all.set(key, new Map([...(a.get(key) ?? []), ...picks]));
+  return all;
+}
+
 /**
  * Runs phase B with `dropped` placements left out. A choice is judged when the walk opens it, against the state so
  * far; a pick that the final state then refuses (a duplicate or lineage feat held by a choice whose key sorts first,
  * a repeat across instances, a skill something later trains) is excluded and the walk reruns, until the final state
  * refuses no applying pick.
- * Exclusions only grow, so this ends within one rerun per stored pick.
+ *
+ * What a refused skill pick trained or made the graph grant can be why another pick was refused. So once a skill pick is
+ * refused, only the refused skill picks stay out, and every other pick is judged again. Skill picks left out only grow,
+ * and between two of them so do the others, so this ends within (stored picks + 1)² walks.
  *
  * Modelling choice: legality is judged on the final level-1 state, as prerequisites are (RULING-007).
  */
@@ -161,21 +172,21 @@ export function runGraph(
   input: GraphInput,
   dropped: ReadonlySet<Placement>,
 ): GraphRun {
-  let excluded: Exclusions = new Map();
-  const limit =
-    [...input.stored.values()].reduce((n, picks) => n + picks.length, 0) + 1;
-  for (let i = 0; ; i++) {
+  let ofSkills: Exclusions = new Map();
+  let excluded = ofSkills;
+  const stored = [...input.stored.values()].reduce(
+    (n, picks) => n + picks.length,
+    0,
+  );
+  const limit = (stored + 1) ** 2;
+  for (let i = 1; ; i++) {
     const walk = settledWalk(input, dropped, excluded);
-    const found = walk.recheck();
-    if (found.size === 0 || i >= limit) return walk.result();
-    const next = new Map<string, Map<number, BuildProblem>>();
-    for (const [k, m] of excluded) next.set(k, new Map(m));
-    for (const [k, m] of found) {
-      const into = next.get(k) ?? new Map<number, BuildProblem>();
-      for (const [idx, p] of m) into.set(idx, p);
-      next.set(k, into);
-    }
-    excluded = next;
+    const { refused, ofSkill } = walk.recheck();
+    if (refused.size === 0 || i >= limit) return walk.result();
+    if (ofSkill) {
+      ofSkills = withExclusions(ofSkills, refused);
+      excluded = ofSkills;
+    } else excluded = withExclusions(excluded, refused);
   }
 }
 
@@ -1154,9 +1165,9 @@ class Walk {
   /**
    * The applying picks the final state refuses, by key and stored index, with the problem it gives. Picks of skill
    * slots come last and one at a time, the latest in application order first: leaving one out can make the others
-   * legal (BUILD-014).
+   * legal (BUILD-014). `ofSkill` says that it is such a pick.
    */
-  recheck(): Map<string, Map<number, BuildProblem>> {
+  recheck(): { readonly refused: Exclusions; readonly ofSkill: boolean } {
     const refused = this.refusedPicks();
     const given = this.trainings.flatMap(({ choice, selector }) =>
       choice === undefined ? [] : [{ key: choice, selector }],
@@ -1165,15 +1176,18 @@ class Walk {
     const others = new Map(
       [...refused].filter(([key]) => !skillSlots.has(key)),
     );
-    if (others.size > 0) return others;
+    if (others.size > 0) return { refused: others, ofSkill: false };
     for (const { key, selector } of given.toReversed()) {
       const index = this.skillPickIndex(key, selector);
       const problem =
         index === undefined ? undefined : refused.get(key)?.get(index);
       if (index !== undefined && problem !== undefined)
-        return new Map([[key, new Map([[index, problem]])]]);
+        return {
+          refused: new Map([[key, new Map([[index, problem]])]]),
+          ofSkill: true,
+        };
     }
-    return new Map();
+    return { refused: new Map(), ofSkill: false };
   }
 
   private refusedPicks(): Map<string, Map<number, BuildProblem>> {

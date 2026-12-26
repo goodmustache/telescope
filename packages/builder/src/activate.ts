@@ -189,7 +189,7 @@ class Collector {
  * Rules: Starfinder Player Core › Equipment › Magic Items › Investing Magic Items
  * Rules: Starfinder Player Core › Equipment › Items and Sizes › Wielding Items
  * Modelling choice: `WHILE_EQUIPPED` merges worn, held and carried, so it applies in every state of an item the
- * character has with them (RULING-021).
+ * character has with them, unless the item is in a storage slot (RULING-021).
  *
  * `inGraph` are the entities that the graph applies, which has reported their attribute boosts, and `earlier` is
  * what `applyLoadout` trained.
@@ -222,11 +222,7 @@ export function activate(
         continue;
       }
       if (!out.computes(entity.id, effect, owner, ctx)) continue;
-      if (
-        !active ||
-        !isActive(effect.activation, item.effectiveState, item.invested)
-      )
-        continue;
+      if (!active || !isActive(effect.activation, item)) continue;
       const { when } = effect;
       out.add(
         {

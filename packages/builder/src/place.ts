@@ -72,9 +72,17 @@ import {
 } from "./state.ts";
 import type { BuildProblem } from "./types.ts";
 
+/**
+ * What an item in a storage slot is (BUILD-029). `sealed`: in an extradimensional slot of an item, at any depth, where
+ * nothing works.
+ */
+export type Stowed = "stowed" | "sealed";
+
 /** An owned item with its place (BUILD-034). */
 export interface PlacedItem extends OwnedItem {
   readonly effectiveState: ItemState;
+  /** Unset on one that isn't in a storage slot at any depth, or is elsewhere. */
+  readonly stowed?: Stowed;
   /** False: it has no place (`bad-placement`), so it counts as `carried` and gives nothing but its Bulk. */
   readonly placed: boolean;
   /** The address of the item it is in, or `body`. */
@@ -267,17 +275,45 @@ const STATES: Partial<Record<Activation, readonly ItemState[]>> = {
   [Activation.WHILE_EQUIPPED]: WITH_THEM,
   [Activation.WHILE_HELD]: ["held", "wielded"],
   [Activation.WHILE_WIELDED]: ["wielded"],
+  [Activation.WHILE_INVESTED]: ["worn", "held", "wielded", "implanted"],
 };
 
-/** Whether the effects of an item with this activation apply while the item is in `state`. */
+/**
+ * Whether the effects of an item with this activation apply where the item is (BUILD-029).
+ *
+ * Rules: Starfinder Player Core › Equipment › Magic Items › Investing Magic Items
+ * Modelling choice: what is in a storage slot is neither worn nor held, so only its passive effects apply, and none do
+ * in an extradimensional space (RULING-021).
+ */
 export const isActive = (
   activation: Activation,
-  state: ItemState,
-  invested: boolean,
+  {
+    effectiveState,
+    invested,
+    stowed,
+  }: Pick<PlacedItem, "effectiveState" | "invested" | "stowed">,
 ): boolean =>
-  activation === Activation.WHILE_INVESTED
-    ? invested && state !== "elsewhere"
-    : STATES[activation]?.includes(state) === true;
+  STATES[activation]?.includes(effectiveState) === true &&
+  (activation !== Activation.WHILE_INVESTED || invested) &&
+  (stowed === undefined ||
+    (stowed === "stowed" && activation === Activation.PASSIVE));
+
+/** Whether the slot is a space of its own: the Bulk it ignores is all that it holds (RULING-050). */
+export const isExtradimensional = ({
+  capacityBulk,
+  ignoredBulk,
+}: Slot): boolean =>
+  capacityBulk !== undefined &&
+  ignoredBulk !== undefined &&
+  equals(BulkSchema, capacityBulk, ignoredBulk);
+
+/** What the slot itself makes of an item in it. */
+const stowedIn = ({ slot, host }: Room): Stowed | undefined =>
+  slot.kind !== SlotKind.STORAGE
+    ? undefined
+    : host.item !== undefined && isExtradimensional(slot)
+      ? "sealed"
+      : "stowed";
 
 /** Whether the effect applies only while an item is worn, wielded, held or invested. */
 export const isWhile = ({ activation }: Effect): boolean =>
@@ -435,7 +471,7 @@ class Placer {
   private readonly hosts = new Map<Address, Host>();
   private readonly byAddress = new Map<Address, number>();
   private readonly results: (
-    | (Pick<PlacedItem, "effectiveState" | "placed" | "host"> & {
+    | (Pick<PlacedItem, "effectiveState" | "stowed" | "placed" | "host"> & {
         readonly room?: Room;
       })
     | undefined
@@ -621,8 +657,22 @@ class Placer {
   /** The slots, in place or missing, because of which `grant` gives the item or body at `address` nothing. */
   private against(grant: SlotGrant, address: string): Against {
     const maker = this.byAddress.get(grant.item ?? "");
-    if (maker !== undefined && this.results[maker] === undefined)
-      return this.refusing(maker);
+    const item = this.items[maker ?? -1];
+    const effect = item?.effects.find((e) => e.id === grant.effectId);
+    let silencing: Against = [];
+    if (maker !== undefined && item !== undefined && effect !== undefined) {
+      const result = this.results[maker];
+      if (result === undefined)
+        return this.refusing(maker).filter(
+          ({ host }) => this.silencing(effect, item, host) !== undefined,
+        );
+      if (!isActive(effect.activation, { ...item, ...result })) {
+        const host = this.hosts.get(item.address);
+        const innermost = host && this.silencing(effect, item, host)?.[0];
+        if (innermost === undefined) return [];
+        silencing = [innermost];
+      }
+    }
     const ids =
       grant.target.case === "items" ? grant.target.value.hasInstalledIds : [];
     const installed = this.hosts.get(address)?.installedIds ?? [];
@@ -636,20 +686,39 @@ class Placer {
       );
       if (against.length > 0) return against;
     }
-    const item = this.items[maker ?? -1];
-    const state = this.results[maker ?? -1]?.effectiveState;
-    const effect = item?.effects.find((e) => e.id === grant.effectId);
-    if (
-      item === undefined ||
-      state === undefined ||
-      effect === undefined ||
-      isActive(effect.activation, state, item.invested)
-    )
-      return [];
-    let room = this.hosts.get(item.address)?.inside;
-    while (room !== undefined && this.standing(room) === undefined)
-      room = room.host.inside;
-    return room === undefined ? [] : [room];
+    return silencing;
+  }
+
+  /**
+   * The replacements around `host` that keep `effect` of the item, which is the host or in it, from applying, innermost
+   * first; undefined if it can't apply there whatever replaces what.
+   */
+  private silencing(
+    effect: Effect,
+    { invested }: OwnedItem,
+    host: Host,
+  ): readonly Room[] | undefined {
+    const outer = host.item && this.stateOf(host.item.address);
+    // What is in something elsewhere is elsewhere too.
+    if (outer === "elsewhere") return undefined;
+    const found: Room[] = [];
+    for (let room = host.inside; room !== undefined; room = room.host.inside) {
+      const stowed = stowedIn(room);
+      const there = {
+        effectiveState: "carried",
+        invested,
+        ...(stowed === undefined ? {} : { stowed }),
+      } as const;
+      if (isActive(effect.activation, there)) continue;
+      if (this.standing(room) !== undefined) found.push(room);
+      else if (stowed !== undefined) return undefined;
+    }
+    // What is in something carried is only carried.
+    return found.length === 0 &&
+      outer === "carried" &&
+      !isActive(effect.activation, { effectiveState: outer, invested })
+      ? undefined
+      : found;
   }
 
   /**
@@ -827,12 +896,27 @@ class Placer {
   ): void {
     const item = this.items[index];
     if (item === undefined) return;
+    const effectiveState = this.stateIn(item, host, room?.slot);
+    const stowed =
+      effectiveState === "elsewhere" ? undefined : this.stowedAt(host, room);
     this.results[index] = {
       placed: true,
-      effectiveState: this.stateIn(item, host, room?.slot),
+      effectiveState,
+      ...(stowed === undefined ? {} : { stowed }),
       ...(host === undefined ? {} : { host: host.item?.address ?? "body" }),
       ...(room === undefined ? {} : { room }),
     };
+  }
+
+  /** What an item in `room` is, by that slot and by where its host is; a built-in part has only the host. */
+  private stowedAt(
+    host: Host | undefined,
+    room: Room | undefined,
+  ): Stowed | undefined {
+    const outer = this.byAddress.get(host?.item?.address ?? "");
+    const around = this.results[outer ?? -1]?.stowed;
+    const own = room && stowedIn(room);
+    return around === "sealed" ? around : (own ?? around);
   }
 
   /**
@@ -1306,12 +1390,16 @@ class Placer {
   private applyItem(index: number): void {
     const item = this.items[index];
     if (item?.entity === undefined) return;
-    const state = this.results[index]?.effectiveState ?? "carried";
+    const place = {
+      effectiveState: "carried" as const,
+      ...item,
+      ...this.results[index],
+    };
     const owner = ownerOf(item, this.state);
     for (const effect of item.effects) {
       const { activation, kind } = effect;
       if (
-        !isActive(activation, state, item.invested) ||
+        !isActive(activation, place) ||
         (item.viaGraph &&
           kind.case === "grantHands" &&
           activation === Activation.PASSIVE)
@@ -1630,14 +1718,7 @@ function roomsAround(room: Room): readonly Room[] {
   const path: Room[] = [];
   for (let at: Room | undefined = room; at !== undefined; at = at.host.inside) {
     path.push(at);
-    const { bulkIncluded, capacityBulk, ignoredBulk } = at.slot;
-    if (
-      bulkIncluded ||
-      (capacityBulk !== undefined &&
-        ignoredBulk !== undefined &&
-        equals(BulkSchema, capacityBulk, ignoredBulk))
-    )
-      break;
+    if (at.slot.bulkIncluded || isExtradimensional(at.slot)) break;
   }
   return path;
 }

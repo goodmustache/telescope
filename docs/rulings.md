@@ -286,16 +286,36 @@ A versatile heritage with no ancestry is open to every ancestry.
 
 ### RULING-021
 
-`ACTIVATION_WHILE_EQUIPPED` covers an item worn, held, implanted or otherwise carried.
+A stowed item stops all but its passive effects, and `ACTIVATION_WHILE_EQUIPPED` covers every other way to carry one.
 
-- **Question:** When is an effect that works "while equipped" active, given that the books distinguish how an item is carried?
-- **Official text:** "A character carries items in three ways: held, worn, and stowed. Held items are in your hands" … "Worn items are tucked into pockets, belt pouches, bandoliers, weapon sheaths, and so forth" … "Stowed items are in a backpack or a similar container" (Starfinder Player Core p. 234). "While you hold your personal trinket, you gain a +1 circumstance bonus on saving throws" (Starfinder Galactic Ancestries p. 96).
+- **Question:** Which effects of an item apply while it is worn, held, carried, implanted or stowed, given that the books tell these apart and the data has one activation for most of them?
+- **Official text:** by what it settles.
+  - Ways to carry: "A character carries items in three ways: held, worn, and stowed. Held items are in your hands" … "Worn items are tucked into pockets, belt pouches, bandoliers, weapon sheaths, and so forth" … "Stowed items are in a backpack or a similar container" (Starfinder Player Core p. 234).
+  - Held: "While you hold your personal trinket, you gain a +1 circumstance bonus on saving throws and to Will DCs against fear effects." (Starfinder Galactic Ancestries p. 96).
+  - Invested: such items "convey their benefits only when worn and invested", and "for most invested items, the only other requirement is that you must be wearing the item" … "The item still counts against your daily limit after it loses its investiture" (Starfinder Player Core p. 282).
+  - Stowed: "A stowed or removed stone remains invested, but its effects are suppressed" (Starfinder Player Core p. 283, of an aeon stone). "These items are considered stowed and must be drawn in order to be used." (Starfinder Galactic Ancestries p. 89, of what a foot orb in the body holds).
+  - Extradimensional: "An item inside the null space chamber provides no benefits unless it's retrieved first." (Starfinder Player Core p. 284).
 - **Status:** deviation
-- **Ruling:** One activation merges the carrying states: a `WHILE_EQUIPPED` effect applies when its item is worn, held, carried, implanted, invested or wielded, so in every state but `elsewhere`. An item that is `elsewhere` is still owned but isn't on the character: it has no Bulk, takes no hand or slot, gives no Strike and has no effect. An effect that needs a narrower state uses `WHILE_HELD` (held or wielded), `WHILE_INVESTED` or `WHILE_WIELDED`. For any other state, the effect stays `WHILE_EQUIPPED` and its `when` has a `GEAR` term that names the item itself in `item_ids`, the effect's grade in `grades` if the item has grades, and the state in `states`. An armor upgrade's effect needs the upgrade `worn` this way: the upgrade takes its armor's state, so it does nothing while the armor is only carried, and one in a body slot that stands for armor is `worn` with no host (Starfinder Player Core pp. 43, 268).
-- **Decided by:** user (design approval, 2026-12-12); `WHILE_HELD`, implanted items, the `GEAR` term and `elsewhere`: recorded default (2026-12-19)
-- **Evidence searched:** Standard sources: no ruling. No search is recorded for `WHILE_HELD`, implanted items, the `GEAR` term or `elsewhere`.
-- **Implemented in:** sf2e-schema `ACTIVATION_WHILE_EQUIPPED`, `ACTIVATION_WHILE_HELD` and `ITEM_STATE_ELSEWHERE` annotations; MODEL-057, MODEL-062, BUILD-029.
-- **Revisit when:** data needs to tell a stowed item from any other carried one.
+- **Ruling:** Each activation applies as follows.
+  - **Stowed** is an item in a slot of kind `STORAGE`, of an item or of the body, or in or installed in a stowed item, so a built-in part of one too. Its state stays `carried`, which is what a `GEAR` term reads.
+  - **Elsewhere.** An item that is `elsewhere` is still owned but isn't on the character: it has no Bulk, takes no hand or slot, gives no Strike and has no effect. What is in it or installed in it, at any depth, is `elsewhere` too and not stowed, and neither counts toward the limit on invested items.
+  - **`WHILE_EQUIPPED`** merges the other ways to carry an item: it applies while the item is worn, held, wielded, implanted, or carried with no container, and not while it is stowed.
+  - **`WHILE_INVESTED`** applies while the item is invested and is worn, held, wielded or implanted, and not while it is stowed or only carried. A stowed item still counts toward the limit on invested items. An invested item whose printed usage is one of these states has a `GEAR` term for that usage in its data, `worn` or held, since another of the states would otherwise keep it on (Starfinder Player Core p. 282; some are held, p. 283). An item that its slot keeps working, as the stone in an aeon weapon or an item in virtual storage, meets that term.
+  - **`TOGGLED`** applies while its toggle is on, and not while the item is stowed. The books say so of what a foot orb holds; no general rule does.
+  - **`PASSIVE`** still applies while the item is stowed, but nothing works in an extradimensional space of an item: a storage slot whose printed `ignoredBulk` equals its `capacityBulk`, at any depth. The null space chamber prints this; for other such items it is an inference. Storage in the body with the two equal is only storage, since the books don't say it there (Starfinder Galactic Ancestries pp. 53, 160, 161).
+  - **Narrower states.** `WHILE_HELD` applies held or wielded, `WHILE_WIELDED` wielded. For any other state, the effect stays `WHILE_EQUIPPED` and its `when` has a `GEAR` term that names the item itself in `item_ids`, the effect's grade in `grades` if the item has grades, and the state in `states`. An armor upgrade's effect needs the upgrade `worn` this way: the upgrade takes its armor's state, so it does nothing while the armor is only carried, and one in a body slot that stands for armor is `worn` with no host (Starfinder Player Core pp. 43, 268).
+  - **Pouches.** Items in pockets, belt pouches, bandoliers and sheaths are worn, so data gives those no `STORAGE` slot; that a pouch is also listed among containers speaks against it (Starfinder Galactic Ancestries p. 25). Where an entry says that its items are stored or stowed, as cheek pouches (Starfinder Player Core p. 80) and the armpit pocket (Starfinder Galactic Ancestries p. 95), the slot is `STORAGE`. Hideaway Limb, which "holds" an item (Starfinder Player Core p. 290), is treated alike.
+  - **Printed exceptions**, which the data of these entries has to express:
+    - Programmer's Plushie works "held, stowed, or within arm's reach" (Starfinder Player Core p. 285), so while carried as well as stowed.
+    - An aeon stone works in an aeon weapon that the character possesses (Starfinder Player Core p. 255), so while the weapon is carried as well as stowed.
+    - A serum in a foot orb works with Serum Sponge (Starfinder Galactic Ancestries p. 91).
+    - In virtual storage only "the constant effects of invested items and augmentations" work (Starfinder Tech Core p. 9).
+    - The null-space pocket is an extradimensional space that the two Bulk values don't show (Starfinder Absalom Station p. 122).
+    - Cloud Storage is storage in the body that works "as if it were a null space chamber" (Starfinder Player Core p. 123), so the rule for body slots doesn't settle it.
+- **Decided by:** user (design approval, 2026-12-12; 2026-12-24: what stops while an item is stowed, and that an invested item that is only carried is off). Recorded defaults: `WHILE_HELD`, implanted items, the `GEAR` term and `elsewhere` (2026-12-19); cheek pouches, Hideaway Limb, extradimensional items other than the null space chamber, toggled effects, and what is in an item that is `elsewhere` (2026-12-24).
+- **Evidence searched:** Standard sources: no general rule for what a stowed item still does, and none for an item left behind. No search is recorded for `WHILE_HELD`, implanted items or the `GEAR` term.
+- **Implemented in:** sf2e-schema annotations of the `ACTIVATION_*` values and `ITEM_STATE_ELSEWHERE`; MODEL-057, MODEL-062, BUILD-029, BUILD-033, BUILD-040.
+- **Revisit when:** a book or an FAQ says what a stowed or left-behind item still does, or data for one of the printed exceptions is entered.
 
 ### RULING-022
 

@@ -12,6 +12,7 @@ import {
   validateV3,
 } from "@telescope/character";
 import { describe, expect, it } from "vitest";
+import { type Play, play } from "../test/fixtures/activate.ts";
 import {
   choose,
   feat,
@@ -28,6 +29,7 @@ import {
   fixtureRuleset,
   progression,
 } from "../test/fixtures/index.ts";
+import { entry } from "../test/fixtures/loadout.ts";
 import { build } from "./build.ts";
 import {
   claw,
@@ -2125,5 +2127,151 @@ describe("build with granted items the graph skips", () => {
     );
     expect(acSources(b)).toContain("item.claw");
     expect(b.choices.map((c) => c.slot)).toContain("item.claw/edge");
+  });
+});
+
+describe("a change of grade by a stowed item", () => {
+  const nine = { kind: "BULK_KIND_VALUE", value: 9 };
+  const main = (extra: JsonObject = {}): JsonObject => ({
+    id: "main",
+    kind: "SLOT_KIND_STORAGE",
+    ...extra,
+  });
+  const VOID = main({ capacityBulk: nine, ignoredBulk: nine });
+  const hosts = [
+    item("pack", { slots: [main()] }),
+    item("void", { slots: [VOID] }),
+    item("tool", { variants: [variant("COMMERCIAL"), variant("TACTICAL")] }),
+  ];
+  const kit = (target: string, extra: JsonObject = {}) =>
+    item(
+      "kit",
+      {},
+      {
+        effects: [upgrade("TACTICAL", { itemIds: [`item.${target}`] }, extra)],
+      },
+    );
+  /** The build, expected to be the same with the inventory reversed. */
+  const both = (
+    entities: readonly JsonObject[],
+    inventory: readonly InventoryEntry[],
+    more: Omit<Play, "inventory"> = {},
+  ) => {
+    const shape = (b: ReturnType<typeof build>) => ({
+      problems: b.problems.map((p) => JSON.stringify(p)).toSorted(),
+      items: b.items
+        .map((i) => JSON.stringify([i.address, i.placed, i.grade]))
+        .toSorted(),
+      notes: b.sheet.notes,
+    });
+    const b = play(entities, { ...more, inventory });
+    expect(
+      shape(play(entities, { ...more, inventory: inventory.toReversed() })),
+    ).toEqual(shape(b));
+    const gradeOf = (address: string) =>
+      b.items.find((i) => i.address === address)?.grade;
+    return { ...b, gradeOf };
+  };
+
+  it("[BUILD-033][BUILD-029] counts when it is passive, and not in an extradimensional space", () => {
+    const grade = (host: string) => {
+      const b = both(
+        [...hosts, kit("tool")],
+        [
+          entry(host, { state: "worn" }),
+          entry("kit-1", { in: host }),
+          entry("tool-1"),
+        ],
+      );
+      expect(b.problems).toEqual([]);
+      return b.gradeOf("tool-1");
+    };
+    expect(grade("pack-1")).toBe("tactical");
+    expect(grade("void-1")).toBe("commercial");
+  });
+
+  it.each([false, true])(
+    "[BUILD-033][BUILD-029] gives no note when it is toggled, granted %s",
+    (granted) => {
+      const notes = (host: string, at: object) => {
+        const b = both(
+          [...hosts, kit("tool", { activation: "ACTIVATION_TOGGLED" })],
+          [
+            entry(host, { state: "worn" }),
+            entry("tool-1"),
+            ...(granted ? [] : [entry("kit-1", at)]),
+          ],
+          granted
+            ? {
+                background: [grantFixed("give", "item.kit")],
+                grantedGear: [{ of: "granted:item.kit", ...at }],
+              }
+            : {},
+        );
+        expect(b.problems).toEqual([]);
+        return b.sheet.notes.length;
+      };
+      expect(notes("pack-1", { state: "worn" })).toBe(1);
+      expect(notes("pack-1", { in: "pack-1" })).toBe(0);
+      expect(notes("void-1", { in: "void-1" })).toBe(0);
+    },
+  );
+
+  it("[BUILD-033] of the item it is in ends with one problem when only that gives the extradimensional space", () => {
+    const bag = (slots: JsonObject[]) =>
+      item("bag", {
+        variants: [
+          variant("COMMERCIAL", { slots }),
+          variant("TACTICAL", { slots: [VOID] }),
+        ],
+      });
+    const inventory = [
+      entry("bag-1", { state: "worn" }),
+      entry("kit-1", { in: "bag-1" }),
+    ];
+    const problems = (slots: JsonObject[]) => {
+      const b = both([bag(slots), kit("bag")], inventory);
+      expect(b.gradeOf("bag-1")).toBe("commercial");
+      return b.problems.map((p) => [p.kind, p.item, p.message]);
+    };
+    expect(problems([main()])).toEqual([
+      [
+        "bad-placement",
+        "kit-1",
+        '"kit-1" is in an extradimensional space once grades change, so the changes of grade it makes don\'t count.',
+      ],
+    ]);
+    expect(problems([])).toEqual([
+      ["bad-placement", "kit-1", expect.any(String)],
+    ]);
+  });
+
+  it("[BUILD-033] of a bag that another item seals gives no problem", () => {
+    const b = both(
+      [
+        ...hosts,
+        item("bag", {
+          variants: [
+            variant("COMMERCIAL", { slots: [main()] }),
+            variant("TACTICAL", { slots: [VOID] }),
+          ],
+        }),
+        kit("tool"),
+        item(
+          "seal",
+          {},
+          { effects: [upgrade("TACTICAL", { itemIds: ["item.bag"] })] },
+        ),
+      ],
+      [
+        entry("bag-1", { state: "worn" }),
+        entry("kit-1", { in: "bag-1" }),
+        entry("seal-1"),
+        entry("tool-1"),
+      ],
+    );
+    expect(b.problems).toEqual([]);
+    expect(b.gradeOf("bag-1")).toBe("tactical");
+    expect(b.gradeOf("tool-1")).toBe("commercial");
   });
 });

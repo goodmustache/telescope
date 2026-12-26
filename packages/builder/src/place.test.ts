@@ -2127,14 +2127,101 @@ describe("placement: grants of slots and hands", () => {
     },
   );
 
-  it("[BUILD-034] an invested item gives its slots unless it is elsewhere", () => {
+  it("[BUILD-034] an invested item gives its slots unless it is only carried or elsewhere", () => {
     expect(
       given("WHILE_INVESTED", { state: "worn", invested: true }).brief,
     ).toEqual([]);
-    refused(
-      given("WHILE_INVESTED", { state: "elsewhere", invested: true }),
-      "stone-1",
+    for (const state of ["carried", "elsewhere"] as const)
+      refused(given("WHILE_INVESTED", { state, invested: true }), "stone-1");
+  });
+
+  describe("by a stowed item", () => {
+    const VOID = { ignoredBulk: bulk(9) };
+    const hosts = [
+      item("pouch", { slots: [storage(9)] }),
+      item("void", { slots: [storage(9, VOID)] }),
+    ];
+    const within = (host: string, effect: JsonObject) =>
+      place([...hosts, rig(effect), stone], {
+        inventory: [
+          entry(host, { state: "worn" }),
+          entry("rig-1", { in: host, invested: true }),
+          entry("stone-1", { in: "body" }),
+        ],
+      });
+
+    it.each([
+      ["PASSIVE", "pouch-1", true],
+      ["WHILE_EQUIPPED", "pouch-1", false],
+      ["WHILE_INVESTED", "pouch-1", false],
+      ["PASSIVE", "void-1", false],
+      ["WHILE_EQUIPPED", "void-1", false],
+    ])(
+      "[BUILD-029][BUILD-034] a %s slot or hand of an item in %s: %s",
+      (name, host, applies) => {
+        const activation = `ACTIVATION_${name}`;
+        const r = within(
+          host,
+          givesSlot(slot("eye", "STONE"), { body: true }, { activation }),
+        );
+        // The stone has no slot then, and what gives none has no problem for that.
+        expect(r.brief).toEqual(applies ? [] : bad("stone-1"));
+        const hands = within(host, {
+          id: "h",
+          activation,
+          grantHands: { add: 1 },
+        }).hands;
+        expect(hands).toHaveLength(applies ? 1 : 0);
+      },
     );
+
+    it("[BUILD-029] says that an item is stowed, or in an extradimensional space at any depth", () => {
+      const r = place(
+        [
+          ...hosts,
+          item("frame", { builtIn: [{ id: "part", itemId: "item.pouch" }] }),
+          item("implant", { augmentation: true, slots: [storage(9, VOID)] }),
+          gun(),
+          chip(),
+          brick(),
+          origin(givesSlot(storage(9, VOID, "gut"))),
+        ],
+        {
+          inventory: [
+            entry("pouch-1", { state: "worn" }),
+            entry("gun-1", { in: "pouch-1" }),
+            entry("chip-1", { in: "gun-1" }),
+            entry("void-1", { in: "pouch-1" }),
+            entry("frame-1", { in: "void-1" }),
+            entry("brick-1", { in: "frame-1+part" }),
+            entry("brick-2", { in: "body", slot: "gut" }),
+            entry("implant-1", { state: "implanted" }),
+            entry("brick-3", { in: "implant-1" }),
+            entry("pouch-2", { state: "elsewhere" }),
+            entry("brick-4", { in: "pouch-2" }),
+            entry("brick-5", { in: "gone-1" }),
+          ],
+        },
+      );
+      expect(r.brief).toEqual(bad("brick-5"));
+      expect(
+        Object.fromEntries(r.items.map((i) => [i.address, i.stowed])),
+      ).toEqual({
+        "pouch-1": undefined,
+        "gun-1": "stowed",
+        "chip-1": "stowed",
+        "void-1": "stowed",
+        "frame-1": "sealed",
+        "frame-1+part": "sealed",
+        "brick-1": "sealed",
+        "brick-2": "stowed",
+        "implant-1": undefined,
+        "brick-3": "sealed",
+        "pouch-2": undefined,
+        "brick-4": undefined,
+        "brick-5": undefined,
+      });
+    });
   });
 
   it("[BUILD-034] an unplaced item gives nothing", () => {
@@ -3089,6 +3176,308 @@ describe("placement: grants of slots and hands", () => {
       expect(capacities(r, "crate-1")).toEqual([["c", 9]]);
     });
 
+    describe("where nothing in it works", () => {
+      const sealing = (id: string) => storage(9, { ignoredBulk: bulk(9) }, id);
+
+      it("[BUILD-047][BUILD-029] doesn't count when its maker is in it", () => {
+        const r = both(
+          [rack(storage(4, {}, "s")), maker("a", sealing("s"))],
+          [entry("rack-1"), entry("a-1", { in: "rack-1", slot: "s" })],
+        );
+        expect(r.brief).toEqual(bad("a-1"));
+        expect(r.at("a-1")).toEqual(["rack-1", "s"]);
+        expect(capacities(r)).toEqual([["s", 4]]);
+      });
+
+      it("[BUILD-047][BUILD-029] keeps the slot of another maker from counting only while it counts itself", () => {
+        for (const depth of [0, 1, 2]) {
+          const r = both(
+            [
+              rack(storage(4, {}, "s")),
+              crate,
+              pouch,
+              brick(),
+              maker("a", storage(9, {}, "c"), "crate"),
+              maker("b", sealing("s")),
+            ],
+            [
+              entry("rack-1"),
+              entry("crate-1"),
+              entry("brick-1", { in: "crate-1" }),
+              ...Array.from({ length: depth }, (_, i) =>
+                entry(`pouch-${i}`, {
+                  in: i === 0 ? "rack-1" : `pouch-${i - 1}`,
+                }),
+              ),
+              ...["a-1", "b-1"].map((id) =>
+                entry(id, {
+                  in: depth === 0 ? "rack-1" : `pouch-${depth - 1}`,
+                }),
+              ),
+            ],
+          );
+          expect(r.brief).toEqual(bad("b-1"));
+          expect(capacities(r)).toEqual([["s", 4]]);
+          expect(capacities(r, "crate-1")).toEqual([["c", 9]]);
+        }
+      });
+
+      it("[BUILD-047][BUILD-029] keeps out the slot of a maker that has its place in it", () => {
+        const r = both(
+          [
+            rack(storage(4, {}, "s")),
+            crate,
+            maker("a", storage(9, {}, "c"), "crate"),
+            maker("b", sealing("s")),
+          ],
+          [
+            entry("rack-1"),
+            entry("crate-1"),
+            entry("a-1", { in: "rack-1" }),
+            entry("b-1"),
+          ],
+        );
+        expect(capacities(r)).toEqual([["s", 9]]);
+        expect(capacities(r, "crate-1")).toEqual([["c", 2]]);
+        expect(r.brief).toEqual([]);
+      });
+    });
+
+    const weapon = {
+      weapon: {
+        category: "WEAPON_CATEGORY_SIMPLE",
+        groupId: "weapon-group.beam",
+      },
+    };
+    /**
+     * `n-1` gives rack slot "t" anew, which refuses the pouch of `m-1`, the giver of rack slot "s". `n-1` itself needs the slot
+     * "eye", whose giver `q-1` the slot of `a-1` refuses. `z-1` in rack slot "s" would give it too, if it could.
+     */
+    const waiting = (
+      z: {
+        activation: string;
+        body?: JsonObject;
+        kind?: string;
+        accepts?: JsonObject;
+      },
+      more: InventoryEntry[],
+    ) => {
+      const s = (id: string) => slot(id, z.kind ?? "STORAGE");
+      return both(
+        [
+          rack(s("s"), open("t"), open("u")),
+          crate,
+          pouch,
+          maker("a", storage(undefined, only("gun"), "u")),
+          maker("m", { ...s("s"), capacityBulk: bulk(8), ...z.accepts }),
+          maker("n", storage(undefined, only("gun"), "t")),
+          maker("q", open("eye"), "crate"),
+          item("z", z.body ?? {}, {
+            effects: [
+              givesSlot(
+                open("eye"),
+                { items: { itemIds: ["item.crate"] } },
+                { activation: `ACTIVATION_${z.activation}` },
+              ),
+            ],
+          }),
+        ],
+        [
+          entry("rack-1"),
+          entry("crate-1"),
+          ...[1, 2, 3, 4].map((i) =>
+            entry(`pouch-${i}`, i === 1 ? {} : { in: `pouch-${i - 1}` }),
+          ),
+          entry("a-1", { in: "pouch-4" }),
+          entry("pouch-6", { in: "rack-1", slot: "t" }),
+          entry("m-1", { in: "pouch-6" }),
+          entry("n-1", { in: "crate-1", slot: "eye" }),
+          entry("q-1", { in: "rack-1", slot: "u" }),
+          ...more,
+        ],
+      );
+    };
+
+    it("[BUILD-047][BUILD-029] isn't held back by the slot around a maker that is stowed in any case", () => {
+      const r = waiting({ activation: "WHILE_EQUIPPED" }, [
+        entry("pouch-5", { in: "rack-1", slot: "s" }),
+        entry("z-1", { in: "pouch-5" }),
+      ]);
+      expect(capacities(r)[0]).toEqual(["s", 8]);
+      expect(r.brief).toEqual(bad("n-1", "q-1"));
+    });
+
+    it("[BUILD-047][BUILD-029] isn't held back by the slot around a maker in something left elsewhere", () => {
+      const r = waiting(
+        {
+          activation: "WHILE_HELD",
+          kind: "WEAPON_MOUNT",
+          body: weapon,
+        },
+        [
+          entry("rack-2", { state: "elsewhere" }),
+          entry("z-1", { in: "rack-2", slot: "s" }),
+        ],
+      );
+      expect(capacities(r, "rack-2")[0]).toEqual(["s", 8]);
+      expect(r.brief).toEqual(bad("n-1", "q-1"));
+    });
+
+    it("[BUILD-047][BUILD-029] isn't held back by the slot that refuses a maker that would be stowed anyway", () => {
+      const r = waiting(
+        {
+          activation: "WHILE_EQUIPPED",
+          kind: "WEAPON_MOUNT",
+          body: weapon,
+          accepts: only("gun"),
+        },
+        [
+          entry("rack-2", { in: "pouch-1" }),
+          entry("z-1", { in: "rack-2", slot: "s" }),
+        ],
+      );
+      expect(capacities(r, "rack-2")[0]).toEqual(["s", 8]);
+      expect(r.brief).toEqual(bad("n-1", "q-1", "z-1"));
+    });
+
+    it.each([
+      ["WHILE_EQUIPPED", "elsewhere"],
+      ["WHILE_HELD", "carried"],
+    ] as const)(
+      "[BUILD-047][BUILD-029] isn't held back by the slot that refuses a maker, for its effect %s, in something %s",
+      (activation, state) => {
+        const r = waiting(
+          {
+            activation,
+            kind: "WEAPON_MOUNT",
+            body: weapon,
+            accepts: only("gun"),
+          },
+          [
+            entry("rack-2", { state }),
+            entry("z-1", { in: "rack-2", slot: "s" }),
+          ],
+        );
+        expect(capacities(r, "rack-2")[0]).toEqual(["s", 8]);
+        expect(r.brief).toEqual(bad("n-1", "q-1", "z-1"));
+      },
+    );
+
+    it("[BUILD-047] is held back by the slot that refuses a maker in something held", () => {
+      const r = waiting(
+        {
+          activation: "WHILE_HELD",
+          kind: "WEAPON_MOUNT",
+          body: weapon,
+          accepts: only("gun"),
+        },
+        [
+          entry("rack-2", { state: "held" }),
+          entry("z-1", { in: "rack-2", slot: "s" }),
+        ],
+      );
+      expect(capacities(r, "rack-2")[0]).toEqual(["s", undefined]);
+    });
+
+    /**
+     * As `waiting`, but `m-1` gives crate slot "s", which refuses the brick that `z-1` needs in the crate to give the slot
+     * "eye".
+     */
+    const needing = (z: Partial<InventoryEntry>) =>
+      both(
+        [
+          rack(open("t"), open("u")),
+          item("crate", { slots: [storage(2, {}, "c"), open("s")] }),
+          pouch,
+          brick(),
+          maker("a", storage(undefined, only("gun"), "u")),
+          maker(
+            "m",
+            { ...open("s"), capacityBulk: bulk(8), ...only("gun") },
+            "crate",
+          ),
+          maker("n", storage(undefined, only("gun"), "t")),
+          maker("q", open("eye"), "crate"),
+          item(
+            "z",
+            {},
+            {
+              effects: [
+                givesSlot(
+                  open("eye"),
+                  {
+                    items: {
+                      itemIds: ["item.crate"],
+                      hasInstalledIds: ["item.brick"],
+                    },
+                  },
+                  { activation: "ACTIVATION_WHILE_INVESTED" },
+                ),
+              ],
+            },
+          ),
+        ],
+        [
+          entry("rack-1"),
+          entry("crate-1"),
+          ...[1, 2, 3, 4].map((i) =>
+            entry(`pouch-${i}`, i === 1 ? {} : { in: `pouch-${i - 1}` }),
+          ),
+          entry("a-1", { in: "pouch-4" }),
+          entry("pouch-6", { in: "rack-1", slot: "t" }),
+          entry("m-1", { in: "pouch-6" }),
+          entry("n-1", { in: "crate-1", slot: "eye" }),
+          entry("q-1", { in: "rack-1", slot: "u" }),
+          entry("brick-1", { in: "crate-1", slot: "s" }),
+          entry("z-1", { invested: true, ...z }),
+        ],
+      );
+
+    it.each([
+      ["is only carried", { state: "carried" }],
+      ["is itself elsewhere", { state: "elsewhere" }],
+      ["is stowed", { in: "pouch-1" }],
+    ] as const)(
+      "[BUILD-047][BUILD-029] isn't held back by what an invested maker needs installed while the maker %s",
+      (_, z) => {
+        const r = needing(z);
+        expect(capacities(r, "crate-1")).toContainEqual(["s", 8]);
+        expect(r.brief).toEqual(bad("n-1", "q-1", "brick-1"));
+      },
+    );
+
+    it("[BUILD-047] is held back by what a worn, invested maker needs installed", () => {
+      expect(
+        capacities(needing({ state: "worn" }), "crate-1"),
+      ).not.toContainEqual(["s", 8]);
+    });
+
+    it("[BUILD-047] is held back by the innermost of two that keep its maker's effect from applying", () => {
+      const r = both(
+        [
+          rack(slot("s", "WEAPON_MOUNT"), open("t")),
+          pouch,
+          heldMaker("x", open("none"), "none"),
+          heldMaker("r", bricksOnly("t"), "rack"),
+          maker("o", open("s")),
+          maker("i", open("m"), "x"),
+        ],
+        [
+          entry("rack-1", { state: "held" }),
+          entry("x-1", { in: "rack-1", slot: "s" }),
+          entry("r-1", { in: "x-1", slot: "m" }),
+          entry("pouch-1", { in: "rack-1", slot: "t" }),
+          entry("o-1", { in: "pouch-1" }),
+          entry("pouch-2"),
+          entry("pouch-3", { in: "pouch-2" }),
+          entry("i-1", { in: "pouch-3" }),
+        ],
+      );
+      // The slot of `o` waits only for the one of `r` to stop, and `r-1`, which is only carried then, gives none.
+      expect(r.brief).toEqual([]);
+      expect(r.get("x-1").hostSlot?.kind).toBe(SlotKind.STORAGE);
+    });
+
     it("[BUILD-047] gives one problem for two effects of one item that replace one slot", () => {
       const r = both(
         [
@@ -3309,7 +3698,7 @@ describe("placement: grants of slots and hands", () => {
         [
           pack(),
           item("belt", {}, { effects: [arms("WHILE_EQUIPPED", 1)] }),
-          item("sash", {}, { effects: [arms("WHILE_EQUIPPED", 1)] }),
+          item("sash", {}, { effects: [arms("PASSIVE", 1)] }),
         ],
         {
           inventory: [

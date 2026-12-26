@@ -736,7 +736,7 @@ function changesIn(
     for (const effect of item.effects) {
       if (
         effect.kind.case !== "modifyItem" ||
-        !isActive(effect.activation, item.effectiveState, item.invested)
+        !isActive(effect.activation, item)
       )
         continue;
       const seen =

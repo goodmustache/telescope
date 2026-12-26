@@ -37,7 +37,7 @@ import {
   skippedOriginals,
 } from "./owned.ts";
 import { computeSheet, type ModifierSource } from "./pipeline.ts";
-import { gearProblem, placeOwned, wornArmor } from "./place.ts";
+import { gearProblem, isActive, placeOwned, wornArmor } from "./place.ts";
 import { inFeatPool } from "./pools.ts";
 import { evaluate } from "./predicate.ts";
 import {
@@ -412,19 +412,21 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
     effectives: ReadonlyMap<Address, EffectiveItem>,
     worn: Loadout,
   ) => {
-    // A granted item that can't be where the file puts it keeps only what the graph has applied (BUILD-029).
-    const misplaced = new Set(
-      at.placed.items
-        .filter((i) => i.viaGraph && !i.placed)
-        .map((i) => instanceKey(ownerOf(i, at.itemState))),
+    // What the graph read of an item applies only where the item is, but what the graph applied stays (BUILD-029).
+    const itemOf = new Map(
+      at.placed.items.map((i) => [instanceKey(ownerOf(i, at.itemState)), i]),
     );
-    const stands = ({ source, via }: ModifierSource): boolean =>
-      !misplaced.has(
+    const stands = ({ effect, source, via }: GearNote): boolean => {
+      const item = itemOf.get(
         instanceKey({
           entityId: source,
           ...(via === undefined ? {} : { via }),
         }),
       );
+      return (
+        item === undefined || (item.placed && isActive(effect.activation, item))
+      );
+    };
     const fromGranted = applyLoadout(
       grantedSources,
       at.itemState,
@@ -496,7 +498,7 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
       ...character,
       notes: [
         ...character.notes,
-        ...[...at.owned.notes, ...at.placed.notes].map((n) =>
+        ...[...at.owned.notes.filter(stands), ...at.placed.notes].map((n) =>
           gearNote(
             n,
             unverifiedOwners.has(
@@ -739,9 +741,9 @@ interface SettledItems {
 }
 
 /**
- * The owned items in their places (BUILD-033). A change of grade counts only while the item that makes it has a place,
- * and may itself give or take places, so everything is worked out again without the changes of each item that ends up
- * without one. An item left out once stays out, so this ends.
+ * The owned items in their places (BUILD-033). A change of grade counts only while the item that makes it has a place
+ * outside every extradimensional space, and may itself give or take places, so everything is worked out again without
+ * the changes of each item that ends up in no such place. An item left out once stays out, so this ends.
  */
 function settleItems(
   file: CharacterFile,
@@ -749,13 +751,20 @@ function settleItems(
   sources: readonly ModifierSource[],
   options: Omit<CollectOptions, "without">,
 ): SettledItems {
-  const without = new Set<Address>();
+  /** Whether the item was in an extradimensional space, by its address. */
+  const without = new Map<Address, boolean>();
   for (;;) {
-    const owned = collectOwned(file, state, { ...options, without });
+    const owned = collectOwned(file, state, {
+      ...options,
+      without: new Set(without.keys()),
+    });
     const itemState = withItemPicks(owned.items, state);
     const placed = placeOwned(owned.items, itemState, sources);
     const lost = placed.items.filter(
-      (i) => owned.regraders.has(i.address) && !i.placed && !i.notComputed,
+      (i) =>
+        owned.regraders.has(i.address) &&
+        (!i.placed || i.stowed === "sealed") &&
+        !i.notComputed,
     );
     if (lost.length === 0)
       return {
@@ -763,16 +772,19 @@ function settleItems(
         itemState,
         placed,
         misgraded: placed.items
-          .filter((i) => without.has(i.address) && i.placed)
+          .filter(
+            (i) => without.has(i.address) && i.placed && i.stowed !== "sealed",
+          )
           .map(({ address }) =>
             gearProblem(
               "bad-placement",
               address,
-              `${show(address)} has no place once grades change, so the changes of grade it makes don't count.`,
+              `${show(address)} ${without.get(address) === true ? "is in an extradimensional space" : "has no place"} once grades change, so the changes of grade it makes don't count.`,
             ),
           ),
       };
-    for (const { address } of lost) without.add(address);
+    for (const { address, stowed } of lost)
+      without.set(address, stowed === "sealed");
   }
 }
 

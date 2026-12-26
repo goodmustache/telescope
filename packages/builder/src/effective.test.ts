@@ -1187,6 +1187,50 @@ describe("effectiveItems: order and conditions", () => {
     expect(dice({ not: FALSE })).toBe(2);
   });
 
+  it("[BUILD-036][BUILD-029] a stowed item changes others only by its passive effects, and one in an extradimensional space not at all", () => {
+    const main = (ignored: number) => ({
+      slots: [
+        {
+          id: "main",
+          kind: "SLOT_KIND_STORAGE",
+          capacityBulk: { kind: "BULK_KIND_VALUE", value: 9 },
+          ignoredBulk: { kind: "BULK_KIND_VALUE", value: ignored },
+        },
+      ],
+    });
+    const dice = (activation: string, host: string, granted: boolean) => {
+      const at = { in: host, invested: true };
+      const { problems, get } = effective(
+        [
+          lens("a", { dice: 2 }, { activation: `ACTIVATION_${activation}` }),
+          gun(),
+          item("pack", main(1)),
+          item("void", main(9)),
+          ...(granted ? [origin(grantFixed("give", "item.a"))] : []),
+        ],
+        {
+          inventory: [
+            entry("gun-1", wielded),
+            entry(host, worn),
+            ...(granted ? [] : [entry("a-1", at)]),
+          ],
+          ...(granted
+            ? { grantedGear: [{ of: "granted:item.a", ...at }] }
+            : {}),
+        },
+      );
+      expect(problems).toEqual([]);
+      return only(get("gun-1")).damage?.dice;
+    };
+    for (const granted of [false, true]) {
+      expect(dice("PASSIVE", "pack-1", granted)).toBe(2);
+      expect(dice("WHILE_EQUIPPED", "pack-1", granted)).toBe(1);
+      expect(dice("WHILE_INVESTED", "pack-1", granted)).toBe(1);
+      expect(dice("PASSIVE", "void-1", granted)).toBe(1);
+      expect(dice("WHILE_EQUIPPED", "void-1", granted)).toBe(1);
+    }
+  });
+
   it("[BUILD-036] an item without a place changes nothing", () => {
     const { get } = effective([lens("a", { dice: 2 }), gun()], {
       inventory: [entry("a-1", { in: "gun-1", slot: "none" }), entry("gun-1")],

@@ -854,6 +854,29 @@ describe("the invested limit", () => {
     );
   });
 
+  it("[BUILD-040] counts a stowed one, and none in something left elsewhere", () => {
+    const main = (id: string, extra: JsonObject = {}) =>
+      item(id, {
+        slots: [{ id: "main", kind: "SLOT_KIND_STORAGE", ...extra }],
+      });
+    const nine = { kind: "BULK_KIND_VALUE", value: 9 };
+    const all = [
+      charm,
+      main("pack"),
+      main("box"),
+      main("void", { capacityBulk: nine, ignoredBulk: nine }),
+    ];
+    const within = (host: string, state: "worn" | "elsewhere") => [
+      entry(host, { state }),
+      entry("box-1", { in: host }),
+      entry("charm-1", { in: host, invested: true }),
+      entry("charm-2", { in: "box-1", invested: true }),
+    ];
+    expect(investedOf(within("pack-1", "worn"), all)).toEqual(["2/10"]);
+    expect(investedOf(within("void-1", "worn"), all)).toEqual(["2/10"]);
+    expect(investedOf(within("pack-1", "elsewhere"), all)).toEqual(["0/10"]);
+  });
+
   it("[BUILD-040] counts an invested part once for each of the stack its host is", () => {
     const { entities, at } = nested(charm);
     const used = (quantity: number, host: string, of: string) =>

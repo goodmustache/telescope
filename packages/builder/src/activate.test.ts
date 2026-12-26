@@ -101,12 +101,16 @@ describe("an item's effects by its state", () => {
     expect(on("PASSIVE")).toEqual(all);
   });
 
-  it("[BUILD-029] WHILE_INVESTED applies only when invested and not elsewhere", () => {
+  it("[BUILD-029] WHILE_INVESTED applies only when invested and worn, held, wielded or implanted", () => {
     expect(on("WHILE_INVESTED")).toEqual([]);
-    const invested = (state: ItemState) =>
-      plus(play([charm("WHILE_INVESTED")], one(state, { invested: true })));
-    expect(invested("worn")).toBe(1);
-    expect(invested("elsewhere")).toBe(0);
+    expect(
+      states.filter(
+        (state) =>
+          plus(
+            play([charm("WHILE_INVESTED")], one(state, { invested: true })),
+          ) === 1,
+      ),
+    ).toEqual(["worn", "held", "wielded", "implanted"]);
   });
 
   it("[BUILD-029] a toggled effect is a situational line, and none while the item is elsewhere", () => {
@@ -132,6 +136,355 @@ describe("an item's effects by its state", () => {
     const missing = play([], one("worn"));
     expect(plus(missing)).toBe(0);
     expect(brief(missing)).toEqual([["data", "error", "charm-1"]]);
+  });
+});
+
+describe("an item's effects by its place", () => {
+  const bulk = (value: number): JsonObject => ({
+    kind: "BULK_KIND_VALUE",
+    value,
+  });
+  const storage = (extra: JsonObject = {}): JsonObject => ({
+    id: "main",
+    kind: "SLOT_KIND_STORAGE",
+    capacityBulk: bulk(4),
+    ...extra,
+  });
+  const VOID = storage({ ignoredBulk: bulk(4) });
+  const gut = (slot: JsonObject): JsonObject => ({
+    id: "gut",
+    activation: "ACTIVATION_PASSIVE",
+    grantSlot: { slot: { ...slot, id: "gut" }, body: true },
+  });
+  const hosts = [
+    item("pack", { slots: [storage()] }),
+    item("box", { slots: [storage()] }),
+    item("void", { slots: [VOID] }),
+    item("implant", { augmentation: true, slots: [VOID] }),
+    item("sack", { slots: [storage({ ignoredBulk: bulk(2) })] }),
+    item("gun", {
+      weapon: {
+        category: "WEAPON_CATEGORY_SIMPLE",
+        upgradeSlots: 1,
+      },
+    }),
+    item("frame", { builtIn: [{ id: "part", itemId: "item.charm" }] }),
+  ];
+  const WORN = { state: "worn" } as const;
+  /** Where the charm goes, or the frame that it is a part of, among which gear. */
+  interface Place {
+    readonly at: Omit<InventoryEntry, "id" | "item">;
+    readonly part?: true;
+    readonly augmentation?: true;
+    readonly gear?: readonly InventoryEntry[];
+    readonly background?: readonly JsonObject[];
+  }
+  const ACTIVATIONS = [
+    "PASSIVE",
+    "TOGGLED",
+    "WHILE_EQUIPPED",
+    "WHILE_INVESTED",
+  ];
+  const all = ACTIVATIONS;
+  const passive = ["PASSIVE"];
+  const none: string[] = [];
+  const places: [string, string[], Place][] = [
+    [
+      "carried in no container",
+      ["PASSIVE", "TOGGLED", "WHILE_EQUIPPED"],
+      { at: { state: "carried" } },
+    ],
+    ["worn", all, { at: WORN }],
+    ["held", all, { at: { state: "held" } }],
+    ["wielded", all, { at: { state: "wielded" } }],
+    ["implanted", all, { at: { state: "implanted" }, augmentation: true }],
+    ["elsewhere", none, { at: { state: "elsewhere" } }],
+    [
+      "in a worn pack",
+      passive,
+      { at: { in: "pack-1" }, gear: [entry("pack-1", WORN)] },
+    ],
+    [
+      "in a storage slot of the body",
+      passive,
+      { at: { in: "body", slot: "gut" }, background: [gut(storage())] },
+    ],
+    [
+      "in a body slot that ignores all it holds",
+      passive,
+      { at: { in: "body", slot: "gut" }, background: [gut(VOID)] },
+    ],
+    [
+      "in a box in a worn pack",
+      passive,
+      {
+        at: { in: "box-1" },
+        gear: [entry("pack-1", WORN), entry("box-1", { in: "pack-1" })],
+      },
+    ],
+    [
+      "installed in a stowed gun",
+      passive,
+      {
+        at: { in: "gun-1" },
+        gear: [entry("pack-1", WORN), entry("gun-1", { in: "pack-1" })],
+      },
+    ],
+    [
+      "installed in a wielded gun",
+      all,
+      { at: { in: "gun-1" }, gear: [entry("gun-1", { state: "wielded" })] },
+    ],
+    [
+      "built into a stowed frame",
+      passive,
+      { at: { in: "pack-1" }, part: true, gear: [entry("pack-1", WORN)] },
+    ],
+    [
+      "in a worn null space",
+      none,
+      { at: { in: "void-1" }, gear: [entry("void-1", WORN)] },
+    ],
+    [
+      "in an implanted null space",
+      none,
+      {
+        at: { in: "implant-1" },
+        gear: [entry("implant-1", { state: "implanted" })],
+      },
+    ],
+    [
+      "in a box in a null space",
+      none,
+      {
+        at: { in: "box-1" },
+        gear: [entry("void-1", WORN), entry("box-1", { in: "void-1" })],
+      },
+    ],
+    [
+      "in a null space in a worn pack",
+      none,
+      {
+        at: { in: "void-1" },
+        gear: [entry("pack-1", WORN), entry("void-1", { in: "pack-1" })],
+      },
+    ],
+    [
+      "built into a frame in a null space",
+      none,
+      { at: { in: "void-1" }, part: true, gear: [entry("void-1", WORN)] },
+    ],
+    [
+      "in a sack whose ignored Bulk an effect raises to its capacity",
+      passive,
+      {
+        at: { in: "sack-1" },
+        gear: [entry("sack-1", WORN)],
+        background: [modifier("deep", "CONTAINER_IGNORED_BULK", 2)],
+      },
+    ],
+    [
+      "in something elsewhere",
+      none,
+      {
+        at: { in: "pack-1" },
+        gear: [entry("pack-1", { state: "elsewhere" })],
+      },
+    ],
+    [
+      "in a box in something elsewhere",
+      none,
+      {
+        at: { in: "box-1" },
+        gear: [
+          entry("pack-1", { state: "elsewhere" }),
+          entry("box-1", { in: "pack-1" }),
+        ],
+      },
+    ],
+    [
+      "installed in something elsewhere",
+      none,
+      { at: { in: "gun-1" }, gear: [entry("gun-1", { state: "elsewhere" })] },
+    ],
+    [
+      "built into something elsewhere",
+      none,
+      { at: { state: "elsewhere" }, part: true },
+    ],
+  ];
+
+  describe.each(["bought", "granted"])("%s", (origin) => {
+    it.each(places)(
+      "[BUILD-029] %s, has %j",
+      (_, expected, { at, part, augmentation, gear = [], background = [] }) => {
+        const on = (activation: string): boolean => {
+          const name = part ? "frame" : "charm";
+          const address =
+            origin === "bought" ? `${name}-1` : `granted:item.${name}`;
+          const own = part ? {} : { invested: true };
+          const b = play(
+            [
+              ...hosts,
+              item(
+                "charm",
+                augmentation
+                  ? { augmentation }
+                  : { installsInto: ["SLOT_KIND_UPGRADE"] },
+                {
+                  effects: [modifier("m", "PERCEPTION", 1, during(activation))],
+                },
+              ),
+            ],
+            {
+              background: [
+                ...background,
+                ...(origin === "granted"
+                  ? [grantFixed("give", `item.${name}`)]
+                  : []),
+              ],
+              inventory: [
+                ...gear,
+                ...(origin === "bought"
+                  ? [entry(address, { ...at, ...own })]
+                  : []),
+              ],
+              grantedGear: [
+                ...(origin === "granted"
+                  ? [{ of: address, ...at, ...own }]
+                  : []),
+                ...(part ? [{ of: `${address}+part`, invested: true }] : []),
+              ],
+            },
+          );
+          expect(b.problems).toEqual([]);
+          const lines = linesOf(b, "perception").filter((l) =>
+            l.startsWith("item."),
+          );
+          if (lines.length > 0)
+            expect(lines).toEqual([
+              `item.charm/m:${activation === "TOGGLED" ? "situational" : "applied"}`,
+            ]);
+          return lines.length > 0;
+        };
+        expect(ACTIVATIONS.filter(on)).toEqual(expected);
+      },
+    );
+  });
+
+  it("[BUILD-029] a GEAR term reads a stowed item as carried", () => {
+    const reads = (state: string) =>
+      plus(
+        play([...hosts, item("tag")], {
+          background: [
+            modifier("m", "PERCEPTION", 1, {
+              when: gear(
+                { itemIds: ["item.tag"] },
+                { states: [`ITEM_STATE_${state}`] },
+              ),
+            }),
+          ],
+          inventory: [entry("pack-1", WORN), entry("tag-1", { in: "pack-1" })],
+        }),
+      );
+    expect(reads("CARRIED")).toBe(1);
+    expect(reads("WORN")).toBe(0);
+  });
+
+  it("[BUILD-029] what the graph has applied from a granted item stays when it is stowed, in a null space too", () => {
+    for (const host of ["pack-1", "void-1"]) {
+      const b = play(
+        [
+          ...hosts,
+          item(
+            "charm",
+            {},
+            {
+              effects: [
+                trainSkill("t", "skill.brawn"),
+                {
+                  id: "h",
+                  activation: "ACTIVATION_PASSIVE",
+                  grantHands: { add: 1 },
+                },
+                grantFixed("g", "feat.given"),
+              ],
+            },
+          ),
+          feat("feat.given", "GENERAL", {}, [modifier("f", "PERCEPTION", 8)]),
+        ],
+        {
+          background: [grantFixed("give", "item.charm")],
+          inventory: [entry(host, WORN)],
+          grantedGear: [{ of: "granted:item.charm", in: host }],
+        },
+      );
+      expect(b.problems).toEqual([]);
+      expect(
+        statOf(b, "skill.brawn").base.some((p) => p.source === "item.charm"),
+      ).toBe(true);
+      expect(b.sheet.hands.total).toBe(3);
+      expect(plus(b)).toBe(8);
+    }
+  });
+
+  it("[BUILD-029] a situational passive effect is a line while its item is stowed, not in a null space", () => {
+    const line = (host: string) =>
+      linesOf(
+        play([...hosts, charm("PASSIVE", { when: PLAY })], {
+          inventory: [entry(host, WORN), entry("charm-1", { in: host })],
+        }),
+        "perception",
+      ).filter((l) => l.startsWith("item."));
+    expect(line("pack-1")).toEqual(["item.charm/m:situational"]);
+    expect(line("void-1")).toEqual([]);
+  });
+
+  it("[BUILD-029] what isn't a number follows the same rule, for bought and for granted items", () => {
+    const charmed = (granted: boolean, host: string) => {
+      const b = play(
+        [
+          ...hosts,
+          item(
+            "charm",
+            {},
+            {
+              effects: [
+                {
+                  id: "p",
+                  activation: "ACTIVATION_PASSIVE",
+                  grantHands: { add: 1 },
+                },
+                {
+                  id: "e",
+                  activation: "ACTIVATION_WHILE_EQUIPPED",
+                  grantHands: { add: 2 },
+                },
+              ],
+            },
+          ),
+        ],
+        {
+          ...(granted
+            ? { background: [grantFixed("give", "item.charm")] }
+            : {}),
+          inventory: [
+            entry(host, WORN),
+            ...(granted ? [] : [entry("charm-1", { in: host })]),
+          ],
+          ...(granted
+            ? { grantedGear: [{ of: "granted:item.charm", in: host }] }
+            : {}),
+        },
+      );
+      expect(b.problems).toEqual([]);
+      return b.sheet.hands.total;
+    };
+    expect(charmed(false, "pack-1")).toBe(3);
+    expect(charmed(false, "void-1")).toBe(2);
+    expect(charmed(true, "pack-1")).toBe(3);
+    // The graph has applied it.
+    expect(charmed(true, "void-1")).toBe(3);
   });
 });
 

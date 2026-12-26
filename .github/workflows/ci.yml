@@ -109,18 +109,114 @@ jobs:
       - name: guard-git is the tagged release it was pulled from
         run: bun scripts/guard-git-drift.mjs
 
-      - name: Spec traceability
-        run: bun run spec:check
+      - name: Checks
+        run: bun run checks
 
-      - name: Release version and changelog
-        run: bun run release:check
+  test-packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Lint
-        run: bun run lint
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
 
-      - run: bun run typecheck
+      - name: No node
+        run: |
+          stub=${RUNNER_TEMP:?}/no-node
+          mkdir -p "$stub"
+          printf '#!/bin/sh\necho "node is not used here" >&2\nexit 1\n' > "$stub/node"
+          chmod +x "$stub/node"
+          echo "$stub" >> "$GITHUB_PATH"
 
-      - run: bun run test
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+
+      - name: Install the schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SF2E_SCHEMA_REPO: ${{ vars.SF2E_SCHEMA_REPO }}
+          SF2E_SCHEMA_VERSION: ${{ vars.SF2E_SCHEMA_VERSION }}
+        run: bun scripts/upstream.mjs install --channel semver --out "$RUNNER_TEMP/upstreams.json"
+
+      - name: Test
+        run: bun run test:packages
+
+  test-repo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      - name: No node
+        run: |
+          stub=${RUNNER_TEMP:?}/no-node
+          mkdir -p "$stub"
+          printf '#!/bin/sh\necho "node is not used here" >&2\nexit 1\n' > "$stub/node"
+          chmod +x "$stub/node"
+          echo "$stub" >> "$GITHUB_PATH"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+
+      - name: Install the schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SF2E_SCHEMA_REPO: ${{ vars.SF2E_SCHEMA_REPO }}
+          SF2E_SCHEMA_VERSION: ${{ vars.SF2E_SCHEMA_VERSION }}
+        run: bun scripts/upstream.mjs install --channel semver --out "$RUNNER_TEMP/upstreams.json"
+
+      - name: Test
+        run: bun run test:repo
+
+  # The app built and tested under /telescope (ARCH-002).
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.5.0
+
+      - name: No node
+        run: |
+          stub=${RUNNER_TEMP:?}/no-node
+          mkdir -p "$stub"
+          printf '#!/bin/sh\necho "node is not used here" >&2\nexit 1\n' > "$stub/node"
+          chmod +x "$stub/node"
+          echo "$stub" >> "$GITHUB_PATH"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+
+      - name: Install the schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SF2E_SCHEMA_REPO: ${{ vars.SF2E_SCHEMA_REPO }}
+          SF2E_SCHEMA_VERSION: ${{ vars.SF2E_SCHEMA_VERSION }}
+        run: bun scripts/upstream.mjs install --channel semver --out "$RUNNER_TEMP/upstreams.json"
 
       - name: Build
         run: bun run build

@@ -1,16 +1,15 @@
-// Build assembly (BUILD-001, BUILD-002): roots, phase A, phase B with the prerequisite fixed point, the sheet, the
-// open choices and the problems.
-import { activate, applyLoadout, whileProblems } from "./activate.ts";
-
+// Build assembly (BUILD-001, BUILD-002): roots, phase A, phase B with the prerequisite fixed point, the open choices and
+// the problems. `assemble.ts` makes the items and the sheet.
 import { Activation } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import {
+  settleGear,
+  type SettledItems,
+  sheetOf,
+  withDoubtedParts,
+} from "./assemble.ts";
+import { whileProblems } from "./activate.ts";
 import { type BoostSource, settleAttributes } from "./attributes.ts";
-import { attacks } from "./area.ts";
-import { armorClass } from "./armor.ts";
-import { type HandPart, handsAt } from "./body.ts";
-import { carriedBulk } from "./bulk.ts";
-import { wealth } from "./credits.ts";
-import { type EffectiveItem, effectiveItems } from "./effective.ts";
 import { attributeName } from "./expr.ts";
 import {
   choiceOf,
@@ -19,33 +18,10 @@ import {
   type Instance,
   runGraph,
 } from "./graph.ts";
-import type { Gear } from "./gear.ts";
-import { itemChoices, withItemPicks } from "./item-choices.ts";
-import { customProblems, summaryOf } from "./items.ts";
 import { choiceKey, compareStrings } from "./keys.ts";
 import { checkPicks } from "./legality.ts";
-import { hands, limits } from "./limits.ts";
-import { type Loadout, loadoutOf } from "./loadout.ts";
-import {
-  type Address,
-  type CollectOptions,
-  collectOwned,
-  type GearNote,
-  type Owned,
-  ownedEntries,
-  ownerOf,
-  skippedOriginals,
-} from "./owned.ts";
-import { computeSheet, type ModifierSource } from "./pipeline.ts";
-import {
-  gearProblem,
-  isActive,
-  placeOwned,
-  type PlacedItem,
-  wornArmor,
-} from "./place.ts";
+import { ownedEntries, skippedOriginals } from "./owned.ts";
 import { inFeatPool } from "./pools.ts";
-import { evaluate } from "./predicate.ts";
 import {
   type DropReason,
   fixedPoint,
@@ -66,24 +42,20 @@ import {
   characterSlots,
   dataProblem,
   entityDataProblems,
-  isSkillEntity,
   show,
   toChoices,
 } from "./slots.ts";
-import { instanceKey, type State } from "./state.ts";
+import { type State } from "./state.ts";
 import type {
   Attribute,
   Build,
   BuildProblem,
   CharacterFile,
-  Granted,
   OpenChoice,
   Pick,
   Ruleset,
-  Sheet,
 } from "./types.ts";
-import { activeVariants, removedItemBonuses } from "./variants.ts";
-import { markDifferences } from "./verified.ts";
+import { activeVariants } from "./variants.ts";
 import { worship } from "./worship.ts";
 
 /** The fixed point's result over every round: the drops, and the last round's unverified and failed placements. */
@@ -320,243 +292,23 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
 
   // The sheet.
   const unverified = unverifiedInstances(final.instances, fp.unverified);
-  const grantedSources: ModifierSource[] = [];
-  final.instances.forEach((inst, i) => {
-    if (inst.skipped === true) return;
-    for (const effect of inst.entity.effects) {
-      if (
-        effect.activation !== Activation.PASSIVE &&
-        effect.activation !== Activation.TOGGLED
-      )
-        continue;
-      const truth =
-        effect.when === undefined
-          ? true
-          : evaluate(effect.when, state, inst.order, inst.owner);
-      grantedSources.push({
-        effect,
-        source: inst.entity.id,
-        truth,
-        unverified: unverified[i] ?? false,
-        order: inst.order,
-        ...(effect.when === undefined ? {} : { when: effect.when }),
-        ...(inst.owner.via === undefined ? {} : { via: inst.owner.via }),
-      });
-    }
-  });
-  const unverifiedEntities = new Set<string>();
-  const unverifiedOwners = new Set<string>();
-  final.instances.forEach((inst, i) => {
-    if (unverified[i] !== true) return;
-    unverifiedEntities.add(inst.entity.id);
-    unverifiedOwners.add(instanceKey(inst.owner));
-  });
-
-  // The owned items: collect, choose, place. When something unverified changes a grade, the same without it.
   const settle = (onlyVerified: boolean): SettledItems =>
-    settleItems(file, state, grantedSources, {
-      unverifiedOwners,
-      onlyVerified,
-    });
+    settleGear(final, { file, unverified, onlyVerified });
   const collected = settle(false);
-  const sureItems = collected.owned.isDoubtful ? settle(true) : undefined;
+  const sure = collected.owned.isDoubtful ? settle(true) : undefined;
   const items =
-    sureItems === undefined
-      ? collected
-      : withDoubtedParts(collected, sureItems);
-  const { owned, itemState, placed, misgraded } = items;
-  // An address can be one item in the first and another in the second, so each has its own unverified ones.
-  const unverifiedAt =
-    (at: SettledItems) =>
-    (address: Address): boolean =>
-      at.owned.unverified.has(address);
-  const isUnverified = unverifiedAt(items);
-  /** `parts`, each marked by the item or the entity that gives it. */
-  const marked = (parts: readonly HandPart[], at: SettledItems): HandPart[] =>
-    parts.map((p) => ({
-      ...p,
-      unverified:
-        p.item === undefined
-          ? unverifiedEntities.has(p.source)
-          : at.owned.unverified.has(p.item),
-    }));
-  const loadoutAt = (at: SettledItems): Loadout =>
-    loadoutOf(
-      at.placed.items,
-      marked([...handsAt(at.itemState).parts, ...at.placed.hands], at),
-      file.hands,
-      at.itemState,
-      unverifiedAt(at),
-    );
-  const loadout = loadoutAt(items);
-  const sureLoadout =
-    sureItems === undefined
-      ? undefined
-      : { ...loadoutAt(sureItems), judged: loadout };
-  const effective = effectiveItems(
-    placed.items,
-    grantedSources,
-    itemState,
-    loadout,
-    isUnverified,
-    sureItems === undefined || sureLoadout === undefined
-      ? undefined
-      : {
-          items: sureItems.placed.items,
-          state: sureItems.itemState,
-          loadout: sureLoadout,
-          isUnverified: unverifiedAt(sureItems),
-        },
-  );
-  const opened = placed.items.map((item) => itemChoices(item, itemState));
-
-  // What the items give and the sheet.
-  const worshipped = worship(state);
-  const ancestry = rootEntity("ancestry");
-  const sheetOf = (
-    at: SettledItems,
-    effectives: ReadonlyMap<Address, EffectiveItem>,
-    worn: Loadout,
-  ) => {
-    // What the graph read of an item applies only where the item is, but what the graph applied stays (BUILD-029).
-    const itemOf = new Map(
-      at.placed.items.map((i) => [instanceKey(ownerOf(i, at.itemState)), i]),
-    );
-    const stands = ({ effect, source, via }: GearNote): boolean => {
-      const item = itemOf.get(
-        instanceKey({
-          entityId: source,
-          ...(via === undefined ? {} : { via }),
-        }),
-      );
-      return (
-        item === undefined || (item.placed && isActive(effect.activation, item))
-      );
-    };
-    const fromGranted = applyLoadout(
-      grantedSources,
-      at.itemState,
-      worn,
-      input.phaseA,
-      stands,
-    );
-    const fromItems = activate(
-      effectives,
-      at.itemState,
-      worn,
-      new Set(grantedIds),
-      fromGranted.itemTrainings,
-    );
-    const sheetSources = [
-      ...fromGranted.sources,
-      ...fromItems.sources.map((s) => ({
-        ...s,
-        unverified: s.item !== undefined && at.owned.unverified.has(s.item),
-      })),
-    ].toSorted((a, b) => a.order - b.order);
-    const gear: Gear = {
-      file,
-      items: effectives,
-      state: at.itemState,
-      ranks: {
-        ...at.itemState,
-        trainings: [
-          ...at.itemState.trainings,
-          ...fromGranted.itemTrainings,
-          ...fromItems.itemTrainings,
-        ],
-        gearTrainings: [
-          ...(at.itemState.gearTrainings ?? []),
-          ...fromGranted.gearTrainings,
-          ...fromItems.gearTrainings,
-        ],
-      },
-      sources: sheetSources,
-      loadout: worn,
-      unverifiedItems: at.owned.unverified,
-      unverified: unverifiedEntities,
-    };
-    const armor = armorClass(gear);
-    const pieces = {
-      wealth: wealth(gear),
-      bulk: carriedBulk(gear),
-      hands: hands(gear),
-      limits: limits(gear),
-      attacks: attacks(gear),
-    };
-    const character = computeSheet(at.itemState, sheetSources, {
-      attributes: settled.values,
-      reliable: variants.reliable,
-      ...(ancestry === undefined ? {} : { ancestry }),
-      ...(klass === undefined ? {} : { class: klass }),
-      skills: [...entities.values()]
-        .filter(isSkillEntity)
-        .toSorted((a, b) => compareStrings(a.id, b.id)),
-      worship: worshipped.entities,
-      ...(worshipped.patron === undefined
-        ? {}
-        : { patronDeity: worshipped.patron.id }),
-      unverifiedEntities,
-      ranks: gear.ranks,
-      armor: armor.value,
-    });
-    const sheet: Sheet = {
-      ...character,
-      notes: [
-        ...character.notes,
-        ...[...at.owned.notes.filter(stands), ...at.placed.notes].map((n) =>
-          gearNote(
-            n,
-            unverifiedOwners.has(
-              instanceKey({
-                entityId: n.source,
-                ...(n.via === undefined ? {} : { via: n.via }),
-              }),
-            ) ||
-              (n.via !== undefined && at.owned.unverified.has(n.via)),
-          ),
-        ),
-        ...pieces.attacks.notes,
-      ],
-      wealth: pieces.wealth.value,
-      bulk: pieces.bulk.value,
-      hands: pieces.hands.value,
-      limits: pieces.limits.value,
-      strikes: pieces.attacks.strikes,
-      areaAttacks: pieces.attacks.areaAttacks,
-    };
-    return {
-      sheet,
-      stages: [fromGranted, fromItems, armor, ...Object.values(pieces)],
-    };
-  };
-  const worn = withArmorCategory(loadout, effective.items);
-  const sure =
-    effective.verified === undefined
-      ? undefined
-      : sheetOf(sureItems ?? items, effective.verified, {
-          ...withArmorCategory(sureLoadout ?? loadout, effective.verified),
-          judged: worn,
-        });
-  const { sheet: computed, stages } = sheetOf(items, effective.items, worn);
-  const complete =
-    sure === undefined ? computed : markDifferences(computed, sure.sheet);
-  const removed = removedItemBonuses(complete, itemState);
-  const sheet: Sheet = {
-    ...complete,
-    reliable: complete.reliable && removed.reliable,
-  };
-  const gearProblems: readonly BuildProblem[] = [
-    owned,
-    ...opened,
-    placed,
-    wornArmor(placed.items),
-    effective,
-    ...stages,
-    removed,
-    { problems: customProblems(placed.items) },
-    { problems: misgraded },
-  ].flatMap((stage) => stage.problems);
+    sure === undefined ? collected : withDoubtedParts(collected, sure);
+  const assembled = sheetOf(final, items, items.owned.unverified, {
+    file,
+    entities,
+    attributes: settled.values,
+    reliable: variants.reliable,
+    ancestry: rootEntity("ancestry"),
+    klass,
+    phaseA: input.phaseA,
+    unverified,
+    sure,
+  });
 
   // The open choices, by key.
   const choices = new Map<string, OpenChoice>();
@@ -626,28 +378,11 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
     choices: [...choices.values()].toSorted((a, b) =>
       compareStrings(a.key, b.key),
     ),
-    problems: sortProblems([...problems, ...gearProblems]),
-    items: placed.items.map((item, i) =>
-      summaryOf(
-        item,
-        opened[i]?.choices ?? [],
-        effective.items.get(item.address)?.notes ?? [],
-        isUnverified(item.address),
-      ),
-    ),
-    sheet,
+    problems: sortProblems([...problems, ...assembled.problems]),
+    items: assembled.items,
+    sheet: assembled.sheet,
   };
 };
-
-/** An effect that the player has to judge, as a note of the sheet (BUILD-038). */
-const gearNote = (
-  { effect, source }: GearNote,
-  unverified: boolean,
-): Granted => ({
-  id: `${show(effect.label || effect.id)} applies only sometimes, so it isn't counted.`,
-  source,
-  unverified,
-});
 
 /** Judges the root slots' stored picks in `ROOTS` order, each on the picks before it. */
 function judgeRoots(
@@ -706,116 +441,6 @@ function keyAttributeOf(
     values[a].parts.some((p) => p.source === klass.id && p.value >= 0),
   );
 }
-
-/** `loadout` with the category that its armor has after every change (BUILD-036). */
-function withArmorCategory(
-  loadout: Loadout,
-  items: ReadonlyMap<Address, EffectiveItem>,
-): Loadout {
-  const suit =
-    loadout.armor === undefined
-      ? undefined
-      : items.get(loadout.armor.address)?.body.armor;
-  return suit === undefined
-    ? loadout
-    : { ...loadout, armorCategory: suit.category };
-}
-
-/**
- * `now` with more items that stand unverified: the parts that a host has only by an unverified change of grade, so that
- * `sure` lacks them, and what is built into these (BUILD-033).
- */
-function withDoubtedParts(now: SettledItems, sure: SettledItems): SettledItems {
-  const known = new Map(sure.owned.items.map((i) => [i.address, i.entity?.id]));
-  const unverified = new Set(now.owned.unverified);
-  for (const { address, origin, entity } of now.owned.items)
-    if (
-      origin === "built-in" &&
-      (known.get(address) !== entity?.id ||
-        unverified.has(address.slice(0, address.lastIndexOf("+"))))
-    )
-      unverified.add(address);
-  return { ...now, owned: { ...now.owned, unverified } };
-}
-
-interface SettledItems {
-  readonly owned: Owned;
-  readonly itemState: State;
-  readonly placed: ReturnType<typeof placeOwned>;
-  /** The items left out that have a place without their changes. */
-  readonly misgraded: readonly BuildProblem[];
-}
-
-/**
- * How many rounds with lost items look for those that are lost whatever the others change.
- *
- * Modelling choice: each such round can cost two runs over all items, and a chain of items that take away each other's
- * places needs one round per two items. So a long chain, which only a contrived file has, ends in one go (BUILD-048).
- */
-const SEARCHED_ROUNDS = 8;
-
-/**
- * The owned items in their places (BUILD-033). A change of grade counts only while the item that makes it has a place
- * outside every extradimensional space, and may itself give or take places, so everything is worked out again without
- * the changes of the items that lose their place (BUILD-048): without those that have none even when none of these
- * changes counts, or without all when there are no such items or after `SEARCHED_ROUNDS`. An item left out once stays
- * out, so this ends.
- */
-function settleItems(
-  file: CharacterFile,
-  state: State,
-  sources: readonly ModifierSource[],
-  options: Omit<CollectOptions, "without">,
-): SettledItems {
-  const settle = (without: ReadonlySet<Address>) => {
-    const owned = collectOwned(file, state, { ...options, without });
-    const itemState = withItemPicks(owned.items, state);
-    return {
-      owned,
-      itemState,
-      placed: placeOwned(owned.items, itemState, sources),
-    };
-  };
-  /** Whether the item was in an extradimensional space when it was left out, by its address. */
-  const without = new Map<Address, boolean>();
-  for (let run = settle(new Set()), round = 1; ; round++) {
-    const { owned, placed } = run;
-    const lost = placed.items.filter(
-      (i) => owned.regraders.has(i.address) && !hasWorkingPlace(i),
-    );
-    if (lost.length === 0)
-      return {
-        ...run,
-        misgraded: placed.items
-          .filter((i) => without.has(i.address) && hasWorkingPlace(i))
-          .map(({ address }) =>
-            gearProblem(
-              "bad-placement",
-              address,
-              `${show(address)} ${without.get(address) === true ? "is in an extradimensional space" : "has no place"} once grades change, so the changes of grade it makes don't count.`,
-            ),
-          ),
-      };
-    const none = settle(
-      new Set([...without.keys(), ...lost.map((i) => i.address)]),
-    );
-    const working = new Set(
-      none.placed.items.filter(hasWorkingPlace).map((i) => i.address),
-    );
-    const still =
-      round > SEARCHED_ROUNDS
-        ? lost
-        : lost.filter((i) => !working.has(i.address));
-    const out = still.length === 0 ? lost : still;
-    for (const { address, stowed } of out)
-      without.set(address, stowed === "sealed");
-    run = out.length === lost.length ? none : settle(new Set(without.keys()));
-  }
-}
-
-/** Whether the item has a place where something works (BUILD-029). */
-const hasWorkingPlace = ({ placed, stowed }: PlacedItem): boolean =>
-  placed && stowed !== "sealed";
 
 const placementOf = (info: { key?: string; pick?: number }): string =>
   info.key === undefined ? "" : `${info.key}#${info.pick ?? 0}`;

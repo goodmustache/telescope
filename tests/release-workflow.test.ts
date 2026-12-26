@@ -76,7 +76,11 @@ const UPSTREAM_ENV = {
   SF2E_SCHEMA_VERSION: "${{ vars.SF2E_SCHEMA_VERSION }}",
 };
 const REPO_GUARD = "bun run guard";
-const CHECKS = ["bun run typecheck", "bun run test"];
+const CHECKS = [
+  "bun run typecheck",
+  "bun run test:packages",
+  "bun run test:repo",
+];
 const SETUP_BUN = "oven-sh/setup-bun@v2";
 const CACHE_WITH = {
   path: "~/.bun/install/cache",
@@ -230,10 +234,13 @@ describe("publish order [RELEASE-004]", () => {
     ["publish.yml", "build-delta"],
     ["publish.yml", "build-semver"],
     ["ci.yml", "check"],
+    ["ci.yml", "test-packages"],
+    ["ci.yml", "test-repo"],
+    ["ci.yml", "e2e"],
     ["ci.yml", "e2e-delta"],
     ["ci.yml", "e2e-root"],
   ])(
-    "[RELEASE-007] no check or build step of %s %s can be skipped",
+    "[RELEASE-007] no check, test or build step of %s %s can be skipped",
     (file, name) => {
       const job = loadWorkflow(file).jobs[name]!;
       const conditional = job.steps
@@ -629,14 +636,14 @@ describe("builds", () => {
       const job = jobs[`build-${channel}`]!;
       expect(job["timeout-minutes"]).toBe(15);
       const runs = job.steps.flatMap((s) => (s.run ? [s.run.trim()] : []));
-      expect(runs.slice(0, 5)).toEqual([
+      expect(runs.slice(0, 6)).toEqual([
         NO_NODE.trim(),
         REPO_GUARD,
         upstreamRun(channel),
         ...CHECKS,
       ]);
-      expect(runs).toHaveLength(6);
-      expect(runs[5]).toContain(
+      expect(runs).toHaveLength(7);
+      expect(runs[6]).toContain(
         `bun scripts/build-site.mjs --channel ${channel} --commit "${channel === "delta" ? "$GITHUB_SHA" : "$commit"}" --upstreams ${UPSTREAMS} --base-path "$BASE_PATH_INPUT" --out _site`,
       );
       const at = (f: (s: Step) => boolean) => job.steps.findIndex(f);
@@ -1042,15 +1049,17 @@ describe("builds", () => {
           BUILD,
         ]);
         // The install's and the build's config is one empty file outside the work tree.
-        for (const c of [r.bun[1]!, r.bun[4]!]) {
+        for (const c of [r.bun[1]!, r.bun[5]!]) {
           expect(c.configFile).not.toBe(null);
           expect(c.configFile!.startsWith(work)).toBe(false);
           expect(c.configSize).toBe(0);
         }
         expect(r.bun.every((c) => !c.ghToken)).toBe(true);
         // The installed schema's version is checked by install, not passed to the checks.
-        const test = r.bun.filter((c) => c.argv.join(" ") === "run test");
-        expect(test.map((c) => c.expected)).toEqual([null]);
+        const tests = r.bun.filter((c) =>
+          c.argv.join(" ").startsWith("run test:"),
+        );
+        expect(tests.map((c) => c.expected)).toEqual([null, null]);
 
         const uploaded = uses(
           jobs[`build-${channel}`]!,
@@ -1616,7 +1625,7 @@ describe("pinned actions and replaced workflows", () => {
       const pin = (
         JSON.parse(committedPackageJson(root)) as { packageManager: string }
       ).packageManager.slice("bun@".length);
-      expect(pin).toBe("1.4.5");
+      expect(pin).toBe("1.5.0");
       const bunJobs = Object.entries(wf.jobs).filter(([, j]) =>
         j.steps.some((s) => BUN.test(s.run ?? "")),
       );
@@ -1818,29 +1827,13 @@ describe("CI [RELEASE-001]", () => {
         "guard-git is the tagged release it was pulled from",
         "bun scripts/guard-git-drift.mjs",
       ],
-      ["Spec traceability", "bun run spec:check"],
-      ["Release version and changelog", "bun run release:check"],
-      ["Lint", "bun run lint"],
-      [null, "bun run typecheck"],
-      [null, "bun run test"],
-      ["Build", "bun run build"],
-      [
-        "Install Playwright Chromium",
-        "bunx --bun playwright install --with-deps chromium",
-      ],
-      ["End-to-end tests", "bun run test:e2e"],
-      ["Upload Playwright report", "actions/upload-artifact@v7"],
+      ["Checks", "bun run checks"],
     ]);
     expect(uses(job, "actions/cache")[0]!.with).toEqual(CACHE_WITH);
-    expect(
-      job.steps.find((s) => s.name === "Install Playwright Chromium")![
-        "working-directory"
-      ],
-    ).toBe("apps/web");
   });
 
   it("[RELEASE-001] the check job runs release:check, which nothing can skip or ignore", () => {
-    const steps = job.steps.filter((s) => s.run === "bun run release:check");
+    const steps = job.steps.filter((s) => s.run === "bun run checks");
     expect(steps).toHaveLength(1);
     for (const x of [job, ...steps]) {
       expect(x.if).toBeUndefined();
@@ -1849,6 +1842,9 @@ describe("CI [RELEASE-001]", () => {
     const { scripts } = JSON.parse(committedPackageJson(root)) as {
       scripts: Record<string, string>;
     };
+    expect(scripts["checks"]).toBe(
+      "bun --filter @telescope/web prepare && bun run --parallel --no-exit-on-error spec:check release:check lint:files typecheck",
+    );
     expect(scripts["release:check"]).toBe("bun scripts/release.mjs check");
   });
 });
@@ -1858,6 +1854,9 @@ describe("upstream steps [RELEASE-014]", () => {
     ["ci.yml", "check", "semver"],
     ["publish.yml", "build-delta", "delta"],
     ["publish.yml", "build-semver", "semver"],
+    ["ci.yml", "test-packages", "semver"],
+    ["ci.yml", "test-repo", "semver"],
+    ["ci.yml", "e2e", "semver"],
     ["ci.yml", "e2e-delta", "semver"],
     ["ci.yml", "e2e-root", "semver"],
   ];
@@ -1886,10 +1885,10 @@ describe("upstream steps [RELEASE-014]", () => {
       );
       expect(steps).toHaveLength(1);
       const step = steps[0]!;
-      // CI's check job first checks every commit, before any of their code runs (REPO-001); every job but the e2e
-      // ones then runs the tree guard.
+      // CI's check job first checks every commit, before any of their code runs (REPO-001); it and the build jobs
+      // then run the tree guard.
       const perCommit = file === "ci.yml" && name === "check";
-      const treeGuard = !name.startsWith("e2e-");
+      const treeGuard = perCommit || name.startsWith("build-");
       const before = job.steps
         .slice(0, job.steps.indexOf(step))
         .map((s) => s.uses ?? s.name);
@@ -2041,6 +2040,21 @@ describe("fork independence [RELEASE-006]", () => {
         outside: false,
       },
       {
+        at: "ci.yml test-packages: Install the schema",
+        env: SCHEMA_VARS,
+        outside: false,
+      },
+      {
+        at: "ci.yml test-repo: Install the schema",
+        env: SCHEMA_VARS,
+        outside: false,
+      },
+      {
+        at: "ci.yml e2e: Install the schema",
+        env: SCHEMA_VARS,
+        outside: false,
+      },
+      {
         at: "ci.yml e2e-delta: Install the schema",
         env: SCHEMA_VARS,
         outside: false,
@@ -2054,7 +2068,9 @@ describe("fork independence [RELEASE-006]", () => {
     expect(
       read(".github/workflows/publish.yml").match(/\bvars\b/g),
     ).toHaveLength(7);
-    expect(read(".github/workflows/ci.yml").match(/\bvars\b/g)).toHaveLength(6);
+    expect(read(".github/workflows/ci.yml").match(/\bvars\b/g)).toHaveLength(
+      12,
+    );
   });
 
   it("[RELEASE-014] GH_TOKEN reaches only the steps that call gh", () => {
@@ -2082,6 +2098,17 @@ describe("fork independence [RELEASE-006]", () => {
         outside: false,
       },
       { at: "ci.yml check: Install the schema", env: TOKEN, outside: false },
+      {
+        at: "ci.yml test-packages: Install the schema",
+        env: TOKEN,
+        outside: false,
+      },
+      {
+        at: "ci.yml test-repo: Install the schema",
+        env: TOKEN,
+        outside: false,
+      },
+      { at: "ci.yml e2e: Install the schema", env: TOKEN, outside: false },
       {
         at: "ci.yml e2e-delta: Install the schema",
         env: TOKEN,

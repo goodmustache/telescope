@@ -389,11 +389,14 @@ describe("settings allow no command that runs another [REPO-008]", () => {
     "bun install",
     "bun install --frozen-lockfile",
     "bun run test",
+    "bun run test:packages",
+    "bun run test:repo",
     "bun run lint",
     "bun run typecheck",
     "bun run guard",
     "bun run spec:check",
     "bun run release:check",
+    "bun run checks",
     "bun run build",
     "bun run test:e2e",
     "bun guard-git/spec-check.mjs --refs CLAUDE.md docs/versioning.md README.md",
@@ -427,11 +430,14 @@ describe("settings allow no command that runs another [REPO-008]", () => {
       "Bash(bun install)",
       "Bash(bun install --frozen-lockfile)",
       "Bash(bun run test)",
+      "Bash(bun run test:packages)",
+      "Bash(bun run test:repo)",
       "Bash(bun run lint)",
       "Bash(bun run typecheck)",
       "Bash(bun run guard)",
       "Bash(bun run spec:check)",
       "Bash(bun run release:check)",
+      "Bash(bun run checks)",
       "Bash(bun run build)",
       "Bash(bun run test:e2e)",
       "Bash(bun guard-git/spec-check.mjs --refs CLAUDE.md docs/versioning.md README.md)",
@@ -446,11 +452,14 @@ describe("settings allow no command that runs another [REPO-008]", () => {
       "Bash(bun install)",
       "Bash(bun install --frozen-lockfile)",
       "Bash(bun run test)",
+      "Bash(bun run test:packages)",
+      "Bash(bun run test:repo)",
       "Bash(bun run lint)",
       "Bash(bun run typecheck)",
       "Bash(bun run guard)",
       "Bash(bun run spec:check)",
       "Bash(bun run release:check)",
+      "Bash(bun run checks)",
       "Bash(bun run build)",
       "Bash(bun run test:e2e)",
       "Bash(bun guard-git/spec-check.mjs --refs CLAUDE.md docs/versioning.md README.md)",
@@ -1486,15 +1495,30 @@ echo "$stub" >> "$GITHUB_PATH"
 `,
   };
 
-  it("[ARCH-002] has exactly the check, e2e-delta and e2e-root jobs", () => {
-    // Kills renaming check, which the main ruleset requires, and dropping e2e-delta or e2e-root.
-    expect(Object.keys(ci.jobs)).toEqual(["check", "e2e-delta", "e2e-root"]);
+  const JOBS = [
+    "check",
+    "test-packages",
+    "test-repo",
+    "e2e",
+    "e2e-delta",
+    "e2e-root",
+  ];
+
+  it("[ARCH-002] [RELEASE-007] has exactly the six jobs", () => {
+    // Kills renaming or dropping a job that the main ruleset requires.
+    expect(Object.keys(ci.jobs)).toEqual(JOBS);
   });
 
-  it.each(["check", "e2e-delta", "e2e-root"])(
-    "gives %s a 20-minute timeout",
+  it.each(JOBS)(
+    "[RELEASE-007] gives %s a 20-minute timeout and nothing that skips it, delays it or ignores its failure",
     (name) => {
-      expect(ci.jobs[name]!["timeout-minutes"]).toBe(20);
+      // Kills an if, needs or continue-on-error on a job, and a job-level env or defaults.
+      const { steps, ...rest } = ci.jobs[name]!;
+      expect(steps.length).toBeGreaterThan(0);
+      expect(rest).toEqual({
+        "runs-on": "ubuntu-latest",
+        "timeout-minutes": 20,
+      });
     },
   );
 
@@ -1521,35 +1545,89 @@ echo "$stub" >> "$GITHUB_PATH"
     });
   });
 
-  it("[REPO-005] CI's check job runs lint unconditionally", () => {
-    const lint = ci.jobs["check"]!.steps.filter((s) => s.name === "Lint");
-    expect(lint).toEqual([{ name: "Lint", run: "bun run lint" }]);
-    expect(
-      ci.jobs["check"]!.steps.filter((s) => s.run === "bun run lint"),
-    ).toEqual(lint);
+  it("[REPO-005] [REPO-016] CI's check job runs lint and typecheck unconditionally, through checks", () => {
+    const checks = ci.jobs["check"]!.steps.filter(
+      (s) => s.run === "bun run checks",
+    );
+    expect(checks).toEqual([{ name: "Checks", run: "bun run checks" }]);
+    const { scripts } = JSON.parse(committedPackageJson(root)) as {
+      scripts: Record<string, string>;
+    };
+    expect(scripts["checks"]).toBe(
+      "bun --filter @telescope/web prepare && bun run --parallel --no-exit-on-error spec:check release:check lint:files typecheck",
+    );
+    expect(scripts["lint:files"]).toBe(
+      "bun run --parallel --no-exit-on-error 'oxlint --type-aware' 'eslint .' 'bun fmt --check'",
+    );
   });
 
-  it.each([
+  it.each(["test-packages", "test-repo"])(
+    "[RELEASE-007] [RELEASE-014] %s installs the schema, then runs its tests",
+    (name) => {
+      const script = name.replace("-", ":");
+      expect(ci.jobs[name]!.steps).toEqual([
+        {
+          uses: "actions/checkout@v7",
+          with: { "fetch-depth": 0, "persist-credentials": false },
+        },
+        { uses: "oven-sh/setup-bun@v2", with: { "bun-version": "1.5.0" } },
+        NO_NODE,
+        {
+          uses: "actions/cache@v6",
+          with: {
+            path: "~/.bun/install/cache",
+            key: "bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}",
+          },
+        },
+        UPSTREAM,
+        { name: "Test", run: `bun run ${script}` },
+      ]);
+    },
+  );
+
+  it.each<
+    [
+      string,
+      string,
+      Record<string, string>,
+      Record<string, string> | undefined,
+      string,
+    ]
+  >([
+    // Playwright's web server rebuilds under its own default base, /telescope.
+    [
+      "e2e",
+      "the /telescope base",
+      { BASE_PATH: "/telescope" },
+      undefined,
+      "playwright-report",
+    ],
     [
       "e2e-delta",
       "the delta base and channel",
       { BASE_PATH: "/telescope/delta", TELESCOPE_CHANNEL: "delta" },
+      { BASE_PATH: "/telescope/delta", TELESCOPE_CHANNEL: "delta" },
       "playwright-report-delta",
     ],
-    ["e2e-root", "an empty base", { BASE_PATH: "" }, "playwright-report-root"],
+    [
+      "e2e-root",
+      "an empty base",
+      { BASE_PATH: "" },
+      { BASE_PATH: "" },
+      "playwright-report-root",
+    ],
   ])(
     "[ARCH-002] [RELEASE-011] %s builds and runs e2e under %s",
-    (name, _base, env, report) => {
+    (name, _base, env, e2eEnv, report) => {
       // Kills skipping or dropping a step, the base or channel on either step, and the install after the build.
       // Playwright's web server rebuilds, so the End-to-end tests step needs the channel as the Build step does.
       const job = ci.jobs[name]!;
-      expect(job.if).toBeUndefined();
       expect(job.steps).toEqual([
         {
           uses: "actions/checkout@v7",
           with: { "fetch-depth": 0, "persist-credentials": false },
         },
-        { uses: "oven-sh/setup-bun@v2", with: { "bun-version": "1.4.5" } },
+        { uses: "oven-sh/setup-bun@v2", with: { "bun-version": "1.5.0" } },
         NO_NODE,
         {
           uses: "actions/cache@v6",
@@ -1565,7 +1643,11 @@ echo "$stub" >> "$GITHUB_PATH"
           run: "bunx --bun playwright install --with-deps chromium",
           "working-directory": "apps/web",
         },
-        { name: "End-to-end tests", run: "bun run test:e2e", env },
+        {
+          name: "End-to-end tests",
+          run: "bun run test:e2e",
+          ...(e2eEnv && { env: e2eEnv }),
+        },
         {
           name: "Upload Playwright report",
           if: "failure()",

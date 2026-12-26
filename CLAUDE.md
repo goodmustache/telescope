@@ -20,8 +20,11 @@ bun run guard           # no PDFs/raw tracked, legal notices present
 bun run spec:check      # spec <-> test traceability
 bun run lint            # type-aware Oxlint, ESLint for Svelte, bun fmt --check (fix: bun run format)
 bun run typecheck       # tsrs for engines + tests/, svelte-check for apps/web
-bun run test            # vitest: every package, then repo-level tests/
+bun run test            # vitest: every package and repo-level tests/
+bun run test:packages   # vitest: every package
+bun run test:repo       # vitest: repo-level tests/
 bun run release:check   # version vs. tags and CHANGELOG.md
+bun run checks          # spec:check, release:check, lint and typecheck together
 BASE_PATH=/telescope bun run build   # empty or unset BASE_PATH serves at the root
 bun run test:e2e        # Playwright (Chromium) on the production build; first: cd apps/web && bunx --bun playwright install chromium
 ```

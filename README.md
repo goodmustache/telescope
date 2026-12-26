@@ -20,17 +20,20 @@ Telescope is an unofficial fan project and is not affiliated with Paizo. See [LE
 
 ## Development
 
-**Prerequisites:** Bun 1.4.5+ (the version pinned in `package.json`). Set `DO_NOT_TRACK=1` in your shell: it turns off Bun's crash reports, and the repository's guards, Claude Code hooks, language-server wrapper, schema install and site build run Bun with an empty `--config`, so they skip the `telemetry = false` in `bunfig.toml`.
+**Prerequisites:** Bun 1.5.0+ (the version pinned in `package.json`). Set `DO_NOT_TRACK=1` in your shell: it turns off Bun's crash reports, and the repository's guards, Claude Code hooks, language-server wrapper, schema install and site build run Bun with an empty `--config`, so they skip the `telemetry = false` in `bunfig.toml`.
 
 ```sh
 bun install
 bun run dev                          # start the app at http://localhost:5173
-bun run lint                         # type-aware Oxlint, ESLint for Svelte, then bun fmt --check (bun run format to fix: bun fmt, the fixers, bun fmt)
+bun run lint                         # type-aware Oxlint, ESLint for Svelte and bun fmt --check (bun run format to fix: bun fmt, the fixers, bun fmt)
 bun run typecheck                    # tsrs for the engines, svelte-check for the app
 bun run test                         # unit and repo-level tests (vitest)
+bun run test:packages                # the unit tests of every package
+bun run test:repo                    # the repo-level tests in tests/
 bun run spec:check                   # every implemented requirement has a test
 bun run guard                        # no source PDFs or raw/ output tracked; legal notices present
 bun run release:check                # version, tags and CHANGELOG.md agree
+bun run checks                       # spec:check, release:check, lint and typecheck together
 BASE_PATH=/telescope bun run build   # static build in apps/web/build under /telescope; leave BASE_PATH unset to serve at the root
 (cd apps/web && bunx --bun playwright install chromium)   # once
 bun run test:e2e                     # Playwright tests against the production build, under BASE_PATH (/telescope when unset)
@@ -41,7 +44,7 @@ The repository is a Bun workspace:
 - `apps/web`: the SvelteKit single-page app (UI only).
 - `packages/ruleset`, `packages/character`, `packages/builder`, `packages/society`: pure TypeScript engines with no UI or browser dependencies.
 
-`bun install` installs the schema pinned in `packages/ruleset/package.json`. `packages/character/package.json` and `packages/builder/package.json` carry the same pin; bump all three together, since the lockfile check (RELEASE-014) rejects a lockfile that resolves two schemas. CI installs it through `bun scripts/upstream.mjs install --channel semver` and runs the checks above. `main`'s ruleset requires the CI jobs `check`, `e2e-delta` (the end-to-end tests under the delta base, `/telescope/delta`) and `e2e-root` (the same tests with an empty base path) as well as CodeQL, and a fork that protects its `main` should require all three jobs too. Pushes to `main` publish the channels with `.github/workflows/publish.yml`.
+`bun install` installs the schema pinned in `packages/ruleset/package.json`. `packages/character/package.json` and `packages/builder/package.json` carry the same pin; bump all three together, since the lockfile check (RELEASE-014) rejects a lockfile that resolves two schemas. CI installs it through `bun scripts/upstream.mjs install --channel semver` and runs the checks, tests and end-to-end tests above. `main`'s ruleset requires CodeQL and six CI jobs: `check` (`bun run checks` and the guards), `test-packages`, `test-repo`, `e2e` (the end-to-end tests under `/telescope`), `e2e-delta` (under the delta base, `/telescope/delta`) and `e2e-root` (with an empty base path). A fork that protects its `main` should require all six jobs too. Pushes to `main` publish the channels with `.github/workflows/publish.yml`.
 
 ### Toolchain
 

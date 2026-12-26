@@ -10,9 +10,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { testFiles } from "./helpers/repo.ts";
 import { scan, scanFiles, violations } from "./helpers/working-copy-scan.ts";
+
+vi.setConfig({ testTimeout: 30_000 });
 
 describe("working-tree package.json and bun.lock in every workspace's tests [RELEASE-013]", () => {
   it("[RELEASE-006] [RELEASE-013] no test reads the working tree's package.json or bun.lock", () => {

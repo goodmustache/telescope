@@ -94,7 +94,7 @@ Use a general-purpose agent only when none fits.
 - Use the LSP for `.ts` and `.proto` files (definitions, references, symbols) and `rg` elsewhere.
 - Tell subagents to commit unsigned, to search code as above, and to follow the rules on docs under [Commits](#commits).
 - Pass inputs as file paths, give each agent one task, and ask for a short reply with the details in a file.
-- Run at most two test processes at once, and serialise full suites with a lock (`lockf -k <tmp>/test.lock bun run test` on macOS). A fix agent runs the full suite before it commits.
+- Run at most two test processes at once, and serialise full suites with a lock (`lockf -k <tmp>/test.lock bun run test` on macOS). telescope's `bun run test` is that whole allowance, so nothing else runs tests beside it. A fix agent runs the full suite before it commits.
 
 ## Reviews
 
@@ -149,5 +149,4 @@ If Dependabot ignores `@dependabot rebase`, don't use `gh pr update-branch --reb
 
 - Git finds a repository by discovery, so a test that sets `GIT_DIR` or `GIT_WORK_TREE` proves nothing while `.git` is inside the work tree. Move it out.
 - GNU and macOS tools word their errors differently, and GNU `tar` and `env` print extra lines. Pin only our own text in stderr assertions.
-- telescope's `bun run test` runs the workspace packages first and stops if one fails, so a flaky web test hides failures in `tests/`.
 - A test that rewrites the committed `bun.lock` must handle one copy of the schema entry per workspace.

@@ -3,21 +3,25 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "engines": {
-    "bun": ">=1.4.5"
+    "bun": ">=1.5.0"
   },
   "scripts": {
     "dev": "bun --filter @telescope/web dev",
     "build": "bun run --filter '*' --if-present build",
-    "typecheck": "bun run --filter '*' --if-present typecheck && tsrs --noEmit -p tsconfig.json",
-    "lint": "bun --filter @telescope/web prepare && oxlint --type-aware && eslint . && bun fmt --check",
+    "typecheck": "bun run --parallel --no-exit-on-error 'bun run --workspaces --if-present typecheck' 'tsrs --noEmit -p tsconfig.json'",
+    "lint": "bun --filter @telescope/web prepare && bun run lint:files",
+    "lint:files": "bun run --parallel --no-exit-on-error 'oxlint --type-aware' 'eslint .' 'bun fmt --check'",
     "format": "bun fmt && oxlint --type-aware --fix && eslint . --fix && bun fmt",
-    "test": "bun run --filter '*' --if-present test && bun --bun vitest run",
+    "test": "bun run --parallel --no-exit-on-error test:packages test:repo",
+    "test:packages": "bun run --filter '*' --if-present test",
+    "test:repo": "bun --bun vitest run",
     "test:e2e": "bun --filter @telescope/web test:e2e",
     "spec:check": "bun guard-git/spec-check.mjs --refs CLAUDE.md docs/versioning.md README.md",
     "release:check": "bun scripts/release.mjs check",
-    "guard": "bun scripts/repo-guard.mjs"
+    "guard": "bun scripts/repo-guard.mjs",
+    "checks": "bun --filter @telescope/web prepare && bun run --parallel --no-exit-on-error spec:check release:check lint:files typecheck"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

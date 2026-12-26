@@ -50,6 +50,8 @@ export interface SlotDef {
   /** Unset for a budget choice and for an unbounded one (worship). */
   readonly count?: number;
   readonly budget?: number;
+  /** The places of a slot that has some for skills and others for Lore; `count` is their sum. */
+  readonly places?: { readonly skills: number; readonly lore: number };
   readonly optional: boolean;
   readonly freeLore: boolean;
   readonly loreTopics: readonly string[];
@@ -353,6 +355,7 @@ export function untrainedSkillDef(
   return {
     ...base,
     count: either ? places.either : places.skills + places.lore,
+    ...(either ? {} : { places }),
     kind: takes.skills ? "skill" : "lore",
     optional: false,
     freeLore: takes.lore,

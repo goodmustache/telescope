@@ -80,7 +80,7 @@ export function growth(
 }
 
 /** Numbers from 0 up to 1, the same for one seed (mulberry32). */
-function random(seed: number): () => number {
+export function random(seed: number): () => number {
   let state = seed;
   return () => {
     state = (state + 0x6d2b79f5) | 0;

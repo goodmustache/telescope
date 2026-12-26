@@ -7,7 +7,8 @@ import type { State } from "./state.ts";
 
 /**
  * The worshipped deities and philosophies in worship order, and the patron deity: the one deity, or the
- * `character/patron-deity` pick when there are several.
+ * `character/patron-deity` pick when there are several. The second walk has the patron of the first or none
+ * (BUILD-045).
  *
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 10: Finishing Details › Deity
  * Modelling choice: several deities need one patron for every "your deity" read (RULING-024).
@@ -22,6 +23,7 @@ export function worship(state: State): { entities: Entity[]; patron?: Entity } {
     seen.add(pick);
     entities.push(e);
   }
+  if (state.noPatron === true) return { entities };
   const deities = entities.filter((e) => e.body.case === "deity");
   const [only] = deities;
   if (deities.length === 1 && only !== undefined)

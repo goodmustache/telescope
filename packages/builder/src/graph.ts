@@ -22,6 +22,7 @@ import {
   featStageOrder,
   slotRank,
 } from "./graph-feats.ts";
+import type { GrantPath } from "./grant-path.ts";
 import {
   characterFeatCategory,
   featCheck,
@@ -90,14 +91,20 @@ export interface GraphInput {
   readonly fileHands?: number;
   /** The inventory as a choice of owned items reads it, by entry id (BUILD-016). */
   readonly owned?: ReadonlyMap<string, OwnedEntry>;
+  /** No worshipped deity is the patron, whatever the picks say (BUILD-045). */
+  readonly noPatron?: boolean;
   /** The addresses of the granted items whose effects and choice sets the graph skips (BUILD-002). */
   readonly skipped?: (
     copies: ReadonlyMap<string, GrantedCopy>,
   ) => ReadonlySet<string>;
 }
 
+/** A grant, by its grantor's name and by what in it grants: the same in both walks (BUILD-045). */
+export type GrantName = string;
+
 /** One granted instance of an entity, in application order. */
 export interface Instance {
+  readonly name: GrantName;
   readonly entity: Entity;
   readonly owner: Owner;
   readonly order: number;
@@ -106,6 +113,8 @@ export interface Instance {
   readonly placement?: Placement;
   /** The instance that granted this one; unset for a root. */
   readonly parent?: Instance;
+  /** Set in the second walk. */
+  readonly path?: GrantPath;
   /** A pick of an uncommon or rarer entity (RULING-012). */
   readonly uncommonPick: boolean;
   /** A granted item whose effects and choice sets do not apply here (BUILD-002). */
@@ -123,6 +132,65 @@ export interface GraphRun {
   readonly problems: readonly BuildProblem[];
   /** Every placement the run reached, dropped or not. */
   readonly placements: ReadonlyMap<Placement, PlacementInfo>;
+  /** What each merged grant was merged into, by their names. */
+  readonly merged: ReadonlyMap<GrantName, GrantName>;
+  /** How many grants the run reached under each name before a number told them apart. */
+  readonly named: ReadonlyMap<GrantName, number>;
+  /** The instance that a further fixed grant of each feat, or a further grant of a like copy of an item, merges into. */
+  readonly fixedNames: ReadonlyMap<string, GrantName>;
+  readonly copyNames: ReadonlyMap<string, GrantName>;
+  /** The names of the placements the run reached, dropped ones included. */
+  readonly placementNames: ReadonlyMap<Placement, GrantName>;
+  /** The prerequisite checks of merged feat grants. */
+  readonly mergedChecks: ReadonlyMap<GrantName, PlacementInfo["check"]>;
+  /** The prerequisite checks of refused second lineage feats. */
+  readonly refusedChecks: ReadonlyMap<GrantName, PlacementInfo["check"]>;
+  /** The picks that apply, by choice key, in stored order. */
+  readonly applying: ReadonlyMap<string, readonly Pick[]>;
+  /** The stored index of each pick in `applying`, of a preset pick its own; a root slot has none. */
+  readonly applyingIndexes: ReadonlyMap<string, readonly number[]>;
+}
+
+/** A pick with its stored index, or its own for a preset pick. */
+export interface IndexedPick {
+  readonly pick: Pick;
+  readonly index: number;
+}
+
+/** A pick of the second walk; `entry` tells it apart in its choice's whole list: the pick and how often it came. */
+interface ListedPick extends IndexedPick {
+  readonly entry: string;
+  readonly path: GrantPath;
+}
+
+/** What the second walk leaves out, and what it takes from the first (BUILD-045). */
+export interface WalkPlan {
+  /** The grants that are left out, by their own names. */
+  readonly leave: ReadonlySet<GrantName>;
+  readonly dropped: ReadonlySet<Placement>;
+  /** The grants that give way to another. */
+  readonly gaveWay: ReadonlySet<GrantPath>;
+  /** Where every path begins: the same for each run of the walk. */
+  readonly root: GrantPath;
+  /** What each merged grant of the first walk was merged into. */
+  readonly merged: ReadonlyMap<GrantName, GrantName>;
+  /** The owner of each instance of the first walk. */
+  readonly owners: ReadonlyMap<GrantName, Owner>;
+  /** The address of each copy of the first walk, by the `instanceKey` of its owner. */
+  readonly addresses: ReadonlyMap<string, string>;
+  /** The picks to take, by choice key, in stored order. */
+  readonly applying: ReadonlyMap<string, readonly IndexedPick[]>;
+  /** What the preset of each slot that one filled in the first walk listed. */
+  readonly presets: ReadonlyMap<string, readonly Pick[]>;
+  /** The instance that a further fixed grant of each feat, or a further grant of a like copy, would have merged into. */
+  readonly fixedNames: ReadonlyMap<string, GrantName>;
+  readonly copyNames: ReadonlyMap<string, GrantName>;
+  /** How many grants of the first walk had each name before a number told them apart. */
+  readonly named: ReadonlyMap<GrantName, number>;
+  /** Whether a check that the prerequisite fixed point never judged lets its grant stand. */
+  readonly holds: (check: PlacementInfo["check"]) => boolean;
+  /** Whether a pick that a preset gives is left out. */
+  readonly refusesPreset: (def: SlotDef, pick: Pick) => boolean;
 }
 
 const DIVINE_SKILL = `${CHARACTER}/divine-skill@1`;
@@ -192,6 +260,64 @@ export function runGraph(
   }
 }
 
+/** Runs phase B again as `plan` says, without judging a pick (BUILD-045). */
+export const walkAgain = (input: GraphInput, plan: WalkPlan): GraphRun =>
+  settledWalk(input, plan.dropped, new Map(), plan).result();
+
+export const isRepeatable = (entity: Entity): boolean =>
+  entity.body.case === "feat" && entity.body.value.repeatable;
+
+/** Takes the first of `list` that `matches` out of it. */
+function takeFirst<T>(
+  list: T[],
+  matches: (value: T) => boolean,
+): T | undefined {
+  const at = list.findIndex(matches);
+  return at < 0 ? undefined : list.splice(at, 1)[0];
+}
+
+/** Each of `picks` with a number, how often it came in the list. */
+function entriesOf(picks: readonly Pick[]): readonly string[] {
+  const times = new Map<string, number>();
+  return picks.map((pick) => {
+    const key = pickKey(pick);
+    const n = (times.get(key) ?? 0) + 1;
+    times.set(key, n);
+    return `${key}#${n}`;
+  });
+}
+
+/** `picks`, the whole list of the choice at `slot`, with their paths. */
+function listedAt(
+  slot: GrantPath,
+  picks: readonly IndexedPick[],
+): readonly ListedPick[] {
+  const entries = entriesOf(picks.map((e) => e.pick));
+  return picks.map((e, i) => {
+    const entry = entries[i] ?? `${i}`;
+    return { ...e, entry, path: slot.step(entry) };
+  });
+}
+
+/** The first of `entries` that `def` has places for; skills and Lore have their own where the slot tells them apart. */
+function withinPlaces<T extends IndexedPick>(
+  def: SlotDef,
+  entries: readonly T[],
+): readonly T[] {
+  if (def.budget !== undefined) {
+    let left = def.budget;
+    const over = entries.findIndex(({ pick }) => (left -= def.cost(pick)) < 0);
+    return over < 0 ? entries : entries.slice(0, over);
+  }
+  const { places } = def;
+  if (places === undefined) return entries.slice(0, def.count);
+  const taken = { skills: 0, lore: 0 };
+  return entries.filter(({ pick }) => {
+    const kind = typeof pick === "string" ? "skills" : "lore";
+    return ++taken[kind] <= places[kind];
+  });
+}
+
 /**
  * The walk that skips exactly the granted items `input.skipped` names among its own copies. Which copies there are, and
  * which address each has, depends on what the skipped ones no longer grant, so each rerun skips what the walk before it
@@ -203,6 +329,7 @@ function settledWalk(
   input: GraphInput,
   dropped: ReadonlySet<Placement>,
   excluded: Exclusions,
+  plan?: WalkPlan,
 ): Walk {
   const same = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
     a.size === b.size && [...a].every((address) => b.has(address));
@@ -210,7 +337,7 @@ function settledWalk(
   let tried: ReadonlySet<string>[] = [always];
   for (;;) {
     const skip = tried.at(-1) ?? always;
-    const walk = new Walk(input, dropped, excluded, skip);
+    const walk = new Walk(input, dropped, excluded, skip, plan);
     walk.run();
     const named = input.skipped?.(walk.copies) ?? [];
     const next: ReadonlySet<string> = new Set([...always, ...named]);
@@ -225,9 +352,12 @@ function settledWalk(
 }
 
 interface GrantOptions {
+  /** What in the grantor makes the grant, or which root it is: the last part of its name. */
+  readonly by: readonly string[];
   readonly grantor?: string;
   readonly parent?: Instance;
   readonly placement?: Placement;
+  readonly path?: GrantPath | undefined;
   /** The placement was judged when its choice was (a pick), so the grant records no check. */
   readonly picked?: boolean;
   readonly uncommonPick?: boolean;
@@ -265,8 +395,19 @@ class Walk {
   private readonly problems: BuildProblem[] = [];
   /** The stored index of each applying pick, by choice key (preset picks by their own index). */
   private readonly pickIndex = new Map<string, readonly number[]>();
+  /** The picks of `choicePicks` in the second walk, by choice key. */
+  private readonly pickLists = new Map<string, readonly ListedPick[]>();
   private readonly placements = new Map<Placement, PlacementInfo>();
-  private readonly stack: string[] = [];
+  /** The entities whose grants are being applied, each with the name of its instance. */
+  private readonly stack = new Map<string, GrantName>();
+  /** How many grants had each name before a number told them apart. */
+  private readonly named = new Map<GrantName, number>();
+  /** The names of the instances. */
+  private readonly standing = new Set<GrantName>();
+  private readonly merged = new Map<GrantName, GrantName>();
+  private readonly placementNames = new Map<Placement, GrantName>();
+  private readonly mergedChecks = new Map<GrantName, PlacementInfo["check"]>();
+  private readonly refusedChecks = new Map<GrantName, PlacementInfo["check"]>();
   private readonly owners = new Set<string>();
   private readonly grants = new Map<string, InstanceGrant>();
   private readonly byInstance = new Map<
@@ -274,13 +415,15 @@ class Walk {
     { owner: Owner; order: number }
   >();
   private readonly fixedFeats = new Set<string>();
+  /** The name of the last fixed grant of each feat that applies. */
+  private readonly fixedNames = new Map<string, GrantName>();
   private readonly redundant = new Map<string, readonly string[]>();
   private readonly deferred: FeatStageItem[] = [];
   private featStage = false;
   private readonly boostWarned = new Set<string>();
   readonly copies = new Map<string, GrantedCopy>();
-  /** What tells the copies of one item apart: `copyKey` of every copy a later grant merges into. */
-  private readonly copyKeys = new Set<string>();
+  /** What tells the copies of one item apart: `copyKey` of every copy a later grant merges into, with its name. */
+  private readonly copyKeys = new Map<string, GrantName>();
   /** The walk has granted everything, so `state` is final. */
   private finished = false;
   /** The state of a rerun without one skill pick, by the pick's stored place. */
@@ -297,7 +440,11 @@ class Walk {
     private readonly dropped: ReadonlySet<Placement>,
     private readonly excluded: Exclusions,
     private readonly skip: ReadonlySet<string>,
+    private readonly plan?: WalkPlan,
   ) {
+    // What only the second walk makes takes no owner of the first.
+    for (const owner of plan?.owners.values() ?? [])
+      this.owners.add(instanceKey(owner));
     this.state = {
       level: 1,
       entities: input.entities,
@@ -327,14 +474,17 @@ class Walk {
       copies: this.copies,
       gaps: input.gaps,
       withoutSkillPick: (key, training) =>
-        this.finished ? this.withoutSkillPick(key, training) : undefined,
+        this.finished && plan === undefined
+          ? this.withoutSkillPick(key, training)
+          : undefined,
       asked: (skill, by = ANYONE) => {
-        if (this.finished) return;
+        if (this.finished || plan !== undefined) return;
         const known = this.askers.get(skill);
         if (known !== by)
           this.askers.set(skill, known === undefined ? by : ANYONE);
       },
       ...(input.owned === undefined ? {} : { owned: input.owned }),
+      ...(input.noPatron === undefined ? {} : { noPatron: input.noPatron }),
     };
   }
 
@@ -349,7 +499,10 @@ class Walk {
   run(): void {
     for (const [key, picks] of this.input.rootPicks)
       this.choicePicks.set(key, picks);
-    const divine = this.kept(DIVINE_SKILL);
+    const divine =
+      this.plan === undefined
+        ? this.kept(DIVINE_SKILL)
+        : (this.plan.applying.get(DIVINE_SKILL) ?? []);
     if (divine.length > 0) {
       // The divine-skill slot opens only once a granted effect reads it; its picks stand until `recheck` judges them.
       this.choicePicks.set(
@@ -365,10 +518,11 @@ class Walk {
       this.grant(
         this.input.progression,
         { entityId: this.input.progression.id },
-        {},
+        { by: ["root", this.input.progression.id] },
       );
     }
-    for (const v of this.input.variants) this.grant(v, { entityId: v.id }, {});
+    for (const v of this.input.variants)
+      this.grant(v, { entityId: v.id }, { by: ["root", v.id] });
     for (const name of ["ancestry", "heritage", "background"])
       this.grantRoot(name);
     const { entities: worshipped, patron } = worship(this.state);
@@ -398,8 +552,46 @@ class Walk {
     this.grant(
       pick,
       { entityId: pick.id },
-      { uncommonPick: pick.rarity > Rarity.COMMON },
+      {
+        by:
+          name === undefined
+            ? ["root", pick.id]
+            : [`${CHARACTER}/${name}@1`, "0"],
+        uncommonPick: pick.rarity > Rarity.COMMON,
+      },
     );
+  }
+
+  /**
+   * The own name of a grant: its grantor's with `by`, and a number when the grantor's data gives one twice; and whether
+   * only the second walk reaches it.
+   */
+  private ownName(parent: Instance | undefined, by: readonly string[]) {
+    const part = by.join("\t");
+    const name = parent === undefined ? part : `${parent.name}\n${part}`;
+    const n = (this.named.get(name) ?? 0) + 1;
+    this.named.set(name, n);
+    return {
+      ownName: n === 1 ? name : `${name}\n#${n}`,
+      isNew: this.plan !== undefined && n > (this.plan.named.get(name) ?? 0),
+    };
+  }
+
+  /** The path that the grants of `parent`, or of the character itself, go on from. */
+  private pathFrom(parent: Instance | undefined): GrantPath | undefined {
+    return parent === undefined ? this.plan?.root : parent.path;
+  }
+
+  /**
+   * The name a grant stands under: that of the one it was merged into in the first walk, or `into`, which it would have
+   * been merged into there, unless that one stands too.
+   */
+  private standingName(own: GrantName, into: GrantName | undefined): GrantName {
+    const name = this.plan?.merged.get(own) ?? into ?? own;
+    if (!this.standing.has(name)) return name;
+    let other = own;
+    for (let n = 2; this.standing.has(other); n++) other = `${own}\n+${n}`;
+    return other;
   }
 
   /**
@@ -411,37 +603,78 @@ class Walk {
       opts.placement !== undefined &&
       !opts.picked &&
       entity.body.case === "feat";
-    const cycle = this.stack.includes(entity.id);
-    if (fixedFeat && !cycle && this.repeatsFixedFeat(entity, opts.grantor))
-      return;
-    if (fixedFeat && opts.placement !== undefined) {
-      this.placements.set(opts.placement, {
-        check: featCheck(
-          entity,
-          owner,
-          false,
-          opts.ignorePrerequisites ?? false,
-        ),
-        featId: entity.id,
-      });
-      if (this.dropped.has(opts.placement)) return;
+    const { ownName, isNew } = this.ownName(opts.parent, opts.by);
+    if (this.plan?.leave.has(ownName) === true) return;
+    const path =
+      opts.path ?? this.pathFrom(opts.parent)?.step(opts.by.join("\t"));
+    if (path !== undefined && this.plan?.gaveWay.has(path) === true) return;
+    const above = this.stack.get(entity.id);
+    const check = fixedFeat
+      ? featCheck(entity, owner, false, opts.ignorePrerequisites ?? false)
+      : undefined;
+    if (check !== undefined) {
+      if (isNew && this.plan?.holds(check) === false) return;
+      if (
+        above === undefined &&
+        this.repeatsFixedFeat(entity, ownName, check, opts.grantor)
+      )
+        return;
+      if (opts.placement !== undefined) {
+        this.placements.set(opts.placement, { check, featId: entity.id });
+        if (this.dropped.has(opts.placement)) {
+          this.nameOf(opts.placement, ownName);
+          return;
+        }
+      }
     }
-    if (cycle) {
+    if (opts.placement !== undefined) this.nameOf(opts.placement, ownName);
+    if (above !== undefined) {
+      this.merged.set(ownName, above);
+      const judged =
+        check ??
+        (opts.placement === undefined
+          ? undefined
+          : this.placements.get(opts.placement)?.check);
+      if (judged !== undefined) this.mergedChecks.set(ownName, judged);
       this.problems.push(
         dataProblem(
           entity.id,
-          `${show(entity.id)} is granted again through its own grants (${show([...this.stack, entity.id].join(" > "))}), a grant cycle; it grants nothing further.`,
+          `${show(entity.id)} is granted again through its own grants (${show([...this.stack.keys(), entity.id].join(" > "))}), a grant cycle; it grants nothing further.`,
         ),
       );
       return;
     }
-    if (fixedFeat) this.fixedFeats.add(entity.id);
-    if (entity.body.case === "item" && opts.grant?.separate !== true) {
-      const key = this.copyKey(entity, opts);
-      if (this.copyKeys.has(key)) return;
-      this.copyKeys.add(key);
+    const key =
+      entity.body.case === "item" && opts.grant?.separate !== true
+        ? this.copyKey(entity, opts)
+        : undefined;
+    let into: GrantName | undefined;
+    if (isNew && key !== undefined) into = this.plan?.copyNames.get(key);
+    else if (isNew && fixedFeat && !isRepeatable(entity))
+      into = this.plan?.fixedNames.get(entity.id);
+    const name = this.standingName(ownName, into);
+    const known = this.plan?.owners.get(name);
+    if (key !== undefined) {
+      const copy = this.copyKeys.get(key);
+      // What the first walk made a copy of its own stays one.
+      if (copy !== undefined && known === undefined) {
+        this.merged.set(ownName, copy);
+        return;
+      }
+      if (copy === undefined) this.copyKeys.set(key, name);
     }
-    const own = this.distinctOwner(entity.id, owner, opts.collisionTag);
+    if (fixedFeat) {
+      this.fixedFeats.add(entity.id);
+      this.fixedNames.set(entity.id, name);
+    }
+    this.standing.add(name);
+    // A pick that the first walk didn't make takes no owner of the first walk.
+    const tag =
+      opts.collisionTag ??
+      (this.plan === undefined
+        ? undefined
+        : `${opts.grantor ?? entity.id}/${opts.effectId ?? "pick"}`);
+    const own = known ?? this.distinctOwner(entity.id, owner, tag);
     if (opts.parent !== undefined) {
       this.grants.set(instanceKey(own), {
         grantor: opts.parent.owner,
@@ -461,19 +694,21 @@ class Walk {
     const skipped =
       entity.body.case === "item" && this.addCopy(entity, owner, own, opts);
     const inst: Instance = {
+      name,
       entity,
       owner: own,
       order,
       ...(opts.grantor === undefined ? {} : { grantor: opts.grantor }),
       ...(opts.placement === undefined ? {} : { placement: opts.placement }),
       ...(opts.parent === undefined ? {} : { parent: opts.parent }),
+      ...(path === undefined ? {} : { path }),
       uncommonPick: opts.uncommonPick ?? false,
       ...(skipped ? { skipped } : {}),
     };
     this.instances.push(inst);
     if (skipped) return;
     this.addTraits(entity);
-    this.stack.push(entity.id);
+    this.stack.set(entity.id, name);
     this.openSlots(inst);
     this.warnBoosts(entity);
     const instead = new Map<Effect, GrantEntity>();
@@ -488,7 +723,12 @@ class Walk {
       this.grantClassParts(inst, entity.body.value);
     if (entity.body.case === "progression")
       this.grantUnarmedAttacks(inst, entity.body.value.unarmedAttackIds);
-    this.stack.pop();
+    this.stack.delete(entity.id);
+  }
+
+  private nameOf(placement: Placement, name: GrantName): void {
+    if (!this.placementNames.has(placement))
+      this.placementNames.set(placement, name);
   }
 
   /** What two grants of one item must share to give one copy: its own grade and the sets of picks that configure it. */
@@ -524,8 +764,12 @@ class Walk {
     const first = `granted:${entity.id}`;
     const further = `${first}@${owner.via ?? grantor.entityId}`;
     const address =
-      [first, further].find((a) => !this.copies.has(a)) ??
-      `${first}@${own.via ?? grantor.entityId}`;
+      this.plan?.addresses.get(instanceKey(own)) ??
+      this.newAddress([
+        first,
+        further,
+        `${first}@${own.via ?? grantor.entityId}`,
+      ]);
     const skipped = this.skip.has(address);
     this.copies.set(address, {
       address,
@@ -538,6 +782,18 @@ class Walk {
     return skipped;
   }
 
+  /** The first of `candidates` that no copy has, in the second walk none of the first walk either. */
+  private newAddress(candidates: readonly [string, ...string[]]): string {
+    const used = new Set(this.plan?.addresses.values());
+    const free = (a: string): boolean => !this.copies.has(a) && !used.has(a);
+    const found = candidates.find(free);
+    const last = candidates.at(-1) ?? candidates[0];
+    if (found !== undefined || this.plan === undefined) return found ?? last;
+    let n = 2;
+    while (!free(`${last}-${n}`)) n++;
+    return `${last}-${n}`;
+  }
+
   /** The unarmed attacks every character has (BUILD-002). */
   private grantUnarmedAttacks(inst: Instance, ids: readonly string[]): void {
     for (const id of ids) {
@@ -545,6 +801,7 @@ class Walk {
       if (e === undefined) this.missing(inst.entity.id, id);
       else
         this.grant(e, viaOf(e.id, inst.owner.via), {
+          by: ["unarmed", id],
           grantor: inst.entity.id,
           parent: inst,
           collisionTag: `${inst.entity.id}/unarmed-attacks`,
@@ -555,7 +812,7 @@ class Walk {
   /**
    * Whether a fixed grant of feat `entity` repeats an earlier fixed grant that applies: the same feat without
    * `repeatable`, or a second lineage feat. Such a grant is one `data` warning and gives nothing; a pick of either
-   * feat is the problem instead (`checkPicks`).
+   * feat is the problem instead (`checkPicks`). The grant `name` keeps its `check` for the second walk (BUILD-045).
    *
    * Rules: Starfinder Player Core › Ancestries & Backgrounds › Versatile Heritages › Playing a Versatile Heritage › Lineage Feats
    * Modelling choice: a feat without `repeatable` is taken at most once (RULING-013), and of two fixed grants the
@@ -563,15 +820,16 @@ class Walk {
    */
   private repeatsFixedFeat(
     entity: Entity,
+    name: GrantName,
+    check: PlacementInfo["check"],
     grantor: string | undefined,
   ): boolean {
     const by = grantor === undefined ? "" : ` by ${show(grantor)}`;
     let message: string | undefined;
-    if (
-      entity.body.case === "feat" &&
-      !entity.body.value.repeatable &&
-      this.fixedFeats.has(entity.id)
-    ) {
+    const same = this.fixedNames.get(entity.id);
+    if (same !== undefined && !isRepeatable(entity)) {
+      this.merged.set(name, same);
+      this.mergedChecks.set(name, check);
       message = `${show(entity.id)} is granted again${by}; a feat that is not repeatable is taken at most once, so this grant gives nothing.`;
     } else if (
       isLineageFeat(entity, this.state) &&
@@ -581,6 +839,7 @@ class Walk {
           isLineageFeat(this.input.entities.get(id), this.state),
       )
     ) {
+      this.refusedChecks.set(name, check);
       message = `${show(entity.id)} is granted${by} as a second lineage feat; a character has at most one, so this grant gives nothing.`;
     }
     if (message === undefined) return false;
@@ -634,7 +893,7 @@ class Walk {
     let result = entitySlots(entity.id, this.state, owner.via);
     for (let i = 0; i <= result.defs.length + 1; i++) {
       for (const def of result.defs) {
-        this.judge(def);
+        this.judge(def, inst);
         seen.add(def.key);
       }
       const signature = result.defs
@@ -658,7 +917,8 @@ class Walk {
    * Opens or closes the slot that conditional `effect` of `inst` gives, when its step comes, on what the effects
    * before it gave (BUILD-002). A choice set opens before every effect, and `train` opens a replacement slot.
    */
-  private updateSlot({ entity, owner }: Instance, effect: Effect): void {
+  private updateSlot(inst: Instance, effect: Effect): void {
+    const { entity, owner } = inst;
     const kind = effect.kind.case;
     const replaces = kind === "grantProficiency";
     if (
@@ -683,7 +943,7 @@ class Walk {
     const def = defs[0];
     if (def === undefined) {
       if (open) this.closeSlot(key);
-    } else if (!open) this.judge(def);
+    } else if (!open) this.judge(def, inst);
     for (const p of problems) {
       if (this.faulty.has(key)) continue;
       this.problems.push(p);
@@ -697,6 +957,7 @@ class Walk {
     this.defs.delete(key);
     this.keyProblems.delete(key);
     this.pickIndex.delete(key);
+    this.pickLists.delete(key);
   }
 
   private setPicks(key: string, picks: readonly Pick[]): void {
@@ -708,15 +969,93 @@ class Walk {
   }
 
   /** The stored picks of `key` that no earlier rerun excluded, with their stored index. */
-  private kept(key: string): { pick: Pick; index: number }[] {
+  private kept(key: string): IndexedPick[] {
     const ex = this.excluded.get(key);
     return (this.input.stored.get(key) ?? [])
       .map((pick, index) => ({ pick, index }))
       .filter(({ index }) => ex?.has(index) !== true);
   }
 
-  /** Judges the stored picks of `def` on the state so far; the applying ones go into `choicePicks`. */
-  private judge(def: SlotDef): void {
+  /** Judges the stored picks of `def`, a slot of `parent`, on the state so far; the applying go into `choicePicks`. */
+  private judge(def: SlotDef, parent?: Instance): void {
+    const applies = ({ pick, index }: IndexedPick): boolean => {
+      const p = pickPlacementOf(this.input.entities, def, pick, index);
+      if (p === undefined) return true;
+      this.placements.set(p.placement, p.info);
+      return !this.dropped.has(p.placement);
+    };
+    let applying: readonly IndexedPick[];
+    let problems: BuildProblem[] = [];
+    if (this.plan === undefined) {
+      const legal = this.legalPicks(def);
+      applying = legal.entries.filter(applies);
+      problems = legal.problems;
+    } else {
+      const { gaveWay } = this.plan;
+      const listed = this.plannedPicks(def, this.plan, parent).filter(
+        (e) => applies(e) && !e.path.endsIn(gaveWay),
+      );
+      this.pickLists.set(def.key, listed);
+      applying = listed;
+    }
+    this.setPicks(
+      def.key,
+      applying.map((e) => e.pick),
+    );
+    this.pickIndex.set(
+      def.key,
+      applying.map((e) => e.index),
+    );
+    this.keyProblems.set(def.key, problems);
+    this.defs.set(def.key, def);
+  }
+
+  /**
+   * The picks the second walk takes for `def`: those of its plan, as far as the slot has places, or what a preset gives
+   * here. A preset pick that the first walk's preset lists too stands only where it applied there, and one that it
+   * doesn't list gets an index of its own, so it shares no name with another. Each entry stands for one pick, as a
+   * preset can list an entity twice.
+   */
+  private plannedPicks(
+    def: SlotDef,
+    plan: WalkPlan,
+    parent: Instance | undefined,
+  ): readonly ListedPick[] {
+    const slot = (this.pathFrom(parent) ?? plan.root).step(
+      def.key.slice(def.key.lastIndexOf(">") + 1),
+    );
+    const planned = plan.applying.get(def.key) ?? [];
+    const before = plan.presets.get(def.key);
+    if (def.preset === undefined)
+      return before === undefined
+        ? withinPlaces(def, listedAt(slot, planned))
+        : [];
+    const further =
+      before?.length ?? this.input.stored.get(def.key)?.length ?? 0;
+    const applied = [...planned];
+    const listed = [...(before ?? [])];
+    // A preset that copies a choice has its entries, whatever gave way there.
+    const copied = this.pickLists.get(def.preset.reads ?? "");
+    const entries = copied?.map((e) => e.entry) ?? entriesOf(def.preset.picks);
+    const at = (e: IndexedPick, i: number): ListedPick => {
+      const entry = entries[i] ?? `${i}`;
+      return { ...e, entry, path: slot.step(entry) };
+    };
+    return def.preset.picks.flatMap((pick, i) => {
+      const key = pickKey(pick);
+      const known = takeFirst(applied, (e) => pickKey(e.pick) === key);
+      const settled = takeFirst(listed, (p) => pickKey(p) === key);
+      if (known !== undefined) return [at(known, i)];
+      return settled !== undefined || plan.refusesPreset(def, pick)
+        ? []
+        : [at({ pick, index: further + i }, i)];
+    });
+  }
+
+  private legalPicks(def: SlotDef): {
+    readonly entries: readonly IndexedPick[];
+    readonly problems: BuildProblem[];
+  } {
     const kept = this.kept(def.key);
     const r = checkPicks(
       choiceOf(def),
@@ -729,7 +1068,7 @@ class Walk {
     );
     for (const p of this.excluded.get(def.key)?.values() ?? [])
       problems.push(p);
-    let entries: { pick: Pick; index: number }[];
+    let entries: IndexedPick[];
     if (def.preset !== undefined)
       entries = r.legal.map((pick, index) => ({ pick, index }));
     else {
@@ -738,22 +1077,7 @@ class Walk {
       const legal = new Set(r.legal);
       entries = kept.filter((e, i) => !bad.has(i) && legal.has(e.pick));
     }
-    const applying = entries.filter(({ pick, index }) => {
-      const p = pickPlacementOf(this.input.entities, def, pick, index);
-      if (p === undefined) return true;
-      this.placements.set(p.placement, p.info);
-      return !this.dropped.has(p.placement);
-    });
-    this.setPicks(
-      def.key,
-      applying.map((e) => e.pick),
-    );
-    this.pickIndex.set(
-      def.key,
-      applying.map((e) => e.index),
-    );
-    this.keyProblems.set(def.key, problems);
-    this.defs.set(def.key, def);
+    return { entries, problems };
   }
 
   /**
@@ -954,7 +1278,7 @@ class Walk {
         effect.id,
       ).defs[0];
       if (def !== undefined) {
-        this.judge(def);
+        this.judge(def, inst);
         this.defs.set(key, def);
       }
       if (!namesChoice(inst.entity, effect.id)) this.trainOnly.add(key);
@@ -979,8 +1303,10 @@ class Walk {
         return;
       }
       this.grant(e, viaOf(e.id, inst.owner.via), {
+        by: [effect.id],
         grantor: inst.entity.id,
         parent: inst,
+        path: inst.path?.step(effect),
         ...(e.body.case === "feat"
           ? {
               placement: grantedPlacement(
@@ -997,6 +1323,8 @@ class Walk {
       });
     } else if (g.source.case === "choiceId") {
       this.grantPicks(ownerChoiceKey(inst.owner, g.source.value), inst, {
+        by: effect.id,
+        effect,
         effectId: effect.id,
         grant: g,
       });
@@ -1017,23 +1345,34 @@ class Walk {
   private grantPicks(
     key: string,
     parent: Instance | undefined,
-    opts: { noVia?: boolean; effectId?: string; grant?: GrantEntity },
+    opts: {
+      /** What of the parent grants them, where that isn't the choice itself. */
+      by?: string;
+      effect?: Effect;
+      noVia?: boolean;
+      effectId?: string;
+      grant?: GrantEntity;
+    },
   ): void {
     const picks = this.choicePicks.get(key) ?? [];
     const indices = this.pickIndex.get(key) ?? [];
+    const listed = this.pickLists.get(key);
     picks.forEach((pick, i) => {
       if (typeof pick !== "string") return;
       const e = this.input.entities.get(pick);
       if (e === undefined) return;
+      const index = indices[i] ?? i;
       this.grant(
         e,
         opts.noVia === true ? { entityId: e.id } : { entityId: e.id, via: key },
         {
+          by: [...(opts.by === undefined ? [] : [opts.by]), key, `${index}`],
+          path: listed?.[i]?.path.step(opts.effect ?? opts.by ?? "slot"),
           ...(parent === undefined
             ? {}
             : { grantor: parent.entity.id, parent }),
           ...(e.body.case === "feat"
-            ? { placement: pickPlacement(key, indices[i] ?? i) }
+            ? { placement: pickPlacement(key, index) }
             : {}),
           ...(e.body.case === "item" &&
           parent !== undefined &&
@@ -1064,6 +1403,7 @@ class Walk {
     for (const sub of body.subclassSlots) {
       if (sub.level > this.state.level) continue;
       this.grantPicks(ownerChoiceKey(inst.owner, sub.id), inst, {
+        by: "subclass",
         noVia: true,
       });
     }
@@ -1079,6 +1419,7 @@ class Walk {
           continue;
         }
         this.grant(e, viaOf(e.id, inst.owner.via), {
+          by: ["advancement", `${index}`],
           grantor: inst.entity.id,
           parent: inst,
           ...(e.body.case === "feat"
@@ -1283,12 +1624,25 @@ class Walk {
     const problems = [...this.problems];
     for (const ps of this.keyProblems.values()) problems.push(...ps);
     problems.push(...this.badGearTerms());
+    // A pick that is granted has its name already; any other has its choice's.
+    for (const [p, { key, pick }] of this.placements)
+      if (!this.placementNames.has(p))
+        this.nameOf(p, `${key ?? p}\t${pick ?? 0}`);
     return {
       state: this.state,
       instances: this.instances,
       defs: [...this.defs.values()].filter((d) => d.grantor !== CHARACTER),
       problems,
       placements: this.placements,
+      merged: this.merged,
+      named: this.named,
+      fixedNames: this.fixedNames,
+      copyNames: this.copyKeys,
+      placementNames: this.placementNames,
+      mergedChecks: this.mergedChecks,
+      refusedChecks: this.refusedChecks,
+      applying: this.choicePicks,
+      applyingIndexes: this.pickIndex,
     };
   }
 }

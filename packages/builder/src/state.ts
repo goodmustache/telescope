@@ -133,6 +133,8 @@ export interface State {
   readonly gaps?: ReadonlySet<string>;
   /** The character's inventory as a choice of owned items reads it, by entry id, in file order (BUILD-016). */
   readonly owned?: ReadonlyMap<string, OwnedEntry>;
+  /** No worshipped deity is the patron, whatever the picks say (BUILD-045). */
+  readonly noPatron?: boolean;
   /** The graph is still granting: a choice's `minRank` waits for the final state (BUILD-016). */
   readonly ranksPending?: boolean;
   /**

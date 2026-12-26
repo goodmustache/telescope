@@ -1,0 +1,2388 @@
+import type { JsonObject } from "@bufbuild/protobuf";
+import type { CharacterFile } from "@telescope/character";
+import { Rarity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+import type { Ruleset } from "@telescope/ruleset";
+import { describe, expect, it, vi } from "vitest";
+import { character, type Play } from "../test/fixtures/activate.ts";
+import {
+  choose,
+  feat,
+  grantFixed,
+  grantPicks,
+  trainSkill,
+} from "../test/fixtures/build.ts";
+import {
+  FAILS,
+  type Gift,
+  graphOf,
+  isTrained,
+  LINEAGE,
+  TEXT_ONLY,
+  UNSETTLED,
+  without,
+} from "../test/fixtures/grant-graphs.ts";
+import { entity, skill } from "../test/fixtures/index.ts";
+import { entry } from "../test/fixtures/loadout.ts";
+import { randomSkills, shuffled } from "../test/fixtures/speed.ts";
+import { build } from "./build.ts";
+import { type GraphRun, runGraph } from "./graph.ts";
+import { unverifiedAfter, verifiedRun } from "./graph-second.ts";
+import { item } from "./owned.testing.ts";
+import { fixedPoint } from "./prerequisites.ts";
+import { instanceKey } from "./state.ts";
+import { trainingsOf } from "./training.ts";
+import { worship } from "./worship.ts";
+
+vi.mock(import("./graph.ts"), async (original) => {
+  const actual = await original();
+  return { ...actual, runGraph: vi.fn(actual.runGraph) };
+});
+vi.mock(import("./prerequisites.ts"), async (original) => {
+  const actual = await original();
+  return { ...actual, fixedPoint: vi.fn(actual.fixedPoint) };
+});
+
+/** Both walks of a character, with what `build` settles between them. */
+function walks(file: CharacterFile, ruleset: Ruleset) {
+  vi.mocked(runGraph).mockClear();
+  vi.mocked(fixedPoint).mockClear();
+  build(file, ruleset);
+  const input = vi.mocked(runGraph).mock.calls[0]?.[0];
+  if (input === undefined) throw new Error("no walk");
+  const rounds = vi
+    .mocked(fixedPoint)
+    .mock.results.flatMap((r) => (r.type === "return" ? [r.value] : []));
+  const dropped = new Set(rounds.flatMap((r) => [...r.dropped.keys()]));
+  const unverified = rounds.at(-1)?.unverified ?? new Set<string>();
+  const first = runGraph(input, dropped);
+  const second = verifiedRun(input, first, { dropped, unverified });
+  const marks = unverifiedAfter(first, second);
+  return {
+    first,
+    second,
+    dropped,
+    unverified,
+    /** Whether each instance of `id` in the first walk is unverified, in application order. */
+    marks: (id: string): (boolean | undefined)[] =>
+      first.instances.flatMap((inst, i) =>
+        inst.entity.id === id ? [marks[i]] : [],
+      ),
+    allMarks: marks,
+  };
+}
+
+type Walks = ReturnType<typeof walks>;
+
+/** The second walk, which must be there. */
+function secondOf({ second }: Walks): GraphRun {
+  if (second === undefined) throw new Error("no second walk");
+  return second;
+}
+
+const instancesOf = (run: GraphRun, id: string) =>
+  run.instances.filter((i) => i.entity.id === id);
+const viasOf = (run: GraphRun, id: string) =>
+  instancesOf(run, id).map((i) => i.owner.via);
+const has = (run: GraphRun, id: string): boolean =>
+  instancesOf(run, id).length > 0;
+const addressesOf = (run: GraphRun): string[] => [
+  ...(run.state.copies?.keys() ?? []),
+];
+const trained = (run: GraphRun, name: string): boolean =>
+  run.state.trainings.some((t) => t.selector === `skill.${name}`);
+
+const run = (entities: readonly JsonObject[], how?: Play): Walks => {
+  const { file, ruleset } = character(entities, how);
+  return walks(file, ruleset);
+};
+
+const MARTIAL_WEAPON = { weapon: { category: "WEAPON_CATEGORY_MARTIAL" } };
+const UNCOMMON = { rarity: "RARITY_UNCOMMON" };
+
+const doubt = (effects: JsonObject[] = [], top: JsonObject = {}) =>
+  feat("feat.doubt", "GENERAL", TEXT_ONLY, effects, top);
+const sure = (effects: JsonObject[] = []) =>
+  feat("feat.sure", "GENERAL", {}, effects);
+const DOUBT = grantFixed("doubt", "feat.doubt");
+const SURE = grantFixed("sure", "feat.sure");
+
+/** Trains what choice `choiceId` picks. */
+const trainPicked = (id: string, choiceId: string, onRedundant: string) => ({
+  id,
+  activation: "ACTIVATION_PASSIVE",
+  grantProficiency: {
+    selector: { target: "SELECTOR_TARGET_SKILL" },
+    choiceId,
+    rank: "PROFICIENCY_RANK_TRAINED",
+    onRedundant,
+  },
+});
+const topic: JsonObject = {
+  id: "topic",
+  activation: "ACTIVATION_PASSIVE",
+  choiceSet: { id: "topic", count: { constant: 1 }, allowLoreTopic: true },
+};
+
+/** `check` for the background's `grants` in list order and in the reverse order. */
+function inBothOrders(
+  grants: readonly JsonObject[],
+  check: (background: readonly JsonObject[], reversed: boolean) => void,
+): void {
+  check(grants, false);
+  check(grants.toReversed(), true);
+}
+
+describe("the second walk", () => {
+  it("[BUILD-045] a character with nothing unverified has no second walk", () => {
+    const w = run([sure(), feat("feat.fails", "GENERAL", FAILS)], {
+      background: [SURE, grantFixed("fails", "feat.fails")],
+    });
+    expect(w.second).toBeUndefined();
+    expect(w.allMarks).toEqual(w.first.instances.map(() => false));
+  });
+
+  it("[BUILD-045] the second walk isn't there to judge picks", () => {
+    const w = run(
+      [
+        skill("alpha", "ATTRIBUTE_WISDOM"),
+        doubt(),
+        sure([
+          choose("pick", "SKILL"),
+          trainPicked("t", "pick", "ON_REDUNDANT_NONE"),
+        ]),
+      ],
+      {
+        background: [DOUBT, SURE],
+        choices: [{ slot: "feat.sure/pick", level: 1, picks: ["skill.alpha"] }],
+      },
+    );
+    const without = (r: GraphRun) =>
+      r.state.withoutSkillPick?.("feat.sure/pick@1", "skill.alpha");
+    expect(without(w.first)).toBeDefined();
+    expect(without(secondOf(w))).toBeUndefined();
+  });
+
+  it("[BUILD-045] one copy that a verified grant gives too is verified", () => {
+    const orb = grantFixed("orb", "item.orb");
+    inBothOrders([DOUBT, orb], (background) => {
+      const w = run([item("orb"), doubt([orb])], { background });
+      expect(addressesOf(w.first)).toEqual(["granted:item.orb"]);
+      expect(addressesOf(secondOf(w))).toEqual(["granted:item.orb"]);
+      expect(w.marks("item.orb")).toEqual([false]);
+      expect(w.marks("feat.doubt")).toEqual([true]);
+    });
+  });
+
+  it("[BUILD-045] separate copies keep the addresses of the first walk, the doubted one unverified", () => {
+    const orb = grantFixed("orb", "item.orb", { separate: true });
+    inBothOrders([DOUBT, orb], (background, reversed) => {
+      const w = run([item("orb"), doubt([orb])], { background });
+      const copies = [...(w.first.state.copies?.values() ?? [])];
+      expect(copies).toHaveLength(2);
+      const kept = copies.find(
+        (c) => c.grantor.entityId === "background.fixture",
+      );
+      expect(addressesOf(secondOf(w))).toEqual([kept?.address]);
+      expect(viasOf(secondOf(w), "item.orb")).toEqual([kept?.owner.via]);
+      expect(w.marks("item.orb")).toEqual(
+        reversed ? [false, true] : [true, false],
+      );
+    });
+  });
+
+  it("[BUILD-045] a feat that a verified grant gives too is verified with what it gives", () => {
+    const gift = grantFixed("gift", "feat.gift");
+    inBothOrders([DOUBT, gift], (background) => {
+      const w = run(
+        [
+          skill("alpha", "ATTRIBUTE_WISDOM"),
+          doubt([gift]),
+          feat("feat.gift", "GENERAL", {}, [trainSkill("t", "skill.alpha")]),
+        ],
+        { background },
+      );
+      expect(w.marks("feat.gift")).toEqual([false]);
+      expect(trained(secondOf(w), "alpha")).toBe(true);
+    });
+  });
+
+  it("[BUILD-045] a feat that a merged feat grants is judged by its own prerequisite", () => {
+    const a = grantFixed("a", "feat.a");
+    inBothOrders([DOUBT, SURE], (background) => {
+      for (const [prerequisite, marks] of [
+        [TEXT_ONLY, [true]],
+        [FAILS, []],
+      ] as const) {
+        const w = run(
+          [
+            doubt([a]),
+            sure([a]),
+            feat("feat.a", "GENERAL", {}, [grantFixed("c", "feat.c")]),
+            feat("feat.c", "GENERAL", prerequisite),
+          ],
+          { background },
+        );
+        expect(w.marks("feat.a")).toEqual([false]);
+        expect(w.marks("feat.c")).toEqual(marks);
+        expect(has(secondOf(w), "feat.c")).toBe(false);
+      }
+    });
+  });
+
+  it("[BUILD-045] a lineage feat refused beside an unverified one stands in the second walk, when its prerequisite is met", () => {
+    for (const [prerequisite, stands] of [
+      [{}, true],
+      [FAILS, false],
+      [TEXT_ONLY, false],
+    ] as const) {
+      const w = run(
+        [
+          doubt([grantFixed("a", "feat.a")]),
+          sure([grantFixed("b", "feat.b")]),
+          feat("feat.a", "GENERAL", {}, [], LINEAGE),
+          feat("feat.b", "GENERAL", prerequisite, [], LINEAGE),
+        ],
+        { background: [DOUBT, SURE] },
+      );
+      const second = secondOf(w);
+      expect(w.marks("feat.a")).toEqual([true]);
+      expect(has(w.first, "feat.b")).toBe(false);
+      expect(has(second, "feat.b")).toBe(stands);
+      const names = new Set(w.first.instances.map((i) => i.name));
+      for (const { name } of instancesOf(second, "feat.b"))
+        expect(names.has(name)).toBe(false);
+    }
+    const w = run(
+      [
+        doubt([grantFixed("a", "feat.a")]),
+        sure([grantFixed("b", "feat.b")]),
+        feat("feat.a", "GENERAL", {}, [], LINEAGE),
+        feat("feat.b", "GENERAL", {}, [], LINEAGE),
+      ],
+      { background: [SURE, DOUBT] },
+    );
+    expect(w.marks("feat.b")).toEqual([false]);
+    expect(has(secondOf(w), "feat.a")).toBe(false);
+  });
+
+  it("[BUILD-045] a merged grant whose own prerequisite isn't settled gives nothing in the second walk", () => {
+    const a = grantFixed("a", "feat.doubt");
+    inBothOrders([SURE, grantFixed("other", "feat.other")], (background) => {
+      const w = run(
+        [
+          skill("alpha", "ATTRIBUTE_WISDOM"),
+          sure([a]),
+          feat("feat.other", "GENERAL", {}, [a]),
+          doubt([trainSkill("t", "skill.alpha")]),
+        ],
+        { background },
+      );
+      expect(w.marks("feat.doubt")).toEqual([true]);
+      expect(w.marks("feat.sure")).toEqual([false]);
+      expect(trained(w.first, "alpha")).toBe(true);
+      expect(trained(secondOf(w), "alpha")).toBe(false);
+      expect(w.first.merged.size).toBe(1);
+    });
+  });
+
+  it("[BUILD-045] a grant that ignores prerequisites verifies a feat that another grant leaves unverified", () => {
+    const plain = grantFixed("plain", "feat.doubt");
+    const free = grantFixed("free", "feat.doubt", {
+      ignorePrerequisites: true,
+    });
+    inBothOrders([plain, free], (background) => {
+      const w = run([doubt()], { background });
+      expect(w.marks("feat.doubt")).toEqual([false]);
+    });
+  });
+
+  it("[BUILD-045] an uncommon language alone gives a second walk without it", () => {
+    const w = run(
+      [
+        entity("language.common", { language: {} }),
+        entity("language.rare", { language: {}, ...UNCOMMON }),
+      ],
+      {
+        background: [
+          {
+            id: "speak",
+            activation: "ACTIVATION_PASSIVE",
+            grantLanguage: { choiceCount: { constant: 2 } },
+          },
+        ],
+        choices: [
+          {
+            slot: "background.fixture/speak",
+            level: 1,
+            picks: ["language.rare", "language.common"],
+          },
+        ],
+      },
+    );
+    expect(w.first.state.grantedIds?.has("language.rare")).toBe(true);
+    const second = secondOf(w);
+    expect(second.state.grantedIds?.has("language.rare")).toBe(false);
+    expect(second.state.grantedIds?.has("language.common")).toBe(true);
+    expect(w.allMarks).not.toContain(true);
+  });
+
+  it("[BUILD-045] an uncommon class goes with the additional skills, an uncommon deity with its divine skill", () => {
+    const { file, ruleset } = character(
+      [
+        skill("alpha", "ATTRIBUTE_WISDOM"),
+        entity("deity.rare", { deity: { divineSkillIds: ["skill.alpha"] } }),
+      ],
+      {
+        background: [
+          {
+            id: "divine",
+            activation: "ACTIVATION_PASSIVE",
+            grantProficiency: {
+              selector: { target: "SELECTOR_TARGET_SKILL" },
+              deityDivineSkill: true,
+              rank: "PROFICIENCY_RANK_TRAINED",
+              onRedundant: "ON_REDUNDANT_NONE",
+            },
+          },
+        ],
+        choices: [{ slot: "character/deity", level: 1, picks: ["deity.rare"] }],
+      },
+    );
+    const rare = (id: string): Ruleset => {
+      const found = ruleset.entities.get(id);
+      if (found === undefined) throw new Error(id);
+      return {
+        ...ruleset,
+        entities: new Map(ruleset.entities).set(id, {
+          ...found,
+          entity: { ...found.entity, rarity: Rarity.UNCOMMON },
+        }),
+      };
+    };
+    const klass = walks(file, rare("class.fixture"));
+    expect(trained(klass.first, "finesse")).toBe(true);
+    expect(trained(secondOf(klass), "finesse")).toBe(false);
+    expect(trained(secondOf(klass), "brawn")).toBe(false);
+    expect(trained(secondOf(klass), "alpha")).toBe(true);
+    const deity = walks(file, rare("deity.rare"));
+    expect(trained(deity.first, "alpha")).toBe(true);
+    expect(trained(secondOf(deity), "alpha")).toBe(false);
+    expect(trained(secondOf(deity), "finesse")).toBe(true);
+  });
+
+  it("[BUILD-045] a training on the condition of one that only an unverified feat gives goes with it", () => {
+    const w = run(
+      [
+        skill("alpha", "ATTRIBUTE_WISDOM"),
+        skill("beta", "ATTRIBUTE_WISDOM"),
+        doubt([trainSkill("t", "skill.alpha")]),
+        sure([{ ...trainSkill("t", "skill.beta"), when: isTrained("alpha") }]),
+      ],
+      { background: [DOUBT, SURE] },
+    );
+    expect(trained(w.first, "beta")).toBe(true);
+    expect(trained(secondOf(w), "beta")).toBe(false);
+    expect(w.marks("feat.sure")).toEqual([false]);
+  });
+
+  it("[BUILD-045] a replacement for a training that only an unverified feat made redundant goes with it", () => {
+    const w = run(
+      [
+        skill("alpha", "ATTRIBUTE_WISDOM"),
+        skill("beta", "ATTRIBUTE_WISDOM"),
+        doubt([trainSkill("t", "skill.alpha")]),
+        sure([trainSkill("t", "skill.alpha", "ON_REDUNDANT_CHOOSE_SKILL")]),
+      ],
+      {
+        background: [DOUBT, SURE],
+        choices: [{ slot: "feat.sure/t", level: 1, picks: ["skill.beta"] }],
+      },
+    );
+    expect(trained(w.first, "beta")).toBe(true);
+    const second = secondOf(w);
+    expect(trained(second, "beta")).toBe(false);
+    expect(trained(second, "alpha")).toBe(true);
+    expect(second.state.choicePicks.has("feat.sure/t@1")).toBe(false);
+  });
+
+  it("[BUILD-045] with fewer places left, the first applying picks in stored order stand, skills and Lore apart", () => {
+    const names = ["alpha", "beta", "gamma", "delta"];
+    const w = run(
+      [
+        ...names.map((n) => skill(n, "ATTRIBUTE_WISDOM")),
+        doubt([trainSkill("t", "skill.beta")]),
+        sure([
+          trainSkill("own", "skill.alpha"),
+          topic,
+          trainPicked("l", "topic", "ON_REDUNDANT_NONE"),
+          grantFixed("both", "feat.both"),
+        ]),
+        feat("feat.both", "GENERAL", {}, [
+          {
+            id: "t",
+            activation: "ACTIVATION_PASSIVE",
+            choiceSet: {
+              id: "t",
+              count: { constant: 3 },
+              filter: { kind: "ENTITY_KIND_SKILL" },
+              allowLoreTopic: true,
+            },
+          },
+          trainPicked("r", "t", "ON_REDUNDANT_CHOOSE_SKILL"),
+        ]),
+      ],
+      {
+        background: [DOUBT, SURE],
+        choices: [
+          {
+            slot: "feat.both/t",
+            level: 1,
+            picks: ["skill.alpha", "skill.beta", { lore: "Tides" }],
+          },
+          {
+            slot: "feat.both/r",
+            level: 1,
+            picks: ["skill.gamma", "skill.delta", { lore: "Ports" }],
+          },
+          { slot: "feat.sure/topic", level: 1, picks: [{ lore: "Tides" }] },
+        ],
+      },
+    );
+    expect(w.first.state.choicePicks.get("feat.both/r@1")).toEqual([
+      "skill.gamma",
+      "skill.delta",
+      { lore: "Ports" },
+    ]);
+    expect(secondOf(w).state.choicePicks.get("feat.both/r@1")).toEqual([
+      "skill.gamma",
+      { lore: "Ports" },
+    ]);
+  });
+
+  it("[BUILD-045] a copy that only the second walk makes gets an address of its own", () => {
+    const orb = grantFixed("orb", "item.orb", { separate: true });
+    const w = run(
+      [
+        item("orb"),
+        doubt([orb]),
+        sure([{ ...orb, when: without("feat.doubt") }]),
+      ],
+      {
+        background: [DOUBT, SURE],
+        grantedGear: [{ of: "granted:item.orb" }],
+      },
+    );
+    expect(addressesOf(w.first)).toEqual(["granted:item.orb"]);
+    const addresses = addressesOf(secondOf(w));
+    expect(addresses).toHaveLength(1);
+    expect(addresses).not.toContain("granted:item.orb");
+    expect(w.marks("item.orb")).toEqual([true]);
+    const vias = viasOf(secondOf(w), "item.orb");
+    for (const via of viasOf(w.first, "item.orb"))
+      expect(vias).not.toContain(via);
+  });
+
+  it("[BUILD-045] a host that only an unverified feat grants isn't in the second walk", () => {
+    const w = run(
+      [
+        item("host", {
+          slots: [{ id: "main", kind: "SLOT_KIND_STORAGE" }],
+        }),
+        item("orb"),
+        doubt([grantFixed("host", "item.host")]),
+      ],
+      {
+        background: [DOUBT],
+        inventory: [entry("orb", { in: "granted:item.host" })],
+      },
+    );
+    expect(addressesOf(w.first)).toEqual(["granted:item.host"]);
+    expect(addressesOf(secondOf(w))).toEqual([]);
+  });
+
+  it("[BUILD-045] an unverified pick is left out with its grants, the pick after it keeps its name", () => {
+    const w = run(
+      [
+        item("orb", {}, UNCOMMON),
+        item("cog"),
+        sure([
+          {
+            ...choose("pick", "ITEM"),
+            choiceSet: {
+              id: "pick",
+              count: { constant: 2 },
+              filter: { kind: "ENTITY_KIND_ITEM" },
+            },
+          },
+          grantPicks("give", "pick"),
+        ]),
+      ],
+      {
+        background: [SURE],
+        choices: [
+          {
+            slot: "feat.sure/pick",
+            level: 1,
+            picks: ["item.orb", "item.cog"],
+          },
+        ],
+      },
+    );
+    expect(w.marks("item.orb")).toEqual([true]);
+    expect(w.marks("item.cog")).toEqual([false]);
+    expect(addressesOf(secondOf(w))).toEqual(["granted:item.cog"]);
+  });
+
+  it("[BUILD-045] a preset fills a slot in the second walk as its own grant says", () => {
+    const gift = (id: string, picked: string) =>
+      grantFixed(id, "feat.gift", {
+        presets: [
+          { choiceId: "skill", picks: { picks: [{ entityId: picked }] } },
+        ],
+      });
+    inBothOrders(
+      [DOUBT, gift("gift", "skill.beta")],
+      (background, reversed) => {
+        const w = run(
+          [
+            skill("alpha", "ATTRIBUTE_WISDOM"),
+            skill("beta", "ATTRIBUTE_WISDOM"),
+            doubt([gift("gift", "skill.alpha")]),
+            feat("feat.gift", "GENERAL", {}, [
+              choose("skill", "SKILL"),
+              trainPicked("t", "skill", "ON_REDUNDANT_NONE"),
+            ]),
+          ],
+          { background },
+        );
+        expect(trained(w.first, "alpha")).toBe(!reversed);
+        expect(trained(w.first, "beta")).toBe(reversed);
+        expect(trained(secondOf(w), "beta")).toBe(true);
+        expect(trained(secondOf(w), "alpha")).toBe(false);
+      },
+    );
+  });
+
+  it("[BUILD-045] two effects with one id give grants with names of their own", () => {
+    const w = run(
+      [
+        item("orb"),
+        doubt(),
+        sure([grantFixed("g", "feat.doubt"), grantFixed("g", "item.orb")]),
+      ],
+      { background: [SURE] },
+    );
+    expect(w.marks("feat.doubt")).toEqual([true]);
+    expect(w.marks("item.orb")).toEqual([false]);
+  });
+
+  it("[BUILD-045] two grants of one pick are told apart by the effect that grants", () => {
+    const w = run(
+      [
+        skill("alpha", "ATTRIBUTE_WISDOM"),
+        item("orb"),
+        doubt([trainSkill("t", "skill.alpha")]),
+        sure([
+          choose("pick", "ITEM"),
+          {
+            ...grantPicks("one", "pick", { separate: true }),
+            when: isTrained("alpha"),
+          },
+          grantPicks("two", "pick", { separate: true }),
+        ]),
+      ],
+      {
+        background: [DOUBT, SURE],
+        choices: [{ slot: "feat.sure/pick", level: 1, picks: ["item.orb"] }],
+      },
+    );
+    expect(w.marks("item.orb")).toEqual([true, false]);
+    expect(viasOf(secondOf(w), "item.orb")).toEqual([
+      viasOf(w.first, "item.orb")[1],
+    ]);
+  });
+
+  it("[BUILD-045] two grants merged with one stand apart when the second walk makes both", () => {
+    const x = grantFixed("x", "feat.x");
+    const p = grantFixed("p", "feat.p");
+    const q = grantFixed("q", "feat.q");
+    const alpha = { when: isTrained("alpha") };
+    const w = run(
+      [
+        skill("alpha", "ATTRIBUTE_WISDOM"),
+        doubt([trainSkill("t", "skill.alpha"), x]),
+        sure([p, q]),
+        feat("feat.x", "GENERAL", { repeatable: true }, [
+          { ...p, ...alpha },
+          { ...q, ...alpha },
+        ]),
+        feat("feat.p", "GENERAL", {}, [x]),
+        feat("feat.q", "GENERAL", {}, [x]),
+      ],
+      { background: [DOUBT, SURE] },
+    );
+    expect(instancesOf(w.first, "feat.x")).toHaveLength(1);
+    const names = instancesOf(secondOf(w), "feat.x").map((i) => i.name);
+    expect(names).toHaveLength(2);
+    expect(new Set(names).size).toBe(2);
+    expect(w.marks("feat.x")).toEqual([false]);
+  });
+
+  it("[BUILD-045] copies that differ by picks of the first walk stay two in the second", () => {
+    const form = (id: string) => ({
+      id,
+      activation: "ACTIVATION_PASSIVE",
+      when: isTrained("alpha"),
+      choiceSet: {
+        id,
+        count: { constant: 1 },
+        optionList: {
+          options: [
+            { id: "glove", label: "Glove", trait: { name: "free-hand" } },
+            { id: "blade", label: "Blade", trait: { name: "analog" } },
+          ],
+        },
+      },
+    });
+    const gun = (traitsChoice: string) =>
+      grantFixed(`gun-${traitsChoice}`, "item.gun", {
+        weaponConfig: { traitsChoice },
+      });
+    const w = run(
+      [
+        skill("alpha", "ATTRIBUTE_WISDOM"),
+        item("gun", { weapon: { category: "WEAPON_CATEGORY_SIMPLE" } }),
+        doubt([trainSkill("t", "skill.alpha")]),
+        sure([form("one"), form("two"), gun("one"), gun("two")]),
+      ],
+      {
+        background: [DOUBT, SURE],
+        choices: [
+          { slot: "feat.sure/one", level: 1, picks: [{ option: "glove" }] },
+          { slot: "feat.sure/two", level: 1, picks: [{ option: "blade" }] },
+        ],
+      },
+    );
+    expect(addressesOf(w.first)).toHaveLength(2);
+    expect(secondOf(w).state.choicePicks.has("feat.sure/one@1")).toBe(false);
+    expect(addressesOf(secondOf(w))).toEqual(addressesOf(w.first));
+    expect(w.marks("item.gun")).toEqual([false, false]);
+  });
+
+  it("[BUILD-045] a count or budget that counts the picks of another choice shrinks with them", () => {
+    const names = ["a", "b", "c", "d"];
+    const counted = { ref: { kind: "REF_KIND_CHOICE", choiceId: "source" } };
+    const many = (id: string, count: JsonObject): JsonObject => ({
+      id,
+      activation: "ACTIVATION_PASSIVE",
+      choiceSet: { id, count, filter: { kind: "ENTITY_KIND_ITEM" } },
+    });
+    const w = run(
+      [
+        item("rare", {}, UNCOMMON),
+        item("odd", {}, UNCOMMON),
+        ...names.map((n) => item(n)),
+        sure([
+          many("source", { constant: 4 }),
+          many("counted", counted),
+          {
+            id: "traits",
+            activation: "ACTIVATION_PASSIVE",
+            choiceSet: {
+              id: "traits",
+              budget: counted,
+              optionList: {
+                options: [
+                  { id: "keen", label: "Keen" },
+                  { id: "reach", label: "Reach", cost: 2 },
+                  { id: "heavy", label: "Heavy" },
+                ],
+              },
+            },
+          },
+        ]),
+      ],
+      {
+        background: [SURE],
+        choices: [
+          {
+            slot: "feat.sure/source",
+            level: 1,
+            picks: ["item.rare", "item.a", "item.odd", "item.b"],
+          },
+          {
+            slot: "feat.sure/counted",
+            level: 1,
+            picks: names.map((n) => `item.${n}`),
+          },
+          {
+            slot: "feat.sure/traits",
+            level: 1,
+            picks: [
+              { option: "keen" },
+              { option: "reach" },
+              { option: "heavy" },
+            ],
+          },
+        ],
+      },
+    );
+    const picksOf = (r: GraphRun, id: string) =>
+      r.state.choicePicks.get(`feat.sure/${id}@1`);
+    expect(picksOf(w.first, "counted")).toHaveLength(4);
+    expect(picksOf(w.first, "traits")).toHaveLength(3);
+    const second = secondOf(w);
+    expect(picksOf(second, "source")).toEqual(["item.a", "item.b"]);
+    expect(picksOf(second, "counted")).toEqual(["item.a", "item.b"]);
+    expect(picksOf(second, "traits")).toEqual([{ option: "keen" }]);
+  });
+
+  /** A gift feat that grants what its choice of `kind` picks, by a grant whose preset makes that pick. */
+  const giving = (kind: string) =>
+    feat("feat.gift", "GENERAL", {}, [
+      choose("pick", kind),
+      grantPicks("give", "pick"),
+    ]);
+  const presetGift = (picked?: string) =>
+    grantFixed(
+      "gift",
+      "feat.gift",
+      picked === undefined
+        ? {}
+        : {
+            presets: [
+              { choiceId: "pick", picks: { picks: [{ entityId: picked }] } },
+            ],
+          },
+    );
+
+  it("[BUILD-045] a pick of an unverified grant's preset doesn't fill the slot of a grant without that preset", () => {
+    for (const other of [undefined, "item.b"]) {
+      const w = run(
+        [
+          item("a"),
+          item("b"),
+          doubt([presetGift("item.a")]),
+          sure([presetGift(other)]),
+          giving("ITEM"),
+        ],
+        { background: [DOUBT, SURE] },
+      );
+      expect(w.marks("item.a")).toEqual([true]);
+      expect(w.marks("feat.gift")).toEqual([false]);
+      expect(has(secondOf(w), "item.a")).toBe(false);
+      expect(has(secondOf(w), "item.b")).toBe(other !== undefined);
+    }
+  });
+
+  it("[BUILD-045] a preset pick new to the second walk is left out when uncommon or without its prerequisite", () => {
+    for (const [kind, id, stands] of [
+      ["ITEM", "item.rare", false],
+      ["ITEM", "item.b", true],
+      ["FEAT", "feat.fails", false],
+      ["FEAT", "feat.text", false],
+      ["FEAT", "feat.fine", true],
+    ] as const) {
+      const w = run(
+        [
+          item("a"),
+          item("b"),
+          item("rare", {}, UNCOMMON),
+          feat("feat.first", "GENERAL"),
+          feat("feat.fails", "GENERAL", FAILS),
+          feat("feat.text", "GENERAL", TEXT_ONLY),
+          feat("feat.fine", "GENERAL"),
+          doubt([presetGift(kind === "ITEM" ? "item.a" : "feat.first")]),
+          sure([presetGift(id)]),
+          giving(kind),
+        ],
+        { background: [DOUBT, SURE] },
+      );
+      expect(has(w.first, id)).toBe(false);
+      expect(has(secondOf(w), id)).toBe(stands);
+    }
+  });
+
+  it("[BUILD-045] a preset pick that the first walk drops or leaves unverified stays out of the second", () => {
+    for (const [prerequisite, marks] of [
+      [FAILS, []],
+      [TEXT_ONLY, [true]],
+    ] as const) {
+      const w = run(
+        [
+          feat("feat.stray", "GENERAL", prerequisite),
+          doubt(),
+          sure([presetGift("feat.stray")]),
+          giving("FEAT"),
+        ],
+        { background: [DOUBT, SURE] },
+      );
+      expect(w.marks("feat.stray")).toEqual(marks);
+      expect(has(secondOf(w), "feat.stray")).toBe(false);
+    }
+  });
+
+  it("[BUILD-045] the second walk takes the stored divine skill that applies, not a refused one before it", () => {
+    const w = run(
+      [
+        ...["alpha", "beta", "gamma"].map((n) => skill(n, "ATTRIBUTE_WISDOM")),
+        entity("deity.two", {
+          deity: { divineSkillIds: ["skill.alpha", "skill.beta"] },
+        }),
+        doubt(),
+      ],
+      {
+        background: [
+          DOUBT,
+          {
+            id: "divine",
+            activation: "ACTIVATION_PASSIVE",
+            grantProficiency: {
+              selector: { target: "SELECTOR_TARGET_SKILL" },
+              deityDivineSkill: true,
+              rank: "PROFICIENCY_RANK_TRAINED",
+              onRedundant: "ON_REDUNDANT_NONE",
+            },
+          },
+        ],
+        choices: [
+          { slot: "character/deity", level: 1, picks: ["deity.two"] },
+          {
+            slot: "character/divine-skill",
+            level: 1,
+            picks: ["skill.gamma", "skill.alpha"],
+          },
+        ],
+      },
+    );
+    for (const r of [w.first, secondOf(w)]) {
+      expect(trained(r, "gamma")).toBe(false);
+      expect(trained(r, "alpha")).toBe(true);
+    }
+  });
+
+  it("[BUILD-045] an unverified pick leaves its slot, and a refused pick before it moves no name", () => {
+    const w = run(
+      [
+        item("orb"),
+        doubt(),
+        feat("feat.fine", "GENERAL"),
+        sure([
+          {
+            ...choose("pick", "FEAT"),
+            choiceSet: {
+              id: "pick",
+              count: { constant: 3 },
+              filter: { kind: "ENTITY_KIND_FEAT" },
+            },
+          },
+          grantPicks("give", "pick"),
+        ]),
+      ],
+      {
+        background: [SURE],
+        choices: [
+          {
+            slot: "feat.sure/pick",
+            level: 1,
+            picks: ["item.orb", "feat.doubt", "feat.fine"],
+          },
+        ],
+      },
+    );
+    expect(w.first.state.choicePicks.get("feat.sure/pick@1")).toEqual([
+      "feat.doubt",
+      "feat.fine",
+    ]);
+    expect(w.marks("feat.doubt")).toEqual([true]);
+    expect(w.marks("feat.fine")).toEqual([false]);
+    expect(secondOf(w).state.choicePicks.get("feat.sure/pick@1")).toEqual([
+      "feat.fine",
+    ]);
+  });
+
+  it("[BUILD-045] two instances of a class feature give an unverified feat twice, and both are left out", () => {
+    const w = run(
+      [
+        sure([
+          grantFixed("one", "class-feature.twin"),
+          grantFixed("two", "class-feature.twin"),
+        ]),
+        entity("class-feature.twin", {
+          classFeature: { classId: "class.fixture", level: 1 },
+          effects: [DOUBT],
+        }),
+        feat("feat.doubt", "GENERAL", { repeatable: true, ...TEXT_ONLY }),
+      ],
+      { background: [SURE] },
+    );
+    expect(w.marks("class-feature.twin")).toEqual([false, false]);
+    expect(w.marks("feat.doubt")).toEqual([true, true]);
+  });
+
+  const inA = grantFixed("a", "feat.a");
+  const gaveA = grantFixed("c", "feat.c");
+  const ALPHA = skill("alpha", "ATTRIBUTE_WISDOM");
+  const trainAlpha = trainSkill("t", "skill.alpha");
+
+  it("[BUILD-045] what only the second walk grants is judged on the final state of the first", () => {
+    for (const [prerequisite, doubtGives, stands] of [
+      [FAILS, false, false],
+      [TEXT_ONLY, false, false],
+      [TEXT_ONLY, true, false],
+      [{}, false, true],
+    ] as const) {
+      const w = run(
+        [
+          ALPHA,
+          doubt([inA, ...(doubtGives ? [gaveA] : [])]),
+          sure([grantFixed("b", "feat.b")]),
+          feat("feat.a", "GENERAL", {}, [], LINEAGE),
+          feat("feat.b", "GENERAL", {}, [gaveA], LINEAGE),
+          feat("feat.c", "GENERAL", prerequisite, [trainAlpha]),
+        ],
+        { background: [DOUBT, SURE] },
+      );
+      expect(has(secondOf(w), "feat.b")).toBe(true);
+      expect(has(secondOf(w), "feat.c")).toBe(stands);
+      expect(trained(secondOf(w), "alpha")).toBe(stands);
+    }
+  });
+
+  it("[BUILD-045] a grant whose condition opens only without the unverified feat is judged too", () => {
+    const opens = { ...gaveA, when: without("feat.doubt") };
+    for (const [prerequisite, stands] of [
+      [FAILS, false],
+      [TEXT_ONLY, false],
+      [{}, true],
+    ] as const) {
+      inBothOrders([DOUBT, SURE], (background, reversed) => {
+        const w = run(
+          [
+            ALPHA,
+            doubt(),
+            sure([opens]),
+            feat("feat.c", "GENERAL", prerequisite, [
+              grantFixed("d", "feat.d"),
+            ]),
+            feat("feat.d", "GENERAL", {}, [trainAlpha]),
+          ],
+          { background },
+        );
+        if (!reversed) expect(has(w.first, "feat.c")).toBe(false);
+        expect(has(secondOf(w), "feat.c")).toBe(stands);
+        expect(trained(secondOf(w), "alpha")).toBe(stands);
+      });
+    }
+  });
+
+  it("[BUILD-045] a grant that only the second walk makes stands as the first walk's one instance of its entity", () => {
+    const orb = grantFixed("o", "item.orb");
+    for (const [name, lineages, sureGrants] of [
+      ["a condition", {}, [{ ...gaveA, when: without("feat.doubt") }]],
+      ["a refused lineage feat", LINEAGE, [gaveA]],
+    ] as const) {
+      const marks = [
+        [DOUBT, grantFixed("plain", "feat.c"), SURE],
+        [DOUBT, SURE, grantFixed("plain", "feat.c")],
+        [grantFixed("plain", "feat.c"), DOUBT, SURE],
+        [DOUBT, SURE],
+      ].map((background) => {
+        const w = run(
+          [
+            ALPHA,
+            item("orb"),
+            feat("feat.c", "GENERAL", {}, [trainAlpha, orb]),
+            feat("feat.doubt", "GENERAL", TEXT_ONLY, [gaveA], lineages),
+            feat("feat.sure", "GENERAL", {}, [...sureGrants], lineages),
+          ],
+          { background },
+        );
+        const second = secondOf(w);
+        expect(addressesOf(second), name).toEqual(["granted:item.orb"]);
+        expect(trained(second, "alpha"), name).toBe(true);
+        expect(viasOf(second, "feat.c"), name).toEqual(
+          viasOf(w.first, "feat.c"),
+        );
+        return [w.marks("feat.c"), w.marks("item.orb")];
+      });
+      for (const mark of marks) expect(mark, name).toEqual([[false], [false]]);
+    }
+  });
+
+  it("[BUILD-045] a grant that only the second walk makes stands as the first walk's one copy of its item", () => {
+    const orb = grantFixed("orb", "item.orb");
+    inBothOrders([DOUBT, SURE], (background) => {
+      const w = run(
+        [
+          item("orb"),
+          doubt([orb]),
+          sure([{ ...orb, when: without("feat.doubt") }]),
+        ],
+        { background },
+      );
+      expect(w.marks("item.orb")).toEqual([false]);
+      expect(addressesOf(secondOf(w))).toEqual(["granted:item.orb"]);
+    });
+  });
+
+  it("[BUILD-045] a grant of a repeatable feat that only the second walk makes is an instance of its own", () => {
+    const gift = grantFixed("gift", "feat.gift");
+    const w = run(
+      [
+        doubt([gift]),
+        sure([{ ...gift, when: without("feat.doubt") }]),
+        feat("feat.gift", "GENERAL", { repeatable: true }),
+      ],
+      { background: [DOUBT, SURE] },
+    );
+    expect(w.marks("feat.gift")).toEqual([true]);
+    expect(instancesOf(secondOf(w), "feat.gift")).toHaveLength(1);
+    expect(unstable(w.first, secondOf(w))).toEqual([]);
+  });
+
+  it("[BUILD-045] a grant cycle brings no unverified feat back", () => {
+    inBothOrders([DOUBT, SURE], (background) => {
+      for (const prerequisite of [TEXT_ONLY, FAILS]) {
+        const gift = grantFixed("gift", "feat.gift");
+        const w = run(
+          [
+            ALPHA,
+            feat("feat.doubt", "GENERAL", prerequisite, [trainAlpha, gift]),
+            sure([gift]),
+            feat("feat.other", "GENERAL", TEXT_ONLY),
+            feat("feat.gift", "GENERAL", {}, [DOUBT]),
+          ],
+          { background: [...background, grantFixed("other", "feat.other")] },
+        );
+        expect(has(secondOf(w), "feat.doubt")).toBe(false);
+        expect(trained(secondOf(w), "alpha")).toBe(false);
+        expect(w.marks("feat.gift")).toEqual([false]);
+      }
+    });
+  });
+
+  it("[BUILD-045] a pick through its own feat's grants brings no unverified feat back", () => {
+    for (const prerequisite of [TEXT_ONLY, FAILS]) {
+      const gift = grantFixed("gift", "feat.gift");
+      const w = run(
+        [
+          feat("feat.doubt", "GENERAL", { ...prerequisite, repeatable: true }, [
+            gift,
+          ]),
+          feat("feat.other", "GENERAL", TEXT_ONLY),
+          sure([gift]),
+          feat("feat.gift", "GENERAL", {}, [
+            choose("pick", "FEAT"),
+            grantPicks("give", "pick"),
+          ]),
+        ],
+        {
+          background: [
+            DOUBT,
+            grantFixed("other", "feat.other"),
+            choose("two", "FEAT"),
+            grantPicks("give", "two"),
+          ],
+          choices: [
+            { slot: "background.fixture/two", level: 1, picks: ["feat.sure"] },
+            { slot: "feat.gift/pick", level: 1, picks: ["feat.doubt"] },
+          ],
+        },
+      );
+      expect(w.marks("feat.gift")).toEqual([false]);
+      expect(has(secondOf(w), "feat.doubt")).toBe(false);
+    }
+  });
+
+  it("[BUILD-045] a merged grant whose non-monotone prerequisite fails stands, as a feat granted once does", () => {
+    const not = (p: JsonObject): JsonObject => ({ not: p });
+    for (const [prerequisites, marks] of [
+      [not(isTrained("alpha")), [false]],
+      [without("class.fixture"), [false]],
+      [not(UNSETTLED), [true]],
+    ] as const)
+      inBothOrders([DOUBT, SURE], (background) => {
+        const w = run(
+          [
+            ALPHA,
+            doubt([inA]),
+            sure([inA]),
+            feat("feat.a", "GENERAL", { prerequisites }, [trainAlpha]),
+          ],
+          { background },
+        );
+        expect(w.first.merged.size).toBe(1);
+        expect(w.marks("feat.a")).toEqual(marks);
+      });
+  });
+
+  it("[BUILD-045] the marks of a feat that two picks grant don't depend on the order of the picks", () => {
+    for (const prerequisites of [
+      { not: isTrained("alpha") },
+      without("class.fixture"),
+    ])
+      for (const picks of [
+        ["feat.doubt", "feat.sure"],
+        ["feat.sure", "feat.doubt"],
+      ]) {
+        const two = choose("two", "FEAT");
+        const w = run(
+          [
+            ALPHA,
+            doubt([inA]),
+            sure([inA]),
+            feat("feat.a", "GENERAL", { prerequisites }, [trainAlpha]),
+          ],
+          {
+            background: [
+              {
+                ...two,
+                choiceSet: {
+                  ...(two["choiceSet"] as JsonObject),
+                  count: { constant: 2 },
+                },
+              },
+              grantPicks("give", "two"),
+            ],
+            choices: [{ slot: "background.fixture/two", level: 1, picks }],
+          },
+        );
+        expect(w.marks("feat.doubt")).toEqual([true]);
+        expect(w.marks("feat.a")).toEqual([false]);
+      }
+  });
+
+  it("[BUILD-045] a new grant whose non-monotone prerequisite fails stands, one that can't be settled doesn't", () => {
+    for (const [prerequisites, stands] of [
+      [without("class.fixture"), true],
+      [{ not: UNSETTLED }, false],
+    ] as const) {
+      const w = run(
+        [
+          doubt([inA]),
+          sure([grantFixed("b", "feat.b")]),
+          feat("feat.a", "GENERAL", {}, [], LINEAGE),
+          feat("feat.b", "GENERAL", { prerequisites }, [gaveA], LINEAGE),
+          feat("feat.c", "GENERAL", { prerequisites }),
+        ],
+        { background: [DOUBT, SURE] },
+      );
+      expect(has(secondOf(w), "feat.b")).toBe(stands);
+      expect(has(secondOf(w), "feat.c")).toBe(stands);
+    }
+  });
+
+  it("[BUILD-045] a check on the final state sees what the feat itself gives", () => {
+    const free = grantFixed("a", "feat.a", { ignorePrerequisites: true });
+    inBothOrders([DOUBT, SURE], (background) => {
+      const w = run(
+        [
+          ALPHA,
+          doubt([free]),
+          sure([inA]),
+          feat("feat.a", "GENERAL", { prerequisites: isTrained("alpha") }, [
+            trainAlpha,
+          ]),
+        ],
+        { background },
+      );
+      expect(w.marks("feat.a")).toEqual([false]);
+    });
+  });
+
+  it("[BUILD-045] a preset pick that the first walk drops stays out, though the final state meets its prerequisite", () => {
+    const free = grantFixed("free", "feat.a", { ignorePrerequisites: true });
+    inBothOrders([SURE, free], (background) => {
+      const w = run(
+        [
+          ALPHA,
+          doubt(),
+          sure([presetGift("feat.a")]),
+          giving("FEAT"),
+          feat(
+            "feat.a",
+            "GENERAL",
+            { prerequisites: isTrained("alpha"), repeatable: true },
+            [trainAlpha],
+          ),
+        ],
+        { background: [DOUBT, ...background] },
+      );
+      expect(instancesOf(w.first, "feat.a")).toHaveLength(1);
+      expect(instancesOf(secondOf(w), "feat.a")).toHaveLength(1);
+      expect(w.marks("feat.a")).toEqual([false]);
+    });
+  });
+
+  it("[BUILD-045] a preset that lists one entity twice gives both picks their own names", () => {
+    const list = (...ids: string[]) =>
+      grantFixed("gift", "feat.gift", {
+        presets: [
+          {
+            choiceId: "pick",
+            picks: { picks: ids.map((entityId) => ({ entityId })) },
+          },
+        ],
+      });
+    const pick = choose("pick", "ITEM");
+    const gift = feat("feat.gift", "GENERAL", {}, [
+      {
+        ...pick,
+        choiceSet: {
+          ...(pick["choiceSet"] as JsonObject),
+          count: { constant: 3 },
+        },
+      },
+      grantPicks("give", "pick", { separate: true }),
+    ]);
+    const twice = run([item("orb"), doubt(), gift], {
+      background: [DOUBT, list("item.orb", "item.orb")],
+    });
+    expect(twice.marks("item.orb")).toEqual([false, false]);
+    inBothOrders([DOUBT, SURE], (background) => {
+      const w = run(
+        [
+          item("orb"),
+          doubt([list("item.orb", "item.orb")]),
+          sure([list("item.orb", "item.orb", "item.orb")]),
+          gift,
+        ],
+        { background },
+      );
+      expect(instancesOf(secondOf(w), "item.orb")).toHaveLength(3);
+      expect(w.marks("item.orb").every((mark) => mark === false)).toBe(true);
+    });
+  });
+
+  it("[BUILD-045] a pick that only the second walk's preset gives takes no address of an unverified grant", () => {
+    const list = (...ids: string[]) =>
+      grantFixed("gift", "feat.gift", {
+        presets: [
+          {
+            choiceId: "pick",
+            picks: { picks: ids.map((entityId) => ({ entityId })) },
+          },
+        ],
+      });
+    inBothOrders([DOUBT, SURE], (background) => {
+      const w = run(
+        [
+          doubt([list("feat.other", "feat.between")]),
+          feat("feat.other", "GENERAL", TEXT_ONLY, [
+            grantFixed("extra", "feat.extra"),
+          ]),
+          feat("feat.extra", "GENERAL"),
+          feat("feat.between", "GENERAL", TEXT_ONLY, [SURE]),
+          sure([list("feat.extra")]),
+          feat("feat.gift", "GENERAL", { repeatable: true }, [
+            {
+              ...choose("pick", "FEAT"),
+              choiceSet: {
+                ...(choose("pick", "FEAT")["choiceSet"] as JsonObject),
+                count: { constant: 2 },
+              },
+            },
+            grantPicks("give", "pick"),
+          ]),
+        ],
+        { background },
+      );
+      const second = secondOf(w);
+      expect(instancesOf(second, "feat.extra")).toHaveLength(1);
+      expect(unstable(w.first, second)).toEqual([]);
+    });
+  });
+
+  it("[BUILD-045] with an uncommon patron left out no other deity becomes the patron", () => {
+    const deity = (id: string, skillId: string, top: JsonObject = {}) =>
+      entity(id, { deity: { divineSkillIds: [skillId] }, ...top });
+    for (const patron of ["deity.rare", "deity.plain", undefined])
+      for (const picks of [
+        ["deity.rare", "deity.plain"],
+        ["deity.plain", "deity.rare"],
+      ]) {
+        const w = run(
+          [
+            ALPHA,
+            skill("beta", "ATTRIBUTE_WISDOM"),
+            deity("deity.rare", "skill.alpha", UNCOMMON),
+            deity("deity.plain", "skill.beta"),
+          ],
+          {
+            background: [
+              {
+                id: "divine",
+                activation: "ACTIVATION_PASSIVE",
+                grantProficiency: {
+                  selector: { target: "SELECTOR_TARGET_SKILL" },
+                  deityDivineSkill: true,
+                  rank: "PROFICIENCY_RANK_TRAINED",
+                  onRedundant: "ON_REDUNDANT_NONE",
+                },
+              },
+            ],
+            choices: [
+              { slot: "character/deity", level: 1, picks },
+              ...(patron === undefined
+                ? []
+                : [
+                    {
+                      slot: "character/patron-deity",
+                      level: 1,
+                      picks: [patron],
+                    },
+                  ]),
+            ],
+          },
+        );
+        const second = secondOf(w);
+        expect(trained(w.first, "alpha")).toBe(patron === "deity.rare");
+        expect(worship(second.state).patron?.id).toBe(
+          patron === "deity.plain" ? patron : undefined,
+        );
+        expect(trained(second, "alpha")).toBe(false);
+        expect(trained(second, "beta")).toBe(patron === "deity.plain");
+        expect(second.state.granted.has("deity.plain")).toBe(true);
+        expect(second.state.granted.has("deity.rare")).toBe(false);
+      }
+  });
+
+  it("[BUILD-045] a pick of an uncommon item of the inventory is left out, with the training that mirrors its rank", () => {
+    for (const [top, second] of [
+      [UNCOMMON, false],
+      [{}, undefined],
+    ] as const) {
+      const w = run([ALPHA, item("rare", MARTIAL_WEAPON, top)], {
+        inventory: [entry("rare-1")],
+        background: [
+          choose("which", "ITEM", { owned: true }),
+          {
+            id: "rank",
+            activation: "ACTIVATION_PASSIVE",
+            grantProficiency: {
+              selector: {
+                target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+                weapon: { categories: ["WEAPON_CATEGORY_MARTIAL"] },
+              },
+              rank: "PROFICIENCY_RANK_TRAINED",
+              onRedundant: "ON_REDUNDANT_NONE",
+            },
+          },
+          {
+            id: "mirror",
+            activation: "ACTIVATION_PASSIVE",
+            mirrorProficiency: {
+              from: {
+                target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+                weapon: { fromChoice: "which" },
+              },
+              to: { target: "SELECTOR_TARGET_SKILL", key: "skill.alpha" },
+            },
+          },
+        ],
+        choices: [
+          {
+            slot: "background.fixture/which",
+            level: 1,
+            picks: [{ owned: "rare-1" }],
+          },
+        ],
+      });
+      const slot = "background.fixture/which@1";
+      expect(w.first.state.choicePicks.get(slot)).toEqual([
+        { owned: "rare-1" },
+      ]);
+      expect(trainingsOf(w.first.state, "skill.alpha")).toHaveLength(1);
+      if (second === undefined) expect(w.second).toBeUndefined();
+      else {
+        expect(secondOf(w).state.choicePicks.get(slot)).toEqual([]);
+        expect(trainingsOf(secondOf(w).state, "skill.alpha")).toHaveLength(0);
+      }
+    }
+  });
+
+  it("[BUILD-045] grants in a loop end, and what a verified feat also reaches in the loop is verified", () => {
+    const w = run(
+      [
+        doubt([grantFixed("x", "feat.x")]),
+        sure([grantFixed("y", "feat.y")]),
+        feat("feat.x", "GENERAL", {}, [grantFixed("y", "feat.y")]),
+        feat("feat.y", "GENERAL", {}, [grantFixed("x", "feat.x")]),
+      ],
+      { background: [DOUBT, SURE] },
+    );
+    expect(w.marks("feat.x")).toEqual([false]);
+    expect(w.marks("feat.y")).toEqual([false]);
+    expect(w.marks("feat.doubt")).toEqual([true]);
+    expect(secondOf(w).instances.filter((i) => i.name === "")).toEqual([]);
+  });
+
+  it("[BUILD-045] a known limit: what is missing for a time can stay left out", () => {
+    const preset = (id: string, feat: string, entityId: string) =>
+      grantFixed(id, feat, {
+        presets: [{ choiceId: "pick", picks: { picks: [{ entityId }] } }],
+      });
+    const given = [choose("pick", "FEAT"), grantPicks("give", "pick")];
+    const entities = [
+      skill("alpha", "ATTRIBUTE_WISDOM"),
+      feat("feat.gift", "GENERAL", { repeatable: true }, given),
+      feat("feat.once", "GENERAL", {}, given),
+      doubt([grantFixed("m", "feat.once")]),
+      feat("feat.e", "GENERAL", {}, [
+        { ...preset("i", "feat.gift", "feat.b"), when: without("feat.doubt") },
+      ]),
+      feat("feat.b", "GENERAL", {}, [grantFixed("g", "feat.g")]),
+      feat("feat.g", "GENERAL", {}, [preset("i", "feat.gift", "feat.f")]),
+      feat("feat.f", "GENERAL", {}, [
+        trainSkill("t", "skill.alpha"),
+        grantFixed("a", "feat.doubt", { ignorePrerequisites: true }),
+      ]),
+    ];
+    const once = preset("o", "feat.once", "feat.g");
+    const late = grantFixed("e", "feat.e");
+    const picked = [choose("two", "FEAT"), grantPicks("give", "two")];
+    for (const [background, isLeftOut] of [
+      [[once, late, ...picked], true],
+      [[late, once, ...picked], false],
+      [[...picked, once, late], false],
+    ] as const) {
+      const w = run(entities, {
+        background: [DOUBT, ...background],
+        choices: [
+          { slot: "background.fixture/two", level: 1, picks: ["feat.b"] },
+        ],
+      });
+      expect(trained(w.first, "alpha")).toBe(true);
+      expect(w.marks("feat.f")).toEqual([isLeftOut]);
+      expect(trained(secondOf(w), "alpha")).toBe(!isLeftOut);
+    }
+  });
+
+  /** What both walks give, without the order of the file's own lists. */
+  const resultOf = (w: Walks) => ({
+    marks: w.first.instances.map((inst, i) => [inst.name, w.allMarks[i]]),
+    second: w.second?.instances.map((i) => [i.name, i.owner, i.skipped]),
+    copies: w.second === undefined ? [] : addressesOf(w.second),
+    trainings: w.second?.state.trainings,
+    picks: [...(w.second?.state.choicePicks ?? [])],
+  });
+
+  /** A generated character, some of whose feats and picked entities are unverified. */
+  function doubtful(seed: number) {
+    const { file, ruleset } = randomSkills(seed);
+    let n = seed;
+    const entities = new Map(
+      [...ruleset.entities].map(([id, r]) => {
+        n = (n * 48271 + 11) % 2147483647;
+        const { body } = r.entity;
+        const text = {
+          $typeName: "sf2e.v1.TextBlock",
+          markdown: "A made-up deed.",
+          origin: 1,
+        };
+        const entity =
+          body.case === "feat" && n % 3 === 0
+            ? {
+                ...r.entity,
+                body: {
+                  case: body.case,
+                  value: { ...body.value, prerequisitesText: text },
+                },
+              }
+            : n % 4 === 0
+              ? { ...r.entity, rarity: Rarity.UNCOMMON }
+              : r.entity;
+        return [id, { ...r, entity }];
+      }),
+    ) as unknown as Ruleset["entities"];
+    return { file, ruleset: { ...ruleset, entities } };
+  }
+
+  it("[BUILD-045] generated characters: both walks end, names are unique, no file order matters", () => {
+    let seconds = 0;
+    for (let seed = 1; seed <= 300; seed++) {
+      const { file, ruleset } = doubtful(seed);
+      const w = walks(file, ruleset);
+      if (w.second !== undefined) seconds++;
+      for (const r of [w.first, ...(w.second ? [w.second] : [])])
+        expect(new Set(r.instances.map((i) => i.name)).size).toBe(
+          r.instances.length,
+        );
+      const other = walks(
+        {
+          ...file,
+          choices: shuffled(file.choices, seed),
+          inventory: shuffled(file.inventory, seed),
+        },
+        {
+          ...ruleset,
+          entities: new Map(shuffled([...ruleset.entities], seed)),
+        },
+      );
+      expect(resultOf(other)).toEqual(resultOf(w));
+    }
+    expect(seconds).toBeGreaterThan(200);
+  }, 60_000);
+
+  describe("a grant that only the second walk makes, beside a pick", () => {
+    const X = grantFixed("x", "feat.x");
+    const lateX = { ...X, when: without("feat.doubt") };
+    const Y = grantFixed("y", "feat.y");
+    const PICKED = [choose("two", "FEAT"), grantPicks("give", "two")];
+    const OTHER = grantFixed("other", "feat.other");
+    const TWO = "background.fixture/two@1";
+    const pickOf = (...picks: string[]) => [
+      { slot: "background.fixture/two", level: 1, picks },
+    ];
+    /**
+     * `feat.doubt` and then `grants` in both orders, with the pick's own grant before, between and after them. What a
+     * condition on `feat.doubt` opens stands in the second walk alone only after that feat.
+     */
+    const everyOrder = (
+      grants: readonly JsonObject[],
+      check: (background: readonly JsonObject[]) => void,
+    ): void =>
+      inBothOrders(grants, (background) => {
+        check([...PICKED, DOUBT, ...background]);
+        check([DOUBT, ...PICKED, ...background]);
+        check([DOUBT, ...background, ...PICKED]);
+      });
+
+    it("[BUILD-045] the pick stands and a new grant of the same feat gives nothing", () => {
+      for (const [name, lineages, late] of [
+        ["a condition", {}, lateX],
+        ["a refused lineage feat", LINEAGE, X],
+      ] as const)
+        everyOrder([SURE], (background) => {
+          const w = run(
+            [
+              ALPHA,
+              feat("feat.doubt", "GENERAL", TEXT_ONLY, [inA], lineages),
+              feat("feat.a", "GENERAL", {}, [], lineages),
+              feat("feat.sure", "GENERAL", {}, [grantFixed("b", "feat.b")]),
+              feat("feat.b", "GENERAL", {}, [late], lineages),
+              feat("feat.x", "GENERAL", {}, [trainAlpha, Y]),
+              feat("feat.y", "GENERAL"),
+            ],
+            { background, choices: pickOf("feat.x") },
+          );
+          const second = secondOf(w);
+          expect(viasOf(w.first, "feat.x"), name).toEqual([TWO]);
+          expect(viasOf(second, "feat.x"), name).toEqual([TWO]);
+          expect(instancesOf(second, "feat.y"), name).toHaveLength(1);
+          expect(
+            second.state.trainings.filter((t) => t.selector === "skill.alpha"),
+            name,
+          ).toHaveLength(1);
+          expect([...w.marks("feat.x"), ...w.marks("feat.y")], name).toEqual([
+            false,
+            false,
+          ]);
+          expect(second.problems, name).toEqual([]);
+        });
+    });
+
+    it("[BUILD-045] a pick of the general feat slot stands before a new grant of the same feat", () => {
+      const w = run([doubt(), sure([lateX]), feat("feat.x", "GENERAL")], {
+        background: [DOUBT, SURE],
+        feats: ["feat.x"],
+      });
+      expect(viasOf(secondOf(w), "feat.x")).toEqual([
+        "character/general-feat-1@1",
+      ]);
+      expect(w.marks("feat.x")).toEqual([false]);
+    });
+
+    it("[BUILD-045] the picked lineage feat stands and new ones beside it give nothing", () => {
+      everyOrder([SURE], (background) => {
+        const w = run(
+          [
+            doubt(),
+            sure([lateX, { ...Y, when: without("feat.doubt") }]),
+            feat("feat.x", "GENERAL", {}, [grantFixed("z", "feat.z")], LINEAGE),
+            feat("feat.y", "GENERAL", {}, [grantFixed("z", "feat.z")], LINEAGE),
+            feat("feat.z", "GENERAL"),
+            feat("feat.p", "GENERAL", {}, [], LINEAGE),
+          ],
+          { background, choices: pickOf("feat.p") },
+        );
+        const second = secondOf(w);
+        for (const id of ["feat.x", "feat.y", "feat.z"])
+          expect(has(second, id)).toBe(false);
+        expect(w.marks("feat.p")).toEqual([false]);
+      });
+    });
+
+    it("[BUILD-045] a new grant stands where the pick is left out", () => {
+      const free = {
+        ...grantFixed("x", "feat.x", { ignorePrerequisites: true }),
+      };
+      for (const [prerequisite, top] of [
+        [TEXT_ONLY, {}],
+        [{}, UNCOMMON],
+      ] as const)
+        everyOrder([SURE], (background) => {
+          const w = run(
+            [
+              doubt(),
+              sure([{ ...free, when: without("feat.doubt") }]),
+              feat("feat.x", "GENERAL", prerequisite, [Y], top),
+              feat("feat.y", "GENERAL"),
+            ],
+            { background, choices: pickOf("feat.x") },
+          );
+          expect(viasOf(w.first, "feat.x")).toEqual([TWO]);
+          expect(viasOf(secondOf(w), "feat.x")).toEqual([undefined]);
+          expect(instancesOf(secondOf(w), "feat.y")).toHaveLength(1);
+        });
+    });
+
+    it("[BUILD-045] a repeatable feat stands for the pick and for a new grant", () => {
+      for (const lineages of [{}, LINEAGE])
+        everyOrder([SURE], (background) => {
+          const w = run(
+            [
+              doubt(),
+              sure([lateX]),
+              feat("feat.x", "GENERAL", { repeatable: true }, [], lineages),
+            ],
+            { background, choices: pickOf("feat.x") },
+          );
+          expect(instancesOf(secondOf(w), "feat.x")).toHaveLength(2);
+        });
+    });
+
+    it("[BUILD-045] a pick that stands only through the new grant gives way to it", () => {
+      everyOrder([SURE], (background) => {
+        const w = run(
+          [
+            doubt(),
+            sure([lateX]),
+            feat("feat.x", "GENERAL", {}, [presetGift("feat.p")], LINEAGE),
+            giving("FEAT"),
+            feat("feat.p", "GENERAL", {}, [], LINEAGE),
+          ],
+          { background },
+        );
+        expect(has(secondOf(w), "feat.x")).toBe(true);
+        expect(has(secondOf(w), "feat.gift")).toBe(true);
+        expect(has(secondOf(w), "feat.p")).toBe(false);
+      });
+    });
+
+    it("[BUILD-045] a grant refused for a feat that then gives nothing itself stands", () => {
+      // `x` loses to the picked lineage feat `p`, and with it goes the pick of `y` that stood before the grant of `y`.
+      everyOrder([SURE, OTHER], (background) => {
+        const w = run(
+          [
+            doubt(),
+            sure([lateX]),
+            feat("feat.other", "GENERAL", {}, [
+              { ...Y, when: without("feat.doubt") },
+            ]),
+            feat("feat.x", "GENERAL", {}, [presetGift("feat.y")], LINEAGE),
+            giving("FEAT"),
+            feat("feat.y", "GENERAL"),
+            feat("feat.p", "GENERAL", {}, [], LINEAGE),
+          ],
+          { background, choices: pickOf("feat.p") },
+        );
+        const second = secondOf(w);
+        expect(has(second, "feat.p")).toBe(true);
+        expect(has(second, "feat.x")).toBe(false);
+        expect(viasOf(second, "feat.y")).toEqual([undefined]);
+      });
+    });
+
+    it("[BUILD-045] a pick that only the second walk's preset gives makes way for what the first walk has", () => {
+      const late = { ...presetGift("feat.x"), when: without("feat.doubt") };
+      everyOrder([SURE], (background) => {
+        const entities = [
+          doubt(),
+          sure([late]),
+          giving("FEAT"),
+          feat("feat.x", "GENERAL"),
+        ];
+        const picked = run(entities, { background, choices: pickOf("feat.x") });
+        expect(viasOf(secondOf(picked), "feat.x")).toEqual([TWO]);
+        expect(picked.marks("feat.x")).toEqual([false]);
+        const fixed = run(entities, { background: [...background, X] });
+        expect(viasOf(secondOf(fixed), "feat.x")).toEqual([undefined]);
+        expect(fixed.marks("feat.x")).toEqual([false]);
+      });
+    });
+
+    it("[BUILD-045] a pick stands before a fixed grant where only the second walk makes both", () => {
+      const pick = { ...presetGift("feat.x"), when: without("feat.doubt") };
+      // The names of the grants sort either way.
+      for (const [inSure, inOther] of [
+        [pick, lateX],
+        [lateX, pick],
+      ] as const)
+        everyOrder([SURE, OTHER], (background) => {
+          const w = run(
+            [
+              doubt(),
+              sure([inSure]),
+              feat("feat.other", "GENERAL", {}, [inOther]),
+              giving("FEAT"),
+              feat("feat.x", "GENERAL"),
+            ],
+            { background },
+          );
+          expect(viasOf(secondOf(w), "feat.x")).toEqual([
+            expect.stringContaining("feat.gift/pick"),
+          ]);
+        });
+    });
+
+    it("[BUILD-045] of two picks that only the second walk makes one stands", () => {
+      const late = { ...presetGift("feat.x"), when: without("feat.doubt") };
+      const keepers = new Set<string | undefined>();
+      everyOrder([DOUBT, SURE, OTHER], (background) => {
+        const w = run(
+          [
+            doubt(),
+            sure([late]),
+            feat("feat.other", "GENERAL", {}, [late]),
+            feat("feat.gift", "GENERAL", { repeatable: true }, [
+              choose("pick", "FEAT"),
+              grantPicks("give", "pick"),
+            ]),
+            feat("feat.x", "GENERAL"),
+          ],
+          { background },
+        );
+        expect(instancesOf(secondOf(w), "feat.gift")).toHaveLength(2);
+        expect(instancesOf(secondOf(w), "feat.x")).toHaveLength(1);
+        keepers.add(
+          instancesOf(secondOf(w), "feat.x")[0]?.parent?.parent?.entity.id,
+        );
+      });
+      expect(keepers.size).toBe(1);
+    });
+
+    it("[BUILD-045] two copies that the first walk has too both stand", () => {
+      everyOrder([X, presetGift("feat.x")], (background) => {
+        const w = run([doubt(), giving("FEAT"), feat("feat.x", "GENERAL")], {
+          background,
+        });
+        expect(w.marks("feat.x")).toEqual([false, false]);
+      });
+    });
+
+    describe("what gives way is one grant, whatever takes its place", () => {
+      /** A new grant `id` of `to`, whose choice a preset fills with `picks`. */
+      const filled = (id: string, to: string, ...picks: string[]) =>
+        grantFixed(id, to, {
+          presets: [
+            {
+              choiceId: "pick",
+              picks: { picks: picks.map((entityId) => ({ entityId })) },
+            },
+          ],
+        });
+      const late = (grant: JsonObject) => ({
+        ...grant,
+        when: without("feat.doubt"),
+      });
+      const chooses = (id: string, count: number, top: JsonObject = {}) => {
+        const pick = choose("pick", "FEAT");
+        return feat(id, "GENERAL", top, [
+          {
+            ...pick,
+            choiceSet: {
+              ...(pick["choiceSet"] as JsonObject),
+              count: { constant: count },
+            },
+          },
+          grantPicks("give", "pick"),
+        ]);
+      };
+      const two = (id: string) => {
+        const pick = choose(id, "FEAT");
+        return {
+          ...pick,
+          choiceSet: {
+            ...(pick["choiceSet"] as JsonObject),
+            count: { constant: 2 },
+          },
+        };
+      };
+      /**
+       * The lineage feat `w` loses to the picked `p`, and the pick of `x` that its grant of `chooser` makes loses to
+       * the picked `x`. Another new grant of `chooser` then stands in its place, with the pick of `q` that trains
+       * alpha.
+       */
+      const placeTaken = (
+        chooser: string,
+        doubtGives: readonly JsonObject[],
+        check: (w: Walks, label: string) => void,
+      ): void => {
+        const inW = late(grantFixed("w", "feat.w"));
+        const inH = late(filled("h", chooser, "feat.q"));
+        const common = [
+          ALPHA,
+          doubt([trainAlpha, ...doubtGives]),
+          chooses("feat.gift", 1, { repeatable: true }),
+          chooses("feat.once", 1),
+          feat("feat.p", "GENERAL", {}, [], LINEAGE),
+          feat(
+            "feat.w",
+            "GENERAL",
+            {},
+            [filled("g", chooser, "feat.x")],
+            LINEAGE,
+          ),
+          feat("feat.x", "GENERAL"),
+          feat("feat.q", "GENERAL", {}, [trainAlpha]),
+        ];
+        const picked = [two("two"), grantPicks("give", "two")];
+        inBothOrders([inW, inH], (grants, reversed) => {
+          const w = run([...common, sure([...grants])], {
+            background: [DOUBT, ...picked, SURE],
+            choices: pickOf("feat.p", "feat.x"),
+          });
+          check(w, `the grants of one feat, reversed: ${reversed}`);
+        });
+        for (const order of [
+          ["feat.withW", "feat.withH"],
+          ["feat.withH", "feat.withW"],
+        ]) {
+          const w = run(
+            [
+              ...common,
+              feat("feat.withW", "GENERAL", {}, [inW]),
+              feat("feat.withH", "GENERAL", {}, [inH]),
+            ],
+            {
+              background: [
+                DOUBT,
+                two("sources"),
+                grantPicks("give-sources", "sources"),
+                ...picked,
+              ],
+              choices: [
+                { slot: "background.fixture/sources", level: 1, picks: order },
+                ...pickOf("feat.p", "feat.x"),
+              ],
+            },
+          );
+          check(w, `the picks ${order.join(", ")}`);
+        }
+      };
+      const keepsQ = (w: Walks, label: string): void => {
+        const second = secondOf(w);
+        expect(has(second, "feat.w"), label).toBe(false);
+        expect(viasOf(second, "feat.x"), label).toEqual([TWO]);
+        expect(instancesOf(second, "feat.q"), label).toHaveLength(1);
+        expect(trained(second, "alpha"), label).toBe(true);
+      };
+
+      it("[BUILD-045] a repeatable feat granted beside the one that gives way keeps its own pick", () => {
+        placeTaken("feat.gift", [], keepsQ);
+      });
+
+      it("[BUILD-045] a feat that stands once, granted by another once the first gives way, keeps its own pick", () => {
+        placeTaken("feat.once", [], keepsQ);
+        // The first walk has it too, so either grant takes the name and the owner that it has there.
+        placeTaken(
+          "feat.once",
+          [grantFixed("once", "feat.once")],
+          (w, label) => {
+            expect(has(w.first, "feat.once"), label).toBe(true);
+            keepsQ(w, label);
+            expect(instancesOf(secondOf(w), "feat.once")[0]?.name, label).toBe(
+              instancesOf(w.first, "feat.once")[0]?.name,
+            );
+          },
+        );
+      });
+
+      it("[BUILD-045] what a pick gives doesn't make both it and the grant that gave way to it give nothing", () => {
+        // `e` is in the first walk, so the pick of `f` gives way to it, but in the second only that pick grants it.
+        const lineage = (id: string, grants: JsonObject[] = []) =>
+          feat(id, "GENERAL", {}, grants, LINEAGE);
+        const inB = late(grantFixed("b", "feat.b"));
+        const inF = late(filled("f", "feat.gift", "feat.f"));
+        inBothOrders([inB, inF], (grants, reversed) => {
+          const w = run(
+            [
+              doubt([grantFixed("e", "feat.e")]),
+              sure([...grants]),
+              chooses("feat.gift", 1, { repeatable: true }),
+              lineage("feat.b"),
+              lineage("feat.e"),
+              lineage("feat.f", [grantFixed("e", "feat.e")]),
+            ],
+            { background: [DOUBT, SURE] },
+          );
+          const second = secondOf(w);
+          const stand = ["feat.b", "feat.e", "feat.f"].filter((id) =>
+            has(second, id),
+          );
+          expect(stand, `reversed: ${reversed}`).toEqual(["feat.f"]);
+        });
+      });
+
+      it("[BUILD-045] a grant that gave way to what a feat leads to waits until that feat is settled", () => {
+        // `f` gives way to `e`, which only `f` grants, so for a while the pick of `x` further on is gone too.
+        const inX = late(grantFixed("x", "feat.x"));
+        const inF = late(filled("f", "feat.gift", "feat.f"));
+        inBothOrders([inX, inF], (grants, reversed) => {
+          const w = run(
+            [
+              doubt([grantFixed("e", "feat.e")]),
+              sure([...grants]),
+              chooses("feat.gift", 1, { repeatable: true }),
+              chooses("feat.once", 1),
+              feat("feat.x", "GENERAL"),
+              feat("feat.e", "GENERAL", {}, [], LINEAGE),
+              feat(
+                "feat.f",
+                "GENERAL",
+                {},
+                [grantFixed("e", "feat.e"), filled("g", "feat.once", "feat.x")],
+                LINEAGE,
+              ),
+            ],
+            { background: [DOUBT, SURE] },
+          );
+          const second = secondOf(w);
+          expect(
+            instancesOf(second, "feat.x").map((i) => i.parent?.entity.id),
+            `reversed: ${reversed}`,
+          ).toEqual(["feat.once"]);
+          expect(has(second, "feat.f"), `reversed: ${reversed}`).toBe(true);
+        });
+      });
+
+      it("[BUILD-045] a grant gives way to a pick that it leads to when another grant makes that pick too", () => {
+        const inW = late(grantFixed("w", "feat.w"));
+        const inH = late(filled("h", "feat.once", "feat.p"));
+        inBothOrders([inW, inH], (grants, reversed) => {
+          const second = secondOf(
+            run(
+              [
+                doubt(),
+                sure([...grants]),
+                chooses("feat.once", 1),
+                feat("feat.p", "GENERAL", {}, [], LINEAGE),
+                feat(
+                  "feat.w",
+                  "GENERAL",
+                  {},
+                  [filled("g", "feat.once", "feat.p")],
+                  LINEAGE,
+                ),
+              ],
+              { background: [DOUBT, SURE] },
+            ),
+          );
+          expect(has(second, "feat.w"), `reversed: ${reversed}`).toBe(false);
+          expect(has(second, "feat.p"), `reversed: ${reversed}`).toBe(true);
+        });
+      });
+
+      it("[BUILD-045] of a preset that lists one feat twice one pick stands, whichever gives way", () => {
+        // The tenth pick goes before the ninth, as their names sort.
+        const others = Array.from({ length: 9 }, () => "feat.many");
+        const w = run(
+          [
+            doubt(),
+            sure([
+              late(filled("g", "feat.gift", ...others, "feat.x", "feat.x")),
+            ]),
+            chooses("feat.gift", 11),
+            feat("feat.many", "GENERAL", { repeatable: true }),
+            feat("feat.x", "GENERAL"),
+          ],
+          { background: [DOUBT, SURE] },
+        );
+        expect(instancesOf(secondOf(w), "feat.many")).toHaveLength(9);
+        expect(instancesOf(secondOf(w), "feat.x")).toHaveLength(1);
+      });
+
+      it("[BUILD-045] a pick that gives way leaves its choice, unless another effect still grants it", () => {
+        const ifPicked = {
+          ...trainAlpha,
+          when: {
+            term: {
+              kind: "TERM_KIND_CHOICE_EQUALS",
+              choiceId: "pick",
+              value: "feat.x",
+            },
+          },
+        };
+        for (const [effects, picks, stays] of [
+          [[grantPicks("give", "pick")], ["feat.x"], false],
+          [
+            [grantPicks("give", "pick"), grantPicks("again", "pick")],
+            ["feat.x"],
+            false,
+          ],
+          [[grantPicks("give", "pick"), grantPicks("again", "pick")], [], true],
+        ] as const) {
+          const w = run(
+            [
+              ALPHA,
+              doubt([trainAlpha]),
+              sure([late(filled("g", "feat.gift", "feat.x"))]),
+              feat("feat.gift", "GENERAL", {}, [
+                choose("pick", "FEAT"),
+                ...effects,
+                ifPicked,
+              ]),
+              feat("feat.x", "GENERAL"),
+            ],
+            {
+              background: [DOUBT, SURE, ...PICKED],
+              choices: pickOf(...picks),
+            },
+          );
+          expect(instancesOf(secondOf(w), "feat.x")).toHaveLength(1);
+          expect(trained(secondOf(w), "alpha")).toBe(stays);
+        }
+      });
+    });
+  });
+});
+
+type Generated = ReturnType<typeof graphOf>;
+type Inst = GraphRun["instances"][number];
+
+const sorted = (values: Iterable<string>): string[] =>
+  [...new Set(values)].toSorted();
+const idsOf = (r: GraphRun): string[] =>
+  sorted(r.instances.map((i) => i.entity.id));
+/** Every instance by its entity, one that stands twice listed twice. */
+const copiesOf = (r: GraphRun): string[] =>
+  r.instances.map((i) => i.entity.id).toSorted();
+const trainedIn = (r: GraphRun): string[] =>
+  sorted(r.state.trainings.map((t) => String(t.selector)));
+const lineOf = (inst: Inst): string =>
+  inst.parent === undefined
+    ? inst.entity.id
+    : `${lineOf(inst.parent)}>${inst.entity.id}`;
+const addressByOwner = (r: GraphRun): Map<string, string> =>
+  new Map(
+    [...(r.state.copies?.values() ?? [])].map((c) => [
+      instanceKey(c.owner),
+      c.address,
+    ]),
+  );
+
+/** The feats of a generated graph with a choice that presets fill. */
+const FILLED = ["feat.gift", "feat.once"];
+
+/** Whether a grant of one of these merges into another; the order of the grants decides which of the presets is lost. */
+const cutsGift = (r: GraphRun): boolean => {
+  const names = new Set(r.merged.values());
+  return r.instances.some(
+    (i) => names.has(i.name) && FILLED.includes(i.entity.id),
+  );
+};
+
+/** The repeatable feats at which a loop of grants is cut; the order of the grants decides where, and so how many copies stand. */
+const cutAt = ({ made }: Generated, r: GraphRun): string[] => {
+  const repeatable = new Set(made.filter((f) => f.repeatable).map((f) => f.id));
+  const names = new Set(r.merged.values());
+  return r.instances
+    .filter((i) => names.has(i.name) && repeatable.has(i.entity.id))
+    .map((i) => i.entity.id);
+};
+
+/** Whether a condition is on a feat that has one too: of two that wait on each other, the first in order opens. */
+function waits({ made, roots }: Generated): boolean {
+  const gifts = [...roots, ...made.flatMap((f) => f.gifts)];
+  const conditional = gifts.filter((g) => g.when !== undefined);
+  return conditional.some((g) => conditional.some((o) => o.to === g.when));
+}
+
+/** Whether a feat that a condition is on stands; what comes before it in order opens, what comes after it doesn't. */
+const holdsBack = ({ made, roots }: Generated, r: GraphRun): boolean =>
+  [...roots, ...made.flatMap((f) => f.gifts)].some(
+    (g) => g.when !== undefined && has(r, g.when),
+  );
+
+/** Reads the walks of one generated character. */
+function reader({ made, roots, plain }: Generated) {
+  const byId = new Map(made.map((f) => [f.id, f]));
+  const meets = (id: string, r: GraphRun): boolean =>
+    byId.get(id)?.need.meets({
+      has: (other) => has(r, other),
+      trained: (name) => trained(r, name),
+    }) ?? true;
+  /** The gift that granted `inst`; undefined for a pick. */
+  const giftOf = ({ parent, placement }: Inst): Gift | undefined => {
+    const gifts: readonly Gift[] =
+      parent?.entity.id === "background.fixture"
+        ? roots
+        : (byId.get(parent?.entity.id ?? "")?.gifts ?? []);
+    const by = placement?.match(/\/(g\d)#0$/)?.[1];
+    return gifts.find((g) => g.id === by);
+  };
+  const ignoresPrerequisites = (inst: Inst): boolean =>
+    giftOf(inst)?.free === true;
+  /** Whether `id` and `other` can't stand beside each other. */
+  const clash = (id: string, other: string): boolean =>
+    id === other
+      ? byId.get(id)?.repeatable === false
+      : byId.get(id)?.lineage === true && byId.get(other)?.lineage === true;
+  /** The preset picks that the gifts of `id` bring. */
+  const picksOf = (id: string): readonly string[] =>
+    (byId.get(id)?.gifts ?? []).flatMap((g) => g.preset ?? []);
+  const generated = (id: string): boolean =>
+    byId.has(id) || FILLED.includes(id) || id === "item.orb";
+  return {
+    generated,
+    /** The final state doesn't bear out what the fixed point (BUILD-019) settled, so the second walk can't either. */
+    misjudged: ({ first, unverified }: Walks): boolean =>
+      first.instances.some(
+        (i) =>
+          i.placement !== undefined &&
+          !unverified.has(i.placement) &&
+          !ignoresPrerequisites(i) &&
+          !meets(i.entity.id, first),
+      ),
+    /** What the first walk settles; the order of the file can decide it, which is no matter of the second. */
+    settledFirst: ({ first, unverified }: Walks): string =>
+      JSON.stringify([
+        copiesOf(first),
+        sorted(
+          first.instances
+            .filter((i) => i.placement && unverified.has(i.placement))
+            .map((i) => i.entity.id),
+        ),
+        first.instances
+          .filter(
+            (i) =>
+              i.entity.id === "item.orb" ||
+              byId.get(i.entity.id)?.repeatable === true,
+          )
+          .map(lineOf)
+          .toSorted(),
+        [...first.applying]
+          .map(([key, picks]) => [key, picks.map(String).toSorted()].join())
+          .toSorted(),
+        trainedIn(first),
+      ]),
+    /** The feats of the second walk whose prerequisite the final state doesn't bear out. */
+    unsound: ({ first }: Walks, second: GraphRun): string[] =>
+      second.instances
+        .filter((i) => !ignoresPrerequisites(i) && !meets(i.entity.id, first))
+        .map((i) => i.entity.id),
+    /**
+     * The preset picks of what only the second walk grants that are missing though no pick, and nothing of the first
+     * walk, takes their place. Where that place holds a feat with a pick that clashes with a grantor of the missing
+     * one, each of the two picks needs what the other would replace, so neither can stand.
+     */
+    lostPicks: ({ first }: Walks, second: GraphRun): string[] => {
+      const by = (i: Inst): string =>
+        [i.name, i.parent?.name, giftOf(i)?.id].join();
+      const known = new Set(first.instances.map(by));
+      return second.instances
+        .filter((i) => !known.has(by(i)) && FILLED.includes(i.entity.id))
+        .flatMap((inst) => {
+          const through = lineOf(inst).split(">");
+          return (giftOf(inst)?.preset ?? [])
+            .filter(
+              (id) =>
+                meets(id, first) &&
+                !through.some((o) => o === id || clash(id, o)) &&
+                !second.instances.some(
+                  (i) =>
+                    clash(id, i.entity.id) &&
+                    (giftOf(i) === undefined ||
+                      has(first, i.entity.id) ||
+                      picksOf(i.entity.id).some((pick) =>
+                        through.some((o) => clash(pick, o)),
+                      )),
+                ) &&
+                !second.instances.some(
+                  (i) => i.entity.id === id && i.parent?.name === inst.name,
+                ),
+            )
+            .map((id) => `${id} of ${inst.name}`);
+        });
+    },
+    /** What a chain of verified grants leads to; undefined where something else decides too. */
+    expected: ({ first, dropped }: Walks, second: GraphRun) => {
+      const droppedThoughMet = [...dropped].some((p) => {
+        const id = first.placements.get(p)?.check.featId;
+        return id !== undefined && meets(id, first);
+      });
+      if (!plain || cutsGift(second) || droppedThoughMet) return undefined;
+      const reached = new Set<string>();
+      const add = (id: string, free = false): void => {
+        if (reached.has(id) || (!free && !meets(id, first))) return;
+        reached.add(id);
+        for (const gift of byId.get(id)?.gifts ?? []) give(gift);
+      };
+      const give = ({ to, free, preset }: Gift): void => {
+        add(to, free);
+        for (const id of preset ?? []) add(id);
+      };
+      for (const root of roots) give(root);
+      for (const pick of first.applying.get("background.fixture/two@1") ?? [])
+        if (typeof pick === "string") add(pick);
+      return [...reached].filter(generated).toSorted();
+    },
+  };
+}
+
+/** The feats that stand more often in `second` than once and than in `first`, though they aren't repeatable; "lineage" for more lineage feats. */
+function doubled({ made }: Generated, first: GraphRun, second: GraphRun) {
+  const lineages = new Set(made.filter((f) => f.lineage).map((f) => f.id));
+  const lineagesOf = (r: GraphRun): number =>
+    idsOf(r).filter((id) => lineages.has(id)).length;
+  return [
+    ...[
+      ...made.filter((f) => !f.repeatable).map((f) => f.id),
+      "feat.once",
+    ].filter(
+      (id) =>
+        instancesOf(second, id).length >
+        Math.max(1, instancesOf(first, id).length),
+    ),
+    ...(lineagesOf(second) > Math.max(1, lineagesOf(first)) ? ["lineage"] : []),
+  ];
+}
+
+/** What names, owners or addresses of `second` aren't unique, or aren't those that `first` gives the same grants. */
+function unstable(first: GraphRun, second: GraphRun): string[] {
+  const wrong: string[] = [];
+  const known = new Map(first.instances.map((i) => [i.name, i]));
+  const standing = new Map(second.instances.map((i) => [i.name, i]));
+  const owners = new Set(first.instances.map((i) => instanceKey(i.owner)));
+  const [before, after] = [addressByOwner(first), addressByOwner(second)];
+  const taken = new Set(before.values());
+  if (standing.size !== second.instances.length) wrong.push("a shared name");
+  if (new Set(after.values()).size !== after.size)
+    wrong.push("a shared address");
+  for (const inst of second.instances) {
+    const key = instanceKey(inst.owner);
+    const was = known.get(inst.name);
+    const address = after.get(key);
+    if (inst.parent !== undefined && !standing.has(inst.parent.name))
+      wrong.push(`${inst.name} without its grantor`);
+    if (was === undefined) {
+      if (owners.has(key)) wrong.push(`${inst.name} with a known owner`);
+      if (address !== undefined && taken.has(address))
+        wrong.push(`${inst.name} at a known address`);
+    } else if (
+      was.entity.id !== inst.entity.id ||
+      instanceKey(was.owner) !== key ||
+      before.get(key) !== address
+    )
+      wrong.push(`${inst.name} differs`);
+  }
+  return wrong;
+}
+
+describe("the second walk of generated grant graphs", () => {
+  // Further seeds, as few graphs have it: a grant takes over the name or the placement of one that gave way, or one
+  // gives way to a grant that it came through, or each waits for the other.
+  const SEEDS = [
+    ...Array.from({ length: 300 }, (_, i) => i + 1),
+    ...[613, 1534, 2056, 2174, 2251, 2627, 2893, 7868],
+  ];
+
+  it("[BUILD-045] names, owners and addresses are unique and those of the first walk", () => {
+    let seconds = 0;
+    for (const seed of SEEDS) {
+      const { file, ruleset } = graphOf(seed);
+      const { first, second } = walks(file, ruleset);
+      if (second === undefined) continue;
+      seconds++;
+      expect(unstable(first, second), `seed ${seed}`).toEqual([]);
+    }
+    expect(seconds).toBeGreaterThan(200);
+  });
+
+  it("[BUILD-045] a feat that isn't repeatable, and a lineage feat, stands once unless the first walk has more", () => {
+    let [seconds, once] = [0, 0];
+    for (const seed of SEEDS) {
+      for (const order of [undefined, seed + 1, seed + 7]) {
+        const graph = graphOf(seed, order);
+        const { first, second } = walks(graph.file, graph.ruleset);
+        if (second === undefined) continue;
+        seconds++;
+        if (doubled(graph, { ...first, instances: [] }, first).length === 0)
+          once++;
+        const label = `seed ${seed}, order ${order}`;
+        expect(doubled(graph, first, second), label).toEqual([]);
+        expect(unstable(first, second), label).toEqual([]);
+      }
+    }
+    expect(seconds).toBeGreaterThan(600);
+    expect(once).toBeGreaterThan(300);
+  });
+
+  it("[BUILD-045] exactly what a chain of verified grants leads to stands", () => {
+    let [checked, complete] = [0, 0];
+    for (const seed of SEEDS) {
+      const graph = graphOf(seed);
+      const { generated, misjudged, unsound, expected } = reader(graph);
+      const w = walks(graph.file, graph.ruleset);
+      if (w.second === undefined || misjudged(w)) continue;
+      checked++;
+      expect(unsound(w, w.second), `seed ${seed}`).toEqual([]);
+      const ids = expected(w, w.second);
+      if (ids === undefined) continue;
+      complete++;
+      const stands = idsOf(w.second).filter(generated);
+      expect(stands, `seed ${seed}`).toEqual(ids);
+    }
+    expect(checked).toBeGreaterThan(200);
+    expect(complete).toBeGreaterThan(60);
+  });
+
+  it("[BUILD-045] what only the second walk grants keeps each preset pick whose place nothing takes", () => {
+    let checked = 0;
+    for (const seed of SEEDS) {
+      for (const order of [undefined, seed + 1, seed + 7]) {
+        const graph = graphOf(seed, order);
+        const { misjudged, lostPicks } = reader(graph);
+        const w = walks(graph.file, graph.ruleset);
+        if (w.second === undefined || misjudged(w)) continue;
+        checked++;
+        const label = `seed ${seed}, order ${order}`;
+        expect(lostPicks(w, w.second), label).toEqual([]);
+      }
+    }
+    expect(checked).toBeGreaterThan(600);
+  });
+
+  it("[BUILD-045] the order of grants, picks and entities decides nothing where it decides nothing in the first walk", () => {
+    let [compared, counted] = [0, 0];
+    for (const seed of SEEDS) {
+      const graph = graphOf(seed);
+      if (waits(graph)) continue;
+      const { misjudged, settledFirst } = reader(graph);
+      const w = walks(graph.file, graph.ruleset);
+      for (const order of [seed + 1, seed + 7]) {
+        const other = graphOf(seed, order);
+        const x = walks(other.file, other.ruleset);
+        if (misjudged(w) || misjudged(x)) continue;
+        if (settledFirst(w) !== settledFirst(x)) continue;
+        // Which of two lineage feats takes the one place follows the order of the grants.
+        if ([w, x].some(({ second }) => second?.refusedChecks.size)) continue;
+        const [one, two] = [w.second ?? w.first, x.second ?? x.first];
+        if (cutsGift(one) || cutsGift(two)) continue;
+        if (w.second && holdsBack(graph, one)) continue;
+        compared++;
+        const cut = new Set([...cutAt(graph, one), ...cutAt(graph, two)]);
+        const uncut = (r: GraphRun): string[] =>
+          copiesOf(r).filter((id) => !cut.has(id));
+        counted += cut.size === 0 ? 1 : 0;
+        expect(idsOf(two), `seed ${seed}`).toEqual(idsOf(one));
+        expect(uncut(two), `seed ${seed}`).toEqual(uncut(one));
+        expect(trainedIn(two), `seed ${seed}`).toEqual(trainedIn(one));
+      }
+    }
+    expect(compared).toBeGreaterThan(200);
+    expect(counted).toBeGreaterThan(150);
+  });
+});

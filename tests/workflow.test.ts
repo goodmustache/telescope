@@ -1557,7 +1557,7 @@ echo "$stub" >> "$GITHUB_PATH"
       "bun --filter @telescope/web prepare && bun run --parallel --no-exit-on-error spec:check release:check lint:files typecheck",
     );
     expect(scripts["lint:files"]).toBe(
-      "bun run --parallel --no-exit-on-error 'oxlint --type-aware' 'eslint .' 'bun fmt --check'",
+      "bun run --parallel --no-exit-on-error 'oxlint --type-aware --disable-nested-config' 'eslint .' 'bun fmt --check'",
     );
   });
 

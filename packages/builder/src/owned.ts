@@ -169,7 +169,7 @@ export interface Owned {
   readonly unverified: ReadonlySet<Address>;
   /** One of the grade changes that count is unverified, so the items could differ without it. */
   readonly isDoubtful: boolean;
-  /** The addresses of the items that change the grade of others, or could in play. */
+  /** The addresses of the items that change the grade of others. */
   readonly regraders: ReadonlySet<Address>;
   readonly problems: readonly BuildProblem[];
   readonly notes: readonly GearNote[];
@@ -689,7 +689,7 @@ function grantedGradeChanges(
       const address = copies.get(key)?.address;
       if (address === undefined) return found;
       if (without.has(address)) return { ...found, changes: [], notes: [] };
-      if (changesAny(found)) regraders.push(address);
+      if (found.changes.length > 0) regraders.push(address);
       return found;
     });
   return {
@@ -699,12 +699,6 @@ function grantedGradeChanges(
     regraders,
   };
 }
-
-const changesAny = ({
-  changes,
-  notes,
-}: ReturnType<typeof gradeChanges>): boolean =>
-  changes.length > 0 || notes.length > 0;
 
 // ---- The list --------------------------------------------------------------------------------------------------
 
@@ -1220,7 +1214,7 @@ export function collectOwned(
     );
     problems.push(...found.problems);
     if (without.has(next.address)) continue;
-    if (changesAny(found)) regraders.add(next.address);
+    if (found.changes.length > 0) regraders.add(next.address);
     changes.push(...found.changes.filter(counts));
     notes.push(...found.notes);
   }

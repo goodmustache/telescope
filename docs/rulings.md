@@ -314,7 +314,7 @@ A stowed item stops all but its passive effects, and `ACTIVATION_WHILE_EQUIPPED`
     - Cloud Storage is storage in the body that works "as if it were a null space chamber" (Starfinder Player Core p. 123), so the rule for body slots doesn't settle it.
 - **Decided by:** user (design approval, 2026-12-12; 2026-12-24: what stops while an item is stowed, and that an invested item that is only carried is off). Recorded defaults: `WHILE_HELD`, implanted items, the `GEAR` term and `elsewhere` (2026-12-19); cheek pouches, Hideaway Limb, extradimensional items other than the null space chamber, toggled effects, and what is in an item that is `elsewhere` (2026-12-24).
 - **Evidence searched:** Standard sources: no general rule for what a stowed item still does, and none for an item left behind. No search is recorded for `WHILE_HELD`, implanted items or the `GEAR` term.
-- **Implemented in:** sf2e-schema annotations of the `ACTIVATION_*` values and `ITEM_STATE_ELSEWHERE`; MODEL-057, MODEL-062, BUILD-029, BUILD-033, BUILD-040.
+- **Implemented in:** sf2e-schema annotations of the `ACTIVATION_*` values and `ITEM_STATE_ELSEWHERE`; MODEL-057, MODEL-062, BUILD-029, BUILD-040, BUILD-048.
 - **Revisit when:** a book or an FAQ says what a stowed or left-behind item still does, or data for one of the printed exceptions is entered.
 
 ### RULING-022

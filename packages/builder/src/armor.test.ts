@@ -1545,7 +1545,7 @@ describe("what is unverified", () => {
     },
   );
 
-  it("[BUILD-033] an item without a place changes no grade", () => {
+  it("[BUILD-048] an item without a place changes no grade", () => {
     const charm = (id: string) =>
       item(
         id,
@@ -1561,7 +1561,7 @@ describe("what is unverified", () => {
     ).toEqual(["bad-placement"]);
   });
 
-  it("[BUILD-033] a change of grade whose item has its place only through it doesn't count, with a problem that says so", () => {
+  it("[BUILD-048] a change of grade whose item has its place only through it doesn't count, with a problem that says so", () => {
     const roomy = suit("HEAVY", HEAVY_SUIT, [], {
       item: {
         armor: { category: "ARMOR_CATEGORY_HEAVY", ...HEAVY_SUIT },

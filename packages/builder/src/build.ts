@@ -37,7 +37,13 @@ import {
   skippedOriginals,
 } from "./owned.ts";
 import { computeSheet, type ModifierSource } from "./pipeline.ts";
-import { gearProblem, isActive, placeOwned, wornArmor } from "./place.ts";
+import {
+  gearProblem,
+  isActive,
+  placeOwned,
+  type PlacedItem,
+  wornArmor,
+} from "./place.ts";
 import { inFeatPool } from "./pools.ts";
 import { evaluate } from "./predicate.ts";
 import {
@@ -743,7 +749,8 @@ interface SettledItems {
 /**
  * The owned items in their places (BUILD-033). A change of grade counts only while the item that makes it has a place
  * outside every extradimensional space, and may itself give or take places, so everything is worked out again without
- * the changes of each item that ends up in no such place. An item left out once stays out, so this ends.
+ * the changes of the items that lose their place (BUILD-048): without those that have none even when none of these
+ * changes counts, or without all when there are no such items. An item left out once stays out, so this ends.
  */
 function settleItems(
   file: CharacterFile,
@@ -751,30 +758,28 @@ function settleItems(
   sources: readonly ModifierSource[],
   options: Omit<CollectOptions, "without">,
 ): SettledItems {
-  /** Whether the item was in an extradimensional space, by its address. */
-  const without = new Map<Address, boolean>();
-  for (;;) {
-    const owned = collectOwned(file, state, {
-      ...options,
-      without: new Set(without.keys()),
-    });
+  const settle = (without: ReadonlySet<Address>) => {
+    const owned = collectOwned(file, state, { ...options, without });
     const itemState = withItemPicks(owned.items, state);
-    const placed = placeOwned(owned.items, itemState, sources);
+    return {
+      owned,
+      itemState,
+      placed: placeOwned(owned.items, itemState, sources),
+    };
+  };
+  /** Whether the item was in an extradimensional space when it was left out, by its address. */
+  const without = new Map<Address, boolean>();
+  for (let run = settle(new Set()); ;) {
+    const { owned, placed } = run;
     const lost = placed.items.filter(
       (i) =>
-        owned.regraders.has(i.address) &&
-        (!i.placed || i.stowed === "sealed") &&
-        !i.notComputed,
+        owned.regraders.has(i.address) && !hasWorkingPlace(i) && !i.notComputed,
     );
     if (lost.length === 0)
       return {
-        owned,
-        itemState,
-        placed,
+        ...run,
         misgraded: placed.items
-          .filter(
-            (i) => without.has(i.address) && i.placed && i.stowed !== "sealed",
-          )
+          .filter((i) => without.has(i.address) && hasWorkingPlace(i))
           .map(({ address }) =>
             gearProblem(
               "bad-placement",
@@ -783,10 +788,23 @@ function settleItems(
             ),
           ),
       };
-    for (const { address, stowed } of lost)
+    const none = settle(
+      new Set([...without.keys(), ...lost.map((i) => i.address)]),
+    );
+    const working = new Set(
+      none.placed.items.filter(hasWorkingPlace).map((i) => i.address),
+    );
+    const still = lost.filter((i) => !working.has(i.address));
+    const out = still.length === 0 ? lost : still;
+    for (const { address, stowed } of out)
       without.set(address, stowed === "sealed");
+    run = out.length === lost.length ? none : settle(new Set(without.keys()));
   }
 }
+
+/** Whether the item has a place where something works (BUILD-029). */
+const hasWorkingPlace = ({ placed, stowed }: PlacedItem): boolean =>
+  placed && stowed !== "sealed";
 
 const placementOf = (info: { key?: string; pick?: number }): string =>
   info.key === undefined ? "" : `${info.key}#${info.pick ?? 0}`;

@@ -841,7 +841,7 @@ describe("owned picks", () => {
     ]);
   });
 
-  it("[BUILD-035][BUILD-033] an owned pick of the character's choice changes that copy alone", () => {
+  it("[BUILD-035][BUILD-048] an owned pick of the character's choice changes that copy alone", () => {
     const r = own(
       [
         origin(

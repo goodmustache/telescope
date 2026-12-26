@@ -78,7 +78,6 @@ describe("the results of placement", () => {
       );
       expect(hash(results)).toBe(known);
     },
-    60_000,
   );
 
   it("[BUILD-034] the file order of items that don't compete changes nothing", () => {
@@ -328,7 +327,7 @@ describe("how build time grows", () => {
       ]),
       600,
     ],
-  ] as const)("[BUILD-046] %s", { timeout: 60_000 }, (_, make, n) => {
+  ] as const)("[BUILD-046] %s", (_, make, n) => {
     const { small, ratio } = growth(make, n);
     expect(small).toBeGreaterThanOrEqual(5);
     expect(ratio).toBeLessThan(BOUND);
@@ -364,5 +363,5 @@ describe("how build time grows", () => {
       () => time(uncommon) / time(common),
     ).sort((a, b) => a - b);
     expect(ratios[10]).toBeLessThan(3);
-  }, 60_000);
+  });
 });

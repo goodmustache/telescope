@@ -1523,7 +1523,7 @@ describe("the second walk", () => {
       expect(resultOf(other)).toEqual(resultOf(w));
     }
     expect(seconds).toBeGreaterThan(200);
-  }, 60_000);
+  });
 
   describe("a grant that only the second walk makes, beside a pick", () => {
     const X = grantFixed("x", "feat.x");
@@ -2331,7 +2331,7 @@ describe("the second walk of generated grant graphs", () => {
     }
     expect(seconds).toBeGreaterThan(600);
     expect(once).toBeGreaterThan(300);
-  }, 60_000);
+  });
 
   it("[BUILD-045] exactly what a chain of verified grants leads to stands", () => {
     let [checked, complete] = [0, 0];
@@ -2350,7 +2350,7 @@ describe("the second walk of generated grant graphs", () => {
     }
     expect(checked).toBeGreaterThan(200);
     expect(complete).toBeGreaterThan(60);
-  }, 60_000);
+  });
 
   it("[BUILD-045] what only the second walk grants keeps each preset pick whose place nothing takes", () => {
     let checked = 0;
@@ -2365,7 +2365,7 @@ describe("the second walk of generated grant graphs", () => {
       }
     }
     expect(checked).toBeGreaterThan(600);
-  }, 60_000);
+  });
 
   it("[BUILD-045] the order of grants, picks and entities decides nothing where it decides nothing in the first walk", () => {
     let [compared, counted] = [0, 0];
@@ -2395,5 +2395,5 @@ describe("the second walk of generated grant graphs", () => {
     }
     expect(compared).toBeGreaterThan(200);
     expect(counted).toBeGreaterThan(150);
-  }, 60_000);
+  });
 });

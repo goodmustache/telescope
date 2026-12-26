@@ -70,10 +70,10 @@ describe("Bun toolchain", () => {
     }
   });
 
-  it("[RELEASE-007] package.json names Bun 1.4.5 and no Node engine", () => {
+  it("[RELEASE-007] package.json names Bun 1.5.0 and no Node engine", () => {
     const pkg = manifest(".");
-    expect(pkg.packageManager).toBe("bun@1.4.5");
-    expect(pkg.engines).toEqual({ bun: ">=1.4.5" });
+    expect(pkg.packageManager).toBe("bun@1.5.0");
+    expect(pkg.engines).toEqual({ bun: ">=1.5.0" });
   });
 
   it("[RELEASE-007] the root and every workspace run their scripts on Bun", () => {

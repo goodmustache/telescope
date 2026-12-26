@@ -1549,7 +1549,7 @@ echo "$stub" >> "$GITHUB_PATH"
           uses: "actions/checkout@v7",
           with: { "fetch-depth": 0, "persist-credentials": false },
         },
-        { uses: "oven-sh/setup-bun@v2", with: { "bun-version": "1.4.5" } },
+        { uses: "oven-sh/setup-bun@v2", with: { "bun-version": "1.5.0" } },
         NO_NODE,
         {
           uses: "actions/cache@v6",

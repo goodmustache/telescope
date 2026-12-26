@@ -28,13 +28,20 @@ const WORKSPACE_BUNFIG =
 const ROOT_SCRIPTS: Record<string, string> = {
   dev: "bun --filter @telescope/web dev",
   build: "bun run --filter '*' --if-present build",
-  test: "bun run --filter '*' --if-present test && bun --bun vitest run",
+  typecheck:
+    "bun run --parallel --no-exit-on-error 'bun run --workspaces --if-present typecheck' 'tsrs --noEmit -p tsconfig.json'",
+  test: "bun run --parallel --no-exit-on-error test:packages test:repo",
+  "test:packages": "bun run --filter '*' --if-present test",
+  "test:repo": "bun --bun vitest run",
   "test:e2e": "bun --filter @telescope/web test:e2e",
   "spec:check":
     "bun guard-git/spec-check.mjs --refs CLAUDE.md docs/versioning.md README.md",
   guard: "bun scripts/repo-guard.mjs",
   "release:check": "bun scripts/release.mjs check",
 };
+
+const CHECKS_SCRIPT =
+  "bun --filter @telescope/web prepare && bun run --parallel --no-exit-on-error spec:check release:check lint:files typecheck";
 
 const WORKSPACE_SCRIPTS: Record<string, Record<string, string>> = {
   "apps/web": {
@@ -74,6 +81,10 @@ describe("Bun toolchain", () => {
     const pkg = manifest(".");
     expect(pkg.packageManager).toBe("bun@1.5.0");
     expect(pkg.engines).toEqual({ bun: ">=1.5.0" });
+  });
+
+  it("[REPO-016] checks syncs SvelteKit once, then runs every read-only check together", () => {
+    expect(manifest(".").scripts?.["checks"]).toBe(CHECKS_SCRIPT);
   });
 
   it("[RELEASE-007] the root and every workspace run their scripts on Bun", () => {

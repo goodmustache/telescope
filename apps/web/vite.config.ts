@@ -39,5 +39,7 @@ export default defineConfig({
   test: {
     name: "web",
     include: ["src/**/*.test.ts", "*.test.ts"],
+    // Tests of large inputs take seconds while the other test runs share the machine.
+    testTimeout: 30_000,
   },
 });

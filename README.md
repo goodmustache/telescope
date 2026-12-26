@@ -25,12 +25,15 @@ Telescope is an unofficial fan project and is not affiliated with Paizo. See [LE
 ```sh
 bun install
 bun run dev                          # start the app at http://localhost:5173
-bun run lint                         # type-aware Oxlint, ESLint for Svelte, then bun fmt --check (bun run format to fix: bun fmt, the fixers, bun fmt)
+bun run lint                         # type-aware Oxlint, ESLint for Svelte and bun fmt --check (bun run format to fix: bun fmt, the fixers, bun fmt)
 bun run typecheck                    # tsrs for the engines, svelte-check for the app
 bun run test                         # unit and repo-level tests (vitest)
+bun run test:packages                # the unit tests of every package
+bun run test:repo                    # the repo-level tests in tests/
 bun run spec:check                   # every implemented requirement has a test
 bun run guard                        # no source PDFs or raw/ output tracked; legal notices present
 bun run release:check                # version, tags and CHANGELOG.md agree
+bun run checks                       # spec:check, release:check, lint and typecheck together
 BASE_PATH=/telescope bun run build   # static build in apps/web/build under /telescope; leave BASE_PATH unset to serve at the root
 (cd apps/web && bunx --bun playwright install chromium)   # once
 bun run test:e2e                     # Playwright tests against the production build, under BASE_PATH (/telescope when unset)

@@ -317,13 +317,24 @@ describe("parseCharacterYaml", () => {
   });
 
   it("[STORE-001] reads deeply nested YAML in time linear in its size", () => {
-    const tree = `${"[".repeat(7000)}${"]".repeat(7000)}`;
-    const text = Array.from({ length: 20 }, (_, i) => `k${i}: ${tree}\n`).join(
-      "",
-    );
-    const start = performance.now();
-    expect(() => parseCharacterYaml(text)).toThrow(CharacterFileError);
-    expect(performance.now() - start).toBeLessThan(4000);
+    const pairs = 20_000;
+    const time = (tree: string, copies: number) => {
+      const text = Array.from(
+        { length: copies },
+        (_, i) => `k${i}: ${tree}\n`,
+      ).join("");
+      const start = performance.now();
+      expect(() => parseCharacterYaml(text)).toThrow(CharacterFileError);
+      return performance.now() - start;
+    };
+    // Ratios hold on a busy machine, where a time limit doesn't: against the same brackets side by
+    // side, and against a seventh of the text, where a linear cost gives 7 and a quadratic one 49.
+    const flat = time(`[${"[],".repeat(pairs - 1)}]`, 7);
+    const tree = `${"[".repeat(pairs)}${"]".repeat(pairs)}`;
+    const small = time(tree, 1);
+    const nested = time(tree, 7);
+    expect(nested / flat).toBeLessThan(5);
+    expect(nested / small).toBeLessThan(21);
   });
 
   it("[STORE-001] reads a YAML 1.1 merge key as a plain key, even under %YAML 1.1", () => {

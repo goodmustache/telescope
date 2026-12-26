@@ -166,9 +166,12 @@ function oxlintDir(): string {
 }
 
 describe("Oxlint", () => {
-  it("[REPO-005] lint syncs SvelteKit, runs type-aware Oxlint, ESLint, then bun fmt --check; format runs bun fmt, the Oxlint and ESLint fixes, then bun fmt again", () => {
+  it("[REPO-005] lint syncs SvelteKit, then runs type-aware Oxlint, ESLint and bun fmt --check together; format runs bun fmt, the Oxlint and ESLint fixes, then bun fmt again", () => {
     expect(pkg.scripts["lint"]).toBe(
-      "bun --filter @telescope/web prepare && oxlint --type-aware && eslint . && bun fmt --check",
+      "bun --filter @telescope/web prepare && bun run lint:files",
+    );
+    expect(pkg.scripts["lint:files"]).toBe(
+      "bun run --parallel --no-exit-on-error 'oxlint --type-aware' 'eslint .' 'bun fmt --check'",
     );
     expect(pkg.scripts["format"]).toBe(
       "bun fmt && oxlint --type-aware --fix && eslint . --fix && bun fmt",
@@ -347,7 +350,7 @@ describe("Oxlint", () => {
       );
     }
     expect(pkg.scripts["typecheck"]).toBe(
-      "bun run --filter '*' --if-present typecheck && tsrs --noEmit -p tsconfig.json",
+      "bun run --parallel --no-exit-on-error 'bun run --workspaces --if-present typecheck' 'tsrs --noEmit -p tsconfig.json'",
     );
   });
 

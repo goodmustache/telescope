@@ -49,6 +49,10 @@ export interface BuildProblem {
   readonly entityId?: string;
   /** The address of the owned item the problem is about (BUILD-033). */
   readonly item?: string;
+  /** With `item`, the mode of the weapon whose condition it is (BUILD-042). */
+  readonly mode?: string;
+  /** With `entityId`, the effect whose condition it is (BUILD-036, BUILD-042). */
+  readonly effectId?: string;
   /** At most 1,000 characters; every interpolated value is escaped. */
   readonly message: string;
 }

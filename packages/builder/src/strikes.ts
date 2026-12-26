@@ -1,6 +1,9 @@
 /** The Strikes of the weapons and unarmed attacks that can attack, each with its breakdown (BUILD-042). */
 
-import { Activation } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
+import {
+  Activation,
+  type Effect,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import {
   Size,
   WeaponCategory,
@@ -11,8 +14,10 @@ import {
   SelectorTarget,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import {
+  attackCondition,
   attackContext,
-  attackTruth,
+  conditionContext,
+  type AttackCondition,
   type ReadyAttack,
   readyAttacks,
 } from "./attacks.ts";
@@ -28,25 +33,30 @@ import {
 } from "./effective.ts";
 import { evalExpr } from "./expr.ts";
 import type { Gear } from "./gear.ts";
+import { compareStrings } from "./keys.ts";
 import type { EvalContext } from "./loadout.ts";
 import { type MatchContext, weaponMatches } from "./match.ts";
 import type { Address } from "./owned.ts";
 import { computeStat, type ModifierSource, type OwnLine } from "./pipeline.ts";
 import { traitName } from "./pools.ts";
 import { evaluate, itemOf, picksAt, type Truth } from "./predicate.ts";
-import { expressionProblems } from "./problems.ts";
+import {
+  conditionProblem,
+  expressionProblems,
+  predicateError,
+} from "./problems.ts";
 import { instanceOrder, type Owner, type State } from "./state.ts";
 import { attributePart, rankPart } from "./stats.ts";
 import { weaponRank } from "./training.ts";
 import type { BuildProblem, DamagePart, Part, Strike } from "./types.ts";
 
-/** Every Strike the character can make, and one problem for each effect that only an attack makes fail. */
-export function strikes(gear: Gear): {
-  value: readonly Strike[];
-  problems: readonly BuildProblem[];
-} {
+/** Every Strike the character can make. `problems` takes what only an attack makes fail. */
+export function strikes(
+  gear: Gear,
+  problems: DamageRun["problems"],
+): readonly Strike[] {
   const run: Run = {
-    ...damageRun(gear),
+    ...damageRun(gear, problems),
     sources: strikeSources(gear),
     doubted: new Set([
       ...gear.sources
@@ -55,10 +65,7 @@ export function strikes(gear: Gear): {
       ...gear.unverified,
     ]),
   };
-  return {
-    value: strikingAttacks(gear).map((attack) => strikeOf(run, attack)),
-    problems: [...run.problems.values()],
-  };
+  return strikingAttacks(gear).map((attack) => strikeOf(run, attack));
 }
 
 interface Run extends DamageRun {
@@ -95,7 +102,7 @@ function strikingAttacks(gear: Gear): readonly ReadyAttack[] {
         (other) =>
           other.mode.id !== attack.mode.id &&
           sameDamage(other, attack) &&
-          attackTruth(gear, other) === true,
+          attackCondition(gear, other).truth === true,
       );
       if (!known) given.push(attack);
     }
@@ -162,10 +169,10 @@ function strikeOf(run: Run, attack: ReadyAttack): Strike {
       t.value === "" ? traitName(t.name) : `${traitName(t.name)} ${t.value}`,
     ),
     ...(mode.range === undefined ? {} : { rangeIncrement: mode.range }),
-    situational: attackTruth(gear, attack) === "situational",
+    situational: conditionOf(run, attack).truth === "situational",
     unverified: mode.unverified,
     notes: [
-      ...item.notes,
+      ...playNotes(run, attack),
       ...sizeNotes(gear, attack),
       ...freeHandNotes(attack),
     ],
@@ -361,22 +368,22 @@ export function sizeNotes(
 
 /**
  * The free-hand note, and for an unarmed attack that needs one hand, a fist or other grasping appendage, that it
- * generally works like a free-hand weapon.
+ * generally works like a free-hand weapon. An attack that uses no hand has neither.
  *
  * Rules: Starfinder Player Core › Equipment › Weapons › Weapon Traits
  */
-const freeHandNotes = (attack: ReadyAttack): string[] => {
-  if (has(attack, "free-hand"))
+export function freeHandNotes(attack: ReadyAttack): string[] {
+  const { hands } = attack.item.body;
+  if (has(attack, "free-hand") && hands > 0)
     return [
       "This free-hand weapon can attack only while its hand wields and uses nothing else, and each hand has at most one free-hand weapon.",
     ];
-  return attack.view.category === WeaponCategory.UNARMED &&
-    attack.item.body.hands === 1
+  return attack.view.category === WeaponCategory.UNARMED && hands === 1
     ? [
         "This attack generally works like a free-hand weapon, so its hand must hold nothing else.",
       ]
     : [];
-};
+}
 
 // ---- The effects that reach a Strike -----------------------------------------------------------------------------
 
@@ -522,16 +529,7 @@ function sourcesOf(
     if (!reaches(attack)) continue;
     const { effect } = source;
     const ctx = contextOf(gear, attack, source);
-    const [problem] = expressionProblems(
-      state,
-      [{ entity: { id: source.source, effects: [effect] }, owner }],
-      [],
-      ctx,
-    );
-    if (problem !== undefined) {
-      report(problems, owner, effect.id, problem);
-      continue;
-    }
+    if (reportEffect(problems, effect, owner, state, ctx)) continue;
     const judged: ModifierSource = {
       ...source,
       ctx,
@@ -548,14 +546,83 @@ function sourcesOf(
   return out;
 }
 
-/** One problem for each effect, however many attacks it fails with. */
+/**
+ * One problem for each thing that fails, which `key` names, however many attacks it fails with. Of several messages
+ * the one that sorts first stays, so the order of the attacks doesn't matter.
+ */
 export function report(
   problems: Map<string, BuildProblem>,
-  owner: Owner,
-  effectId: string,
+  key: readonly (string | undefined)[],
   problem: BuildProblem,
 ): void {
-  problems.set(JSON.stringify([owner.entityId, effectId]), problem);
+  const id = JSON.stringify(key);
+  const known = problems.get(id);
+  if (known === undefined || compareStrings(problem.message, known.message) < 0)
+    problems.set(id, problem);
+}
+
+/** Reports what can't be computed of the effect with `ctx`, and says whether there is something. */
+export function reportEffect(
+  problems: Map<string, BuildProblem>,
+  effect: Effect,
+  owner: Owner,
+  state: State,
+  ctx: EvalContext,
+): boolean {
+  const { entityId } = owner;
+  const entity = { id: entityId, effects: [effect] };
+  const found = expressionProblems(state, [{ entity, owner }], [], ctx);
+  for (const problem of found) {
+    // Only the problem of a condition names its effect.
+    const part = problem.effectId === undefined ? "value" : "when";
+    report(problems, [part, entityId, effect.id], problem);
+  }
+  return found.length > 0;
+}
+
+/** Whether the attack can be made, with one problem for each condition, however many attacks it fails for. */
+export function conditionOf(
+  { gear, problems }: DamageRun,
+  attack: ReadyAttack,
+): AttackCondition {
+  const condition = attackCondition(gear, attack);
+  for (const problem of condition.problems) {
+    const { entityId, effectId, item, mode } = problem;
+    report(
+      problems,
+      effectId === undefined
+        ? ["item", item, mode]
+        : ["strikeWhen", entityId, effectId],
+      problem,
+    );
+  }
+  return condition;
+}
+
+/** What could change the attack in play, without the effects whose condition is false or can't be computed for it. */
+export function playNotes(
+  { gear, problems }: DamageRun,
+  attack: ReadyAttack,
+): string[] {
+  const { state } = gear;
+  const notes = new Set<string>();
+  for (const { part, effectId, problem } of attack.mode.faults)
+    report(problems, [part, problem.entityId, effectId], problem);
+  for (const { text, condition } of attack.mode.notes) {
+    if (condition !== undefined) {
+      const { effectId, when, owner, order } = condition;
+      const ctx = conditionContext(gear, attack, condition);
+      if (evaluate(when, state, order, owner, ctx) === false) continue;
+      const error = predicateError(when, state, owner, order, ctx);
+      if (error !== undefined) {
+        const problem = conditionProblem(owner.entityId, effectId, error);
+        report(problems, ["when", owner.entityId, effectId], problem);
+        continue;
+      }
+    }
+    if (text !== undefined) notes.add(text);
+  }
+  return [...notes];
 }
 
 // ---- Damage that effects add -------------------------------------------------------------------------------------
@@ -565,15 +632,14 @@ export interface DamageRun {
   readonly gear: Gear;
   /** The effect that added some damage. */
   readonly sourceOf: (damage: EffectDamage) => ModifierSource | undefined;
-  /** By the effect's carrier and id. */
+  /** By what fails, for Strikes and area attacks alike. */
   readonly problems: Map<string, BuildProblem>;
 }
 
-export const damageRun = (gear: Gear): DamageRun => ({
-  gear,
-  sourceOf: changesOf(gear),
-  problems: new Map(),
-});
+export const damageRun = (
+  gear: Gear,
+  problems: DamageRun["problems"],
+): DamageRun => ({ gear, sourceOf: changesOf(gear), problems });
 
 function changesOf({ sources }: Gear): DamageRun["sourceOf"] {
   let index: Map<string, ModifierSource> | undefined;
@@ -610,7 +676,6 @@ export function extraPart(
   const truth =
     from?.effect.activation === Activation.TOGGLED ? "situational" : judged;
   const order = from?.order ?? instanceOrder(state, owner);
-  const effects = from === undefined ? [] : [from.effect];
   const kind = from?.effect.kind;
   // Of one effect, nothing is added when a part of it can't be computed.
   const error = (
@@ -618,19 +683,16 @@ export function extraPart(
   )
     .map(({ value }) => valueError(value, state, owner, order, ctx))
     .find((e) => e !== undefined);
-  const [problem] =
-    error === undefined
-      ? expressionProblems(
-          state,
-          [{ entity: { id: source, effects }, owner }],
-          [],
-          ctx,
-        )
-      : [valueProblem(source, effectId, error)];
-  if (problem !== undefined) {
-    report(problems, owner, effectId, problem);
-    return [];
-  }
+  if (error !== undefined)
+    report(
+      problems,
+      ["value", source, effectId],
+      valueProblem(source, effectId, error),
+    );
+  const failed =
+    from !== undefined &&
+    reportEffect(problems, from.effect, owner, state, ctx);
+  if (failed || error !== undefined) return [];
   const r =
     expr === undefined
       ? undefined

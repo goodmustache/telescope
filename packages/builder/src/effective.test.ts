@@ -2583,4 +2583,27 @@ describe("effectiveItems: independence", () => {
     expect(run().items.get("gun-1")).toEqual(get("gun-1"));
     expect(run(placed.toReversed()).items.get("gun-1")).toEqual(get("gun-1"));
   });
+
+  it("[BUILD-036] a mode has the condition of a note only when the change reaches the mode", () => {
+    const at = (when: JsonObject) =>
+      effective(
+        [
+          origin(change({ dice: 3 }, RANGED, { when, label: "Attunement" })),
+          gun({}, [{ name: "thrown", value: "10" }], "axe"),
+          gun({ range: 0 }, [{ name: "thrown", value: "10" }], "blade"),
+        ],
+        { inventory: [entry("blade-1", wielded)] },
+      ).get("blade-1");
+    const { notes, modes } = at(PLAY);
+    expect(notes).toEqual([expect.stringContaining("Attunement")]);
+    expect(
+      modes.map((m) => [
+        m.kind,
+        m.notes.map((n) => [n.text, n.condition !== undefined]),
+      ]),
+    ).toEqual([
+      ["melee", [[notes[0], false]]],
+      ["thrown", [[notes[0], true]]],
+    ]);
+  });
 });

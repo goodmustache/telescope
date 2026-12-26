@@ -5,7 +5,7 @@ import { activate, applyLoadout, whileProblems } from "./activate.ts";
 import { Activation } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { type BoostSource, settleAttributes } from "./attributes.ts";
-import { areaAttacks } from "./area.ts";
+import { attacks } from "./area.ts";
 import { armorClass } from "./armor.ts";
 import { type HandPart, handsAt } from "./body.ts";
 import { carriedBulk } from "./bulk.ts";
@@ -65,7 +65,6 @@ import {
   toChoices,
 } from "./slots.ts";
 import { instanceKey, type State } from "./state.ts";
-import { strikes } from "./strikes.ts";
 import type {
   Attribute,
   Build,
@@ -475,8 +474,7 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
       bulk: carriedBulk(gear),
       hands: hands(gear),
       limits: limits(gear),
-      strikes: strikes(gear),
-      areaAttacks: areaAttacks(gear),
+      attacks: attacks(gear),
     };
     const character = computeSheet(at.itemState, sheetSources, {
       attributes: settled.values,
@@ -510,14 +508,14 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
               (n.via !== undefined && at.owned.unverified.has(n.via)),
           ),
         ),
-        ...pieces.areaAttacks.notes,
+        ...pieces.attacks.notes,
       ],
       wealth: pieces.wealth.value,
       bulk: pieces.bulk.value,
       hands: pieces.hands.value,
       limits: pieces.limits.value,
-      strikes: pieces.strikes.value,
-      areaAttacks: pieces.areaAttacks.value,
+      strikes: pieces.attacks.strikes,
+      areaAttacks: pieces.attacks.areaAttacks,
     };
     return {
       sheet,

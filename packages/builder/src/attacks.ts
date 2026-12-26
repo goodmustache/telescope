@@ -1,13 +1,21 @@
 /** Which of the character's weapons and unarmed attacks can attack, and in which modes (BUILD-042). */
 
 import { WeaponCategory } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
-import type { EffectiveItem, EffectiveMode } from "./effective.ts";
+import {
+  attackViewOf,
+  type EffectCondition,
+  type EffectiveItem,
+  type EffectiveMode,
+} from "./effective.ts";
 import type { Gear } from "./gear.ts";
 import { type EvalContext, withHands } from "./loadout.ts";
 import type { AttackView } from "./match.ts";
 import { ownerOf } from "./owned.ts";
 import { evaluate, type Truth } from "./predicate.ts";
+import { predicateError } from "./problems.ts";
+import { dataProblem, show } from "./slots.ts";
 import { instanceOrder } from "./state.ts";
+import type { BuildProblem } from "./types.ts";
 
 /** One attack the character can make now: a Strike, or an area attack when its mode has `area`. */
 export interface ReadyAttack {
@@ -31,54 +39,92 @@ export const attackContext = (
 export function readyAttacks(gear: Gear): readonly ReadyAttack[] {
   const out: ReadyAttack[] = [];
   for (const item of gear.items.values()) {
-    const { weapon, hands } = item.body;
-    if (weapon === undefined || !canAttack(item, gear)) continue;
+    if (!canAttack(item, gear)) continue;
     for (const mode of item.modes) {
-      const attack: ReadyAttack = {
-        item,
-        mode,
-        kind: mode.kind,
-        view: {
-          item: item.view,
-          category: weapon.category,
-          groupId: mode.groupId,
-          damageTypeId: mode.damage?.damageTypeId ?? "",
-          traits: mode.traits,
-          // Rules: Starfinder Player Core › Equipment › Weapons › Weapon Traits
-          range: mode.kind === "melee" ? "melee" : "ranged",
-          hands,
-        },
-      };
-      if (attackTruth(gear, attack) !== false) out.push(attack);
+      const view = attackViewOf(item, mode);
+      if (view === undefined) continue;
+      const attack: ReadyAttack = { item, mode, kind: mode.kind, view };
+      if (attackCondition(gear, attack).truth !== false) out.push(attack);
     }
   }
   return out;
 }
 
+export interface AttackCondition {
+  readonly truth: Truth;
+  /** One for each condition that can't be computed; none when another one is false. */
+  readonly problems: readonly BuildProblem[];
+}
+
 /**
  * Whether the attack can be made: the `when` of its mode and every `strikeWhen`, read with the attack itself. What an
  * effect asks is read as the rest of that effect is.
+ *
+ * Modelling choice: whether an attack can be made is open while one of its conditions can't be computed.
  */
-export function attackTruth(gear: Gear, attack: ReadyAttack): Truth {
+export function attackCondition(
+  gear: Gear,
+  attack: ReadyAttack,
+): AttackCondition {
   const { item, mode } = attack;
   const { state } = gear;
+  const { address, entity } = item.placed;
+  const itemId = entity?.id ?? "";
   const owner = ownerOf(item.placed, state);
   const order = instanceOrder(state, owner);
   const ctx = attackContext(gear, attack);
   const { when } = item.body.weapon?.modes.find((m) => m.id === mode.id) ?? {};
-  const own = [...(when === undefined ? [] : [when]), ...item.strikeWhen];
-  const truths = [
-    ...own.map((p) => evaluate(p, state, order, owner, ctx)),
-    ...mode.strikeWhen.map((c) =>
-      evaluate(c.when, state, c.order, c.owner, {
-        ...ctx,
-        loadout: withHands(gear.loadout, c.hands),
-      }),
-    ),
+  const ofMode = mode.id === undefined ? {} : { mode: mode.id };
+  const conditions = [
+    ...(when === undefined
+      ? []
+      : [
+          {
+            ...{ when, owner, order, ctx },
+            what: `The condition of mode ${show(mode.id)} of ${show(itemId)}`,
+            about: { item: address, ...ofMode },
+          },
+        ]),
+    ...item.strikeWhen.map((p) => ({
+      ...{ when: p, owner, order, ctx },
+      what: `The attack condition of ${show(itemId)}`,
+      about: { item: address },
+    })),
+    ...mode.strikeWhen.map((c) => ({
+      ...c,
+      ctx: conditionContext(gear, attack, c),
+      what: `The attack condition of effect ${show(c.effectId)} of ${show(c.owner.entityId)}`,
+      about: { effectId: c.effectId },
+    })),
   ];
-  if (truths.includes(false)) return false;
-  return truths.includes("situational") ? "situational" : true;
+  const truths = conditions.map((c) =>
+    evaluate(c.when, state, c.order, c.owner, c.ctx),
+  );
+  if (truths.includes(false)) return { truth: false, problems: [] };
+  const problems = conditions.flatMap((c) => {
+    const error = predicateError(c.when, state, c.owner, c.order, c.ctx);
+    if (error === undefined) return [];
+    const message = `${c.what} cannot be computed: ${show(error)}.`;
+    return [{ ...dataProblem(c.owner.entityId, message), ...c.about }];
+  });
+  return {
+    truth:
+      problems.length > 0 || truths.includes("situational")
+        ? "situational"
+        : true,
+    problems,
+  };
 }
+
+/** What a condition of an effect reads: the attack, with the hands that the effect reads anywhere else. */
+export const conditionContext = (
+  gear: Gear,
+  attack: ReadyAttack,
+  { hands }: EffectCondition,
+): EvalContext => ({
+  ...attackContext(gear, attack),
+  loadout: withHands(gear.loadout, hands),
+});
 
 /**
  * Whether the item is where it can attack from.

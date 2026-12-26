@@ -319,7 +319,9 @@ describe("which area attacks there are", () => {
       [],
       [entry("claw-1", { ...wielded, size: "large" })],
     );
-    expect(b.sheet.areaAttacks.map((a) => a.notes)).toEqual([[]]);
+    const { notes } = only(b);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain("works like a free-hand weapon");
   });
 
   it("[BUILD-043] an attack has the weapon's name", () => {
@@ -1644,5 +1646,190 @@ describe("large files", () => {
       ).toHaveLength(n * n);
     time(run(20));
     expect(time(run(250))).toBeLessThan(4000);
+  });
+});
+
+describe("the notes of an attack's conditions and hands", () => {
+  const bad = {
+    compare: { lhs: ERROR, op: "COMPARE_OP_GE", rhs: { constant: 1 } },
+  };
+  const UNKNOWN = "Whether you can make this attack couldn't be worked out.";
+  const PLAYS = "Only play decides whether you can make this attack.";
+  const FREE =
+    "This free-hand weapon can attack only while its hand wields and uses nothing else, and each hand has at most one free-hand weapon.";
+  const data = (b: ReturnType<typeof wield>) =>
+    b.problems
+      .filter((p) => p.message.includes("cannot be computed"))
+      .map(({ item, entityId, effectId }) => [item, entityId, effectId]);
+
+  it("[BUILD-043] a condition that can't be computed is a note of its own, with one problem", () => {
+    const b = wield([cone({}, { body: { strikeWhen: bad } })]);
+    expect(only(b).notes).toEqual([UNKNOWN]);
+    expect(data(b)).toEqual([["gun-1", "item.gun", undefined]]);
+    const play = wield([cone({}, { body: { strikeWhen: condition } })]);
+    expect(only(play).notes).toEqual([PLAYS]);
+    expect(data(play)).toEqual([]);
+  });
+
+  it("[BUILD-043] a weapon with a Strike and an area attack has the problem once", () => {
+    for (const [strikeWhen, effects, found] of [
+      [bad, [], ["gun-1", "item.gun", undefined]],
+      [
+        undefined,
+        [change("c", { strikeWhen: bad })],
+        [undefined, "background.fixture", "c"],
+      ],
+    ] as const) {
+      const auto = gun(
+        "gun",
+        {},
+        {
+          traits: ["automatic"],
+          body: strikeWhen === undefined ? {} : { strikeWhen },
+        },
+      );
+      const b = wield([auto], effects);
+      expect(b.sheet.strikes.map((s) => s.situational)).toEqual([true]);
+      expect(only(b).notes).toEqual([UNKNOWN]);
+      expect(data(b)).toEqual([found]);
+    }
+  });
+
+  const LARGE = { constant: 67108864 };
+  /** Outside the safe integers with two dice. */
+  const huge = {
+    compare: {
+      lhs: {
+        op: {
+          operator: "OPERATOR_MUL",
+          args: [LARGE, LARGE, { ref: { kind: "REF_KIND_WEAPON_DICE" } }],
+        },
+      },
+      op: "COMPARE_OP_GE",
+      rhs: { constant: 1 },
+    },
+  };
+
+  it("[BUILD-036] one fault with two reasons is one problem across a Strike and an area attack", () => {
+    const holds = {
+      compare: { lhs: LARGE, op: "COMPARE_OP_GE", rhs: { constant: 1 } },
+    };
+    const when = { any: { items: [bad, huge] } };
+    const one = gun("gun");
+    const two = gun("two", {
+      area: CONE,
+      damage: { dice: 2, die: 6, damageTypeId: FIRE },
+    });
+    const agile = { addTraits: [{ name: "agile" }] };
+    const found = (
+      weapons: JsonObject[],
+      effects: JsonObject[],
+      ids: string[],
+    ) => {
+      const b = wield(
+        weapons,
+        effects,
+        ids.map((id) => entry(id, wielded)),
+      );
+      expect(b.sheet.strikes.length).toBe(1);
+      expect(b.sheet.areaAttacks.length).toBe(1);
+      return b.problems.filter((p) => p.message.includes("cannot be computed"));
+    };
+    for (const effect of [
+      change("c", { strikeWhen: when }),
+      change("c", agile, undefined, { when }),
+      change("c", agile, undefined, {
+        when: { any: { items: [holds, when] } },
+      }),
+      change("c", {
+        extraDamage: [{ value: bad.compare.lhs }, { value: huge.compare.lhs }],
+      }),
+      modifier("c", "ALL_CHECKS_AND_DCS", 1, { when }),
+    ])
+      for (const ids of [
+        ["gun-1", "two-1"],
+        ["two-1", "gun-1"],
+      ])
+        expect(found([one, two], [effect], ids)).toMatchObject([
+          {
+            entityId: "background.fixture",
+            message: expect.stringContaining("divides by zero"),
+          },
+        ]);
+    const area = {
+      damage: { dice: 2, die: 6, damageTypeId: FIRE },
+      area: CONE,
+    };
+    const modes = [
+      { id: "a", label: "a" },
+      { id: "b", label: "b", ...area },
+    ];
+    for (const listed of [modes, modes.toReversed()])
+      expect(
+        found(
+          [gun("gun", { modes: listed }, { body: { strikeWhen: when } })],
+          [],
+          ["gun-1"],
+        ),
+      ).toMatchObject([
+        { item: "gun-1", message: expect.stringContaining("divides by zero") },
+      ]);
+  });
+
+  it("[BUILD-036] an effect that holds without an attack adds nothing to an area attack it fails for", () => {
+    const always = {
+      not: { compare: { lhs: LARGE, op: "COMPARE_OP_LT", rhs: LARGE } },
+    };
+    const c = change("c", { addTraits: [{ name: "agile" }] }, undefined, {
+      when: { any: { items: [always, bad] } },
+    });
+    const b = wield([cone()], [c]);
+    expect([only(b).traits, only(b).notes]).toEqual([[], []]);
+    expect(data(b)).toEqual([[undefined, "background.fixture", "c"]]);
+    const grenades = wield(
+      [launcher(), grenade("grenade", { damage: { dice: 1, die: 8 } })],
+      [c],
+      [entry("launcher-1", wielded), entry("grenade-1", carried)],
+    );
+    expect(only(grenades).traits).not.toContain("agile");
+    expect(data(grenades)).toEqual([[undefined, "background.fixture", "c"]]);
+  });
+
+  it("[BUILD-043] a grenade that can't tell gives the note to what fires it", () => {
+    const b = wield(
+      [
+        launcher("launcher", {}, { body: { strikeWhen: condition } }),
+        grenade(
+          "grenade",
+          { damage: { dice: 1, die: 8, damageTypeId: FIRE } },
+          { body: { strikeWhen: bad } },
+        ),
+      ],
+      [],
+      [entry("launcher-1", wielded), entry("grenade-1", carried)],
+    );
+    expect(only(b).notes).toEqual([UNKNOWN]);
+    expect(data(b)).toEqual([["grenade-1", "item.grenade", undefined]]);
+  });
+
+  it("[BUILD-036] an effect whose condition fails gives the area attack no note", () => {
+    const c = change("c", { addTraits: [{ name: "agile" }] }, undefined, {
+      when: bad,
+    });
+    const b = wield([cone()], [c]);
+    expect(only(b).notes).toEqual([]);
+    expect(data(b)).toEqual([[undefined, "background.fixture", "c"]]);
+  });
+
+  it("[BUILD-043] a free-hand weapon has its note, unless it uses no hand", () => {
+    const free = (body = {}) => cone({}, { traits: ["free-hand"], body });
+    expect(only(wield([free()])).notes).toEqual([FREE]);
+    expect(only(wield([free({ hands: 0 })])).notes).toEqual([]);
+    const fired = wield(
+      [launcher("launcher", {}, { traits: ["free-hand"] }), grenade()],
+      [],
+      [entry("launcher-1", wielded), entry("grenade-1", carried)],
+    );
+    expect(only(fired).notes).toEqual([FREE]);
   });
 });

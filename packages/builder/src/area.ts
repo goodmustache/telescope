@@ -12,50 +12,92 @@ import {
   type Selector,
   SelectorTarget,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
-import { attackTruth, type ReadyAttack, readyAttacks } from "./attacks.ts";
+import {
+  attackCondition,
+  type AttackCondition,
+  type ReadyAttack,
+  readyAttacks,
+} from "./attacks.ts";
 import {
   type AddedArea,
+  attackViewOf,
   type EffectiveItem,
   hostReach,
   type HostReach,
 } from "./effective.ts";
 import type { Gear } from "./gear.ts";
+import { compareStrings } from "./keys.ts";
 import { itemMatches, type MatchContext } from "./match.ts";
 import { computeStat, type ModifierSource, type OwnLine } from "./pipeline.ts";
 import { traitName } from "./pools.ts";
-import { expressionProblems } from "./problems.ts";
 import { dataProblem, show } from "./slots.ts";
 import type { Owner } from "./state.ts";
 import { attributePart, proficiencyPart, TEN } from "./stats.ts";
 import {
+  conditionOf,
   contextOf,
   damageLines,
   type DamageRun,
   damageRun,
   extraPart,
+  freeHandNotes,
   judge,
   matching,
   numberIn,
   ownerAt,
+  playNotes,
   report,
+  reportEffect,
   shoddyLines,
   sizeNotes,
+  strikes,
   trackingLines,
   valueOf,
 } from "./strikes.ts";
-import type { AreaAttack, BuildProblem, Granted, Part, Stat } from "./types.ts";
+import type {
+  AreaAttack,
+  BuildProblem,
+  Granted,
+  Part,
+  Stat,
+  Strike,
+} from "./types.ts";
 
 /**
- * Every area attack the character can make, a note for each launcher with nothing to fire, and one problem for each
- * effect that only an attack makes fail and for each item or effect with an area of no size.
+ * Every Strike and area attack the character can make, a note for each launcher with nothing to fire, and one problem
+ * for each thing that only an attack makes fail and for each item or effect with an area of no size.
  */
-export function areaAttacks(gear: Gear): {
-  value: readonly AreaAttack[];
+export function attacks(gear: Gear): {
+  strikes: readonly Strike[];
+  areaAttacks: readonly AreaAttack[];
   notes: readonly Granted[];
   problems: readonly BuildProblem[];
 } {
+  const problems: DamageRun["problems"] = new Map();
+  const area = areaAttacks(gear, problems);
+  return {
+    strikes: strikes(gear, problems),
+    areaAttacks: area.value,
+    notes: area.notes,
+    problems: [
+      ...[...problems]
+        .toSorted(([a], [b]) => compareStrings(a, b))
+        .map(([, problem]) => problem),
+      ...area.unsized,
+    ],
+  };
+}
+
+function areaAttacks(
+  gear: Gear,
+  problems: DamageRun["problems"],
+): {
+  value: readonly AreaAttack[];
+  notes: readonly Granted[];
+  unsized: readonly BuildProblem[];
+} {
   const run: Run = {
-    ...damageRun(gear),
+    ...damageRun(gear, problems),
     base: [
       TEN,
       attributePart(gear.state, gear.state.keyAttribute),
@@ -90,11 +132,7 @@ export function areaAttacks(gear: Gear): {
       if (!isTwin(launcher))
         value.push(...launched(run, launcher, launches, taken));
   }
-  return {
-    value,
-    notes,
-    problems: [...run.problems.values(), ...run.unsized.values()],
-  };
+  return { value, notes, unsized: [...run.unsized.values()] };
 }
 
 interface Run extends DamageRun {
@@ -207,7 +245,7 @@ function shotOf(
       source,
       `${show(from)} adds an area without a size to a weapon, so the sheet leaves that attack out.`,
     );
-    report(unsized, { entityId: source }, effectId, problem);
+    report(unsized, ["area", source, effectId], problem);
   }
   return [];
 }
@@ -251,6 +289,7 @@ function areaAttack(
   const saving = launcher === undefined ? area : attack.mode.area;
   const save = SAVES[saving?.save ?? AreaSave.UNSPECIFIED];
   const damage = damageOf(run, attack);
+  const conditions = parts.map((p) => conditionOf(run, p));
   return {
     item: item.placed.address,
     itemId: item.placed.entity?.id ?? "",
@@ -278,14 +317,22 @@ function areaAttack(
       added?.unverified === true || parts.some((p) => p.mode.unverified),
     notes: [
       ...new Set([
-        ...parts.flatMap((p) => p.item.notes),
+        ...parts.flatMap((p) => playNotes(run, p)),
         ...sizeNotes(gear, launcher ?? attack),
-        ...(parts.some((p) => attackTruth(gear, p) === "situational")
-          ? ["Only play decides whether you can make this attack."]
-          : []),
+        ...freeHandNotes(launcher ?? attack),
+        ...conditionNotes(conditions),
       ]),
     ],
   };
+}
+
+/** What the attack's conditions leave open. */
+function conditionNotes(conditions: readonly AttackCondition[]): string[] {
+  if (conditions.some((c) => c.problems.length > 0))
+    return ["Whether you can make this attack couldn't be worked out."];
+  return conditions.some((c) => c.truth === "situational")
+    ? ["Only play decides whether you can make this attack."]
+    : [];
 }
 
 const nameOf = ({ placed }: EffectiveItem): string =>
@@ -310,31 +357,17 @@ const isTwin = ({ item, mode, kind }: ReadyAttack): boolean =>
 function chargesOf(gear: Gear): readonly ReadyAttack[] {
   const out: ReadyAttack[] = [];
   for (const item of gear.items.values()) {
-    const { weapon, hands } = item.body;
     if (
-      weapon === undefined ||
-      weapon.launches !== undefined ||
+      item.body.weapon?.launches !== undefined ||
       item.placed.notComputed ||
       item.placed.effectiveState === "elsewhere"
     )
       continue;
     for (const mode of item.modes) {
-      const charge: ReadyAttack = {
-        item,
-        mode,
-        kind: mode.kind,
-        view: {
-          item: item.view,
-          category: weapon.category,
-          groupId: mode.groupId,
-          damageTypeId: mode.damage?.damageTypeId ?? "",
-          traits: mode.traits,
-          range: mode.kind === "melee" ? "melee" : "ranged",
-          hands,
-        },
-      };
-      if (mode.area !== undefined && attackTruth(gear, charge) !== false)
-        out.push(charge);
+      const view = attackViewOf(item, mode);
+      if (view === undefined || mode.area === undefined) continue;
+      const charge: ReadyAttack = { item, mode, kind: mode.kind, view };
+      if (attackCondition(gear, charge).truth !== false) out.push(charge);
     }
   }
   return out;
@@ -520,16 +553,7 @@ function sourcesOf(
     if (!reaches(attack)) return [];
     const { effect } = source;
     const ctx = contextOf(gear, attack, source);
-    const [problem] = expressionProblems(
-      state,
-      [{ entity: { id: source.source, effects: [effect] }, owner }],
-      [],
-      ctx,
-    );
-    if (problem !== undefined) {
-      report(problems, owner, effect.id, problem);
-      return [];
-    }
+    if (reportEffect(problems, effect, owner, state, ctx)) return [];
     return [{ ...source, ctx, truth: judge(source, state, owner, ctx) }];
   });
 }

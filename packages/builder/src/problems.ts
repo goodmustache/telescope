@@ -40,6 +40,8 @@ export function sortProblems(
       p.pick,
       p.entityId,
       p.item,
+      p.mode,
+      p.effectId,
       message,
     ]);
     if (seen.has(id)) continue;
@@ -196,8 +198,11 @@ function valueExprs(effect: Effect): Expr[] {
   }
 }
 
-/** The first error of a `Compare` inside `p`, evaluated as `evaluate` reads it with the same arguments. */
-function compareError(
+/**
+ * The first error of a `Compare` inside `p`, evaluated as `evaluate` reads it with the same arguments; undefined when
+ * `p` can be computed.
+ */
+export function predicateError(
   p: Predicate | undefined,
   state: State,
   owner: Owner,
@@ -210,12 +215,12 @@ function compareError(
     case "all":
     case "any":
       for (const q of t.value.items) {
-        const e = compareError(q, state, owner, before, ctx);
+        const e = predicateError(q, state, owner, before, ctx);
         if (e !== undefined) return e;
       }
       return undefined;
     case "not":
-      return compareError(t.value, state, owner, before, ctx);
+      return predicateError(t.value, state, owner, before, ctx);
     case "compare":
       for (const side of [t.value.lhs, t.value.rhs]) {
         if (side === undefined) continue;
@@ -227,6 +232,19 @@ function compareError(
       return undefined;
   }
 }
+
+/** The problem of an effect whose `when` can't be computed. */
+export const conditionProblem = (
+  entityId: string,
+  effectId: string,
+  error: string,
+): BuildProblem => ({
+  ...dataProblem(
+    entityId,
+    `The condition of effect ${show(effectId)} of ${show(entityId)} cannot be computed: ${show(error)}.`,
+  ),
+  effectId,
+});
 
 /**
  * One `data` problem per effect expression, effect condition or prerequisite whose expression is an error
@@ -264,19 +282,19 @@ export function expressionProblems(
           );
         }
       }
-      const err = compareError(effect.when, state, owner, before, ctx);
+      const err = predicateError(effect.when, state, owner, before, ctx);
       if (err !== undefined) {
-        out.push(
-          dataProblem(
-            entity.id,
-            `The condition of effect ${show(effect.id)} of ${show(entity.id)} cannot be computed: ${show(err)}.`,
-          ),
-        );
+        out.push(conditionProblem(entity.id, effect.id, err));
       }
     }
   }
   for (const { featId, predicate, owner } of prerequisites) {
-    const err = compareError(predicate, state, owner, Number.POSITIVE_INFINITY);
+    const err = predicateError(
+      predicate,
+      state,
+      owner,
+      Number.POSITIVE_INFINITY,
+    );
     if (err !== undefined) {
       out.push(
         dataProblem(

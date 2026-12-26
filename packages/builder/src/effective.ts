@@ -66,7 +66,12 @@ import type { ModifierSource } from "./pipeline.ts";
 import { isActive, isWhile, type PlacedItem } from "./place.ts";
 import { traitName as traitKey } from "./pools.ts";
 import { evaluate, picksAt, type Truth } from "./predicate.ts";
-import { capMessage, expressionProblems } from "./problems.ts";
+import {
+  capMessage,
+  conditionProblem,
+  expressionProblems,
+  predicateError,
+} from "./problems.ts";
 import { dataProblem, show } from "./slots.ts";
 import { instanceKey, instanceOrder, type Owner, type State } from "./state.ts";
 import type { BuildProblem } from "./types.ts";
@@ -82,12 +87,28 @@ export interface AddedArea {
   readonly unverified: boolean;
 }
 
-/** A condition that an effect puts on attacks, with what the effect's other parts read besides the attack. */
-export interface StrikeCondition {
+/** A condition of an effect that an attack decides, with what the effect's other parts read besides the attack. */
+export interface EffectCondition {
+  readonly effectId: string;
   readonly when: Predicate;
   readonly owner: Owner;
   readonly order: number;
   readonly hands: HandsRead;
+}
+
+/** What an effect that applies only in play would change. */
+export interface ModeNote {
+  /** Unset when it would change nothing but extra damage. */
+  readonly text?: string;
+  /** The effect's `when`, if the effect reaches the mode: an attack it can't be computed for doesn't have the note. */
+  readonly condition?: EffectCondition;
+}
+
+/** A part of an effect that can't be computed for an attack. */
+export interface Fault {
+  readonly part: "when" | "value";
+  readonly effectId: string;
+  readonly problem: BuildProblem;
 }
 
 export interface EffectiveMode {
@@ -107,7 +128,10 @@ export interface EffectiveMode {
   readonly allowsAreaStrike: boolean;
   readonly fullRangeAutoFire: boolean;
   /** An attack in the mode can be made only while the item's `strikeWhen` and all of these hold. */
-  readonly strikeWhen: readonly StrikeCondition[];
+  readonly strikeWhen: readonly EffectCondition[];
+  readonly notes: readonly ModeNote[];
+  /** Of the effects that would change the mode, but whose `when` can't be computed for an attack in it. */
+  readonly faults: readonly Fault[];
   readonly damage?: WeaponDamage;
   /** The die in two hands, after the steps that change the weapon's own die. */
   readonly twoHandDie?: number;
@@ -168,7 +192,8 @@ interface Strike {
   ignoresKickback: boolean;
   allowsAreaStrike: boolean;
   fullRangeAutoFire: boolean;
-  readonly strikeWhen: StrikeCondition[];
+  readonly strikeWhen: EffectCondition[];
+  readonly faults: Fault[];
 }
 
 /** An item as changed so far. */
@@ -287,6 +312,9 @@ export interface Settled {
   readonly isUnverified: (address: Address) => boolean;
 }
 
+/** By the change, the attacks it can't be computed for, as places in `Work.strikes`, with what fails. */
+type Failing = Map<Change, Map<number, readonly Fault[]>>;
+
 /** Every item after `changes`. */
 function changed(
   items: readonly PlacedItem[],
@@ -296,24 +324,129 @@ function changed(
 ): ReadonlyMap<Address, Finished> {
   const ctx: EvalContext = { loadout };
   const { entries } = loadout;
-  const works = items.flatMap((item) => startWork(item, state, ctx, entries));
   const reach = hostReach(entries, state);
-  for (const change of changes) {
-    const match = matcher(change, state, reach);
-    for (const work of works) {
+  const matches = changes.map((change) => ({
+    change,
+    match: matcher(change, state, reach),
+  }));
+  const after = (item: PlacedItem, failing: Failing): Finished[] =>
+    startWork(item, state, ctx, entries).flatMap((work) => {
+      const applied: Reached[] = [];
       // What is on a companion keeps its own statistics.
-      if (work.placed.notComputed) continue;
-      const found = match(work);
-      if (found === undefined) continue;
-      if (change.truth === true) apply(change, work, found);
-      else work.pending.push({ change, strikes: found });
-      for (const strike of found)
-        strike.extraDamage.push(...change.extraDamage);
+      for (const { change, match } of work.placed.notComputed ? [] : matches) {
+        const found = match(work);
+        if (found === undefined) continue;
+        const failed = failing.get(change);
+        const faultsOf = (strike: Strike): readonly Fault[] | undefined =>
+          failed?.get(work.strikes.indexOf(strike));
+        const kept =
+          failed === undefined ? found : found.filter((s) => !faultsOf(s));
+        if (change.truth === true) {
+          apply(change, work, kept, new Set(found));
+          applied.push({ change, strikes: kept });
+        } else work.pending.push({ change, strikes: found });
+        for (const strike of kept)
+          strike.extraDamage.push(...change.extraDamage);
+        if (failed !== undefined)
+          for (const strike of found)
+            strike.faults.push(...(faultsOf(strike) ?? []));
+      }
+      const finished = finish(work, state, entries);
+      return addFailing(failing, work, finished, applied, state)
+        ? after(item, failing)
+        : [finished];
+    });
+  return new Map(
+    items
+      .flatMap((item) => after(item, new Map()))
+      .map((item) => [item.placed.address, item]),
+  );
+}
+
+/**
+ * Adds to `failing` the first change of each attack whose `when` can't be computed for it, and says whether there is
+ * one. What fails for the attack as changed may not fail once an earlier change is left out, so it is one at a time.
+ *
+ * Modelling choice: a change that makes its own condition fail is left out too, since nothing says it applies.
+ */
+function addFailing(
+  failing: Failing,
+  work: Work,
+  item: Finished,
+  applied: readonly Reached[],
+  state: State,
+): boolean {
+  const judged = applied.filter(({ change }) => change.effect.when);
+  if (judged.length === 0) return false;
+  let added = false;
+  for (const [i, strike] of listedOf(work).entries()) {
+    const mode = item.modes[i];
+    if (mode === undefined) continue;
+    const attack = attackViewOf(item, mode);
+    for (const { change, strikes } of judged) {
+      if (!strikes.includes(strike)) continue;
+      const faults = faultsWith(change, state, {
+        loadout: change.loadout,
+        ...(attack === undefined ? {} : { attack }),
+        weaponDice: mode.damage?.dice ?? 0,
+      });
+      if (faults.length === 0) continue;
+      const known = failing.get(change) ?? new Map<number, readonly Fault[]>();
+      failing.set(change, known.set(work.strikes.indexOf(strike), faults));
+      added = true;
+      break;
     }
   }
-  return new Map(
-    works.map((work) => [work.placed.address, finish(work, state, entries)]),
-  );
+  return added;
+}
+
+/** What of the change can't be computed for the attack in `ctx`; nothing when its `when` can. */
+function faultsWith(
+  { effect, owner, order, extraDamage }: Change,
+  state: State,
+  ctx: EvalContext,
+): readonly Fault[] {
+  const error = predicateError(effect.when, state, owner, order, ctx);
+  if (error === undefined) return [];
+  const { entityId } = owner;
+  const { id: effectId } = effect;
+  const value = extraDamage
+    .map((extra) => valueError(extra.value, state, owner, order, ctx))
+    .find((e) => e !== undefined);
+  return [
+    {
+      part: "when",
+      effectId,
+      problem: conditionProblem(entityId, effectId, error),
+    },
+    ...(value === undefined
+      ? []
+      : [
+          {
+            part: "value" as const,
+            effectId,
+            problem: valueProblem(entityId, effectId, value),
+          },
+        ]),
+  ];
+}
+
+/** What a match judges of an attack with the item in that mode; undefined when the item is no weapon. */
+export function attackViewOf(
+  { view, body: { weapon, hands } }: Pick<EffectiveItem, "view" | "body">,
+  mode: Pick<EffectiveMode, "kind" | "groupId" | "damage" | "traits">,
+): AttackView | undefined {
+  if (weapon === undefined) return undefined;
+  return {
+    item: view,
+    category: weapon.category,
+    groupId: mode.groupId,
+    damageTypeId: mode.damage?.damageTypeId ?? "",
+    traits: mode.traits,
+    // Rules: Starfinder Player Core › Equipment › Weapons › Weapon Traits
+    range: mode.kind === "melee" ? "melee" : "ranged",
+    hands,
+  };
 }
 
 // ---- What is unverified ------------------------------------------------------------------------------------------
@@ -452,6 +585,7 @@ function startWork(
       allowsAreaStrike: false,
       fullRangeAutoFire: false,
       strikeWhen: [],
+      faults: [],
     });
     const strike = start();
     strikes.push(strike);
@@ -845,11 +979,17 @@ const hasMelee = (reached: ReadonlySet<Strike>, { melee }: Strike): boolean =>
 // ---- What a change does ------------------------------------------------------------------------------------------
 
 /**
- * Applies the change to the item and to the Strikes it reaches, except for its extra damage.
+ * Applies the change to the item and to `strikes`, those of `reached` it can be computed for, except for its extra
+ * damage.
  *
  * Modelling choice: of several effects that set a statistic, the last in application order counts (RULING-014).
  */
-function apply(change: Change, work: Work, reached: readonly Strike[]): void {
+function apply(
+  change: Change,
+  work: Work,
+  strikes: readonly Strike[],
+  reached: ReadonlySet<Strike>,
+): void {
   const { modify } = change;
   const { body, view } = work;
   if (modify.bulk !== undefined) body.bulk = modify.bulk;
@@ -860,8 +1000,7 @@ function apply(change: Change, work: Work, reached: readonly Strike[]): void {
     isFieldSet(modify.shield, ShieldChangeSchema.field.coverAcBonus)
   )
     body.shield.coverAcBonus = modify.shield.coverAcBonus;
-  const hit = new Set(reached);
-  for (const strike of reached) changeStrike(change, strike, hit);
+  for (const strike of strikes) changeStrike(change, strike, reached);
   if (work.base === undefined) view.traits = changedTraits(change, view.traits);
   else view.traits = work.base.view.traits;
 }
@@ -905,7 +1044,7 @@ function changeStrike(
   strike: Strike,
   reached: ReadonlySet<Strike>,
 ): void {
-  const { modify, name, owner, order, loadout } = change;
+  const { modify, name, owner } = change;
   const { damage, view } = strike;
   view.traits = changedTraits(change, view.traits);
   if (modify.groupId !== "") view.groupId = modify.groupId;
@@ -920,16 +1059,7 @@ function changeStrike(
   strike.allowsAreaStrike ||= modify.allowAreaStrike;
   strike.fullRangeAutoFire ||= modify.fullRangeAutoFire;
   if (modify.strikeWhen !== undefined)
-    strike.strikeWhen.push({
-      when: modify.strikeWhen,
-      owner,
-      order,
-      hands: {
-        hands: loadout.hands,
-        handsUnverified: loadout.handsUnverified,
-        ...(loadout.judged && { judged: loadout.judged }),
-      },
-    });
+    strike.strikeWhen.push(conditionOf(change, modify.strikeWhen));
   // Modelling choice: the area attack stands beside the mode's Strikes, so a mode that is also thrown has it once.
   if (modify.area !== undefined && !hasMelee(reached, strike))
     strike.areas.push({
@@ -940,6 +1070,21 @@ function changeStrike(
       unverified: change.unverified,
     });
 }
+
+const conditionOf = (
+  { effect, owner, order, loadout }: Change,
+  when: Predicate,
+): EffectCondition => ({
+  effectId: effect.id,
+  when,
+  owner,
+  order,
+  hands: {
+    hands: loadout.hands,
+    handsUnverified: loadout.handsUnverified,
+    ...(loadout.judged && { judged: loadout.judged }),
+  },
+});
 
 function setDamageType({ damage, view }: Strike, id: string): void {
   if (damage === undefined) return;
@@ -1061,6 +1206,13 @@ function noteOf(
 
 // ---- Where an item ends ------------------------------------------------------------------------------------------
 
+/** The Strikes that become the item's modes, in their order. */
+const listedOf = ({ strikes, modes }: Work): readonly Strike[] =>
+  strikes.filter(
+    (s) =>
+      isThere(s) && isStrike(s) && (modes.length === 0 || s.mode !== undefined),
+  );
+
 /** The item after every change, with the choices of its `weaponConfig`. */
 function finish(
   work: Work,
@@ -1098,23 +1250,28 @@ function finish(
       if (strike.range !== undefined) mode.range = rangeOf(strike) ?? 0;
     }
   }
-  const modes = strikes.filter(
-    (s) =>
-      isThere(s) &&
-      isStrike(s) &&
-      (work.modes.length === 0 || s.mode !== undefined),
-  );
+  const modes = listedOf(work);
   const listed = new Set(modes);
-  const notes = work.pending.flatMap(
-    (pending) => noteOf(pending, work, listed, state) ?? [],
-  );
+  const noted = work.pending.map((pending) => ({
+    ...pending,
+    text: noteOf(pending, work, listed, state),
+  }));
   return {
     placed,
     body,
     traits,
-    modes: modes.map(modeOf),
+    modes: modes.map((strike) => ({
+      ...modeOf(strike),
+      notes: noted.map(({ change, strikes: reached, text }) => ({
+        ...(text === undefined ? {} : { text }),
+        ...(change.effect.when !== undefined &&
+          reached.includes(strike) && {
+            condition: conditionOf(change, change.effect.when),
+          }),
+      })),
+    })),
     strikeWhen: body.strikeWhen === undefined ? [] : [body.strikeWhen],
-    notes: [...new Set(notes)],
+    notes: [...new Set(noted.flatMap(({ text }) => text ?? []))],
     view: {
       ...view,
       body:
@@ -1124,7 +1281,7 @@ function finish(
   };
 }
 
-function modeOf(strike: Strike): Finished["modes"][number] {
+function modeOf(strike: Strike): Omit<Finished["modes"][number], "notes"> {
   const { mode, area, damage, view } = strike;
   const range = rangeOf(strike);
   const twoHandDie = twoHandDieOf(strike);
@@ -1143,6 +1300,7 @@ function modeOf(strike: Strike): Finished["modes"][number] {
     allowsAreaStrike: strike.allowsAreaStrike,
     fullRangeAutoFire: strike.fullRangeAutoFire,
     strikeWhen: strike.strikeWhen,
+    faults: strike.faults,
     ...(damage === undefined ? {} : { damage }),
     ...(twoHandDie === undefined ? {} : { twoHandDie }),
     groupId: view.groupId,

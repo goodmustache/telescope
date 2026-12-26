@@ -171,10 +171,10 @@ describe("Oxlint", () => {
       "bun --filter @telescope/web prepare && bun run lint:files",
     );
     expect(pkg.scripts["lint:files"]).toBe(
-      "bun run --parallel --no-exit-on-error 'oxlint --type-aware' 'eslint .' 'bun fmt --check'",
+      "bun run --parallel --no-exit-on-error 'oxlint --type-aware --disable-nested-config' 'eslint .' 'bun fmt --check'",
     );
     expect(pkg.scripts["format"]).toBe(
-      "bun fmt && oxlint --type-aware --fix && eslint . --fix && bun fmt",
+      "bun fmt && oxlint --type-aware --disable-nested-config --fix && eslint . --fix && bun fmt",
     );
     expect(pkg.scripts).not.toHaveProperty("fmt");
   });
@@ -227,6 +227,21 @@ describe("Oxlint", () => {
         () => '{"devDependencies": {"eslint": "1"}}',
       ),
     ).toEqual([]);
+  });
+
+  it("[REPO-005] [REPO-006] the Oxlint commands of lint and format skip guard-git/, which holds a config of its own", () => {
+    for (const script of ["lint:files", "format"]) {
+      const command = /\boxlint ([^&\x27]+)/.exec(pkg.scripts[script]!)![1]!;
+      const args = command.split(" ").filter((a) => a !== "" && a !== "--fix");
+      const res = oxlint(root, [...args, "--debug=files"]);
+      expect(res.status, res.stderr).toBe(0);
+      const files = res.stdout.split("\n").filter((f) => f !== "");
+      expect(files, script).toContain("scripts/cli.mjs");
+      expect(
+        files.filter((f) => f.startsWith("guard-git/")),
+        script,
+      ).toEqual([]);
+    }
   });
 
   it("[REPO-005] bun fmt lists no file under guard-git/ and no LEGAL.md, and lists the Svelte markup", () => {

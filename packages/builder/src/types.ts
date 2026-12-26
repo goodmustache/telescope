@@ -193,8 +193,8 @@ export interface ItemSummary {
   readonly state: ItemState;
   readonly invested: boolean;
   /**
-   * False when its placement is a problem: it counts as carried and adds nothing to the sheet. Of a granted item, the
-   * trainings, size, hands and granted entities that the graph has applied stay (BUILD-029).
+   * False when its placement is a problem: it counts as carried and adds nothing to the sheet. What the
+   * graph took from a granted item, such as trainings, feat slots, size, hands and entities, stays (BUILD-029).
    */
   readonly placed: boolean;
   /** On a companion, which the builder doesn't compute. */

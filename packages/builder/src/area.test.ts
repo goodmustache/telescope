@@ -438,11 +438,15 @@ describe("the DC", () => {
     const at = (
       weapon: JsonObject,
       lends: JsonObject = { categories: ["WEAPON_CATEGORY_UNARMED"] },
+      invested?: boolean,
     ) =>
       wield(
         [
           entity("item.wraps", {
             item: { slots: [UPGRADES], upgradesApplyTo: [lends] },
+            ...(invested === undefined
+              ? {}
+              : { traits: [{ name: "invested" }] }),
           }),
           chip(weapon),
           claw("claw", { area: BURST, groupId: "weapon-group.axe" }),
@@ -452,7 +456,10 @@ describe("the DC", () => {
         [
           entry("gun-1", wielded),
           entry("claw-1", worn),
-          entry("wraps-1", worn),
+          entry("wraps-1", {
+            ...worn,
+            ...(invested === undefined ? {} : { invested }),
+          }),
           entry("chip-1", { in: "wraps-1", slot: "up" }),
         ],
       ).sheet.areaAttacks.map((a) => [a.item, a.dc?.total]);
@@ -461,6 +468,8 @@ describe("the DC", () => {
       ["claw-1", clawDc],
     ];
     expect(at({ host: true })).toEqual(dcs(17, 18));
+    expect(at({ host: true }, undefined, true)).toEqual(dcs(17, 18));
+    expect(at({ host: true }, undefined, false)).toEqual(dcs(17, 17));
     expect(at({})).toEqual(dcs(18, 17));
     const brawling = { host: true, groupIds: ["weapon-group.brawling"] };
     expect(at(brawling)).toEqual(dcs(17, 18));

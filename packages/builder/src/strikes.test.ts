@@ -1126,12 +1126,14 @@ describe("what reaches a Strike", () => {
       weapon: JsonObject,
       lends: JsonObject = { categories: ["WEAPON_CATEGORY_UNARMED"] },
       body: JsonObject = {},
+      invested?: boolean,
     ) => {
       const wraps = entity("item.wraps", {
         item: {
           slots: [UPGRADES],
           upgradesApplyTo: [lends],
         },
+        ...(invested === undefined ? {} : { traits: [{ name: "invested" }] }),
       });
       const chip = entity("item.chip", {
         item: { installsInto: ["SLOT_KIND_UPGRADE"] },
@@ -1146,11 +1148,22 @@ describe("what reaches a Strike", () => {
         inventory: [
           entry("gun-1", wielded),
           entry("claw-1", { state: "worn" }),
-          entry("wraps-1", { state: "worn" }),
+          entry("wraps-1", {
+            state: "worn",
+            ...(invested === undefined ? {} : { invested }),
+          }),
           entry("chip-1", { in: "wraps-1", slot: "up" }),
         ],
       }).sheet.strikes.map((s) => [s.item, s.attack.total]);
     };
+    expect(at({ host: true }, undefined, {}, true)).toEqual([
+      ["gun-1", 5],
+      ["claw-1", 7],
+    ]);
+    expect(at({ host: true }, undefined, {}, false)).toEqual([
+      ["gun-1", 5],
+      ["claw-1", 6],
+    ]);
     expect(at({ host: true })).toEqual([
       ["gun-1", 5],
       ["claw-1", 7],

@@ -834,7 +834,14 @@ export function valueError(
 /** By the address of a host, the items the upgrades in it affect besides it. */
 export type HostReach = (host: Address) => ReadonlySet<Address>;
 
-/** Reads `upgradesApplyTo` of a host once, on the printed statistics its upgrades were installed by. */
+/**
+ * Reads `upgradesApplyTo` of a host once, on the printed statistics its upgrades were installed by. A host with the
+ * invested trait lends its upgrades only while `WHILE_INVESTED` is active for it; lending has no `when`.
+ *
+ * Rules: Starfinder Player Core › Equipment › Magic Items › Investing Magic Items
+ * Rules: Starfinder Player Core › Equipment › Magic Items › Specific Magic Items › Hardlight Handwraps
+ * Modelling choice: held, wielded and implanted count like worn (RULING-021).
+ */
 export function hostReach(
   entries: Loadout["entries"],
   state: State,
@@ -846,7 +853,12 @@ export function hostReach(
     const entry = entries.get(host);
     const matches = entry?.view.body.upgradesApplyTo ?? [];
     const found = new Set<Address>();
-    if (entry !== undefined && matches.length > 0) {
+    if (
+      entry !== undefined &&
+      matches.length > 0 &&
+      (!entry.item.needsInvesting ||
+        isActive(Activation.WHILE_INVESTED, entry.item))
+    ) {
       const owner = ownerOf(entry.item, state);
       const context: MatchContext = {
         characterLevel: state.level,

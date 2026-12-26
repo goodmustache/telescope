@@ -2134,6 +2134,89 @@ describe("effectiveItems: what an installed item changes", () => {
     ],
   });
 
+  describe("in a host with the invested trait", () => {
+    const INVESTED = { traits: [{ name: "invested" }] };
+    const pack = item("pack", {
+      slots: [{ id: "main", kind: "SLOT_KIND_STORAGE" }],
+    });
+    const invested = { invested: true };
+    it.each([
+      ["worn and invested", { ...worn, ...invested }, 1],
+      ["held and invested", { state: "held", ...invested }, 1],
+      ["wielded and invested", { ...wielded, ...invested }, 1],
+      ["implanted and invested", { state: "implanted", ...invested }, 1],
+      ["worn and not invested", worn, 0],
+      ["only carried", invested, 0],
+      ["stowed", { in: "pack-1", ...invested }, 0],
+      ["elsewhere", { state: "elsewhere", ...invested }, 0],
+    ] as const)(
+      "[BUILD-029] an upgrade reaches other attacks only while the host is invested and in use: %s",
+      (_name, where, count) => {
+        const reached = (activation: string) => {
+          const { get, problems } = effective(
+            [
+              { ...wraps, ...INVESTED },
+              claw(),
+              pack,
+              item(
+                "chip",
+                { installsInto: ["SLOT_KIND_UPGRADE"] },
+                {
+                  effects: [
+                    change(
+                      { extraDamage: [{ dice: 1, die: 4 }] },
+                      { host: true },
+                      { activation },
+                    ),
+                  ],
+                },
+              ),
+            ],
+            {
+              inventory: [
+                entry("pack-1", worn),
+                entry("wraps-1", where),
+                entry("chip-1", { in: "wraps-1", slot: "up" }),
+                entry("claw-1"),
+              ],
+            },
+          );
+          expect(problems).toEqual([]);
+          return extras(get("claw-1"));
+        };
+        expect(reached("ACTIVATION_WHILE_EQUIPPED")).toEqual([count]);
+        expect(reached("ACTIVATION_PASSIVE")).toEqual([count]);
+      },
+    );
+
+    it("[BUILD-029] an upgrade affects the host itself whether or not it is invested", () => {
+      const at = (invested: boolean) => {
+        const { get } = effective(
+          [
+            {
+              ...gun({ upgradeSlots: 1 }, [], "gun", {
+                upgradesApplyTo: [{ categories: ["WEAPON_CATEGORY_UNARMED"] }],
+              }),
+              ...INVESTED,
+            },
+            claw(),
+            chip({ host: true }),
+          ],
+          {
+            inventory: [
+              entry("gun-1", { ...wielded, invested }),
+              entry("chip-1", { in: "gun-1" }),
+              entry("claw-1"),
+            ],
+          },
+        );
+        return [extras(get("gun-1")), extras(get("claw-1"))];
+      };
+      expect(at(true)).toEqual([[1], [1]]);
+      expect(at(false)).toEqual([[1], [0]]);
+    });
+  });
+
   it("[BUILD-036] an upgrade reaches what either of its host's matches fits, an unarmed attack as a light melee brawling weapon", () => {
     const inventory = [
       entry("wraps-1", worn),

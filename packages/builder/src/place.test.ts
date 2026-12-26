@@ -1297,6 +1297,34 @@ describe("placement: what fits", () => {
       refused(r(wanted), "chip-1");
     });
 
+    it.each<[string, Entry]>([
+      ["worn and invested", { state: "worn", invested: true }],
+      ["worn and not invested", { state: "worn" }],
+      ["only carried", {}],
+    ])(
+      "[BUILD-034] checks an upgrade for a host with the invested trait alike: %s",
+      (_name, where) => {
+        const at = (wanted: JsonObject) =>
+          place(
+            [
+              progression({ unarmedAttackIds: ["item.fist"] }),
+              fist(),
+              { ...wraps, traits: [{ name: "invested" }] },
+              chip({ installHost: [{ weapon: [wanted] }] }),
+            ],
+            {
+              inventory: [
+                entry("wraps-1", where),
+                entry("chip-1", { in: "wraps-1" }),
+              ],
+            },
+          );
+        expect(at(melee).brief).toEqual([]);
+        expect(at(melee).at("chip-1")).toEqual(["wraps-1", "a"]);
+        refused(at(ranged), "chip-1");
+      },
+    );
+
     it("[BUILD-034] doesn't count a weapon on a companion", () => {
       const r2 = (where: string | undefined) =>
         place(

@@ -1050,7 +1050,7 @@ describe("launchers", () => {
     expect(only(fire([both], held.slice(0, 2))).notes).toHaveLength(1);
   });
 
-  it("[BUILD-043] it fires only what its match takes, any grenade and no other weapon when it has none", () => {
+  it("[BUILD-043] it fires only grenades, those that its match takes when it has one", () => {
     // Neither the weapon group nor the trait of a launcher makes a grenade.
     const orb = gun(
       "orb",
@@ -1078,16 +1078,29 @@ describe("launchers", () => {
       "launcher-1 lamp-1 area burst 10 120",
       "gun-1 area cone 60",
     ]);
+    const some = launcher("launcher", {
+      launches: { items: { itemIds: ["item.orb", "item.gun", "item.lamp"] } },
+    });
+    expect(areas(fire([], held2, [some, ...all.slice(1)]))).toEqual([
+      "launcher-1 lamp-1 area burst 10 120",
+      "gun-1 area cone 60",
+    ]);
   });
 
-  it("[BUILD-043] without a match it has nothing to fire while the only weapon with an area is no grenade", () => {
-    const b = fire(
-      [],
-      [entry("launcher-1", wielded), entry("gun-1", carried)],
-      [launcher("launcher", { launches: {} }), cone()],
-    );
-    expect(areas(b)).toEqual([]);
-    expect(launcherNotes(b)).toHaveLength(1);
+  it("[BUILD-043] it has nothing to fire while the only weapon with an area is no grenade, with a match or without", () => {
+    for (const launches of [
+      {},
+      { items: {} },
+      { items: { levelAtMostHost: true } },
+    ]) {
+      const b = fire(
+        [],
+        [entry("launcher-1", wielded), entry("gun-1", carried)],
+        [launcher("launcher", { launches }), cone()],
+      );
+      expect(areas(b)).toEqual([]);
+      expect(launcherNotes(b)).toHaveLength(1);
+    }
   });
 
   it("[BUILD-043] without a match it takes every mode of a weapon with the trait", () => {

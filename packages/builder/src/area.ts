@@ -393,7 +393,7 @@ function chargesOf(gear: Gear): readonly ReadyAttack[] {
  */
 const GRENADE = "grenade";
 
-/** The modes of the items that the launcher takes: those of the grenades when it names no items. */
+/** The modes of the grenades that the launcher takes: every grenade when it names no items. */
 function chargesFor(
   { state }: Gear,
   { view: host }: EffectiveItem,
@@ -402,9 +402,8 @@ function chargesFor(
 ): readonly ReadyAttack[] {
   const context: MatchContext = { characterLevel: state.level, host };
   const fits = (view: EffectiveItem["view"]): boolean =>
-    items === undefined
-      ? view.traits.some((t) => traitName(t.name) === GRENADE)
-      : itemMatches(items, view, context);
+    view.traits.some((t) => traitName(t.name) === GRENADE) &&
+    (items === undefined || itemMatches(items, view, context));
   return charges.filter((charge) => fits(charge.item.view));
 }
 

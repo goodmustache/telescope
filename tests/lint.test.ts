@@ -265,11 +265,11 @@ describe("Oxlint", () => {
 
   it("[REPO-005] the lint dependencies are exact and the ESLint presets are gone", () => {
     const dev = pkg.devDependencies;
-    expect(dev["oxlint"]).toBe("1.97.0");
+    expect(dev["oxlint"]).toBe("1.98.0");
     expect(dev["tsrs"]).toBe("7.1.0-rc.5");
     expect(dev).not.toHaveProperty("oxlint-tsgolint");
-    expect(dev["@typescript-eslint/parser"]).toBe("8.75.0");
-    expect(dev["@typescript-eslint/eslint-plugin"]).toBe("8.75.0");
+    expect(dev["@typescript-eslint/parser"]).toBe("8.76.0");
+    expect(dev["@typescript-eslint/eslint-plugin"]).toBe("8.76.0");
     expect(dev["eslint"]).toBe("10.17.0");
     expect(dev["eslint-plugin-svelte"]).toBe("3.24.1");
     expect(dev["globals"]).toBe("17.15.0");

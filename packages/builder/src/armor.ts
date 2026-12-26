@@ -41,7 +41,6 @@ import {
   type ModifierSource,
   type OwnLine,
 } from "./pipeline.ts";
-import { type PlacedItem, wornArmor } from "./place.ts";
 
 import { isSkillEntity, show } from "./slots.ts";
 import { attributePart, rankPart, reachesAc, TEN } from "./stats.ts";
@@ -51,7 +50,7 @@ import type { Attribute, BuildProblem, Part, Stat } from "./types.ts";
 /** Armor that the character wears. */
 interface Suit {
   readonly item: EffectiveItem;
-  /** Everything it gives is unverified, because the item is. */
+  /** The item is unverified, and so is every line of what it gives. */
   readonly doubted: boolean;
 }
 
@@ -86,44 +85,30 @@ const numberOf = ({ value }: Trait): number | undefined =>
 const isDoubted = (gear: Gear, item: EffectiveItem): boolean =>
   gear.unverifiedItems.has(item.placed.address);
 
-/**
- * The armor that counts and what is worn beside it, as it is, and as it would be without unverified items and effects:
- * then other armor can count.
- */
-function outfits(gear: Gear): { now: Outfit; before: Outfit } {
-  const suitsOf = (worn: readonly PlacedItem[]) => {
-    const { armor, beside } = wornArmor(worn);
-    return (armor === undefined ? [] : [armor, ...beside])
-      .flatMap((i) => gear.items.get(i.address) ?? [])
-      .map((item) => ({ item, doubted: isDoubted(gear, item) }));
-  };
-  const { items } = gear.loadout;
+/** The armor that counts and what is worn beside it. */
+function outfitOf(gear: Gear): Outfit {
+  const { armor, beside } = gear.loadout;
   return {
-    now: {
-      suits: suitsOf(items),
-      meets: threshold(gear, false),
-    },
-    before: {
-      suits: suitsOf(items.filter((i) => !gear.unverifiedItems.has(i.address))),
-      meets: threshold(gear, true),
-    },
+    suits: (armor === undefined ? [] : [armor, ...beside])
+      .flatMap((i) => gear.items.get(i.address) ?? [])
+      .map((item) => ({ item, doubted: isDoubted(gear, item) })),
+    meets: threshold(gear),
   };
 }
 
 /**
- * Whether the character meets armor's threshold, with every always-on effect, or with the verified ones only.
+ * Whether the character meets armor's threshold, with every always-on effect.
  *
  * Rules: Starfinder Player Core › Equipment › Armor › Armor Statistics › Strength
  * Rules: Starfinder Player Core › Classes › Soldier › Class Features › Walking Armory
  * Modelling choice: a bonus counts as Strength for the penalties, and the other attribute only for them (RULING-038).
  */
-function threshold({ state, sources }: Gear, verifiedOnly: boolean): Meets {
+function threshold({ state, sources }: Gear): Meets {
   let strength = state.attributes.strength;
   let best = Number.NEGATIVE_INFINITY;
-  for (const { effect, truth, unverified } of sources) {
+  for (const { effect, truth } of sources) {
     if (effect.kind.case !== "armorStrength") continue;
     if (truth !== true || effect.activation === Activation.TOGGLED) continue;
-    if (unverified && verifiedOnly) continue;
     strength += effect.kind.value.bonus;
     for (const a of effect.kind.value.penaltyAlternatives) {
       const name = attributeName(a);
@@ -232,24 +217,23 @@ const noteOf = (
   }),
 });
 
-/** A penalty as a line; one that only something unverified takes away is an unverified line of 0 (BUILD-041). */
+/** A penalty as a line. */
 const penaltyLine = (
   item: EffectiveItem,
   statistic: string,
   target: SelectorTarget,
   key: string,
-  now: number,
+  value: number,
   doubted: boolean,
-  before = now,
 ): ModifierSource[] =>
-  now === 0 && before === 0
+  value === 0
     ? []
     : [
         sourceOf(
           item,
           statistic,
-          modifierOf(target, key, BonusType.UNTYPED, -now),
-          doubted || now !== before,
+          modifierOf(target, key, BonusType.UNTYPED, -value),
+          doubted,
         ),
       ];
 
@@ -263,13 +247,11 @@ function armorPenalties(
   gear: Gear,
   { item, doubted }: Suit,
   outfit: Outfit,
-  before: Outfit,
 ): ModifierSource[] {
   const skills = skillsOf(gear);
-  const now = penaltiesOf(outfit, skills);
-  const verified = penaltiesOf(before, skills);
+  const penalties = penaltiesOf(outfit, skills);
   const onSkills = skills.flatMap(({ id }) => {
-    const value = now.skills.get(id) ?? 0;
+    const value = penalties.skills.get(id) ?? 0;
     const line = penaltyLine(
       item,
       "check-penalty",
@@ -277,7 +259,6 @@ function armorPenalties(
       id,
       value,
       doubted,
-      verified.skills.get(id) ?? 0,
     );
     if (value === 0) return line;
     const text = `The check penalty of ${show(item.placed.address)} doesn't apply to checks of ${show(id)} that have the attack trait.`;
@@ -298,9 +279,8 @@ function armorPenalties(
       "speed-penalty",
       SelectorTarget.SPEED,
       "",
-      now.speed,
+      penalties.speed,
       doubted,
-      verified.speed,
     ),
   ];
 }
@@ -326,31 +306,24 @@ function traitValues({ suits, meets }: Outfit) {
  * The initiative penalty of the worse ponderous armor, and the Reflex line of the best bulwark, of everything worn.
  *
  * Rules: Starfinder Player Core › Equipment › Armor › Armor Traits
- * Modelling choice: initiative is a Perception or skill check, so its penalty is a note there (RULING-017). One that
- * only something unverified takes away is an unverified line of 0 (BUILD-041).
+ * Modelling choice: initiative is a Perception or skill check, so its penalty is a note there (RULING-017).
  */
-function armorTraits(
-  gear: Gear,
-  now: Outfit,
-  before: Outfit,
-): ModifierSource[] {
-  const { worst, best } = traitValues(now);
-  const verified = traitValues(before);
-  const ponderous = worst ?? verified.worst;
+function armorTraits(gear: Gear, outfit: Outfit): ModifierSource[] {
+  const { worst, best } = traitValues(outfit);
   return [
-    ...(ponderous === undefined
+    ...(worst === undefined
       ? []
       : [
           sourceOf(
-            ponderous.suit.item,
+            worst.suit.item,
             "ponderous",
             modifierOf(
               SelectorTarget.INITIATIVE,
               "",
               BonusType.ITEM,
-              0 - (worst?.value ?? 0),
+              0 - worst.value,
             ),
-            ponderous.suit.doubted || worst?.value !== verified.worst?.value,
+            worst.suit.doubted,
           ),
         ]),
     ...(best === undefined
@@ -365,7 +338,7 @@ function armorTraits(
               BonusType.UNTYPED,
               best.value - gear.state.attributes.dexterity,
             ),
-            best.suit.doubted || best.value !== verified.best?.value,
+            best.suit.doubted,
             "situational",
           ),
         ]),
@@ -397,7 +370,7 @@ const hostOf = (
  *
  * Rules: Starfinder Player Core › Equipment › Shields
  * Rules: Starfinder Player Core › Equipment › Shields › Attacking with a Shield › Shield Traits
- * Rules: Starfinder 2nd Edition Player Core FAQ › Starfinder 2nd Edition Player Core FAQ
+ * Rules: Starfinder 2nd Edition Player Core FAQ › What Can Ancestries With Multiple Limbs Do With Inactivate Hands?
  * Modelling choice: a worn shield is ready only where armor would have it, or when a grant gives it and it takes no
  * hands; a worn retractable one is retracted.
  */
@@ -520,12 +493,17 @@ function shieldParts(
 }
 
 /** The Dexterity modifier, at most the armor's cap, which then is the source. */
-const cappedDexterity = (dexterity: Part, { item }: Suit): Part => {
+const cappedDexterity = (dexterity: Part, { item, doubted }: Suit): Part => {
   const stats = item.body.armor;
   return stats !== undefined &&
     isFieldSet(stats, ArmorStatsSchema.field.dexCap) &&
     stats.dexCap < dexterity.value
-    ? { ...dexterity, value: stats.dexCap, source: sourceId(item) }
+    ? {
+        ...dexterity,
+        value: stats.dexCap,
+        source: sourceId(item),
+        ...(doubted ? { unverified: true } : {}),
+      }
     : dexterity;
 };
 
@@ -556,7 +534,7 @@ const armorLines = ({ item, doubted }: Suit): OwnLine[] => {
  * Modelling choice: a character in armor of the unarmored category is unarmored (RULING-042).
  */
 function armorClassIn(
-  { state, ranks, unverified }: Gear,
+  { state, ranks }: Gear,
   suit: Suit | undefined,
   sources: readonly ModifierSource[],
   shields: readonly OwnLine[],
@@ -571,17 +549,10 @@ function armorClassIn(
   const reaches = (selector: Selector): boolean =>
     reachesAc(selector) &&
     (unarmored || selector.target !== SelectorTarget.UNARMORED);
-  // The cap's source is left out of what `computeStat` doubts: an entity can be unverified through another item of it.
-  const stat = computeStat(
-    "ac",
-    [TEN, { label: capped.label, value: capped.value }, rank],
-    sources,
-    state,
-    reaches,
-    [...(suit === undefined ? [] : armorLines(suit)), ...shields],
-    unverified,
-  );
-  return { ...stat, base: [TEN, capped, rank] };
+  return computeStat("ac", [TEN, capped, rank], sources, state, reaches, [
+    ...(suit === undefined ? [] : armorLines(suit)),
+    ...shields,
+  ]);
 }
 
 /** AC with the armor that counts and the shields that can be raised, and the penalties of both (BUILD-025, BUILD-041). */
@@ -589,10 +560,10 @@ export function armorClass(gear: Gear): {
   value: ArmorSheet;
   problems: readonly BuildProblem[];
 } {
-  const { now, before } = outfits(gear);
-  const [armor] = now.suits;
+  const outfit = outfitOf(gear);
+  const [armor] = outfit.suits;
   const shields = [...gear.items.values()].map((item) =>
-    shieldParts(gear, item, now.suits),
+    shieldParts(gear, item, outfit.suits),
   );
   const notes = shields.flatMap((s) => s.notes);
   const value = armorClassIn(
@@ -601,16 +572,15 @@ export function armorClass(gear: Gear): {
     [...gear.sources, ...notes],
     shields.flatMap((s) => s.lines),
   );
-  const unverified = value.unverified || armor?.doubted === true;
   return {
     value: {
-      value: { ...value, unverified },
+      value,
       sources: [
         ...(armor === undefined
           ? []
           : [
-              ...armorPenalties(gear, armor, now, before),
-              ...armorTraits(gear, now, before),
+              ...armorPenalties(gear, armor, outfit),
+              ...armorTraits(gear, outfit),
             ]),
         ...shields.flatMap((s) => s.sources),
         ...notes,

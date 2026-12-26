@@ -578,7 +578,7 @@ describe("values that read unverified hands", () => {
     otherLevel: false,
   });
 
-  it("[BUILD-026] are unverified wherever they are used", () => {
+  it("[BUILD-049] are unverified wherever they are used", () => {
     expect(
       flags(
         run({
@@ -591,7 +591,7 @@ describe("values that read unverified hands", () => {
     ).toEqual(all(true));
   });
 
-  it("[BUILD-026] are verified when every part of the hands is", () => {
+  it("[BUILD-049] are verified when every part of the hands is", () => {
     expect(
       flags(
         run({ heritage: [arms], picked: picked([readGrant]), feats: [reader] }),
@@ -599,7 +599,7 @@ describe("values that read unverified hands", () => {
     ).toEqual(all(false));
   });
 
-  it("[BUILD-026] are verified when a verified `set` replaces the unverified part", () => {
+  it("[BUILD-049] are verified when a verified `set` replaces the unverified part", () => {
     expect(
       flags(
         run({

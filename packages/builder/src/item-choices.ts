@@ -9,6 +9,7 @@ import {
   type SlotDef,
   show,
   toChoices,
+  isUncommon,
 } from "./slots.ts";
 import { choiceSetDef, type Preset, resolvePreset } from "./slots-choice.ts";
 import type { Owner, State } from "./state.ts";
@@ -26,7 +27,11 @@ export interface ItemChoices {
  * picks of the choices its presets read and, in `openDefs`, those choices. An item the graph applied has its choices
  * there, one on a companion has none computed, and a custom item has none, so each of its stored picks is a problem.
  */
-export function itemChoices(item: OwnedItem, state: State): ItemChoices {
+export function itemChoices(
+  item: OwnedItem,
+  state: State,
+  onlyVerified = false,
+): ItemChoices {
   const { entity, address } = item;
   if (
     item.viaGraph ||
@@ -35,7 +40,7 @@ export function itemChoices(item: OwnedItem, state: State): ItemChoices {
   )
     return { choices: [], picks: new Map(), problems: [] };
   const work = workOn(state);
-  const { defs, problems } = settle(item, work);
+  const { defs, problems } = settle(item, work, onlyVerified);
   if (item.origin !== "granted")
     problems.push(
       ...unusedPicks(
@@ -53,14 +58,16 @@ export function itemChoices(item: OwnedItem, state: State): ItemChoices {
 
 /**
  * `state` with the picks that apply in the choices of `items`, in the order of choices: an item's address sorts before
- * those of its parts, so a part's preset reads its host's choice.
+ * those of its parts, so a part's preset reads its host's choice. `onlyVerified` leaves out the uncommon picks (BUILD-049).
  */
 export function withItemPicks(
   items: readonly OwnedItem[],
   state: State,
+  onlyVerified = false,
 ): State {
   const work = workOn(state);
-  for (const item of items.toSorted(compareChoices)) settle(item, work);
+  for (const item of items.toSorted(compareChoices))
+    settle(item, work, onlyVerified);
   return work;
 }
 
@@ -81,7 +88,7 @@ const workOn = (state: State): Work => ({
 });
 
 /** Opens the choices of `item` on `work`, which takes the picks that apply. */
-function settle(item: OwnedItem, work: Work): Judged {
+function settle(item: OwnedItem, work: Work, onlyVerified: boolean): Judged {
   const { entity, address } = item;
   if (entity === undefined || item.viaGraph || item.notComputed)
     return { defs: [], problems: [] };
@@ -92,7 +99,7 @@ function settle(item: OwnedItem, work: Work): Judged {
   let judged: Judged = { defs: [], problems: [] };
   // A filter, count or `when` may read a choice listed after its own, so each pass reads the picks of the one before.
   for (let pass = 0; pass <= sets.length; pass++)
-    judged = judgeAll(item, owner, sets, work);
+    judged = judgeAll(item, owner, sets, work, onlyVerified);
   problems.push(...judged.problems);
   for (const def of judged.defs) work.openDefs.set(def.key, def);
   for (const { kind, key } of problems)
@@ -187,6 +194,7 @@ function judgeAll(
   owner: Owner,
   sets: readonly OpenSet[],
   work: Work,
+  onlyVerified: boolean,
 ): Judged {
   const defs: SlotDef[] = [];
   const problems: BuildProblem[] = [];
@@ -205,7 +213,12 @@ function judgeAll(
         (c) => c.via === undefined && c.level === 0 && c.slot === def.slot,
       )?.picks ?? [];
     const result = judgePicks(def, answer, work);
-    work.choicePicks.set(key, result.legal);
+    work.choicePicks.set(
+      key,
+      onlyVerified
+        ? result.legal.filter((p) => !isUncommon(work, p))
+        : result.legal,
+    );
     defs.push(def);
     problems.push(...result.problems);
   }

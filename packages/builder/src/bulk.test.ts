@@ -1366,7 +1366,7 @@ describe("unverified", () => {
           ],
         }),
       );
-    expect(of(1)).toEqual(["pack-1", "odd-1", "carried"]);
+    expect(of(1)).toEqual(["pack-1", "odd-1"]);
     expect(of(2)).toEqual(["odd-1", "carried"]);
   });
 
@@ -1443,14 +1443,28 @@ describe("unverified", () => {
     ).toEqual(["body", "carried"]);
   });
 
+  it("[BUILD-044] [BUILD-049] a slot from an unverified source that leaves out its contents still lists them", () => {
+    const [rare, how] = doubted(
+      givesSlot(
+        storage({ capacityBulk: bulk(9), bulkIncluded: true }, "extra"),
+      ),
+    );
+    const b = bulkOf(
+      [rare, brick()],
+      [entry("brick-1", { in: "body", slot: "extra" })],
+      how,
+    );
+    expect(b.lines.map((l) => [l.item, l.bulk])).toContainEqual(["brick-1", 1]);
+    expect(b.unverified).toBe(true);
+  });
+
   it("[BUILD-044] an unverified size marks everything that counts by it", () => {
     const of = (size: string, inventory: Inventory) => {
       const [rare, how] = doubted(sized(size));
       return marks(carry([rare, brick()], { ...how, inventory }));
     };
     const one = [entry("brick-1", { ...CARRIED, size: "medium" })];
-    const all = ["brick-1", "carried", "encumbered", "maximum"];
-    expect(of("TINY", one)).toEqual(all);
+    expect(of("TINY", one)).toEqual(["encumbered", "maximum"]);
     expect(of("SMALL", one)).toEqual([]);
     expect(of("LARGE", [])).toEqual(["encumbered", "maximum"]);
     // A light item, which counts nothing for a Large character.

@@ -418,7 +418,7 @@ describe("the attack and the damage", () => {
     expect(under([], {})).toEqual([2, true, []]);
   });
 
-  it("[BUILD-042] tracking marks the attack when the weapon or the trait's value is unverified", () => {
+  it("[BUILD-042] tracking marks the attack when the trait's value is unverified, and an unverified weapon marks every number", () => {
     const marks = (weapon: JsonObject, ...effects: JsonObject[]) =>
       with1(weapon, { feats: ["feat.rare"] }, {}, [
         feat("feat.rare", "GENERAL", {}, effects, UNCOMMON),
@@ -431,7 +431,7 @@ describe("the attack and the damage", () => {
       gun("gun", {}, { traits: ["tracking:1"], rest });
     const add = { addTraits: [{ name: "tracking", value: "1" }] };
     expect(marks(tracked())).toEqual([[6, false, false]]);
-    expect(marks(tracked(UNCOMMON))).toEqual([[6, true, false]]);
+    expect(marks(tracked(UNCOMMON))).toEqual([[6, true, true]]);
     expect(marks(gun(), change("c", add))).toEqual([[6, true, false]]);
     // The change leaves the value as it is.
     expect(marks(tracked(), change("c", { rangeBonus: 10 }))).toEqual([
@@ -586,8 +586,12 @@ describe("the attack and the damage", () => {
       ],
     ])(
       "[BUILD-036] kickback %s for a weak character",
-      (_, weapon, body, attack, damage) => {
-        expect(numbers(weapon, body, FRAIL)).toEqual([true, attack, damage]);
+      (name, weapon, body, attack, damage) => {
+        expect(numbers(weapon, body, FRAIL)).toEqual([
+          name !== "ignored",
+          attack,
+          damage,
+        ]);
       },
     );
 
@@ -596,7 +600,7 @@ describe("the attack and the damage", () => {
       const kick = having("kickback");
       expect(numbers(kick, to("kickback"))).toEqual([true, same, gone]);
       expect(numbers(kick, { ignoreKickbackPenalty: true })).toEqual([
-        true,
+        false,
         same,
         [1, false, "item:kickback 1 applied"],
       ]);
@@ -777,6 +781,9 @@ describe("the attack and the damage", () => {
     const glove = gun("glove", {}, { traits: ["free-hand"] });
     expect(only(glove).notes).toEqual([NOTE]);
     expect(only(gun()).notes).toEqual([]);
+    const free = { traits: ["free-hand"], body: { hands: 0 } };
+    expect(only(gun("glove", {}, free)).notes).toEqual([]);
+    expect(only(claw("claw", {}, free)).notes).toEqual([]);
   });
 
   it("[BUILD-042] a fist or other grasping appendage says it works like a free-hand weapon", () => {
@@ -1119,12 +1126,14 @@ describe("what reaches a Strike", () => {
       weapon: JsonObject,
       lends: JsonObject = { categories: ["WEAPON_CATEGORY_UNARMED"] },
       body: JsonObject = {},
+      invested?: boolean,
     ) => {
       const wraps = entity("item.wraps", {
         item: {
           slots: [UPGRADES],
           upgradesApplyTo: [lends],
         },
+        ...(invested === undefined ? {} : { traits: [{ name: "invested" }] }),
       });
       const chip = entity("item.chip", {
         item: { installsInto: ["SLOT_KIND_UPGRADE"] },
@@ -1139,11 +1148,22 @@ describe("what reaches a Strike", () => {
         inventory: [
           entry("gun-1", wielded),
           entry("claw-1", { state: "worn" }),
-          entry("wraps-1", { state: "worn" }),
+          entry("wraps-1", {
+            state: "worn",
+            ...(invested === undefined ? {} : { invested }),
+          }),
           entry("chip-1", { in: "wraps-1", slot: "up" }),
         ],
       }).sheet.strikes.map((s) => [s.item, s.attack.total]);
     };
+    expect(at({ host: true }, undefined, {}, true)).toEqual([
+      ["gun-1", 5],
+      ["claw-1", 7],
+    ]);
+    expect(at({ host: true }, undefined, {}, false)).toEqual([
+      ["gun-1", 5],
+      ["claw-1", 6],
+    ]);
     expect(at({ host: true })).toEqual([
       ["gun-1", 5],
       ["claw-1", 7],
@@ -1337,7 +1357,7 @@ describe("where ranks come from, and what is unverified", () => {
     ]);
   });
 
-  it("[BUILD-042] an uncommon weapon is unverified, and so is a number with a line of its traits", () => {
+  it("[BUILD-042] an uncommon weapon is unverified, and so is every number of its Strike", () => {
     const s = only(
       gun("gun", {}, { traits: ["kickback", "volley:30"], rest: UNCOMMON }),
       { background: FRAIL },
@@ -1352,7 +1372,7 @@ describe("where ranks come from, and what is unverified", () => {
       plain.unverified,
       plain.attack.unverified,
       plain.damage.bonus.unverified,
-    ]).toEqual([true, false, false]);
+    ]).toEqual([true, true, true]);
     expect(only(gun(), {}, { shoddy: true }).attack.unverified).toBe(false);
     expect(
       only(gun("gun", {}, { rest: UNCOMMON }), {}, { shoddy: true }).attack
@@ -1367,7 +1387,7 @@ describe("where ranks come from, and what is unverified", () => {
     const [s] = b.sheet.strikes;
     expect(s?.attack.base).toEqual([
       { label: "dexterity", value: 2 },
-      { label: "trained", value: 3, source: "feat.drill" },
+      { label: "trained", value: 3, source: "feat.drill", unverified: true },
     ]);
     expect([
       s?.unverified,
@@ -2080,17 +2100,15 @@ describe("what the effects on a Strike read", () => {
     ]);
   });
 
-  it("[BUILD-036] any one thing that only an unverified change gives marks the Strike", () => {
+  it("[BUILD-036] [BUILD-049] any one thing on the Strike that only an unverified change gives marks it", () => {
     const marked = (body: JsonObject, traits = ["kickback"]) =>
       with1(gun("gun", {}, { traits }), { feats: ["feat.rare"] }, {}, [
         feat("feat.rare", "GENERAL", {}, [change("c", body)], UNCOMMON),
       ]).sheet.strikes.map((s) => s.unverified);
     for (const body of [
-      { groupId: "weapon-group.axe" },
       { rangeBonus: 10 },
-      { ignoreKickbackPenalty: true },
-      { allowAreaStrike: true },
-      { fullRangeAutoFire: true },
+      { die: 12 },
+      { damageTypeId: COLD },
       { removeTraits: [{ name: "kickback" }] },
       { addTraits: [{ name: "volley", value: "30" }] },
     ])
@@ -2100,7 +2118,14 @@ describe("what the effects on a Strike read", () => {
       addTraits: [{ name: "volley", value: "50" }],
     };
     expect(marked(longer, ["volley:30"])).toEqual([true]);
-    expect(marked({ groupId: "weapon-group.beam" })).toEqual([false]);
+    // The Strike shows none of these.
+    for (const body of [
+      { groupId: "weapon-group.axe" },
+      { ignoreKickbackPenalty: true },
+      { allowAreaStrike: true },
+      { fullRangeAutoFire: true },
+    ])
+      expect([body, marked(body)]).toEqual([body, [false]]);
   });
 
   it("[BUILD-036] a change that an item has only by an unverified grade is unverified", () => {
@@ -2145,7 +2170,7 @@ describe("what the effects on a Strike read", () => {
   });
 
   /** The gun, which an uncommon feat makes tactical. */
-  const regraded = (weapon: JsonObject, ...background: JsonObject[]) =>
+  const regradedSheet = (weapon: JsonObject, ...background: JsonObject[]) =>
     with1(gun("gun", {}, weapon), { background, feats: ["feat.rare"] }, {}, [
       feat(
         "feat.rare",
@@ -2154,7 +2179,9 @@ describe("what the effects on a Strike read", () => {
         [change("raise", { grade: "ITEM_GRADE_TACTICAL" })],
         UNCOMMON,
       ),
-    ]).sheet.strikes.map((s) => [s.damage.dice, s.unverified]);
+    ]).sheet;
+  const regraded = (...how: Parameters<typeof regradedSheet>) =>
+    regradedSheet(...how).strikes.map((s) => [s.damage.dice, s.unverified]);
 
   it("[BUILD-036] a verified change that only the unverified grade lets in marks the Strike", () => {
     const tactical = { weapon: [{}], grades: ["ITEM_GRADE_TACTICAL"] };
@@ -2164,7 +2191,7 @@ describe("what the effects on a Strike read", () => {
     expect(regraded({}, change("c", { dice: 3 }))).toEqual([[3, false]]);
   });
 
-  it("[BUILD-036] so does another area of the weapon at that grade", () => {
+  it("[BUILD-036] another area of the weapon at that grade marks the area attack and not the Strike", () => {
     const at = (size: number) => ({
       category: "WEAPON_CATEGORY_SIMPLE",
       groupId: "weapon-group.beam",
@@ -2182,8 +2209,12 @@ describe("what the effects on a Strike read", () => {
       },
     });
     const allow = change("allow", { allowAreaStrike: true });
-    expect(regraded(weapon(30), allow)).toEqual([[1, true]]);
-    expect(regraded(weapon(15), allow)).toEqual([[1, false]]);
+    const marks = (size: number) => {
+      const { strikes, areaAttacks } = regradedSheet(weapon(size), allow);
+      return [strikes, areaAttacks].map((all) => all.map((a) => a.unverified));
+    };
+    expect(marks(30)).toEqual([[false], [true]]);
+    expect(marks(15)).toEqual([[false], [false]]);
   });
 
   it("[BUILD-036] a bought item's own effect reads all the hands, also those it gives", () => {
@@ -2229,5 +2260,508 @@ describe("what the effects on a Strike read", () => {
       12,
       true,
     ]);
+  });
+});
+
+describe("an effect whose condition only an attack makes fail", () => {
+  const bad = {
+    compare: { lhs: ERROR, op: "COMPARE_OP_GE", rhs: { constant: 1 } },
+  };
+  const cold = { dice: 1, die: 4, damageTypeId: COLD };
+  const body = { addTraits: [{ name: "agile" }], extraDamage: [cold] };
+  const two = gun("two", { damage: { dice: 2, die: 6, damageTypeId: FIRE } });
+  const at = (background: JsonObject[], ids = ["gun-1", "two-1"]) => {
+    const b = armed([gun(), two], {
+      background,
+      hands: 10,
+      inventory: ids.map((id) => entry(id, wielded)),
+    });
+    return {
+      strikes: Object.fromEntries(
+        b.sheet.strikes.map((s) => [
+          s.item,
+          { extra: s.damage.extra.length, traits: s.traits, notes: s.notes },
+        ]),
+      ),
+      problems: b.problems.filter((p) =>
+        p.message.includes("cannot be computed"),
+      ),
+    };
+  };
+  const plain = { extra: 0, traits: [], notes: [] };
+  const problem = {
+    kind: "data",
+    severity: "error",
+    entityId: "background.fixture",
+    effectId: "c",
+    part: "when",
+    message:
+      'The condition of effect "c" of "background.fixture" cannot be computed: "the expression divides by zero".',
+  };
+
+  it("[BUILD-036] adds no trait, damage or note to that attack, with one problem, and all to another", () => {
+    for (const extra of [{}, { activation: "ACTIVATION_TOGGLED" }]) {
+      const c = change("c", body, undefined, { when: bad, ...extra });
+      expect(at([c], ["gun-1", "gun-2"])).toEqual({
+        strikes: { "gun-1": plain, "gun-2": plain },
+        problems: [problem],
+      });
+      expect(at([c])).toEqual({
+        strikes: {
+          "gun-1": plain,
+          "two-1": {
+            extra: 1,
+            traits: [],
+            notes: [expect.stringContaining('with "agile"')],
+          },
+        },
+        problems: [problem],
+      });
+    }
+  });
+
+  it("[BUILD-036] is a problem without damage too, and none for an attack it doesn't reach", () => {
+    const noDamage = { addTraits: body.addTraits };
+    const c = (items?: JsonObject) =>
+      change("c", noDamage, items, { when: bad });
+    expect(at([c()])).toMatchObject({
+      strikes: { "gun-1": plain },
+      problems: [problem],
+    });
+    expect(at([c({ itemIds: ["item.two"] })]).problems).toEqual([]);
+  });
+
+  const LARGE = { constant: 67108864 };
+  /** Outside the safe integers with two dice. */
+  const huge = {
+    compare: {
+      lhs: {
+        op: {
+          operator: "OPERATOR_MUL",
+          args: [LARGE, LARGE, { ref: { kind: "REF_KIND_WEAPON_DICE" } }],
+        },
+      },
+      op: "COMPARE_OP_GE",
+      rhs: { constant: 1 },
+    },
+  };
+  const holds = {
+    compare: { lhs: LARGE, op: "COMPARE_OP_GE", rhs: { constant: 1 } },
+  };
+  const never = { not: holds };
+  const both = (...items: JsonObject[]) => ({ any: { items } });
+  const orders = [
+    ["gun-1", "two-1"],
+    ["two-1", "gun-1"],
+  ];
+
+  it("[BUILD-036] so does one that holds without an attack, and it changes the others outright", () => {
+    const when = both(holds, bad);
+    for (const [fields, extra] of [
+      [{ addTraits: body.addTraits }, 0],
+      [body, 1],
+    ] as const)
+      for (const ids of orders)
+        expect(at([change("c", fields, undefined, { when })], ids)).toEqual({
+          strikes: {
+            "gun-1": plain,
+            "two-1": { extra, traits: ["agile"], notes: [] },
+          },
+          problems: [problem],
+        });
+    expect(
+      at([change("c", body, { itemIds: ["item.two"] }, { when })]).problems,
+    ).toEqual([]);
+  });
+
+  it("[BUILD-036] one that holds without an attack is judged with the dice it gives, in application order", () => {
+    const when = both(holds, bad);
+    const dice = (...background: JsonObject[]) => {
+      const b = armed([two], {
+        background,
+        inventory: [entry("two-1", wielded)],
+      });
+      const [s] = b.sheet.strikes;
+      return [
+        s?.damage.dice,
+        s?.traits,
+        b.problems
+          .filter((p) => p.message.includes("cannot be computed"))
+          .map((p) => p.effectId),
+      ];
+    };
+    const agile = { itemIds: ["item.two"], traits: [{ name: "agile" }] };
+    const one = change("c", { dice: 1, addTraits: body.addTraits }, undefined, {
+      when,
+    });
+    expect(dice(change("c", { dice: 3 }, undefined, { when }))).toEqual([
+      3,
+      [],
+      [],
+    ]);
+    expect(dice(one)).toEqual([2, [], ["c"]]);
+    // What it doesn't change, a later effect finds unchanged.
+    expect(
+      dice(
+        one,
+        change("d", { addTraits: [{ name: "deadly" }] }, agile),
+        change("e", { addTraits: [{ name: "backstabber" }] }, undefined, {
+          when,
+        }),
+      ),
+    ).toEqual([2, ["backstabber"], ["c"]]);
+  });
+
+  /** Can't be computed with `n` dice. */
+  const byDice = (n: number): JsonObject => ({
+    op: {
+      operator: "OPERATOR_DIV_FLOOR",
+      args: [
+        { constant: 1 },
+        {
+          op: {
+            operator: "OPERATOR_SUB",
+            args: [{ ref: { kind: "REF_KIND_WEAPON_DICE" } }, { constant: n }],
+          },
+        },
+      ],
+    },
+  });
+  /** Holds without an attack, and can't be computed for one with any of these numbers of dice. */
+  const failsAt = (...dice: number[]) => ({
+    when: both(
+      holds,
+      ...dice.map((n) => ({
+        compare: {
+          lhs: byDice(n),
+          op: "COMPARE_OP_GE",
+          rhs: { constant: 1 },
+        },
+      })),
+    ),
+  });
+  /** A gun with that many dice: its dice, its traits, and the part, effect and message of each problem. */
+  const outcome = (dice: number, ...background: JsonObject[]) => {
+    const { sheet, problems } = armed(
+      [gun("many", { damage: { dice, die: 6, damageTypeId: FIRE } })],
+      { background, inventory: [entry("many-1", wielded)] },
+    );
+    const [s] = sheet.strikes;
+    return {
+      dice: s?.damage.dice,
+      traits: s?.traits,
+      problems: problems.flatMap(({ effectId, message, part }) =>
+        message.includes("cannot be computed")
+          ? [
+              [
+                part,
+                effectId,
+                message.includes("for an attack that effects have changed"),
+              ],
+            ]
+          : [],
+      ),
+    };
+  };
+  const adds = (id: string, name: string, extra: JsonObject) =>
+    change(id, { addTraits: [{ name }] }, undefined, extra);
+  const sets = (id: string, dice: number, extra: JsonObject) =>
+    change(id, { dice }, undefined, extra);
+
+  it("[BUILD-036] effects that fail only by another that stays left out come back together", () => {
+    const e = adds("e", "agile", failsAt(1));
+    const d = adds("d", "deadly", failsAt(1));
+    const one = sets("one", 1, failsAt(1, 2));
+    for (const effects of [
+      [e, d, one],
+      [one, e, d],
+    ])
+      expect(outcome(2, ...effects)).toEqual({
+        dice: 2,
+        traits: ["agile", "deadly"],
+        problems: [["when", "one", false]],
+      });
+  });
+
+  it("[BUILD-036] effects left out stay so together when one fails once all are back", () => {
+    const e = adds("e", "agile", failsAt(1));
+    const one = sets("one", 1, failsAt(1));
+    expect(outcome(2, e, one)).toEqual({
+      dice: 2,
+      traits: [],
+      problems: [
+        ["when", "e", true],
+        ["when", "one", true],
+      ],
+    });
+    // Once the first is left out, the second doesn't fail.
+    expect(outcome(2, one, e)).toEqual({
+      dice: 2,
+      traits: ["agile"],
+      problems: [["when", "one", true]],
+    });
+    // Without the others the gun has three dice, for which none of them fails.
+    const y = adds("y", "agile", failsAt(2));
+    const x = sets("x", 2, failsAt(1));
+    expect(outcome(3, x, y)).toEqual({
+      dice: 2,
+      traits: [],
+      problems: [["when", "y", false]],
+    });
+    expect(outcome(3, x, y, sets("z", 1, failsAt(1)))).toEqual({
+      dice: 3,
+      traits: ["agile"],
+      problems: [
+        ["when", "x", true],
+        ["when", "z", true],
+      ],
+    });
+  });
+
+  it("[BUILD-036] the problems of an effect left out are those it has for the attack in the end", () => {
+    const e = (...dice: number[]) =>
+      change(
+        "e",
+        { extraDamage: [{ value: byDice(1), damageTypeId: COLD }] },
+        undefined,
+        failsAt(...dice),
+      );
+    const z = sets("z", 1, failsAt(1));
+    expect(outcome(2, e(1, 2)).problems).toEqual([["when", "e", false]]);
+    expect(outcome(2, e(1, 2), z).problems).toEqual([
+      ["when", "e", false],
+      ["when", "z", true],
+    ]);
+    // Nothing of it fails for the attack in the end, so they are those from the last time that it failed.
+    expect(outcome(2, e(1), z).problems).toEqual([
+      ["value", "e", true],
+      ["when", "e", true],
+      ["when", "z", true],
+    ]);
+  });
+
+  describe("an effect that decides which attacks there are", () => {
+    /** The names of the Strikes, and the effect of each problem with whether only effects make it fail. */
+    const found = (weapon: JsonObject, ...background: JsonObject[]) => {
+      const { sheet, problems } = armed([weapon], {
+        background,
+        inventory: [entry("one-1", wielded)],
+      });
+      return {
+        strikes: sheet.strikes.map(nameOf),
+        problems: problems.flatMap(({ effectId, message }) =>
+          message.includes("cannot be computed")
+            ? [[effectId, message.includes("effects have changed")]]
+            : [],
+        ),
+      };
+    };
+    const thrown = [{ name: "thrown", value: "20" }];
+    const all = { weapon: [{}] };
+
+    it("[BUILD-036] gives no thrown Strike where another effect fails for the attack it makes", () => {
+      const makes = change("makes", { addTraits: thrown }, all, failsAt(2));
+      const two = change("two", { dice: 2 }, all, failsAt(1, 2));
+      expect(found(blade("one"), makes, two)).toEqual({
+        strikes: ["one-1 melee"],
+        problems: [
+          ["makes", true],
+          ["two", false],
+        ],
+      });
+      expect(found(blade("one"), makes).strikes).toEqual([
+        "one-1 melee",
+        "one-1 thrown",
+      ]);
+    });
+
+    it("[BUILD-036] allows no Strike with an area weapon where another effect fails for the attack it allows", () => {
+      // The thrown Strike of a mode with an area is there only by `allowAreaStrike`.
+      const weapon = blade(
+        "one",
+        { modes: [{ id: "a", range: 0, area: AREA }] },
+        { traits: ["thrown:20"] },
+      );
+      const allow = { allowAreaStrike: true };
+      const first = change("first", allow, undefined, failsAt(2));
+      const two = sets("two", 2, failsAt(1, 2));
+      const second = change("second", allow, undefined, failsAt(1));
+      const e = adds("e", "agile", failsAt(1));
+      expect(found(weapon, first, two, second, e)).toEqual({
+        strikes: [],
+        problems: [
+          ["e", false],
+          ["first", true],
+          ["second", false],
+          ["two", false],
+        ],
+      });
+      expect(found(weapon, first, two, second).strikes).toEqual([
+        "one-1 a melee",
+        "one-1 a thrown",
+      ]);
+    });
+  });
+
+  it("[BUILD-036] of the messages for several attacks, one that says that effects changed them comes last", () => {
+    const e = change(
+      "e",
+      {
+        addTraits: body.addTraits,
+        extraDamage: [{ value: byDice(1), damageTypeId: COLD }],
+      },
+      undefined,
+      failsAt(1),
+    );
+    // It fails for the second gun too, and only it makes the first effect fail there.
+    const z = change("z", { dice: 1 }, { itemIds: ["item.two"] }, failsAt(1));
+    const messages = (ids: string[]) =>
+      at([e, z], ids).problems.map((p) => [
+        p.part,
+        p.effectId,
+        p.message.includes("for an attack that effects have changed"),
+      ]);
+    for (const ids of orders)
+      expect(messages(ids)).toEqual([
+        ["value", "e", false],
+        ["when", "e", false],
+        ["when", "z", true],
+      ]);
+    expect(messages(["two-1"])).toEqual([
+      ["value", "e", true],
+      ["when", "e", true],
+      ["when", "z", true],
+    ]);
+  });
+
+  it("[BUILD-036] many effects whose conditions read what the others change don't exhaust the stack", () => {
+    const n = 600;
+    const many = Array.from({ length: n }, (_, i) =>
+      change(`c${i}`, { dice: 1 }, undefined, { when: both(holds, bad) }),
+    );
+    // Arguments stay on the stack during the call. These take about 720 of the 984 KB that Node gives it, so few
+    // effects are enough to exhaust the rest.
+    const problems: (...held: readonly number[]) => unknown[] = () =>
+      at(many, ["gun-1"]).problems;
+    expect(problems(...Array<number>(90_000).fill(0))).toHaveLength(n);
+  });
+
+  it("[BUILD-036] a condition that is false for the attack gives it no note and no problem", () => {
+    const enough = {
+      compare: {
+        lhs: { ref: { kind: "REF_KIND_WEAPON_DICE" } },
+        op: "COMPARE_OP_GE",
+        rhs: { constant: 2 },
+      },
+    };
+    const note = [expect.stringContaining('with "agile"')];
+    for (const extra of [{}, { activation: "ACTIVATION_TOGGLED" }]) {
+      const c = change("c", { addTraits: body.addTraits }, undefined, {
+        when: enough,
+        ...extra,
+      });
+      expect(at([c])).toEqual({
+        strikes: { "gun-1": plain, "two-1": { ...plain, notes: note } },
+        problems: [],
+      });
+    }
+    const c = change("c", body, undefined, {
+      when: { all: { items: [enough, bad] } },
+    });
+    expect(at([c], ["gun-1"])).toEqual({
+      strikes: { "gun-1": plain },
+      problems: [],
+    });
+    expect(
+      at(
+        [
+          change("c", body, undefined, {
+            when: { all: { items: [never, bad] } },
+          }),
+        ],
+        ["gun-1"],
+      ),
+    ).toEqual({ strikes: { "gun-1": plain }, problems: [] });
+  });
+
+  it("[BUILD-036] reasons that differ between attacks are one problem in any inventory order", () => {
+    for (const fields of [body, { addTraits: body.addTraits }])
+      for (const when of [both(bad, huge), both(holds, bad, huge)])
+        for (const ids of orders)
+          expect(
+            at([change("c", fields, undefined, { when })], ids).problems,
+          ).toEqual([problem]);
+    const value = (kind: { lhs: JsonObject }) => ({ value: kind.lhs });
+    const c = change("c", {
+      extraDamage: [value(bad.compare), value(huge.compare)],
+    });
+    const [first, second] = orders.map((ids) => at([c], ids).problems);
+    expect(first).toHaveLength(1);
+    expect(second).toEqual(first);
+  });
+
+  it("[BUILD-036] a value and a condition that fail are a problem each", () => {
+    const value = huge.compare.lhs;
+    const kinds = (background: JsonObject[], ids: string[]) =>
+      at(background, ids).problems.map((p) => [
+        p.effectId,
+        p.message.split(" cannot")[0],
+      ]);
+    const OF = '"c" of "background.fixture"';
+    for (const ids of orders) {
+      // The condition fails with one die, the value with two.
+      for (const when of [bad, both(holds, bad)])
+        expect(
+          kinds(
+            [change("c", { extraDamage: [{ value }] }, undefined, { when })],
+            ids,
+          ),
+        ).toEqual([
+          ["c", `Effect ${OF}`],
+          ["c", `The condition of effect ${OF}`],
+        ]);
+      expect(
+        kinds(
+          [change("c", { strikeWhen: bad, extraDamage: [{ value }] })],
+          ids,
+        ),
+      ).toEqual([
+        ["c", `The attack condition of effect ${OF}`],
+        ["c", `Effect ${OF}`],
+      ]);
+    }
+    // Both fail with one die.
+    for (const when of [bad, both(holds, bad)])
+      expect(
+        kinds(
+          [
+            change("c", { extraDamage: [{ value: ERROR }] }, undefined, {
+              when,
+            }),
+          ],
+          ["gun-1"],
+        ),
+      ).toHaveLength(2);
+    expect(
+      kinds(
+        [
+          {
+            ...modifier("c", "STRIKE_ATTACK", 1, { when: bad }),
+            modifier: {
+              selector: { target: "SELECTOR_TARGET_STRIKE_ATTACK" },
+              value: ERROR,
+            },
+          },
+        ],
+        ["gun-1"],
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("[BUILD-036] hides no note that another effect gives in the same words", () => {
+    const more = (id: string, when: JsonObject) =>
+      change(id, { dice: 3 }, undefined, { when, label: "Focus" });
+    const { strikes } = at([more("c", bad), more("d", PLAY)], ["gun-1"]);
+    expect(strikes["gun-1"]?.notes).toEqual([expect.stringContaining("Focus")]);
   });
 });

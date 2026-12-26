@@ -31,7 +31,7 @@ vi.mock(import("./armor.ts"), async (original) => {
 
 /** The sources the last build took from the armor and shields with the effect id, as whether each is unverified. */
 const doubted = (effectId: string): boolean[] => {
-  const result = vi.mocked(armorClass).mock.results.at(-1);
+  const [result] = vi.mocked(armorClass).mock.results;
   if (result?.type !== "return") throw new Error("no AC was worked out");
   return result.value.value.sources
     .filter((s) => s.effect.id === effectId)
@@ -83,6 +83,7 @@ function addsUp(b: Build): void {
   }
 }
 const wears = (entities: readonly JsonObject[], how: Wearer = {}): Build => {
+  vi.mocked(armorClass).mockClear();
   const b = wear(entities, { ...worn("suit"), ...how });
   addsUp(b);
   return b;
@@ -847,8 +848,8 @@ describe("what is unverified", () => {
       suit("HEAVY", { ...HEAVY, ...PLUS, speedPenalty: 5 }, [], UNCOMMON),
     ]);
     expect(flags(b)).toEqual(["ac", "skill.athletics", "speed"]);
-    // A suit with no number of its own still sets the cap and the proficiency.
-    expect(flags(wears([suit("LIGHT", {}, [], UNCOMMON)]))).toEqual(["ac"]);
+    // A suit with no number of its own leaves every total as it is.
+    expect(flags(wears([suit("LIGHT", {}, [], UNCOMMON)]))).toEqual([]);
   });
 
   it("[BUILD-041] an uncommon second suit marks nothing of the one that counts", () => {
@@ -857,7 +858,8 @@ describe("what is unverified", () => {
       inventory: [entry("suit-1", WORN), entry("suit-2", { state: "carried" })],
       effects: [],
     });
-    expect(flags(b)).toEqual(["ac"]);
+    // The cap takes as much as the bonus gives.
+    expect(flags(b)).toEqual([]);
     const other = wears(
       [suit("LIGHT", PLUS), suit("HEAVY", HEAVY, [], UNCOMMON, "plate")],
       {
@@ -1107,17 +1109,18 @@ describe("what is unverified", () => {
     const b = at(UNCOMMON);
     expect(speedOf(b).total).toBe(25);
     expect(ownLines(speedOf(b))).toEqual([
-      "+0 untyped item.scales/item:speed-penalty",
+      "+0 untyped item.suit/item:speed-penalty",
     ]);
-    expect(athletics(b)).toEqual(["+0 untyped item.scales/item:check-penalty"]);
-    expect(flags(b)).toEqual(["ac", "skill.athletics", "speed"]);
+    expect(athletics(b)).toEqual(["+0 untyped item.suit/item:check-penalty"]);
+    expect(flags(b)).toEqual(["skill.athletics", "speed"]);
     expect(flags(at({}))).toEqual([]);
     expect(ownLines(speedOf(at({})))).toEqual([]);
     const own10 = at(UNCOMMON, { speedPenalty: 10 });
     expect(ownLines(speedOf(own10))).toEqual([
       "-10 untyped item.scales/item:speed-penalty",
+      "+0 untyped item.suit/item:speed-penalty",
     ]);
-    expect(flags(own10)).toContain("speed");
+    expect(flags(own10)).not.toContain("speed");
   });
 
   it("[BUILD-041] the initiative penalty and the Reflex line are unverified when they would differ without what is", () => {
@@ -1132,7 +1135,7 @@ describe("what is unverified", () => {
     expect(initiative(strong)).toEqual([
       "Initiative: -1 item from item.suit (item:ponderous), unverified",
     ]);
-    expect(marks()).toEqual([[true], [false]]);
+    expect(marks()).toEqual([[false], [false]]);
     const slowed = wears(
       [
         suit("HEAVY", HEAVY_SUIT, ["bulwark"]),
@@ -1194,7 +1197,7 @@ describe("what is unverified", () => {
       ],
       RARE,
     );
-    expect(athletics(b)).toEqual([]);
+    expect(athletics(b)).toEqual(["+0 untyped item.suit/item:check-penalty"]);
     expect(flags(b)).toEqual(["skill.athletics"]);
   });
 
@@ -1487,7 +1490,7 @@ describe("what is unverified", () => {
     expect(flags(b)).toEqual(["skill.athletics"]);
   });
 
-  it("[BUILD-033] an effect that an item has only by an unverified grade is unverified", () => {
+  it("[BUILD-049] an effect that an item has only by an unverified grade is unverified", () => {
     const kit = item(
       "kit",
       {
@@ -1545,7 +1548,7 @@ describe("what is unverified", () => {
     },
   );
 
-  it("[BUILD-033] an item without a place changes no grade", () => {
+  it("[BUILD-048] an item without a place changes no grade", () => {
     const charm = (id: string) =>
       item(
         id,
@@ -1561,7 +1564,7 @@ describe("what is unverified", () => {
     ).toEqual(["bad-placement"]);
   });
 
-  it("[BUILD-033] a change of grade whose item has its place only through it doesn't count, with a problem that says so", () => {
+  it("[BUILD-048] a change of grade whose item has its place only through it doesn't count, with a problem that says so", () => {
     const roomy = suit("HEAVY", HEAVY_SUIT, [], {
       item: {
         armor: { category: "ARMOR_CATEGORY_HEAVY", ...HEAVY_SUIT },

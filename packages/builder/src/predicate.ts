@@ -25,7 +25,7 @@ import type { EvalContext, Loadout, LoadoutEntry } from "./loadout.ts";
 import { isPicked, itemMatches } from "./match.ts";
 import { instanceKey, type Owner, type State } from "./state.ts";
 import type { Pick } from "./types.ts";
-import { gearProficiencyAtLeast, keyedTrainings } from "./training.ts";
+import { gearProficiencyAtLeast, trainingsOf } from "./training.ts";
 
 export type Truth = true | false | "situational";
 
@@ -80,22 +80,15 @@ export const evaluate = (
     case "not":
       return not(evaluate(p.test.value, state, before, owner, ctx));
     case "term":
-      return evaluateTerm(
-        p.test.value,
-        state,
-        before,
-        owner,
-        judging(ctx, state, owner),
-      );
+      return evaluateTerm(p.test.value, state, before, owner, ctx);
     case "compare": {
-      const judges = judging(ctx, state, owner);
       const lhs = evalExpr(
         p.test.value.lhs ?? missing,
         state,
         owner,
         undefined,
         before,
-        judges,
+        ctx,
       );
       const rhs = evalExpr(
         p.test.value.rhs ?? missing,
@@ -103,7 +96,7 @@ export const evaluate = (
         owner,
         undefined,
         before,
-        judges,
+        ctx,
       );
       if (!("value" in lhs) || !("value" in rhs)) return "situational";
       return compare(lhs.value, p.test.value.op, rhs.value);
@@ -127,17 +120,6 @@ function any(values: readonly Truth[]): Truth {
 
 function not(value: Truth): Truth {
   return value === "situational" ? "situational" : !value;
-}
-
-/** `ctx` with the loadout that decides the conditions of `owner`: its own one for an item that isn't in the other. */
-function judging(ctx: EvalContext, state: State, owner: Owner): EvalContext {
-  const { loadout } = ctx;
-  if (loadout?.judged === undefined) return ctx;
-  const own = itemOf(owner, state, loadout.entries);
-  return own !== undefined &&
-    loadout.judged.entries.get(own.item.address)?.item.placed !== true
-    ? ctx
-    : { ...ctx, loadout: loadout.judged };
 }
 
 /** A required `Compare` side left unset, which validation rejects: it evaluates as a situational ref. */
@@ -203,8 +185,9 @@ function evaluateTerm(
       const gear = gearProficiencyAtLeast(state, term.selector, wanted, before);
       if (gear !== undefined) return gear;
       const key = trainingKey(term.selector);
-      return keyedTrainings(state, before).some(
-        (t) => t.selector === key && t.rank >= wanted,
+      return (
+        key !== undefined &&
+        trainingsOf(state, key, { before }).some((t) => t.rank >= wanted)
       );
     }
     case TermKind.CHOICE_EQUALS:

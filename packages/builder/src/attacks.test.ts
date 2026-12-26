@@ -9,6 +9,7 @@ import {
   blade,
   change,
   claw,
+  FIRE,
   gun,
   nameOf,
 } from "../test/fixtures/strikes.ts";
@@ -16,6 +17,32 @@ import {
 const wielded = { state: "wielded" } as const;
 const worn = { state: "worn" } as const;
 const held = { state: "held" } as const;
+
+/** Can't be computed for one weapon die. */
+const BAD = {
+  compare: {
+    lhs: {
+      op: {
+        operator: "OPERATOR_DIV_FLOOR",
+        args: [
+          { constant: 10 },
+          {
+            op: {
+              operator: "OPERATOR_ADD",
+              args: [
+                { ref: { kind: "REF_KIND_WEAPON_DICE" } },
+                { constant: -1 },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    op: "COMPARE_OP_GE",
+    rhs: { constant: 1 },
+  },
+};
+const WHY = 'cannot be computed: "the expression divides by zero".';
 
 /** The names of every Strike. */
 const names = (entities: readonly JsonObject[], how: Play): string[] =>
@@ -413,5 +440,128 @@ describe("what else must hold for an attack", () => {
     const byName = (s: ReturnType<typeof run>) =>
       s.toSorted((a, b) => (nameOf(a) < nameOf(b) ? -1 : 1));
     expect(byName(run(all.toReversed()))).toEqual(byName(run(all)));
+  });
+});
+
+describe("conditions that can't be computed", () => {
+  const TWO_DICE = { damage: { dice: 2, die: 6, damageTypeId: FIRE } };
+  const NEVER = {
+    compare: {
+      lhs: { constant: 1 },
+      op: "COMPARE_OP_GE",
+      rhs: { constant: 2 },
+    },
+  };
+  const ALWAYS = { not: NEVER };
+  const at = (weapon: JsonObject, body = {}, background: JsonObject[] = []) => {
+    const { sheet, problems } = armed([gun("gun", weapon, { body })], {
+      background,
+      inventory: [entry("gun-1", wielded)],
+    });
+    return {
+      strikes: sheet.strikes.map((s) => [nameOf(s), s.situational]),
+      problems: problems.filter((p) =>
+        p.message.includes("cannot be computed"),
+      ),
+    };
+  };
+  const ofItem = {
+    kind: "data",
+    severity: "error",
+    entityId: "item.gun",
+    item: "gun-1",
+    message: `The attack condition of "item.gun" ${WHY}`,
+  };
+  const modes = ["a", "b"].map((id) => ({ id, label: id }));
+
+  it("[BUILD-042] the item's own makes its Strikes situational and is one problem", () => {
+    expect(at({}, { strikeWhen: BAD })).toEqual({
+      strikes: [["gun-1 ranged", true]],
+      problems: [ofItem],
+    });
+    expect(at({ modes }, { strikeWhen: BAD })).toEqual({
+      strikes: [
+        ["gun-1 a ranged", true],
+        ["gun-1 b ranged", true],
+      ],
+      problems: [ofItem],
+    });
+    expect(at(TWO_DICE, { strikeWhen: BAD })).toEqual({
+      strikes: [["gun-1 ranged", false]],
+      problems: [],
+    });
+  });
+
+  it("[BUILD-042] a mode's own is a problem that names the mode", () => {
+    const [a, b] = modes;
+    expect(at({ modes: [{ ...a, when: BAD }, b!] })).toEqual({
+      strikes: [
+        ["gun-1 a ranged", true],
+        ["gun-1 b ranged", false],
+      ],
+      problems: [
+        {
+          ...ofItem,
+          mode: "a",
+          message: `The condition of mode "a" of "item.gun" ${WHY}`,
+        },
+      ],
+    });
+  });
+
+  it("[BUILD-042] a false condition removes the attack, and its other conditions are no problem", () => {
+    const none = { strikes: [], problems: [] };
+    expect(at({}, { strikeWhen: { all: { items: [BAD, NEVER] } } })).toEqual(
+      none,
+    );
+    expect(
+      at({}, { strikeWhen: BAD }, [change("c", { strikeWhen: NEVER })]),
+    ).toEqual(none);
+  });
+
+  it("[BUILD-042] one that can't be computed is situational beside a branch that holds", () => {
+    expect(at({}, { strikeWhen: { any: { items: [ALWAYS, BAD] } } })).toEqual({
+      strikes: [["gun-1 ranged", true]],
+      problems: [ofItem],
+    });
+  });
+
+  it("[BUILD-042] a weapon that can't attack has no problem", () => {
+    const { problems } = armed(
+      [gun("gun", {}, { body: { strikeWhen: BAD } })],
+      {
+        inventory: [entry("gun-1")],
+      },
+    );
+    expect(
+      problems.filter((p) => p.message.includes("cannot be computed")),
+    ).toEqual([]);
+  });
+
+  it("[BUILD-036] an effect's is one problem of the effect, however many guns it reaches", () => {
+    for (const n of [1, 3]) {
+      const { sheet, problems } = armed([gun()], {
+        background: [change("c", { strikeWhen: BAD })],
+        hands: 10,
+        inventory: Array.from({ length: n }, (_, i) =>
+          entry(`gun-${i + 1}`, wielded),
+        ),
+      });
+      expect(sheet.strikes.map((s) => s.situational)).toEqual(
+        Array.from({ length: n }, () => true),
+      );
+      expect(
+        problems.filter((p) => p.message.includes("cannot be computed")),
+      ).toEqual([
+        {
+          kind: "data",
+          severity: "error",
+          entityId: "background.fixture",
+          effectId: "c",
+          part: "strikeWhen",
+          message: `The attack condition of effect "c" of "background.fixture" ${WHY}`,
+        },
+      ]);
+    }
   });
 });

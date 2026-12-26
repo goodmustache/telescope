@@ -16,8 +16,8 @@ import {
   type Selector,
   SelectorTarget,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
-import { handsAt, sizeAt } from "./body.ts";
-import { evalExpr, readsHands, readsUnverified } from "./expr.ts";
+import { sizeAt } from "./body.ts";
+import { evalExpr } from "./expr.ts";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
 import type { EvalContext } from "./loadout.ts";
 import type { Truth } from "./predicate.ts";
@@ -74,10 +74,7 @@ export interface SheetExtras {
   /** Every worshipped deity and philosophy in worship order, and the patron deity's id (RULING-024). */
   readonly worship: readonly Entity[];
   readonly patronDeity?: string;
-  /**
-   * The entities that stand unverified, whether or not they carry effects: a stat whose base part comes from one, such
-   * as `hp.max` from an uncommon ancestry, is unverified.
-   */
+  /** The entities that stand unverified, whether or not they carry effects: their Hit Points are unverified parts. */
   readonly unverifiedEntities?: ReadonlySet<string>;
   /** The state with the trainings of owned items, for the ranks the sheet shows (BUILD-037); the state when unset. */
   readonly ranks?: State;
@@ -103,7 +100,7 @@ export type CharacterSheet = Omit<
 >;
 
 /** A line of an item's own statistics; `unverified` when what granted the item is. */
-export interface OwnLine extends ModifierLine {
+export interface OwnLine extends Omit<ModifierLine, "unverified"> {
   readonly unverified?: boolean;
 }
 
@@ -112,7 +109,7 @@ interface Line extends Candidate {
   readonly unverified: boolean;
 }
 
-/** An effect's value; `unverified` when its source is, or when it reads hands or an item that are. */
+/** An effect's value; `unverified` when its source is. */
 type Value =
   | { value: number; unverified: boolean }
   | { situational: true; unverified: boolean }
@@ -122,39 +119,16 @@ const valueOf = (
   e: Expr | undefined,
   s: ModifierSource,
   state: State,
-  unverifiedSources: ReadonlySet<string>,
 ): Value => {
   if (e === undefined) return undefined;
   const owner = ownerOf(s);
   const before = instanceOrder(state, owner);
   const r = evalExpr(e, state, owner, undefined, before, s.ctx);
-  if ("error" in r) return undefined;
-  const loadout = s.ctx?.loadout;
-  const unverified =
-    s.unverified ||
-    (loadout === undefined
-      ? state.fileHands === undefined &&
-        readsHands(e, state) &&
-        handsAt(state, before).parts.some((p) =>
-          unverifiedSources.has(p.source),
-        )
-      : readsUnverified(e, state, owner, before, loadout));
-  return { ...r, unverified };
+  return "error" in r ? undefined : { ...r, unverified: s.unverified };
 };
 
 const isSituational = (s: ModifierSource): boolean =>
   s.truth === "situational" || s.effect.activation === Activation.TOGGLED;
-
-const withUnverified = (
-  sources: readonly ModifierSource[],
-  entities: ReadonlySet<string>,
-): ReadonlySet<string> =>
-  new Set([
-    ...sources
-      .filter((s) => s.truth !== false && s.unverified)
-      .map((s) => s.source),
-    ...entities,
-  ]);
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -162,7 +136,7 @@ const NONE: ReadonlySet<string> = new Set();
  * One statistic: its base parts, the modifiers of `sources` whose selector `reaches` it, and the lines of an item's
  * own statistics, all stacked together. A note that reaches it is a note of the stat, and so is an initiative modifier.
  * A source whose truth is false adds nothing; neither does one whose value is an error, which the build reports.
- * `unverified` names the entities that make a base part of theirs unverified, beside the unverified sources.
+ * Its lines say which of their sources are unverified; only a comparison says it of the total (BUILD-049).
  *
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 9: Calculate Modifiers
  */
@@ -173,9 +147,7 @@ export function computeStat(
   state: State,
   reaches: (selector: Selector) => boolean,
   own: readonly OwnLine[] = [],
-  unverified: ReadonlySet<string> = NONE,
 ): Stat {
-  const doubted = withUnverified(sources, unverified);
   const lines: Line[] = [];
   const notes: string[] = [];
   for (const s of sources) {
@@ -188,7 +160,7 @@ export function computeStat(
       notes.push(kind.value.text?.markdown ?? "");
       continue;
     }
-    const line = lineOf(s, kind.value, state, doubted);
+    const line = lineOf(s, kind.value, state);
     if (line === undefined) continue;
     // Modelling choice: initiative is a Perception or skill check, so its modifiers are notes there (RULING-017).
     // Rules: Starfinder Player Core › Playing the Game › Encounter Mode › Step 1: Roll Initiative
@@ -210,9 +182,7 @@ export function computeStat(
     base,
     modifiers,
     notes,
-    unverified:
-      base.some((p) => p.source !== undefined && doubted.has(p.source)) ||
-      applied.some((l) => l.unverified),
+    unverified: false,
   };
 }
 
@@ -221,9 +191,8 @@ function lineOf(
   s: ModifierSource,
   modifier: Modifier,
   state: State,
-  doubted: ReadonlySet<string>,
 ): Line | undefined {
-  const v = valueOf(modifier.value, s, state, doubted);
+  const v = valueOf(modifier.value, s, state);
   return v === undefined
     ? undefined
     : {
@@ -245,20 +214,19 @@ function lineOf(
 function initiativeLines(
   sources: readonly ModifierSource[],
   state: State,
-  doubted: ReadonlySet<string>,
 ): InitiativeLine[] {
   const lines = sources.flatMap((s) => {
     const { kind } = s.effect;
     const line =
       kind.case === "modifier" &&
       kind.value.selector?.target === SelectorTarget.INITIATIVE
-        ? lineOf(s, kind.value, state, doubted)
+        ? lineOf(s, kind.value, state)
         : undefined;
     return line === undefined ? [] : [line];
   });
-  return stack(lines).map((line, i) => ({
+  return stack(lines).map((line) => ({
     ...line,
-    unverified: lines[i]?.unverified === true,
+    unverified: line.unverified === true,
   }));
 }
 
@@ -273,12 +241,9 @@ export const computeSheet: (
   extras: SheetExtras,
 ) => CharacterSheet = (state, sources, extras) => {
   const live = sources.filter((s) => s.truth !== false);
-  const unverifiedSources = withUnverified(
-    live,
-    extras.unverifiedEntities ?? NONE,
-  );
+  const unverifiedEntities = extras.unverifiedEntities ?? NONE;
   const value = (e: Expr | undefined, s: ModifierSource): Value =>
-    valueOf(e, s, state, unverifiedSources);
+    valueOf(e, s, state);
   // Modelling choice: a sheet lists what always applies, so the other effects come only from always-on sources.
   const alwaysOn = live.filter((s) => !isSituational(s));
 
@@ -332,6 +297,7 @@ export const computeSheet: (
       source: s.source,
       effectId: s.effect.id,
       status: "situational",
+      ...(s.unverified ? { unverified: true } : {}),
     });
   }
 
@@ -340,20 +306,21 @@ export const computeSheet: (
     base: readonly Part[],
     own: readonly OwnLine[] = [],
   ): Stat =>
-    computeStat(
-      id,
-      base,
-      reaching.get(id) ?? [],
-      state,
-      () => true,
-      own,
-      unverifiedSources,
-    );
+    computeStat(id, base, reaching.get(id) ?? [], state, () => true, own);
 
   const stats = new Map<string, Stat>();
   const checks: Stat[] = [];
   for (const b of bases) {
-    const s = finish(b.id, b.base);
+    const s = finish(
+      b.id,
+      b.id === "hp.max"
+        ? b.base.map((p) =>
+            p.source !== undefined && unverifiedEntities.has(p.source)
+              ? { ...p, unverified: true }
+              : p,
+          )
+        : b.base,
+    );
     stats.set(b.id, s);
     if (b.id === "class-dc") stats.set("ac", extras.armor.value);
     if (b.check && !b.id.startsWith("attribute-check.")) checks.push(s);
@@ -368,7 +335,7 @@ export const computeSheet: (
       base: derivedDcBase(check.base),
       modifiers: check.modifiers,
       notes: [],
-      unverified: check.unverified,
+      unverified: false,
     });
   }
 
@@ -384,7 +351,12 @@ export const computeSheet: (
     const base: Part[] = [
       b === undefined
         ? { label: "speed", value: 0 }
-        : { label: "speed", value: b.value, source: b.source.source },
+        : {
+            label: "speed",
+            value: b.value,
+            source: b.source.source,
+            ...(b.unverified ? { unverified: true } : {}),
+          },
     ];
     let own: readonly OwnLine[] = otherSpeeds.get(id) ?? [];
     let speed = finish(id, base, own);
@@ -400,7 +372,6 @@ export const computeSheet: (
     }
     speeds.set(id, {
       ...speed,
-      unverified: speed.unverified || b?.unverified === true,
       situationalOnly: b === undefined,
     });
   }
@@ -409,7 +380,7 @@ export const computeSheet: (
     reliable: extras.reliable,
     attributes: extras.attributes,
     stats,
-    initiative: initiativeLines(everything, state, unverifiedSources),
+    initiative: initiativeLines(everything, state),
     speeds,
     senses: collect(alwaysOn, (s) =>
       s.effect.kind.case === "grantSense"
@@ -439,7 +410,6 @@ export const computeSheet: (
           s.effect.kind.value.id,
           s,
           max !== undefined && "value" in max ? max.value : undefined,
-          max?.unverified,
         ),
       ];
     }),
@@ -549,8 +519,15 @@ interface SpeedBase {
   readonly source: ModifierSource;
 }
 
+/** Whether `a`, which comes later, counts instead of `b`: a verified one wins a tie (BUILD-049). */
+const goesFirst = (
+  a: { readonly value: number; readonly unverified: boolean },
+  b: { readonly value: number; readonly unverified: boolean },
+): boolean =>
+  a.value > b.value || (a.value === b.value && b.unverified && !a.unverified);
+
 /**
- * The highest `setSpeed` per movement id; the first in application order wins a tie.
+ * The highest `setSpeed` per movement id; a verified one wins a tie, then the first in application order.
  *
  * Rules: Starfinder Player Core › Ancestries & Backgrounds › Ancestry Entries › Speed
  * Modelling choice: when several effects set one speed, the highest applies.
@@ -566,15 +543,15 @@ function collectSpeeds(
     if (v === undefined || !("value" in v)) continue;
     const id = s.effect.kind.value.movementId;
     const current = speeds.get(id);
-    if (current === undefined || v.value > current.value)
+    if (current === undefined || goesFirst(v, current))
       speeds.set(id, { ...v, source: s });
   }
   return speeds;
 }
 
 /**
- * The highest resistance or weakness per damage type, in damage-type id order; the first in application order wins
- * a tie.
+ * The highest resistance or weakness per damage type, in damage-type id order; a verified one wins a tie,
+ * then the first in application order.
  *
  * Rules: Starfinder Player Core › Playing the Game › Immunity, Weakness, and Resistance
  */
@@ -590,7 +567,7 @@ function highestPerType(
     if (v === undefined || !("value" in v)) continue;
     const id = s.effect.kind.value.damageTypeId;
     const current = best.get(id);
-    if (current === undefined || v.value > current.value)
+    if (current === undefined || goesFirst(v, current))
       best.set(id, {
         id,
         value: v.value,

@@ -42,7 +42,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@bufbuild/protobuf": "^2.17.0",
-        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.10.0",
+        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.10.1",
       },
       "devDependencies": {
         "@telescope/character": "workspace:*",
@@ -56,7 +56,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@bufbuild/protobuf": "^2.17.0",
-        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.10.0",
+        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.10.1",
       },
       "devDependencies": {
         "@telescope/ruleset": "workspace:*",
@@ -69,7 +69,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@bufbuild/protobuf": "^2.17.0",
-        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.10.0",
+        "@goodmustache/sf2e-schema": "github:goodmustache/sf2e-schema#v0.10.1",
       },
       "devDependencies": {
         "tsrs": "7.1.0-rc.5",
@@ -106,7 +106,7 @@
 
     "@eslint/plugin-kit": ["@eslint/plugin-kit@0.7.3", "", { "dependencies": { "@eslint/core": "1.2.1", "levn": "0.4.1" } }, "sha512-IkO+/KEUvwbVpiURZg+P7zF74z5Jxe0UgJxVni+RtoHQ6IZieXaO02kmadomap/q+l6bc/jdPGGqTjhuZnuz1Q=="],
 
-    "@goodmustache/sf2e-schema": ["@goodmustache/sf2e-schema@github:goodmustache/sf2e-schema#de38a4c", { "dependencies": { "@bufbuild/protobuf": "^2.17.0" } }, "goodmustache-sf2e-schema-de38a4c", "sha512-+fLPDW/pNPxjO67HPpvsciAe964E3UX8t8iV7QYIU1JNr8MwEnR1qoVDLJyuBArehsNRFhNwxEvJDuDHftewwQ=="],
+    "@goodmustache/sf2e-schema": ["@goodmustache/sf2e-schema@github:goodmustache/sf2e-schema#7ca3a03", { "dependencies": { "@bufbuild/protobuf": "^2.17.0" } }, "goodmustache-sf2e-schema-7ca3a03", "sha512-MHWLJSs+lP2ftaHAOQTX6jYZUSBtQ8ILA4BiY5OCXiLmYL86QztXDLnGVpLRjoXdL7q4uaX9AA0V1rio2jvQTg=="],
 
     "@humanfs/core": ["@humanfs/core@0.19.2", "", { "dependencies": { "@humanfs/types": "0.15.0" } }, "sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA=="],
 

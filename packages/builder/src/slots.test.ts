@@ -1181,6 +1181,7 @@ describe("skill slots", () => {
         kind: "data",
         severity: "warning",
         entityId: "background.trainer",
+        effectId: "train",
         message:
           'Skill grant "train" of "background.trainer" does not say what happens when the skill is already trained.',
       },
@@ -1215,6 +1216,7 @@ describe("skill slots", () => {
         kind: "data",
         severity: "warning",
         entityId: "background.both",
+        effectId: "train",
         message:
           'Skill grant "train" of "background.both" does not say what happens when the skill is already trained.',
       },

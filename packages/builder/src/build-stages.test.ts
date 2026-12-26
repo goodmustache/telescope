@@ -31,7 +31,7 @@ const gearOf = (extra: JsonObject): Gear => {
       ],
     },
   );
-  const gear = vi.mocked(strikes).mock.lastCall?.[0];
+  const gear = vi.mocked(strikes).mock.calls[0]?.[0];
   if (gear === undefined) throw new Error("no Strikes were worked out");
   return gear;
 };
@@ -39,15 +39,5 @@ const gearOf = (extra: JsonObject): Gear => {
 it("[BUILD-033] the stages learn which items are unverified", () => {
   const gear = gearOf({ rarity: "RARITY_UNCOMMON" });
   expect([...gear.unverifiedItems]).toEqual(["blade-1"]);
-  expect(
-    [...gear.items].map(([address, i]) => [
-      address,
-      i.unverified,
-      i.modes.map((m) => m.unverified),
-    ]),
-  ).toEqual([
-    ["charm-1", false, []],
-    ["blade-1", true, [true]],
-  ]);
   expect(gearOf({}).unverifiedItems.size).toBe(0);
 });

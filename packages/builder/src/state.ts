@@ -25,6 +25,8 @@ export interface Training {
   readonly order: number;
   /** The key of the skill slot whose pick gave it (BUILD-013, BUILD-014); unset for any other training. */
   readonly choice?: string;
+  /** What gives it is unverified (BUILD-049). */
+  readonly unverified?: boolean;
 }
 
 /**
@@ -133,6 +135,8 @@ export interface State {
   readonly gaps?: ReadonlySet<string>;
   /** The character's inventory as a choice of owned items reads it, by entry id, in file order (BUILD-016). */
   readonly owned?: ReadonlyMap<string, OwnedEntry>;
+  /** No worshipped deity is the patron, whatever the picks say (BUILD-045). */
+  readonly noPatron?: boolean;
   /** The graph is still granting: a choice's `minRank` waits for the final state (BUILD-016). */
   readonly ranksPending?: boolean;
   /**
@@ -144,6 +148,12 @@ export interface State {
     key: string,
     training: string,
   ) => State | undefined;
+  /**
+   * Hears of every reading of whether or how the skill or Lore `skill` is trained, with the key `by` of the slot whose
+   * own judgement reads it. `withoutSkillPick` leaves out only the training for a pick whose skill nothing else reads,
+   * so a reading that is not heard gives wrong results. `trainingsOf` is the one place that reads single skills.
+   */
+  readonly asked?: (skill: string, by?: string) => void;
 }
 
 /** An inventory entry: its item, or why it has none the rules know. */

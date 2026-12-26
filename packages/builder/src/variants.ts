@@ -6,7 +6,7 @@ import {
 import { compareStrings } from "./keys.ts";
 import { dataProblem, show } from "./slots.ts";
 import type { State } from "./state.ts";
-import type { BuildProblem, Sheet, Stat } from "./types.ts";
+import type { BuildProblem, ModifierLine, Sheet, Stat } from "./types.ts";
 
 /**
  * The active variants of `ids` in id order, with their problems: a `data` problem for an id that names no variant
@@ -84,7 +84,9 @@ export function removedItemBonuses(
   };
 }
 
-type Modified = Pick<Stat, "id" | "modifiers">;
+type Modified = Pick<Stat, "id"> & {
+  readonly modifiers: readonly Omit<ModifierLine, "unverified">[];
+};
 
 /** Every roll and DC of the sheet, whose item bonuses the variant replaces; Hit Points, Speed and the limits are none. */
 const statsOf = (sheet: Sheet): Modified[] =>

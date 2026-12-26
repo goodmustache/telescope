@@ -12,6 +12,7 @@ import {
   validateV3,
 } from "@telescope/character";
 import { describe, expect, it } from "vitest";
+import { type Play, play } from "../test/fixtures/activate.ts";
 import {
   choose,
   feat,
@@ -28,6 +29,7 @@ import {
   fixtureRuleset,
   progression,
 } from "../test/fixtures/index.ts";
+import { entry } from "../test/fixtures/loadout.ts";
 import { build } from "./build.ts";
 import {
   claw,
@@ -94,7 +96,7 @@ describe("owned items", () => {
     expect(brief(r.run.problems)).toEqual([["data", "progression.fixture"]]);
   });
 
-  it("[BUILD-033] without a grade an item has its lowest variant, else its base grade, else commercial, else none", () => {
+  it("[BUILD-048] without a grade an item has its lowest variant, else its base grade, else commercial, else none", () => {
     const r = own(
       [
         item("listed", {
@@ -502,7 +504,7 @@ describe("owned items", () => {
     expect(brief(r.problems)).toEqual([["data", "granted:item.claw"]]);
   });
 
-  it("[BUILD-002][BUILD-033] a file grade with its own effects replaces the item's, and one without keeps them", () => {
+  it("[BUILD-002][BUILD-048] a file grade with its own effects replaces the item's, and one without keeps them", () => {
     const entities = [
       origin(grantFixed("a", "item.claw")),
       item(
@@ -564,7 +566,7 @@ describe("owned items", () => {
     inventory: [{ id: "blade-1", item: "item.blade", state: "held" as const }],
   };
 
-  it("[BUILD-033] a feat's grade gives a bought item everything and a granted item only its statistics", () => {
+  it("[BUILD-048] a feat's grade gives a bought item everything and a granted item only its statistics", () => {
     const r = own(
       graded(upgrade("TACTICAL", { itemIds: ["item.blade"] })),
       bought,
@@ -591,7 +593,7 @@ describe("owned items", () => {
     expect(r.problems).toEqual([]);
   });
 
-  it("[BUILD-033] the file's grade wins over a feat's", () => {
+  it("[BUILD-048] the file's grade wins over a feat's", () => {
     const r = own(graded(upgrade("TACTICAL", { itemIds: ["item.blade"] })), {
       grantedGear: [{ of: "granted:item.blade", grade: "advanced" }],
     });
@@ -601,7 +603,7 @@ describe("owned items", () => {
     );
   });
 
-  it("[BUILD-033] a grade change that reads gear, or needs an item state, is one data problem and is skipped", () => {
+  it("[BUILD-048] a grade change that reads gear, or needs an item state, is one data problem and is skipped", () => {
     const r = own(
       graded(
         upgrade(
@@ -648,7 +650,7 @@ describe("owned items", () => {
     expect(worn.problems).toEqual([]);
   });
 
-  it("[BUILD-033] a grade change behind a play state does not apply and leaves a note", () => {
+  it("[BUILD-048] a grade change behind a play state does not apply and leaves a note", () => {
     const r = own(
       graded(
         upgrade(
@@ -673,7 +675,7 @@ describe("owned items", () => {
     expect(r.problems).toEqual([]);
   });
 
-  it("[BUILD-033] a bought item's grade change applies by address, after the granted entities'", () => {
+  it("[BUILD-048] a bought item's grade change applies by address, after the granted entities'", () => {
     const r = own(
       [
         ...graded(upgrade("TACTICAL", { itemIds: ["item.blade"] })),
@@ -1016,7 +1018,7 @@ describe("owned items", () => {
     expect(base({ grade: "commercial" })).toBeUndefined();
   });
 
-  it("[BUILD-033] the base grade is printed, though the item's variants leave it out", () => {
+  it("[BUILD-048] the base grade is printed, though the item's variants leave it out", () => {
     const r = own(
       [
         item("blade", {
@@ -1269,7 +1271,7 @@ describe("owned items", () => {
       },
     );
 
-    it("[BUILD-002][BUILD-033] a grant's grade, or the default one, with its own effects takes the item out of the graph", () => {
+    it("[BUILD-002][BUILD-048] a grant's grade, or the default one, with its own effects takes the item out of the graph", () => {
       const blade = (...grades: string[]) =>
         item(
           "claw",
@@ -1431,7 +1433,7 @@ describe("owned items", () => {
     });
     const favorite = { weapon: [{ fromChoice: "favorite" }] };
 
-    it("[BUILD-033] a granted item is matched with the traits it keeps, a bought one with its grade's", () => {
+    it("[BUILD-048] a granted item is matched with the traits it keeps, a bought one with its grade's", () => {
       const r = own(
         [
           ...graded(upgrade("TACTICAL", blades)),
@@ -1445,7 +1447,7 @@ describe("owned items", () => {
       expect(r.get("blade-1").grade).toBe(ItemGrade.TACTICAL);
     });
 
-    it("[BUILD-033] a part takes everything of a feat's grade, as a bought item does", () => {
+    it("[BUILD-048] a part takes everything of a feat's grade, as a bought item does", () => {
       const entities = [
         ...graded(upgrade("TACTICAL", blades)),
         item("rack", { builtIn: [{ id: "arm", itemId: "item.blade" }] }),
@@ -1463,7 +1465,7 @@ describe("owned items", () => {
       expect(next.get("rack-1+arm").grade).toBe(ItemGrade.ADVANCED);
     });
 
-    it("[BUILD-033] a change for items of at most the character's level reads that level", () => {
+    it("[BUILD-048] a change for items of at most the character's level reads that level", () => {
       const r = own(
         [
           origin(upgrade("TACTICAL", { levelAtMostCharacter: true })),
@@ -1476,7 +1478,7 @@ describe("owned items", () => {
       expect(r.get("high-1").grade).toBe(ItemGrade.COMMERCIAL);
     });
 
-    it("[BUILD-033] owned items' changes apply by address, not in file order", () => {
+    it("[BUILD-048] owned items' changes apply by address, not in file order", () => {
       const r = own(
         [
           ...graded(modifier("x", "AC", 1)),
@@ -1494,7 +1496,138 @@ describe("owned items", () => {
       expect(r.get("blade-1").grade).toBe(ItemGrade.ADVANCED);
     });
 
-    it("[BUILD-033] granted entities' changes apply in application order", () => {
+    describe("of an item that other changes reach too", () => {
+      const racks = { itemIds: ["item.rack"] };
+      const arm = (name: string) => ({
+        builtIn: [{ id: "arm", itemId: `item.${name}` }],
+      });
+
+      it("[BUILD-048] its change is read when a later one gives it back", () => {
+        const flips = { itemIds: ["item.flip"] };
+        const r = own(
+          [
+            item("blade"),
+            item(
+              "flip",
+              {
+                variants: [
+                  variant("COMMERCIAL"),
+                  variant("TACTICAL"),
+                  variant("ADVANCED", { effects: [modifier("x", "AC", 1)] }),
+                ],
+              },
+              { effects: [upgrade("TACTICAL", blades)] },
+            ),
+            stone("off", "ADVANCED", flips),
+            stone("on", "TACTICAL", flips),
+          ],
+          {
+            inventory: [
+              carried("a-1", "off"),
+              carried("b-1", "flip"),
+              carried("blade-1", "blade"),
+              carried("c-1", "on"),
+            ],
+          },
+        );
+        expect(r.get("blade-1").grade).toBe(ItemGrade.TACTICAL);
+      });
+
+      it("[BUILD-048] a part that comes later has every change before it, in order", () => {
+        const r = own(
+          [
+            item("blade", { weapon: {} }),
+            item("rack", { variants: [variant("TACTICAL", arm("blade"))] }),
+            stone("first", "TACTICAL"),
+            stone("second", "ADVANCED", { weapon: [{}] }),
+            stone("third", "TACTICAL", racks),
+          ],
+          {
+            inventory: [
+              carried("a-1", "first"),
+              carried("b-1", "second"),
+              carried("c-1", "third"),
+              carried("rack-1", "rack", { grade: "commercial" }),
+            ],
+          },
+        );
+        expect(r.get("rack-1+arm").grade).toBe(ItemGrade.ADVANCED);
+      });
+
+      it("[BUILD-048] a part that is gone before its change is read changes nothing", () => {
+        const r = own(
+          [
+            item("blade"),
+            item("rack", {
+              variants: [
+                variant("COMMERCIAL", arm("gem")),
+                variant("TACTICAL"),
+              ],
+            }),
+            stone("gem", "ADVANCED"),
+            stone("stone", "TACTICAL", racks),
+          ],
+          {
+            inventory: [
+              carried("a-1", "stone"),
+              carried("blade-1", "blade"),
+              carried("rack-1", "rack"),
+            ],
+          },
+        );
+        expect(r.items.map((i) => i.address)).toEqual([
+          "a-1",
+          "blade-1",
+          "rack-1",
+        ]);
+        expect(r.get("blade-1").grade).toBeUndefined();
+      });
+
+      it("[BUILD-048] a part that the same item's change takes away gives nothing", () => {
+        const r = own(
+          [
+            item("blade"),
+            item("gem", {}, { effects: [upgrade("ADVANCED", blades)] }),
+            item("edge", {
+              variants: [
+                variant("COMMERCIAL"),
+                variant("TACTICAL", {
+                  builtIn: [{ id: "gem", itemId: "item.gem" }],
+                }),
+              ],
+            }),
+            item("rack", {
+              variants: [
+                variant("COMMERCIAL", arm("edge")),
+                variant("TACTICAL", arm("blade")),
+              ],
+            }),
+            stone(
+              "stone",
+              "TACTICAL",
+              { itemIds: ["item.edge"] },
+              { ...upgrade("TACTICAL", racks), id: "racks" },
+            ),
+          ],
+          {
+            inventory: [
+              carried("a-1", "stone"),
+              carried("blade-1", "blade"),
+              carried("rack-1", "rack"),
+            ],
+          },
+        );
+        expect(r.items.map((i) => i.address)).toEqual([
+          "a-1",
+          "blade-1",
+          "rack-1",
+          "rack-1+arm",
+        ]);
+        expect(r.get("blade-1").grade).toBeUndefined();
+      });
+    });
+
+    it("[BUILD-048] granted entities' changes apply in application order", () => {
       const r = own(
         [
           ...graded(upgrade("TACTICAL", blades)).slice(1),
@@ -1523,7 +1656,7 @@ describe("owned items", () => {
       expect(r.get("blade-1").grade).toBe(ItemGrade.TACTICAL);
     });
 
-    it("[BUILD-033] a change whose condition is false does not apply, and leaves nothing", () => {
+    it("[BUILD-048] a change whose condition is false does not apply, and leaves nothing", () => {
       const r = own(
         graded(
           upgrade("TACTICAL", blades, {
@@ -1542,7 +1675,7 @@ describe("owned items", () => {
       expect([r.problems, r.notes]).toEqual([[], []]);
     });
 
-    it("[BUILD-033] a toggled change does not apply and leaves a note", () => {
+    it("[BUILD-048] a toggled change does not apply and leaves a note", () => {
       const r = own(
         graded(
           upgrade("TACTICAL", blades, { activation: "ACTIVATION_TOGGLED" }),
@@ -1574,14 +1707,14 @@ describe("owned items", () => {
           },
         },
       ],
-    ])("[BUILD-033] a change that reads %s is one data problem", (_, when) => {
+    ])("[BUILD-048] a change that reads %s is one data problem", (_, when) => {
       const r = own(graded(upgrade("TACTICAL", blades, { when })), bought);
       expect(r.get("blade-1").grade).toBe(ItemGrade.COMMERCIAL);
       expect(brief(r.problems)).toEqual([["data", "background.gear"]]);
       expect(r.notes).toEqual([]);
     });
 
-    it("[BUILD-033] an item that is away changes no grade", () => {
+    it("[BUILD-048] an item that is away changes no grade", () => {
       const at = (extra: object) =>
         own([...graded(modifier("x", "AC", 1)), stone("stone", "TACTICAL")], {
           inventory: [
@@ -1597,7 +1730,7 @@ describe("owned items", () => {
       );
     });
 
-    it("[BUILD-033] a granted item that is away changes no grade", () => {
+    it("[BUILD-048] a granted item that is away changes no grade", () => {
       const at = (state: "carried" | "elsewhere") =>
         own(
           [
@@ -1611,7 +1744,7 @@ describe("owned items", () => {
       expect(at("elsewhere")).toBe(ItemGrade.COMMERCIAL);
     });
 
-    it("[BUILD-033] a granted item is matched with the slots it keeps, a bought one with its grade's", () => {
+    it("[BUILD-048] a granted item is matched with the slots it keeps, a bought one with its grade's", () => {
       const r = own(
         [
           origin(
@@ -1635,7 +1768,7 @@ describe("owned items", () => {
       expect(r.get("sack-1").grade).toBe(ItemGrade.ADVANCED);
     });
 
-    it("[BUILD-033] a change reads the picks of its owner: an entity's, an item's or a preset's", () => {
+    it("[BUILD-048] a change reads the picks of its owner: an entity's, an item's or a preset's", () => {
       const chosen = (picked: string) =>
         own(
           graded(upgrade("TACTICAL", favorite)).map((e) =>
@@ -1699,7 +1832,7 @@ describe("owned items", () => {
       expect(preset("item.lamp")).toBe(ItemGrade.COMMERCIAL);
     });
 
-    it("[BUILD-033] a change that names an item reaches the ones based on it", () => {
+    it("[BUILD-048] a change that names an item reaches the ones based on it", () => {
       const r = own(
         [
           ...graded(upgrade("TACTICAL", blades)),
@@ -1712,7 +1845,7 @@ describe("owned items", () => {
       expect(r.get("t").grade).toBe(ItemGrade.COMMERCIAL);
     });
 
-    it("[BUILD-033] a variant's statistics replace the item's whole, and its unset ones keep them", () => {
+    it("[BUILD-048] a variant's statistics replace the item's whole, and its unset ones keep them", () => {
       const stats = (credits: number): JsonObject => ({
         price: { credits },
         armor: { exclusive: credits > 1 },
@@ -2125,5 +2258,457 @@ describe("build with granted items the graph skips", () => {
     );
     expect(acSources(b)).toContain("item.claw");
     expect(b.choices.map((c) => c.slot)).toContain("item.claw/edge");
+  });
+});
+
+describe("a change of grade by a stowed item", () => {
+  const nine = { kind: "BULK_KIND_VALUE", value: 9 };
+  const main = (extra: JsonObject = {}): JsonObject => ({
+    id: "main",
+    kind: "SLOT_KIND_STORAGE",
+    ...extra,
+  });
+  const VOID = main({ capacityBulk: nine, ignoredBulk: nine });
+  const hosts = [
+    item("pack", { slots: [main()] }),
+    item("void", { slots: [VOID] }),
+    item("tool", { variants: [variant("COMMERCIAL"), variant("TACTICAL")] }),
+  ];
+  const kit = (target: string, extra: JsonObject = {}) =>
+    item(
+      "kit",
+      {},
+      {
+        effects: [upgrade("TACTICAL", { itemIds: [`item.${target}`] }, extra)],
+      },
+    );
+  /** The build, expected to be the same with the inventory reversed. */
+  const both = (
+    entities: readonly JsonObject[],
+    inventory: readonly InventoryEntry[],
+    more: Omit<Play, "inventory"> = {},
+  ) => {
+    const shape = (b: ReturnType<typeof build>) => ({
+      problems: b.problems.map((p) => JSON.stringify(p)).toSorted(),
+      items: b.items
+        .map((i) => JSON.stringify([i.address, i.placed, i.grade]))
+        .toSorted(),
+      notes: b.sheet.notes,
+    });
+    const b = play(entities, { ...more, inventory });
+    expect(
+      shape(play(entities, { ...more, inventory: inventory.toReversed() })),
+    ).toEqual(shape(b));
+    const gradeOf = (address: string) =>
+      b.items.find((i) => i.address === address)?.grade;
+    return { ...b, gradeOf };
+  };
+
+  it("[BUILD-048][BUILD-029] counts when it is passive, and not in an extradimensional space", () => {
+    const grade = (host: string) => {
+      const b = both(
+        [...hosts, kit("tool")],
+        [
+          entry(host, { state: "worn" }),
+          entry("kit-1", { in: host }),
+          entry("tool-1"),
+        ],
+      );
+      expect(b.problems).toEqual([]);
+      return b.gradeOf("tool-1");
+    };
+    expect(grade("pack-1")).toBe("tactical");
+    expect(grade("void-1")).toBe("commercial");
+  });
+
+  it.each([false, true])(
+    "[BUILD-048][BUILD-029] gives no note when it is toggled, granted %s",
+    (granted) => {
+      const notes = (host: string, at: object) => {
+        const b = both(
+          [...hosts, kit("tool", { activation: "ACTIVATION_TOGGLED" })],
+          [
+            entry(host, { state: "worn" }),
+            entry("tool-1"),
+            ...(granted ? [] : [entry("kit-1", at)]),
+          ],
+          granted
+            ? {
+                background: [grantFixed("give", "item.kit")],
+                grantedGear: [{ of: "granted:item.kit", ...at }],
+              }
+            : {},
+        );
+        expect(b.problems).toEqual([]);
+        return b.sheet.notes.length;
+      };
+      expect(notes("pack-1", { state: "worn" })).toBe(1);
+      expect(notes("pack-1", { in: "pack-1" })).toBe(0);
+      expect(notes("void-1", { in: "void-1" })).toBe(0);
+    },
+  );
+
+  it("[BUILD-048] of the item it is in ends with one problem when only that gives the extradimensional space", () => {
+    const bag = (slots: JsonObject[]) =>
+      item("bag", {
+        variants: [
+          variant("COMMERCIAL", { slots }),
+          variant("TACTICAL", { slots: [VOID] }),
+        ],
+      });
+    const inventory = [
+      entry("bag-1", { state: "worn" }),
+      entry("kit-1", { in: "bag-1" }),
+    ];
+    const problems = (slots: JsonObject[]) => {
+      const b = both([bag(slots), kit("bag")], inventory);
+      expect(b.gradeOf("bag-1")).toBe("commercial");
+      return b.problems.map((p) => [p.kind, p.item, p.message]);
+    };
+    expect(problems([main()])).toEqual([
+      [
+        "bad-placement",
+        "kit-1",
+        '"kit-1" is in an extradimensional space once grades change, so the changes of grade it makes don\'t count.',
+      ],
+    ]);
+    expect(problems([])).toEqual([
+      ["bad-placement", "kit-1", expect.any(String)],
+    ]);
+  });
+
+  it("[BUILD-048] of a bag that another item seals gives no problem", () => {
+    const b = both(
+      [
+        ...hosts,
+        item("bag", {
+          variants: [
+            variant("COMMERCIAL", { slots: [main()] }),
+            variant("TACTICAL", { slots: [VOID] }),
+          ],
+        }),
+        kit("tool"),
+        item(
+          "seal",
+          {},
+          { effects: [upgrade("TACTICAL", { itemIds: ["item.bag"] })] },
+        ),
+      ],
+      [
+        entry("bag-1", { state: "worn" }),
+        entry("kit-1", { in: "bag-1" }),
+        entry("seal-1"),
+        entry("tool-1"),
+      ],
+    );
+    expect(b.problems).toEqual([]);
+    expect(b.gradeOf("bag-1")).toBe("tactical");
+    expect(b.gradeOf("tool-1")).toBe("commercial");
+  });
+
+  describe("beside another that loses its place", () => {
+    const changer = (
+      id: string,
+      target: string,
+      grade: "COMMERCIAL" | "TACTICAL" = "TACTICAL",
+      extra: JsonObject = {},
+    ) =>
+      item(
+        id,
+        {},
+        { effects: [upgrade(grade, { itemIds: [`item.${target}`] }, extra)] },
+      );
+    const slot = (id: string) => ({ id, kind: "SLOT_KIND_STORAGE" });
+    const bag = (tactical: JsonObject) =>
+      item("bag", {
+        variants: [
+          variant("COMMERCIAL", { slots: [main()] }),
+          variant("TACTICAL", { slots: [tactical] }),
+        ],
+      });
+    const worn = { state: "worn" } as const;
+    const inBag = { in: "bag-1", slot: "main" };
+    /** `b-1` would change the bag's grade, but nothing works in `void-1`. */
+    const sealed = [entry("void-1", worn), entry("b-1", { in: "void-1" })];
+    const brief = (b: ReturnType<typeof both>) =>
+      b.problems.map((p) => [p.kind, p.item, p.message]);
+    const lost = (id: string, why: string) => [
+      "bad-placement",
+      id,
+      `"${id}" ${why} once grades change, so the changes of grade it makes don't count.`,
+    ];
+
+    it.each([
+      ["takes its slot away", slot("other")],
+      ["makes its slot extradimensional", VOID],
+    ])(
+      "[BUILD-048] counts when only a change that doesn't count %s",
+      (_, tactical) => {
+        const b = both(
+          [...hosts, bag(tactical), changer("a", "tool"), changer("b", "bag")],
+          [
+            entry("bag-1", worn),
+            entry("a-1", inBag),
+            entry("tool-1"),
+            ...sealed,
+          ],
+        );
+        expect(brief(b)).toEqual([]);
+        expect(b.gradeOf("bag-1")).toBe("commercial");
+        expect(b.gradeOf("tool-1")).toBe("tactical");
+      },
+    );
+
+    it("[BUILD-048] counts when only a change of an item without a host takes its place away", () => {
+      const b = both(
+        [
+          ...hosts,
+          bag(slot("other")),
+          changer("a", "tool"),
+          changer("b", "bag"),
+        ],
+        [
+          entry("bag-1", worn),
+          entry("a-1", inBag),
+          entry("tool-1"),
+          entry("b-1", { in: "gone" }),
+        ],
+      );
+      expect(b.problems.map((p) => [p.kind, p.item])).toEqual([
+        ["bad-placement", "b-1"],
+      ]);
+      expect(b.gradeOf("tool-1")).toBe("tactical");
+    });
+
+    it("[BUILD-048] counts when only a change of a part that it adds itself takes its place away", () => {
+      const b = both(
+        [
+          ...hosts,
+          bag(slot("other")),
+          item("host", {
+            variants: [
+              variant("COMMERCIAL"),
+              variant("TACTICAL", { builtIn: [{ id: "p", itemId: "item.b" }] }),
+            ],
+          }),
+          changer("a", "host"),
+          changer("b", "bag"),
+        ],
+        [
+          entry("bag-1", worn),
+          entry("a-1", inBag),
+          entry("void-1", worn),
+          entry("host-1", { in: "void-1" }),
+        ],
+      );
+      expect(brief(b)).toEqual([]);
+      expect(b.gradeOf("host-1")).toBe("tactical");
+      expect(b.gradeOf("bag-1")).toBe("commercial");
+    });
+
+    it("[BUILD-048] counts for none of the items whose place one of their own changes takes away", () => {
+      const b = both(
+        [
+          ...hosts,
+          bag(slot("other")),
+          changer("a", "tool"),
+          changer("b", "bag"),
+        ],
+        [
+          entry("bag-1", worn),
+          entry("a-1", inBag),
+          entry("b-1", inBag),
+          entry("tool-1"),
+        ],
+      );
+      expect(brief(b)).toEqual([
+        lost("a-1", "has no place"),
+        lost("b-1", "has no place"),
+      ]);
+      expect(b.gradeOf("bag-1")).toBe("commercial");
+      expect(b.gradeOf("tool-1")).toBe("commercial");
+    });
+
+    it("[BUILD-048] doesn't count again when its place needs its own change", () => {
+      const b = both(
+        [
+          ...hosts,
+          bag(slot("other")),
+          changer("a", "bag"),
+          changer("b", "bag", "COMMERCIAL"),
+        ],
+        [
+          entry("bag-1", worn),
+          entry("a-1", { in: "bag-1", slot: "other" }),
+          ...sealed,
+        ],
+      );
+      expect(brief(b)).toEqual([
+        [
+          "bad-placement",
+          "a-1",
+          '"a-1" can\'t be in "bag-1": it has no slot "other".',
+        ],
+      ]);
+      expect(b.gradeOf("bag-1")).toBe("commercial");
+    });
+
+    it("[BUILD-048] doesn't count again when its place needs a change lost with it", () => {
+      const b = both(
+        [
+          ...hosts,
+          bag(slot("other")),
+          item("rack", {
+            variants: [
+              variant("COMMERCIAL"),
+              variant("TACTICAL", { slots: [slot("x")] }),
+            ],
+          }),
+          changer("a", "rack"),
+          changer("k", "tool"),
+          changer("b", "bag"),
+        ],
+        [
+          entry("bag-1", worn),
+          entry("a-1", inBag),
+          entry("rack-1", inBag),
+          entry("k-1", { in: "rack-1", slot: "x" }),
+          entry("tool-1"),
+          ...sealed,
+        ],
+      );
+      expect(brief(b)).toEqual([lost("k-1", "has no place")]);
+      expect(b.gradeOf("rack-1")).toBe("tactical");
+      expect(b.gradeOf("tool-1")).toBe("commercial");
+    });
+
+    it("[BUILD-048] doesn't count again when an item placed by a change lost with it takes its place away", () => {
+      const b = both(
+        [
+          ...hosts,
+          bag(slot("other")),
+          { ...bag(slot("other")), id: "item.box" },
+          changer("a", "tool"),
+          changer("c", "box"),
+          changer("b", "bag"),
+        ],
+        [
+          entry("bag-1", worn),
+          entry("box-1", worn),
+          entry("a-1", { in: "box-1", slot: "main" }),
+          entry("c-1", { in: "bag-1", slot: "other" }),
+          entry("tool-1"),
+          ...sealed,
+        ],
+      );
+      expect(b.problems.map((p) => [p.kind, p.item])).toEqual([
+        ["bad-placement", "c-1"],
+        ["bad-placement", "a-1"],
+      ]);
+      expect(brief(b)).toContainEqual(lost("a-1", "has no place"));
+      expect(b.gradeOf("box-1")).toBe("commercial");
+      expect(b.gradeOf("tool-1")).toBe("commercial");
+    });
+
+    /**
+     * `k0-1` is sealed, and each other `k<i>-1` is in `bag<i>-1`, whose slot the change by the one before it takes away.
+     * So the changes by the odd ones count, and the even ones have no place. Each round finds the next even one.
+     */
+    const staircase = (steps: number) => {
+      const indexes = Array.from({ length: steps }, (_, i) => i);
+      const b = both(
+        [
+          ...hosts,
+          ...[...indexes, steps].map((i) => ({
+            ...bag(slot("other")),
+            id: `item.bag${i}`,
+          })),
+          ...indexes.map((i) => changer(`k${i}`, `bag${i + 1}`)),
+        ],
+        [
+          entry("void-1", worn),
+          ...[...indexes, steps].map((i) => entry(`bag${i}-1`, worn)),
+          ...indexes.map((i) =>
+            entry(
+              `k${i}-1`,
+              i === 0 ? { in: "void-1" } : { in: `bag${i}-1`, slot: "main" },
+            ),
+          ),
+        ],
+      );
+      return {
+        problems: new Map(b.problems.map((p) => [p.item, p.message])),
+        count: b.problems.length,
+        /** The indexes of the items whose change counts. */
+        counting: indexes.filter(
+          (i) => b.gradeOf(`bag${i + 1}-1`) === "tactical",
+        ),
+      };
+    };
+    const noSlot = (i: number): [string, string] => [
+      `k${i}-1`,
+      `"k${i}-1" can't be in "bag${i}-1": it has no slot "main".`,
+    ];
+
+    it("[BUILD-048] is right for each item of a chain that takes 8 rounds", () => {
+      const { problems, count, counting } = staircase(16);
+      expect(counting).toEqual([1, 3, 5, 7, 9, 11, 13, 15]);
+      expect(problems).toEqual(new Map([2, 4, 6, 8, 10, 12, 14].map(noSlot)));
+      expect(count).toBe(7);
+    });
+
+    it("[BUILD-048] leaves out all that are lost from the 9th round on, each with its problem", () => {
+      const { problems, count, counting } = staircase(20);
+      expect(counting).toEqual([1, 3, 5, 7, 9, 11, 13, 15]);
+      expect(problems).toEqual(
+        new Map([
+          ...[2, 4, 6, 8, 10, 12, 14, 16].map(noSlot),
+          ...[17, 18, 19].map((i): [string, string] => [
+            `k${i}-1`,
+            `"k${i}-1" has no place once grades change, so the changes of grade it makes don't count.`,
+          ]),
+        ]),
+      );
+      expect(count).toBe(11);
+    });
+
+    it.each([
+      ["toggled granted", { activation: "ACTIVATION_TOGGLED" }, true],
+      ["toggled bought", { activation: "ACTIVATION_TOGGLED" }, false],
+      [
+        "situational bought",
+        { when: { term: { kind: "TERM_KIND_TOGGLE_ACTIVE", value: "angry" } } },
+        false,
+      ],
+    ])(
+      "[BUILD-048] of a %s item gives no problem beside one that takes away the place of both",
+      (_, extra, granted) => {
+        for (const tactical of [slot("other"), VOID]) {
+          const b = both(
+            [
+              ...hosts,
+              bag(tactical),
+              changer("a", "tool", "TACTICAL", extra),
+              changer("b", "bag"),
+            ],
+            [
+              entry("bag-1", worn),
+              ...(granted ? [] : [entry("a-1", inBag)]),
+              entry("b-1", inBag),
+              entry("tool-1"),
+            ],
+            granted
+              ? {
+                  background: [grantFixed("give", "item.a")],
+                  grantedGear: [{ of: "granted:item.a", ...inBag }],
+                }
+              : {},
+          );
+          expect(b.problems.map((p) => p.item)).toEqual(["b-1"]);
+          expect(b.gradeOf("bag-1")).toBe("commercial");
+          expect(b.gradeOf("tool-1")).toBe("commercial");
+        }
+      },
+    );
   });
 });

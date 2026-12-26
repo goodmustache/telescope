@@ -8,7 +8,13 @@ import {
 import { attributeName } from "./expr.ts";
 import { compareStrings } from "./keys.ts";
 import type { State } from "./state.ts";
-import { keyedTrainings, type RankWith } from "./training.ts";
+import {
+  isBetter,
+  keyedTrainings,
+  type RankWith,
+  rankWith,
+  trainingsOf,
+} from "./training.ts";
 import type { Attribute, Part } from "./types.ts";
 
 /** The attributes in the order the sheet lists their checks. */
@@ -58,19 +64,14 @@ export function untrainedBonus(): number {
   return 0;
 }
 
-/** The proficiency part for the training key `key`: the highest rank, from its first grant in order. */
+/** The proficiency part for the training key `key`: the highest rank, from a verified grant if there is one, then the first in order. */
 export function proficiencyPart(state: State, key: string): Part {
-  let best: { rank: number; source: string; order: number } | undefined;
-  for (const t of keyedTrainings(state)) {
-    if (t.selector !== key || t.rank <= 0) continue;
-    if (
-      best === undefined ||
-      t.rank > best.rank ||
-      (t.rank === best.rank && t.order < best.order)
-    )
-      best = t;
-  }
-  return rankPart(state, best ?? { rank: 0 });
+  let best:
+    | { rank: number; source: string; order: number; unverified?: boolean }
+    | undefined;
+  for (const t of trainingsOf(state, key))
+    if (t.rank > 0 && (best === undefined || isBetter(t, best))) best = t;
+  return rankPart(state, best === undefined ? { rank: 0 } : rankWith(best));
 }
 
 /** The proficiency part of a rank. */
@@ -81,6 +82,7 @@ export function rankPart(state: State, given: RankWith): Part {
     label: RANKS[rank] ?? RANKS[0],
     value: proficiencyBonus(rank, state.level),
     ...(given.source === undefined ? {} : { source: given.source }),
+    ...(given.unverified === true ? { unverified: true } : {}),
   };
 }
 

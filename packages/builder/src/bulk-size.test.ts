@@ -44,6 +44,7 @@ const owned = (body: JsonObject, over: Partial<OwnedItem> = {}): OwnedItem => ({
   traits: [],
   viaGraph: false,
   invested: false,
+  needsInvesting: false,
   quantity: 1,
   shoddy: false,
   size: Size.MEDIUM,

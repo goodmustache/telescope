@@ -435,7 +435,7 @@ describe("the form of the file", () => {
       expect(sorted(whole(GEAR, { inventory: order }))).toEqual(sheet);
   });
 
-  it("[BUILD-026] an uncommon item is marked, and a common one isn't", () => {
+  it("[BUILD-049] an uncommon item is marked, and a common one isn't", () => {
     const marked = (rarity: string) =>
       statOf(
         whole(

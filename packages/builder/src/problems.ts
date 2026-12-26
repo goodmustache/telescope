@@ -22,6 +22,28 @@ export function capMessage(message: string): string {
   return `${message.slice(0, end)}…`;
 }
 
+/** What a problem is and is about: everything but its severity, its message and its mark. */
+const about = (p: BuildProblem): string =>
+  JSON.stringify([
+    p.kind,
+    p.key,
+    p.pick,
+    p.entityId,
+    p.item,
+    p.effectId,
+    p.part,
+    p.mode,
+  ]);
+
+/** `now` with each problem that `sure` lacks flagged. Two that differ only in the message are the same (BUILD-049). */
+export function markProblems(
+  now: readonly BuildProblem[],
+  sure: readonly BuildProblem[],
+): BuildProblem[] {
+  const known = new Set(sure.map(about));
+  return now.map((p) => (known.has(about(p)) ? p : { ...p, unverified: true }));
+}
+
 /**
  * Problems without repeats, sorted by choice key (none first), then pick index (none first); ties keep their order.
  * A message longer than `MAX_MESSAGE` is cut.
@@ -29,24 +51,16 @@ export function capMessage(message: string): string {
 export function sortProblems(
   problems: readonly BuildProblem[],
 ): BuildProblem[] {
-  const seen = new Set<string>();
-  const unique: BuildProblem[] = [];
+  const unique = new Map<string, BuildProblem>();
   for (const p of problems) {
     const message = capMessage(p.message);
-    const id = JSON.stringify([
-      p.kind,
-      p.severity,
-      p.key,
-      p.pick,
-      p.entityId,
-      p.item,
-      message,
-    ]);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    unique.push(message === p.message ? p : { ...p, message });
+    const id = JSON.stringify([about(p), p.severity, message]);
+    // Of two repeats the verified one stays, at the place of the first.
+    const known = unique.get(id);
+    if (known !== undefined && (!known.unverified || p.unverified)) continue;
+    unique.set(id, message === p.message ? p : { ...p, message });
   }
-  return unique
+  return [...unique.values()]
     .map((p, i) => ({ p, i }))
     .toSorted(
       (a, b) =>
@@ -180,24 +194,27 @@ export function selectionProblems(selection: Selection): BuildProblem[] {
   ];
 }
 
-/** The value expressions of an effect that the sheet evaluates. */
-function valueExprs(effect: Effect): Expr[] {
+/** The value expression of an effect that the sheet evaluates. */
+function valueExpr(effect: Effect): Expr | undefined {
   const k = effect.kind;
   switch (k.case) {
     case "modifier":
     case "setSpeed":
     case "resistance":
     case "weakness":
-      return k.value.value === undefined ? [] : [k.value.value];
+      return k.value.value;
     case "resource":
-      return k.value.max === undefined ? [] : [k.value.max];
+      return k.value.max;
     default:
-      return [];
+      return undefined;
   }
 }
 
-/** The first error of a `Compare` inside `p`, evaluated as `evaluate` reads it with the same arguments. */
-function compareError(
+/**
+ * The first error of a `Compare` inside `p`, evaluated as `evaluate` reads it with the same arguments; undefined when
+ * `p` can be computed.
+ */
+export function predicateError(
   p: Predicate | undefined,
   state: State,
   owner: Owner,
@@ -210,12 +227,12 @@ function compareError(
     case "all":
     case "any":
       for (const q of t.value.items) {
-        const e = compareError(q, state, owner, before, ctx);
+        const e = predicateError(q, state, owner, before, ctx);
         if (e !== undefined) return e;
       }
       return undefined;
     case "not":
-      return compareError(t.value, state, owner, before, ctx);
+      return predicateError(t.value, state, owner, before, ctx);
     case "compare":
       for (const side of [t.value.lhs, t.value.rhs]) {
         if (side === undefined) continue;
@@ -226,6 +243,63 @@ function compareError(
     default:
       return undefined;
   }
+}
+
+/** `asChanged` when it fails only with changes that the attack doesn't get in the end. */
+const notComputed = (asChanged: boolean): string =>
+  `cannot be computed${asChanged ? " for an attack that effects have changed" : ""}`;
+
+/** The problem of an effect whose value can't be computed. */
+export const valueProblem = (
+  entityId: string,
+  effectId: string,
+  error: string,
+  asChanged = false,
+): BuildProblem => ({
+  ...dataProblem(
+    entityId,
+    `Effect ${show(effectId)} of ${show(entityId)} ${notComputed(asChanged)}: ${show(error)}.`,
+  ),
+  effectId,
+  part: "value",
+});
+
+/** The problem of an effect whose `when` can't be computed. */
+export const conditionProblem = (
+  entityId: string,
+  effectId: string,
+  error: string,
+  asChanged = false,
+): BuildProblem => ({
+  ...dataProblem(
+    entityId,
+    `The condition of effect ${show(effectId)} of ${show(entityId)} ${notComputed(asChanged)}: ${show(error)}.`,
+  ),
+  effectId,
+  part: "when",
+});
+
+/** What can't be computed of an effect that `owner` has: its value, and its `when`. */
+export function effectProblems(
+  state: State,
+  owner: Owner,
+  effect: Effect,
+  before: number,
+  ctx: EvalContext,
+): { readonly value?: BuildProblem; readonly when?: BuildProblem } {
+  const { entityId } = owner;
+  const expr = valueExpr(effect);
+  const value = expr && evalExpr(expr, state, owner, undefined, before, ctx);
+  const when = predicateError(effect.when, state, owner, before, ctx);
+  return {
+    ...(value !== undefined &&
+      "error" in value && {
+        value: valueProblem(entityId, effect.id, value.error),
+      }),
+    ...(when !== undefined && {
+      when: conditionProblem(entityId, effect.id, when),
+    }),
+  };
 }
 
 /**
@@ -253,30 +327,18 @@ export function expressionProblems(
   for (const { entity, owner } of instances) {
     const before = instanceOrder(state, owner);
     for (const effect of entity.effects) {
-      for (const e of valueExprs(effect)) {
-        const r = evalExpr(e, state, owner, undefined, before, ctx);
-        if ("error" in r) {
-          out.push(
-            dataProblem(
-              entity.id,
-              `Effect ${show(effect.id)} of ${show(entity.id)} cannot be computed: ${show(r.error)}.`,
-            ),
-          );
-        }
-      }
-      const err = compareError(effect.when, state, owner, before, ctx);
-      if (err !== undefined) {
-        out.push(
-          dataProblem(
-            entity.id,
-            `The condition of effect ${show(effect.id)} of ${show(entity.id)} cannot be computed: ${show(err)}.`,
-          ),
-        );
-      }
+      const { value, when } = effectProblems(state, owner, effect, before, ctx);
+      if (value !== undefined) out.push(value);
+      if (when !== undefined) out.push(when);
     }
   }
   for (const { featId, predicate, owner } of prerequisites) {
-    const err = compareError(predicate, state, owner, Number.POSITIVE_INFINITY);
+    const err = predicateError(
+      predicate,
+      state,
+      owner,
+      Number.POSITIVE_INFINITY,
+    );
     if (err !== undefined) {
       out.push(
         dataProblem(

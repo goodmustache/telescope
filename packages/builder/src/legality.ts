@@ -20,7 +20,12 @@ function defOf(choice: OpenChoice, state: State): SlotDef | undefined {
   const { defs } =
     choice.grantor === CHARACTER
       ? characterSlots(state)
-      : entitySlots(choice.grantor, state, choice.via);
+      : entitySlots(
+          choice.grantor,
+          state,
+          choice.via,
+          choice.slot.slice(choice.grantor.length + 1),
+        );
   return defs.find((d) => d.key === choice.key);
 }
 

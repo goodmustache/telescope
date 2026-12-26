@@ -1,5 +1,5 @@
 /** The Bulk the character carries and its limits (BUILD-044), in integer tenths of a Bulk. */
-import { create, equals, isFieldSet } from "@bufbuild/protobuf";
+import { create, isFieldSet } from "@bufbuild/protobuf";
 import {
   type Bulk,
   BulkKind,
@@ -32,7 +32,7 @@ import {
 import type { Gear } from "./gear.ts";
 import { type Address, copiesOf, wholeOf } from "./owned.ts";
 import { computeStat } from "./pipeline.ts";
-import type { PlacedItem } from "./place.ts";
+import { hidesContents, type PlacedItem } from "./place.ts";
 import { capMessage } from "./problems.ts";
 import { attributePart } from "./stats.ts";
 import type { BuildProblem, BulkLine, BulkSheet, Stat } from "./types.ts";
@@ -198,23 +198,6 @@ function ownTenths(
   const units = copies * (item.body?.unitSize || 1);
   return units * tenthsOf(countedBy(made, creature));
 }
-
-/**
- * Whether nothing in the slot counts outside it.
- *
- * Rules: Starfinder Player Core › Equipment › Magic Items › Specific Magic Items › Null Space Chamber
- * Modelling choice: an extradimensional space ignores all that it holds, and what a slot includes in its owner's Bulk
- * counts with the owner (RULING-050, RULING-054).
- */
-const hidesContents = ({
-  bulkIncluded,
-  capacityBulk,
-  ignoredBulk,
-}: Slot): boolean =>
-  bulkIncluded ||
-  (capacityBulk !== undefined &&
-    ignoredBulk !== undefined &&
-    equals(BulkSchema, capacityBulk, ignoredBulk));
 
 /**
  * How many tenths of its contents a slot ignores, with `more` Bulk from modifiers, for a creature whose limits are

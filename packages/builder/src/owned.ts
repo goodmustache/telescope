@@ -81,6 +81,8 @@ export interface OwnedItem {
   /** Unset: the place gives it. */
   readonly state?: ItemState;
   readonly invested: boolean;
+  /** Its printed traits have the invested trait, whatever an effect makes of them. */
+  readonly needsInvesting: boolean;
   readonly quantity: number;
   readonly shoddy: boolean;
   /** Unset: the item has no grade. */
@@ -384,6 +386,7 @@ interface Where {
 }
 
 const COMPANION = "companion:";
+const INVESTED = "invested";
 
 function grantWhere(grant: GrantEntity | undefined): Where {
   if (grant === undefined) return {};
@@ -1098,6 +1101,7 @@ class Collection {
     const variant = body === undefined ? undefined : variantOf(body, listGrade);
     const graded =
       body === undefined ? undefined : gradedBody(body, grade, listGrade);
+    const traits = gradedList(entity?.traits ?? [], variant?.traits);
     const where = upgradedWhere(seed, gear);
     const state =
       where.state ??
@@ -1111,11 +1115,12 @@ class Collection {
       ...opt("custom", seed.custom),
       ...opt("body", graded),
       effects: gradedList(entity?.effects ?? [], variant?.effects),
-      traits: gradedList(entity?.traits ?? [], variant?.traits),
+      traits,
       ...opt("grade", grade),
       viaGraph: copy !== undefined && !copy.skipped,
       ...opt("state", state),
       invested: (entry ?? gear)?.invested ?? copy?.grant?.invested ?? false,
+      needsInvesting: traits.some((t) => t.name === INVESTED),
       quantity: entry?.quantity ?? 1,
       shoddy: entry?.shoddy ?? false,
       size: seed.size,

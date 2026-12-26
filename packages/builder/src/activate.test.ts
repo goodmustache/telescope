@@ -488,6 +488,177 @@ describe("an item's effects by its place", () => {
   });
 });
 
+describe("a toggled effect of an item with the invested trait", () => {
+  const toggled = during("TOGGLED");
+  const TAG = { items: { itemIds: ["item.tag"] } };
+  const effects: JsonObject[] = [
+    modifier("number", "PERCEPTION", 1, toggled),
+    {
+      ...toggled,
+      id: "item",
+      label: "Item",
+      modifyItem: { ...TAG, addTraits: [{ name: "tech" }] },
+    },
+    {
+      ...toggled,
+      id: "grade",
+      label: "Grade",
+      modifyItem: { ...TAG, grade: "ITEM_GRADE_TACTICAL" },
+    },
+    { ...toggled, id: "hands", label: "Hands", grantHands: { add: 1 } },
+    {
+      ...toggled,
+      id: "slot",
+      label: "Slot",
+      grantSlot: { slot: { id: "eye", kind: "SLOT_KIND_STORAGE" }, body: true },
+    },
+  ];
+  const ATTUNED = { traits: [{ name: "invested" }] };
+  const tag = item("tag", {
+    variants: [variant("COMMERCIAL"), variant("TACTICAL")],
+  });
+  type At = Omit<InventoryEntry, "id" | "item">;
+  const having = (
+    json: JsonObject,
+    at: At,
+    origin = "bought",
+    background: readonly JsonObject[] = [],
+  ): Build => {
+    const address = origin === "bought" ? "charm-1" : "granted:item.charm";
+    return play(
+      [
+        json,
+        tag,
+        entity("trait.invested", { trait: {} }),
+        entity("trait.tech", { trait: {} }),
+        item("pack", { slots: [{ id: "main", kind: "SLOT_KIND_STORAGE" }] }),
+      ],
+      {
+        background: [
+          ...background,
+          ...(origin === "bought" ? [] : [grantFixed("give", "item.charm")]),
+        ],
+        inventory: [
+          entry("tag-1", { state: "carried" }),
+          entry("pack-1", { state: "worn" }),
+          ...(origin === "bought" ? [entry(address, at)] : []),
+        ],
+        ...(origin === "bought"
+          ? {}
+          : { grantedGear: [{ of: address, ...at }] }),
+      },
+    );
+  };
+  /** Which of its effects the build shows, as a line or a note. */
+  const shown = (b: Build): string[] => {
+    expect(b.problems).toEqual([]);
+    const texts = [
+      ...linesOf(b, "perception")
+        .filter((l) => l === "item.charm/number:situational")
+        .map(() => "Number"),
+      ...b.items.flatMap((i) => i.notes),
+      ...b.sheet.notes.map((n) => n.id),
+    ].join("\n");
+    return ["Number", "Item", "Grade", "Hands", "Slot"].filter((name) =>
+      texts.includes(name),
+    );
+  };
+  const EVERY = ["Number", "Item", "Grade", "Hands", "Slot"];
+  const charmOf = (extra: JsonObject, body: JsonObject = {}): JsonObject =>
+    item("charm", body, { effects, ...extra });
+  const IN_USE = ["worn", "held", "wielded", "implanted"] as const;
+  const bodyAt = (state: ItemState): JsonObject =>
+    state === "implanted" ? { augmentation: true } : {};
+
+  describe.each(["bought", "granted"])("%s", (origin) => {
+    it.each(IN_USE)("[BUILD-029] applies while invested and %s", (state) => {
+      const at = { state, invested: true };
+      expect(
+        shown(having(charmOf(ATTUNED, bodyAt(state)), at, origin)),
+      ).toEqual(EVERY);
+    });
+
+    it.each(IN_USE)("[BUILD-029] adds nothing while only %s", (state) => {
+      const at = { state, invested: false };
+      expect(
+        shown(having(charmOf(ATTUNED, bodyAt(state)), at, origin)),
+      ).toEqual([]);
+    });
+
+    it.each<[string, At]>([
+      ["carried", { state: "carried" }],
+      ["stowed", { in: "pack-1" }],
+      ["elsewhere", { state: "elsewhere" }],
+    ])("[BUILD-029] adds nothing while invested and %s", (_, at) => {
+      expect(
+        shown(having(charmOf(ATTUNED), { ...at, invested: true }, origin)),
+      ).toEqual([]);
+    });
+
+    it("[BUILD-029] of an item without the trait, applies while carried and not invested", () => {
+      expect(shown(having(charmOf({}), { state: "carried" }, origin))).toEqual(
+        EVERY,
+      );
+    });
+  });
+
+  it("[BUILD-029] leaves the item's effects of other activations on while it is not invested", () => {
+    const charm = charmOf({
+      ...ATTUNED,
+      effects: [
+        modifier("passive", "PERCEPTION", 1, during("PASSIVE")),
+        modifier("equipped", "PERCEPTION", 1, during("WHILE_EQUIPPED")),
+      ],
+    });
+    const lines = linesOf(having(charm, { state: "carried" }), "perception");
+    expect(lines.filter((l) => l.startsWith("item.charm/"))).toHaveLength(2);
+  });
+
+  it("[BUILD-029] goes by the traits the item prints, not by those an effect gives or takes", () => {
+    const changed = (json: JsonObject, field: "addTraits" | "removeTraits") =>
+      shown(
+        having(json, { state: "carried" }, "bought", [
+          {
+            id: "retrait",
+            activation: "ACTIVATION_PASSIVE",
+            modifyItem: {
+              items: { itemIds: ["item.charm"] },
+              [field]: ATTUNED.traits,
+            },
+          },
+        ]),
+      );
+    expect(changed(charmOf({}), "addTraits")).toEqual(EVERY);
+    expect(changed(charmOf(ATTUNED), "removeTraits")).toEqual([]);
+  });
+
+  it("[BUILD-029] goes by the traits of the item's grade where the grade prints its own", () => {
+    const at = (grade: "commercial" | "tactical") =>
+      shown(
+        having(
+          charmOf(
+            {},
+            {
+              variants: [variant("COMMERCIAL"), variant("TACTICAL", ATTUNED)],
+            },
+          ),
+          { state: "carried", grade },
+        ),
+      );
+    expect(at("commercial")).toEqual(EVERY);
+    expect(at("tactical")).toEqual([]);
+  });
+
+  it("[BUILD-029] [BUILD-049] an unverified one marks its note, and adds none while not invested", () => {
+    const rare = charmOf({ ...ATTUNED, rarity: "RARITY_UNCOMMON" });
+    const at = (invested: boolean) =>
+      having(rare, { state: "worn", invested }).sheet.notes;
+    expect(at(true).length).toBeGreaterThan(0);
+    expect(at(true).every((n) => n.unverified)).toBe(true);
+    expect(at(false)).toEqual([]);
+  });
+});
+
 describe("an effect that reads the loadout", () => {
   const WORN = { states: ["ITEM_STATE_WORN"] };
   const suit = item("suit", {

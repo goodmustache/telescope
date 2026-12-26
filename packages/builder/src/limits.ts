@@ -225,6 +225,7 @@ export function fits(
  *
  * Rules: Starfinder Player Core › Equipment › Augmentations › Implantation › Implant Limit
  * Rules: Starfinder Player Core › Equipment › Magic Items › Investing Magic Items
+ * Modelling choice: an item marked invested counts in every state, one left elsewhere included (RULING-021).
  */
 export function limits(gear: Gear): {
   value: Limits;
@@ -264,9 +265,7 @@ export function limits(gear: Gear): {
   );
   const byAddress = new Map(loadout.items.map((i) => [i.address, i]));
   const implantsUsed = implantsOf(gear, byAddress);
-  const invested = loadout.items.filter(
-    (i) => i.invested && i.placed && i.effectiveState !== "elsewhere",
-  );
+  const invested = loadout.items.filter((i) => i.invested && i.placed);
   const investedUsed = countOf(invested, byAddress);
 
   const problems: BuildProblem[] = [];

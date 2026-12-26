@@ -842,19 +842,29 @@ describe("the invested limit", () => {
     ]);
   });
 
-  it("[BUILD-040] counts each of a stack, and only what is invested and at hand", () => {
+  it("[BUILD-040] counts each of a stack, and only what is invested", () => {
     expect(investedOf([on("charm-1", { quantity: 11 })])).toEqual([
       "11/10",
       "too-many-invested",
     ]);
     expect(investedOf([on("charm-1", { invested: false })])).toEqual(["0/10"]);
-    expect(investedOf([on("charm-1", { state: "elsewhere" })])[0]).toBe("0/10");
     expect(investedOf([on("charm-1", { in: "companion:rex" })])[0]).toBe(
       "0/10",
     );
   });
 
-  it("[BUILD-040] counts a stowed one, and none in something left elsewhere", () => {
+  it("[BUILD-040] counts an invested item left elsewhere", () => {
+    const left = (id: string) => on(id, { state: "elsewhere" });
+    expect(investedOf([left("charm-1")])).toEqual(["1/10"]);
+    expect(
+      investedOf([...times(10, (i) => on(`charm-${i}`)), left("charm-11")]),
+    ).toEqual(["11/10", "too-many-invested"]);
+    expect(
+      investedOf([entry("charm-1", { state: "elsewhere", invested: false })]),
+    ).toEqual(["0/10"]);
+  });
+
+  it("[BUILD-040] counts a stowed one, and one in something left elsewhere", () => {
     const main = (id: string, extra: JsonObject = {}) =>
       item(id, {
         slots: [{ id: "main", kind: "SLOT_KIND_STORAGE", ...extra }],
@@ -874,7 +884,7 @@ describe("the invested limit", () => {
     ];
     expect(investedOf(within("pack-1", "worn"), all)).toEqual(["2/10"]);
     expect(investedOf(within("void-1", "worn"), all)).toEqual(["2/10"]);
-    expect(investedOf(within("pack-1", "elsewhere"), all)).toEqual(["0/10"]);
+    expect(investedOf(within("pack-1", "elsewhere"), all)).toEqual(["2/10"]);
   });
 
   it("[BUILD-040] counts an invested part once for each of the stack its host is", () => {
@@ -908,6 +918,22 @@ describe("the invested limit", () => {
       spend([rare], { inventory: [on("rare-1", { invested })] }).sheet.limits
         .invested.unverified;
     expect([at(true), at(false)]).toEqual([true, false]);
+  });
+
+  it("[BUILD-040] [BUILD-049] an unverified item left elsewhere that passes the limit marks the number", () => {
+    const rare = item("rare", {}, UNCOMMON);
+    const b = spend([charm, rare], {
+      inventory: [
+        ...times(10, (i) => on(`charm-${i}`)),
+        on("rare-1", { state: "elsewhere" }),
+      ],
+    });
+    expect(b.sheet.limits.invested).toEqual({
+      used: 11,
+      max: 10,
+      unverified: true,
+    });
+    expect(kinds(b)).toContain("too-many-invested");
   });
 });
 

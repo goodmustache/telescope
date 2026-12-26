@@ -303,6 +303,7 @@ const STATES: Partial<Record<Activation, readonly ItemState[]>> = {
  * Whether the effects of an item with this activation apply where the item is (BUILD-029).
  *
  * Rules: Starfinder Player Core › Equipment › Magic Items › Investing Magic Items
+ * Rules: Starfinder Player Core › Equipment › Magic Items › Activating Items › Activating Invested Items
  * Modelling choice: what is in a storage slot is neither worn nor held, so only its passive effects apply, and none do
  * in an extradimensional space (RULING-021).
  */
@@ -311,22 +312,40 @@ export const isActive = (
   {
     effectiveState,
     invested,
+    needsInvesting,
     stowed,
-  }: Pick<PlacedItem, "effectiveState" | "invested" | "stowed">,
-): boolean =>
-  STATES[activation]?.includes(effectiveState) === true &&
-  (activation !== Activation.WHILE_INVESTED || invested) &&
-  (stowed === undefined ||
-    (stowed === "stowed" && activation === Activation.PASSIVE));
+  }: Pick<
+    PlacedItem,
+    "effectiveState" | "invested" | "needsInvesting" | "stowed"
+  >,
+): boolean => {
+  const rule =
+    activation === Activation.TOGGLED && needsInvesting
+      ? Activation.WHILE_INVESTED
+      : activation;
+  return (
+    STATES[rule]?.includes(effectiveState) === true &&
+    (rule !== Activation.WHILE_INVESTED || invested) &&
+    (stowed === undefined ||
+      (stowed === "stowed" && rule === Activation.PASSIVE))
+  );
+};
 
 /** Whether the slot is a space of its own: the Bulk it ignores is all that it holds (RULING-050). */
-export const isExtradimensional = ({
-  capacityBulk,
-  ignoredBulk,
-}: Slot): boolean =>
+const isExtradimensional = ({ capacityBulk, ignoredBulk }: Slot): boolean =>
   capacityBulk !== undefined &&
   ignoredBulk !== undefined &&
   equals(BulkSchema, capacityBulk, ignoredBulk);
+
+/**
+ * Whether nothing in the slot counts outside it.
+ *
+ * Rules: Starfinder Player Core › Equipment › Magic Items › Specific Magic Items › Null Space Chamber
+ * Modelling choice: an extradimensional space ignores all that it holds, and what a slot includes in its owner's Bulk
+ * counts with the owner (RULING-050, RULING-054).
+ */
+export const hidesContents = (slot: Slot): boolean =>
+  slot.bulkIncluded || isExtradimensional(slot);
 
 /** What the slot itself makes of an item in it. */
 const stowedIn = ({ slot, host }: Room): Stowed | undefined =>
@@ -719,7 +738,7 @@ class Placer {
    */
   private silencing(
     effect: Effect,
-    { invested }: OwnedItem,
+    { invested, needsInvesting }: OwnedItem,
     host: Host,
   ): readonly Room[] | undefined {
     const outer = host.item && this.stateOf(host.item.address);
@@ -731,6 +750,7 @@ class Placer {
       const there = {
         effectiveState: "carried",
         invested,
+        needsInvesting,
         ...(stowed === undefined ? {} : { stowed }),
       } as const;
       if (isActive(effect.activation, there)) continue;
@@ -740,7 +760,11 @@ class Placer {
     // What is in something carried is only carried.
     return found.length === 0 &&
       outer === "carried" &&
-      !isActive(effect.activation, { effectiveState: outer, invested })
+      !isActive(effect.activation, {
+        effectiveState: outer,
+        invested,
+        needsInvesting,
+      })
       ? undefined
       : found;
   }
@@ -1806,7 +1830,7 @@ function limitsAround(room: Room): {
   const limited = slot.capacityBulk !== undefined;
   if (occupants.length === 0) {
     const next =
-      host.inside === undefined || slot.bulkIncluded || isExtradimensional(slot)
+      host.inside === undefined || hidesContents(slot)
         ? undefined
         : limitsAround(host.inside);
     room.outer = next?.first;

@@ -2531,134 +2531,33 @@ describe("effectiveItems: a configured weapon", () => {
 });
 
 describe("effectiveItems: what is unverified", () => {
-  const area = { shape: "AREA_SHAPE_BURST", size: 5, actions: 2 };
-  const extraDamage = [{ dice: 1, die: 4 }];
-  const marks = ({ unverified, modes }: EffectiveItem) => [
-    unverified,
-    ...modes.map((m) => [
-      m.unverified,
-      m.areas.map((a) => a.unverified),
-      m.extraDamage.map((d) => d.unverified),
-    ]),
-  ];
-  /** The gun and the blade with the lens, when `doubted` names what is unverified. */
-  const marked = (
-    effects: JsonObject[],
-    doubted: readonly string[],
-    from: "item" | "graph" = "item",
-  ) => {
-    const { placed, sources, state, loadout } = equip(
-      [
-        origin(...(from === "graph" ? effects : [])),
-        item("lens", {}, { effects: from === "item" ? effects : [] }),
-        gun(),
-        blade([{ name: "thrown", value: "20" }]),
-      ],
-      {
-        inventory: [
-          entry("lens-1", worn),
-          entry("gun-1", wielded),
-          entry("blade-1"),
-        ],
-      },
-    );
-    const { items } = effectiveItems(
-      placed,
-      sources.map((s) => ({ ...s, unverified: doubted.includes(s.source) })),
-      state,
-      loadout,
-      (address) => doubted.includes(address),
-    );
-    return (address: string) => {
-      const found = items.get(address);
-      if (found === undefined) throw new Error(`no ${address}`);
-      return marks(found);
-    };
-  };
-
-  it("[BUILD-026] an unverified item is, with each Strike and area of it, and no other item", () => {
-    const at = marked([change({ area }, RANGED)], ["gun-1"]);
-    expect(at("gun-1")).toEqual([true, [true, [true], []]]);
-    expect(at("blade-1")).toEqual([
-      false,
-      [false, [], []],
-      [false, [false], []],
-    ]);
-  });
-
-  it("[BUILD-026] so is an area that an unverified effect adds, and not the Strike it stands beside", () => {
-    const at = marked([change({ area })], ["lens-1"]);
-    expect(at("gun-1")).toEqual([false, [false, [true], []]]);
-  });
-
-  it("[BUILD-026] a trait is one of the statistics", () => {
-    const at = marked([change({ addTraits: [{ name: "tech" }] })], ["lens-1"]);
-    expect(at("gun-1")).toEqual([true, [true, [], []]]);
-  });
-
-  it("[BUILD-026] the damage an effect adds is as verified as what adds it, not as what it is added to", () => {
-    expect(marked([change({ extraDamage })], ["gun-1"])("gun-1")).toEqual([
-      true,
-      [true, [], [false]],
-    ]);
-    for (const from of ["item", "graph"] as const)
-      expect(
-        marked(
-          [change({ extraDamage })],
-          ["lens-1", "background.gear"],
-          from,
-        )("gun-1"),
-      ).toEqual([false, [false, [], [true]]]);
-  });
-
-  it("[BUILD-026] so is damage whose number reads hands that an unverified source gives", () => {
-    const damageOf = (value: JsonObject, unverified: boolean) => {
+  it("[BUILD-049] the damage an effect adds is as verified as what adds it, not as what it is added to", () => {
+    /** The marks of the damage that an effect of the lens or the background adds to the gun. */
+    const marks = (from: "lens" | "background", doubted: readonly string[]) => {
+      const effects = [change({ extraDamage: [{ dice: 1, die: 4 }] })];
       const { placed, sources, state, loadout } = equip(
-        [origin(change({ extraDamage: [{ value }] })), gun()],
-        { inventory: [entry("gun-1", wielded)] },
+        [
+          origin(...(from === "background" ? effects : [])),
+          item("lens", {}, { effects: from === "lens" ? effects : [] }),
+          gun(),
+        ],
+        { inventory: [entry("lens-1", worn), entry("gun-1", wielded)] },
       );
       const { items } = effectiveItems(
         placed,
-        sources,
+        sources.map((s) => ({ ...s, unverified: doubted.includes(s.source) })),
         state,
-        {
-          ...loadout,
-          handParts: [
-            { source: "a", order: -1, value: 2, holdOnly: false, unverified },
-          ],
-        },
-        () => false,
+        loadout,
+        (address) => doubted.includes(address),
       );
-      return items.get("gun-1")?.modes[0]?.extraDamage.map((d) => d.unverified);
+      const found = items.get("gun-1");
+      if (found === undefined) throw new Error("no gun");
+      return only(found).extraDamage.map((d) => d.unverified);
     };
-    const hands = { ref: { kind: "REF_KIND_HANDS" } };
-    expect(damageOf(hands, true)).toEqual([true]);
-    expect(damageOf(hands, false)).toEqual([false]);
-    expect(damageOf(one, true)).toEqual([false]);
-  });
-
-  it("[BUILD-026] a change of the statistics marks the item and each Strike it reaches", () => {
-    for (const from of ["item", "graph"] as const) {
-      const at = marked(
-        [change({ dice: 2 }, RANGED), change({ area }, RANGED)],
-        ["lens-1", "background.gear"],
-        from,
-      );
-      expect(at("gun-1")).toEqual([true, [true, [true], []]]);
-      expect(at("blade-1")).toEqual([
-        true,
-        [false, [], []],
-        [true, [true], []],
-      ]);
-    }
-  });
-
-  it("[BUILD-026] a change that is only for play marks nothing", () => {
-    const at = marked(
-      [change({ dice: 2 }, undefined, { when: PLAY })],
-      ["lens-1"],
-    );
-    expect(at("gun-1")).toEqual([false, [false, [], []]]);
+    expect(marks("lens", ["gun-1"])).toEqual([false]);
+    expect(marks("lens", ["lens-1"])).toEqual([true]);
+    expect(marks("background", ["gun-1"])).toEqual([false]);
+    expect(marks("background", ["background.gear"])).toEqual([true]);
   });
 });
 

@@ -51,8 +51,12 @@ export interface BuildProblem {
   readonly item?: string;
   /** With `item`, the mode of the weapon whose condition it is (BUILD-042). */
   readonly mode?: string;
-  /** With `entityId`, the effect whose condition it is (BUILD-036, BUILD-042). */
+  /** With `entityId`, the effect whose value or condition it is (BUILD-036, BUILD-042). */
   readonly effectId?: string;
+  /** With `effectId`, what of the effect failed: its value, its `when`, its attack condition or the area it adds. */
+  readonly part?: "value" | "when" | "strikeWhen" | "area";
+  /** Set when a build without what is unverified lacks the problem (BUILD-049); never on a problem of the graph. */
+  readonly unverified?: true;
   /** At most 1,000 characters; every interpolated value is escaped. */
   readonly message: string;
 }
@@ -97,6 +101,8 @@ export interface Part {
   readonly value: number;
   /** The entity the part comes from. */
   readonly source?: string;
+  /** What gives it is unverified, or it differs without what is unverified (BUILD-049). */
+  readonly unverified?: true;
 }
 
 export interface ModifierLine {
@@ -108,6 +114,8 @@ export interface ModifierLine {
   /** The effect's id, or `item:<statistic>` for a line of an item's own statistics (BUILD-038). */
   readonly effectId: string;
   readonly status: Status;
+  /** What gives it is unverified, or it differs without what is unverified (BUILD-049). */
+  readonly unverified?: true;
 }
 
 /**
@@ -122,12 +130,12 @@ export interface Stat {
   readonly base: readonly Part[];
   readonly modifiers: readonly ModifierLine[];
   readonly notes: readonly string[];
-  /** A prerequisite or input could not be checked, so the total may be wrong. */
+  /** The second build, which leaves out what is unverified but keeps the verified picks, has another total (BUILD-049). */
   readonly unverified: boolean;
 }
 
 /** A modifier of initiative, whose status is among the other ones of initiative (BUILD-021). */
-export interface InitiativeLine extends ModifierLine {
+export interface InitiativeLine extends Omit<ModifierLine, "unverified"> {
   readonly unverified: boolean;
 }
 
@@ -191,7 +199,7 @@ export interface ItemSummary {
   readonly placed: boolean;
   /** On a companion, which the builder doesn't compute. */
   readonly notComputed: boolean;
-  /** An uncommon or rarer item that was bought or replaces a granted one, or one that something unverified gives (BUILD-033). */
+  /** The character without what is unverified lacks it, or has another item at its address (BUILD-033, BUILD-049). */
   readonly unverified: boolean;
   readonly quantity: number;
   /** The `ItemGrade` name, lowercased without its prefix (`tactical`). */
@@ -212,8 +220,8 @@ export interface ItemSlot {
   readonly occupants: readonly string[];
 }
 
-/** A part that says whether what gives it is unverified (BUILD-026). */
-export interface CheckedPart extends Part {
+/** A part that says whether what gives it is unverified (BUILD-049). */
+export interface CheckedPart extends Omit<Part, "unverified"> {
   readonly unverified: boolean;
 }
 
@@ -224,9 +232,9 @@ export interface Wealth {
   readonly left: number;
   /** UPBs owned, which the budget doesn't count. */
   readonly upb: number;
-  /** `upb` rests on an unverified item (BUILD-026). */
+  /** `upb` differs without what is unverified (BUILD-049). */
   readonly upbUnverified: boolean;
-  /** `spent` or `left` rests on an unverified item, or `budget` on an unverified part (BUILD-026). */
+  /** `budget`, `spent` or `left` differs without what is unverified (BUILD-049). */
   readonly unverified: boolean;
   readonly budgetParts: readonly CheckedPart[];
   readonly lines: readonly {
@@ -239,7 +247,7 @@ export interface Wealth {
 export interface HandsSheet {
   readonly total: number;
   readonly used: number;
-  /** `total` or `used` rests on something unverified (BUILD-026). */
+  /** `total` or `used` differs without what is unverified (BUILD-049). */
   readonly unverified: boolean;
   readonly parts: readonly (CheckedPart & {
     /** The most Bulk each of these hands takes; unset means no limit. */
@@ -266,7 +274,7 @@ export interface Limits {
 /** The Bulk carried, in whole Bulk; a line keeps its tenths. */
 export interface BulkSheet {
   readonly carried: number;
-  /** `carried` rests on an unverified item; the limits say it themselves (BUILD-026). */
+  /** `carried` differs without what is unverified; the limits say it themselves (BUILD-049). */
   readonly unverified: boolean;
   readonly encumbered: Stat;
   readonly maximum: Stat;
@@ -301,7 +309,7 @@ export interface DamagePart {
   readonly source: string;
   readonly effectId: string;
   readonly situational: boolean;
-  /** It rests on something unverified (BUILD-026). */
+  /** What gives it is unverified, or it differs without what is unverified (BUILD-049). */
   readonly unverified: boolean;
 }
 
@@ -331,7 +339,7 @@ export interface Strike {
   readonly rangeIncrement?: number;
   /** Only something in play decides whether it can be made. */
   readonly situational: boolean;
-  /** Its item, or what changed its own numbers and traits, is unverified; its stats and extra damage say it themselves. */
+  /** Without what is unverified it is missing, or its own numbers or traits differ; its stats and extra damage say it themselves. */
   readonly unverified: boolean;
   readonly notes: readonly string[];
 }

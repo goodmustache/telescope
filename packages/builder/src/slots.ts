@@ -208,6 +208,15 @@ export const dataProblem = (
   message,
 });
 
+/** `problem` as one of the effect, so that two effects of one entity have separate problems (BUILD-030). */
+export const ofEffect = (
+  { id }: Effect,
+  problem: BuildProblem,
+): BuildProblem => ({
+  ...problem,
+  effectId: id,
+});
+
 /**
  * Whether a passive effect of instance `owner` applies, reading its activation predicate on the state before that
  * instance (BUILD-020). One whose `when` reads the loadout never does: it waits for the owned items (BUILD-037).
@@ -893,11 +902,14 @@ function ownDataProblems(
     ) {
       // Modelling choice: a level-1 skill grant should say what redundancy does (RULING-002).
       out.push(
-        dataProblem(
-          entity.id,
-          `Skill grant ${show(effect.id)} of ${show(entity.id)} does not say what happens when the skill is already trained.`,
-          undefined,
-          "warning",
+        ofEffect(
+          effect,
+          dataProblem(
+            entity.id,
+            `Skill grant ${show(effect.id)} of ${show(entity.id)} does not say what happens when the skill is already trained.`,
+            undefined,
+            "warning",
+          ),
         ),
       );
     }
@@ -1110,3 +1122,24 @@ export const openCharacterSlots = (state: State): OpenChoice[] =>
 /** The data problems of the `character/*` slots (an additional-skills count that does not evaluate). */
 export const characterSlotProblems = (state: State): BuildProblem[] =>
   characterSlots(state).problems;
+
+/** What says which entity a pick names. */
+interface Named {
+  readonly owned?: State["owned"];
+  readonly entities: ReadonlyMap<string, Entity>;
+}
+
+/** The entity that `pick` names, for an inventory entry its item. */
+function entityOf({ owned }: Named, pick: Pick): string | undefined {
+  if (typeof pick === "string") return pick;
+  if ("spell" in pick) return pick.spell;
+  const entry = "owned" in pick ? owned?.get(pick.owned) : undefined;
+  return typeof entry === "object" ? entry.itemId : undefined;
+}
+
+/** Whether `pick` is of an uncommon or rarer entity (RULING-012). */
+export function isUncommon(at: Named, pick: Pick): boolean {
+  const id = entityOf(at, pick);
+  const entity = id === undefined ? undefined : at.entities.get(id);
+  return entity !== undefined && entity.rarity > Rarity.COMMON;
+}

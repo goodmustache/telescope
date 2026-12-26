@@ -46,6 +46,8 @@ export interface GearTraining {
   readonly order: number;
   /** The instance whose choices `match.fromChoice` names; without it, such a match selects nothing. */
   readonly owner?: Owner;
+  /** What gives it is unverified (BUILD-049). */
+  readonly unverified?: boolean;
 }
 
 interface Familiarity<M> {
@@ -68,15 +70,19 @@ export interface Mirror {
   readonly source: string;
   readonly order: number;
   readonly owner: Owner;
+  /** What gives it is unverified (BUILD-049). */
+  readonly unverified?: boolean;
 }
 
 /** A rank and the entity that gave it; `source` is unset when untrained. */
 export interface RankWith {
   readonly rank: number;
   readonly source?: string;
+  /** What gives it is unverified (BUILD-049). */
+  readonly unverified?: true;
 }
 
-type Given = Pick<Training, "rank" | "source" | "order">;
+type Given = Pick<Training, "rank" | "source" | "order" | "unverified">;
 
 /** The training that the pick of a replacement slot gives, by the slot's key. */
 interface PickTraining {
@@ -260,10 +266,15 @@ export function trainingsOf(
   ];
 }
 
-const rankWith = (given: Given | undefined): RankWith =>
+/** The rank that `given` gives. */
+export const rankWith = (given: Given | undefined): RankWith =>
   given === undefined
     ? { rank: 0 }
-    : { rank: given.rank, source: given.source };
+    : {
+        rank: given.rank,
+        source: given.source,
+        ...(given.unverified === true ? { unverified: true } : {}),
+      };
 
 const UNARMORED: ItemView = {
   itemId: "",
@@ -275,16 +286,24 @@ const UNARMORED: ItemView = {
   installedIds: [],
 };
 
-/** The highest rank, then the earliest in application order. */
+/**
+ * Whether `a` counts instead of `b`: the higher rank, then a verified one (BUILD-049), then the earlier in application
+ * order.
+ */
+export const isBetter = (a: Given, b: Given): boolean => {
+  if (a.rank !== b.rank) return a.rank > b.rank;
+  const isDoubted = a.unverified === true;
+  return isDoubted === (b.unverified === true) ? a.order < b.order : !isDoubted;
+};
+
+/** The one that counts of those with a rank, by `isBetter`. */
 function best<T extends Given>(given: Iterable<T | undefined>): T | undefined {
   let top: T | undefined;
   for (const g of given) {
     if (
       g !== undefined &&
       g.rank > 0 &&
-      (top === undefined ||
-        g.rank > top.rank ||
-        (g.rank === top.rank && g.order < top.order))
+      (top === undefined || isBetter(g, top))
     )
       top = g;
   }
@@ -446,6 +465,9 @@ function follow(pool: Pool, mirror: Mirror): Given | undefined {
         rank: from.rank,
         source: mirror.source,
         order: Math.max(mirror.order, from.order),
+        ...(mirror.unverified === true || from.unverified === true
+          ? { unverified: true }
+          : {}),
       };
 }
 

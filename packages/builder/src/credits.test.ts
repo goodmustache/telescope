@@ -129,34 +129,24 @@ describe("the budget", () => {
     expect(budgetParts.map((p) => p.unverified)).toEqual([false, true]);
   });
 
-  it("[BUILD-039] marks the starting wealth when its progression is unverified", () => {
+  it("[BUILD-039] marks the part of the starting wealth when its progression is unverified", () => {
     const { state } = equip([
       entity("progression.fixture", {
         progression: { startingWealth: { credits: 150 } },
       }),
     ]);
     const source = "progression.fixture";
-    const at = (unverified: string[], sources: unknown[]) =>
+    const at = (...unverified: string[]) =>
       wealth({
         file: { grantedGear: [], inventory: [], credits: [] },
         state,
         loadout: { items: [] },
         unverifiedItems: new Set(),
         unverified: new Set(unverified),
-        sources,
-      } as unknown as Gear).value.unverified;
-    const effect = { id: "x", kind: { case: undefined } };
-    expect(at([], [])).toBe(false);
-    expect(at([source], [])).toBe(true);
-    expect(at([], [{ source, effect, truth: true, unverified: true }])).toBe(
-      true,
-    );
-    expect(at([], [{ source, effect, truth: true, unverified: false }])).toBe(
-      false,
-    );
-    expect(at([], [{ source, effect, truth: false, unverified: true }])).toBe(
-      false,
-    );
+        sources: [],
+      } as unknown as Gear).value.budgetParts.map((p) => p.unverified);
+    expect(at()).toEqual([false]);
+    expect(at(source)).toEqual([true]);
   });
 
   it("[BUILD-039] without a starting wealth in the data is the sum of the other parts, and nothing is over it", () => {

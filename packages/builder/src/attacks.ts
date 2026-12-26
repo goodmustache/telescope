@@ -94,7 +94,7 @@ export function attackCondition(
       ...c,
       ctx: conditionContext(gear, attack, c),
       what: `The attack condition of effect ${show(c.effectId)} of ${show(c.owner.entityId)}`,
-      about: { effectId: c.effectId },
+      about: { effectId: c.effectId, part: "strikeWhen" as const },
     })),
   ];
   const truths = conditions.map((c) =>

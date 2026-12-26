@@ -25,14 +25,14 @@ import {
 } from "./owned.ts";
 import { computeSheet, type ModifierSource } from "./pipeline.ts";
 import {
+  type FirstChoices,
   gearProblem,
   isActive,
   placeOwned,
   type PlacedItem,
-  wornArmor,
 } from "./place.ts";
 import { evaluate } from "./predicate.ts";
-import { isSkillEntity, show } from "./slots.ts";
+import { isSkillEntity, isUncommon, show } from "./slots.ts";
 import { instanceKey, type State } from "./state.ts";
 import type {
   Attribute,
@@ -44,7 +44,6 @@ import type {
   Sheet,
 } from "./types.ts";
 import { removedItemBonuses } from "./variants.ts";
-import { markDifferences } from "./verified.ts";
 import { worship } from "./worship.ts";
 
 /** What `build` works out before the sheet. */
@@ -61,19 +60,28 @@ export interface SheetInput {
   readonly phaseA: ReadonlySet<string>;
   /** Whether each instance of the run stands unverified. */
   readonly unverified: readonly boolean[];
-  /** The items without the changes of grade that something unverified makes, when there are any. */
-  readonly sure: SettledItems | undefined;
 }
 
-/** The entities, and by `instanceKey` the instances, that stand unverified. */
+/** The entities that only unverified instances give, and by `instanceKey` and by order the unverified instances. */
 function doubtsOf(
   run: GraphRun,
   unverified: readonly boolean[],
-): { readonly entities: Set<string>; readonly owners: Set<string> } {
+): {
+  readonly entities: Set<string>;
+  readonly owners: Set<string>;
+  readonly orders: Set<number>;
+} {
   const doubted = run.instances.filter((_, i) => unverified[i]);
+  const entities = new Set(doubted.map((i) => i.entity.id));
+  if (doubted.length > 0)
+    run.instances.forEach((inst, i) => {
+      if (!unverified[i] && inst.skipped !== true)
+        entities.delete(inst.entity.id);
+    });
   return {
-    entities: new Set(doubted.map((i) => i.entity.id)),
+    entities,
     owners: new Set(doubted.map((i) => instanceKey(i.owner))),
+    orders: new Set(doubted.map((i) => i.order)),
   };
 }
 
@@ -84,8 +92,10 @@ export function settleGear(
     readonly file: CharacterFile;
     /** Whether each instance of the run stands unverified. */
     readonly unverified: readonly boolean[];
-    /** Leave out the changes of grade that something unverified makes. */
+    /** Leave out what is unverified (BUILD-049). */
     readonly onlyVerified: boolean;
+    /** What the placement takes from the first build's; unset for the order of the items (BUILD-049). */
+    readonly first?: FirstChoices;
   },
 ): SettledItems {
   const sources: ModifierSource[] = [];
@@ -114,10 +124,16 @@ export function settleGear(
   });
   return {
     sources,
-    ...settleItems(how.file, run.state, sources, {
-      unverifiedOwners: doubtsOf(run, how.unverified).owners,
-      onlyVerified: how.onlyVerified,
-    }),
+    ...settleItems(
+      how.file,
+      run.state,
+      sources,
+      {
+        unverifiedOwners: doubtsOf(run, how.unverified).owners,
+        onlyVerified: how.onlyVerified,
+      },
+      how.first,
+    ),
   };
 }
 
@@ -132,202 +148,171 @@ export function sheetOf(
   readonly items: Build["items"];
   readonly problems: readonly BuildProblem[];
 } {
-  const { entities: unverifiedEntities, owners: unverifiedOwners } = doubtsOf(
-    run,
-    how.unverified,
-  );
+  const {
+    entities: unverifiedEntities,
+    owners: unverifiedOwners,
+    orders,
+  } = doubtsOf(run, how.unverified);
   const grantedIds = new Set(
     run.instances.flatMap((i) => (i.skipped === true ? [] : [i.entity.id])),
   );
   const { owned, itemState, placed, misgraded } = items;
-  const sureItems = how.sure;
-  // An address can be one item in the first and another in the second, so each has its own unverified ones.
-  const unverifiedAt =
-    (at: SettledItems) =>
-    (address: Address): boolean =>
-      at.owned.unverified.has(address);
-  const isUnverified = unverifiedAt(items);
-  /** `parts`, each marked by the item or the entity that gives it. */
-  const marked = (parts: readonly HandPart[], at: SettledItems): HandPart[] =>
-    parts.map((p) => ({
+  const isUnverified = (address: Address): boolean => unverified.has(address);
+  /** Each of `given` marked when an unverified instance gives it. */
+  const marked = <T extends { readonly order: number }>(
+    given: readonly T[],
+  ): readonly (T & { readonly unverified?: boolean })[] =>
+    orders.size === 0
+      ? given
+      : given.map((g) =>
+          orders.has(g.order) ? { ...g, unverified: true } : g,
+        );
+  const handParts = [...handsAt(itemState).parts, ...placed.hands].map(
+    (p): HandPart => ({
       ...p,
       unverified:
-        p.item === undefined
-          ? unverifiedEntities.has(p.source)
-          : at.owned.unverified.has(p.item),
-    }));
-  const loadoutAt = (at: SettledItems): Loadout =>
-    loadoutOf(
-      at.placed.items,
-      marked([...handsAt(at.itemState).parts, ...at.placed.hands], at),
-      how.file.hands,
-      at.itemState,
-      unverifiedAt(at),
-    );
-  const loadout = loadoutAt(items);
-  const sureLoadout =
-    sureItems === undefined
-      ? undefined
-      : { ...loadoutAt(sureItems), judged: loadout };
+        p.item === undefined ? orders.has(p.order) : unverified.has(p.item),
+    }),
+  );
+  const loadout = loadoutOf(
+    placed.items,
+    handParts,
+    how.file.hands,
+    itemState,
+    placed.worn,
+  );
   const effective = effectiveItems(
     placed.items,
     items.sources,
     itemState,
     loadout,
     isUnverified,
-    sureItems === undefined || sureLoadout === undefined
-      ? undefined
-      : {
-          items: sureItems.placed.items,
-          state: sureItems.itemState,
-          loadout: sureLoadout,
-          isUnverified: unverifiedAt(sureItems),
-        },
   );
+  const worn = withArmorCategory(loadout, effective.items);
   const opened = placed.items.map((item) => itemChoices(item, itemState));
 
   // What the items give and the sheet.
   const worshipped = worship(run.state);
-  const computedAt = (
-    at: SettledItems,
-    effectives: ReadonlyMap<Address, EffectiveItem>,
-    worn: Loadout,
-  ) => {
-    // What the graph read of an item applies only where the item is, but what the graph applied stays (BUILD-029).
-    const itemOf = new Map(
-      at.placed.items.map((i) => [instanceKey(ownerOf(i, at.itemState)), i]),
+  // What the graph read of an item applies only where the item is, but what the graph applied stays (BUILD-029).
+  const itemOf = new Map(
+    placed.items.map((i) => [instanceKey(ownerOf(i, itemState)), i]),
+  );
+  const stands = ({ effect, source, via }: GearNote): boolean => {
+    const item = itemOf.get(
+      instanceKey({
+        entityId: source,
+        ...(via === undefined ? {} : { via }),
+      }),
     );
-    const stands = ({ effect, source, via }: GearNote): boolean => {
-      const item = itemOf.get(
-        instanceKey({
-          entityId: source,
-          ...(via === undefined ? {} : { via }),
-        }),
-      );
-      return (
-        item === undefined || (item.placed && isActive(effect.activation, item))
-      );
-    };
-    const fromGranted = applyLoadout(
-      items.sources,
-      at.itemState,
-      worn,
-      how.phaseA,
-      stands,
+    return (
+      item === undefined || (item.placed && isActive(effect.activation, item))
     );
-    const fromItems = activate(
-      effectives,
-      at.itemState,
-      worn,
-      grantedIds,
-      fromGranted.itemTrainings,
-    );
-    const sheetSources = [
-      ...fromGranted.sources,
-      ...fromItems.sources.map((s) => ({
-        ...s,
-        unverified: s.item !== undefined && at.owned.unverified.has(s.item),
-      })),
-    ].toSorted((a, b) => a.order - b.order);
-    const gear: Gear = {
-      file: how.file,
-      items: effectives,
-      state: at.itemState,
-      ranks: {
-        ...at.itemState,
-        trainings: [
-          ...at.itemState.trainings,
-          ...fromGranted.itemTrainings,
-          ...fromItems.itemTrainings,
-        ],
-        gearTrainings: [
-          ...(at.itemState.gearTrainings ?? []),
-          ...fromGranted.gearTrainings,
-          ...fromItems.gearTrainings,
-        ],
-      },
-      sources: sheetSources,
-      loadout: worn,
-      unverifiedItems: at.owned.unverified,
-      unverified: unverifiedEntities,
-    };
-    const armor = armorClass(gear);
-    const pieces = {
-      wealth: wealth(gear),
-      bulk: carriedBulk(gear),
-      hands: hands(gear),
-      limits: limits(gear),
-      attacks: attacks(gear),
-    };
-    const character = computeSheet(at.itemState, sheetSources, {
-      attributes: how.attributes,
-      reliable: how.reliable,
-      ...(how.ancestry === undefined ? {} : { ancestry: how.ancestry }),
-      ...(how.klass === undefined ? {} : { class: how.klass }),
-      skills: [...how.entities.values()]
-        .filter(isSkillEntity)
-        .toSorted((a, b) => compareStrings(a.id, b.id)),
-      worship: worshipped.entities,
-      ...(worshipped.patron === undefined
-        ? {}
-        : { patronDeity: worshipped.patron.id }),
-      unverifiedEntities,
-      ranks: gear.ranks,
-      armor: armor.value,
-    });
-    const sheet: Sheet = {
-      ...character,
-      notes: [
-        ...character.notes,
-        ...[...at.owned.notes.filter(stands), ...at.placed.notes].map((n) =>
-          gearNote(
-            n,
-            unverifiedOwners.has(
-              instanceKey({
-                entityId: n.source,
-                ...(n.via === undefined ? {} : { via: n.via }),
-              }),
-            ) ||
-              (n.via !== undefined && at.owned.unverified.has(n.via)),
-          ),
-        ),
-        ...pieces.attacks.notes,
-      ],
-      wealth: pieces.wealth.value,
-      bulk: pieces.bulk.value,
-      hands: pieces.hands.value,
-      limits: pieces.limits.value,
-      strikes: pieces.attacks.strikes,
-      areaAttacks: pieces.attacks.areaAttacks,
-    };
-    return {
-      sheet,
-      stages: [fromGranted, fromItems, armor, ...Object.values(pieces)],
-    };
   };
-  const worn = withArmorCategory(loadout, effective.items);
-  const sure =
-    effective.verified === undefined
-      ? undefined
-      : computedAt(sureItems ?? items, effective.verified, {
-          ...withArmorCategory(sureLoadout ?? loadout, effective.verified),
-          judged: worn,
-        });
-  const { sheet: computed, stages } = computedAt(items, effective.items, worn);
-  const complete =
-    sure === undefined ? computed : markDifferences(computed, sure.sheet);
-  const removed = removedItemBonuses(complete, itemState);
+  const fromGranted = applyLoadout(
+    items.sources,
+    itemState,
+    worn,
+    how.phaseA,
+    stands,
+  );
+  const fromItems = activate(
+    effective.items,
+    itemState,
+    worn,
+    grantedIds,
+    fromGranted.itemTrainings,
+    unverified,
+  );
+  const sheetSources = [...fromGranted.sources, ...fromItems.sources].toSorted(
+    (a, b) => a.order - b.order,
+  );
+  const gear: Gear = {
+    file: how.file,
+    items: effective.items,
+    state: itemState,
+    ranks: {
+      ...itemState,
+      trainings: [
+        ...marked(itemState.trainings),
+        ...fromGranted.itemTrainings,
+        ...fromItems.itemTrainings,
+      ],
+      gearTrainings: [
+        ...marked(itemState.gearTrainings ?? []),
+        ...fromGranted.gearTrainings,
+        ...fromItems.gearTrainings,
+      ],
+      mirrors: marked(itemState.mirrors ?? []),
+    },
+    sources: sheetSources,
+    loadout: worn,
+    unverifiedItems: unverified,
+    unverified: unverifiedEntities,
+  };
+  const armor = armorClass(gear);
+  const pieces = {
+    wealth: wealth(gear),
+    bulk: carriedBulk(gear),
+    hands: hands(gear),
+    limits: limits(gear),
+    attacks: attacks(gear),
+  };
+  const character = computeSheet(itemState, sheetSources, {
+    attributes: how.attributes,
+    reliable: how.reliable,
+    ...(how.ancestry === undefined ? {} : { ancestry: how.ancestry }),
+    ...(how.klass === undefined ? {} : { class: how.klass }),
+    skills: [...how.entities.values()]
+      .filter(isSkillEntity)
+      .toSorted((a, b) => compareStrings(a.id, b.id)),
+    worship: worshipped.entities,
+    ...(worshipped.patron === undefined
+      ? {}
+      : { patronDeity: worshipped.patron.id }),
+    unverifiedEntities,
+    ranks: gear.ranks,
+    armor: armor.value,
+  });
+  const computed: Sheet = {
+    ...character,
+    notes: [
+      ...character.notes,
+      ...[...owned.notes.filter(stands), ...placed.notes].map((n) =>
+        gearNote(
+          n,
+          unverifiedOwners.has(
+            instanceKey({
+              entityId: n.source,
+              ...(n.via === undefined ? {} : { via: n.via }),
+            }),
+          ) ||
+            (n.via !== undefined && unverified.has(n.via)),
+        ),
+      ),
+      ...pieces.attacks.notes,
+    ],
+    wealth: pieces.wealth.value,
+    bulk: pieces.bulk.value,
+    hands: pieces.hands.value,
+    limits: pieces.limits.value,
+    strikes: pieces.attacks.strikes,
+    areaAttacks: pieces.attacks.areaAttacks,
+  };
+  const removed = removedItemBonuses(computed, itemState);
   const sheet: Sheet = {
-    ...complete,
-    reliable: complete.reliable && removed.reliable,
+    ...computed,
+    reliable: computed.reliable && removed.reliable,
   };
   const problems: readonly BuildProblem[] = [
     owned,
     ...opened,
     placed,
-    wornArmor(placed.items),
+    placed.worn,
     effective,
-    ...stages,
+    fromGranted,
+    fromItems,
+    armor,
+    ...Object.values(pieces),
     removed,
     { problems: customProblems(placed.items) },
     { problems: misgraded },
@@ -371,25 +356,31 @@ function withArmorCategory(
     : { ...loadout, armorCategory: suit.category };
 }
 
-/**
- * `now` with more items that stand unverified: the parts that a host has only by an unverified change of grade, so that
- * `sure` lacks them, and what is built into these (BUILD-033).
- */
-export function withDoubtedParts(
+/** The addresses at which `sure` has no item or another entity; none without `sure` (BUILD-033, BUILD-049). */
+export function doubtedItems(
   now: SettledItems,
-  sure: SettledItems,
-): SettledItems {
+  sure: SettledItems | undefined,
+): ReadonlySet<Address> {
+  const doubted = new Set<Address>();
+  if (sure === undefined) return doubted;
   const known = new Map(sure.owned.items.map((i) => [i.address, i.entity?.id]));
-  const unverified = new Set(now.owned.unverified);
+  // A part comes after its host.
   for (const { address, origin, entity } of now.owned.items)
     if (
-      origin === "built-in" &&
-      (known.get(address) !== entity?.id ||
-        unverified.has(address.slice(0, address.lastIndexOf("+"))))
+      !known.has(address) ||
+      known.get(address) !== entity?.id ||
+      (origin === "built-in" &&
+        doubted.has(address.slice(0, address.lastIndexOf("+"))))
     )
-      unverified.add(address);
-  return { ...now, owned: { ...now.owned, unverified } };
+      doubted.add(address);
+  return doubted;
 }
+
+/** Whether a choice of an owned item has an uncommon or rarer pick. */
+export const picksUncommon = ({ itemState }: SettledItems): boolean =>
+  [...(itemState.itemAddresses?.keys() ?? [])].some((key) =>
+    itemState.choicePicks.get(key)?.some((p) => isUncommon(itemState, p)),
+  );
 
 /** One graph run's items, chosen and placed. */
 export interface SettledItems {
@@ -422,14 +413,15 @@ function settleItems(
   state: State,
   sources: readonly ModifierSource[],
   options: Omit<CollectOptions, "without">,
+  first: FirstChoices | undefined,
 ): Omit<SettledItems, "sources"> {
   const settle = (without: ReadonlySet<Address>) => {
     const owned = collectOwned(file, state, { ...options, without });
-    const itemState = withItemPicks(owned.items, state);
+    const itemState = withItemPicks(owned.items, state, options.onlyVerified);
     return {
       owned,
       itemState,
-      placed: placeOwned(owned.items, itemState, sources),
+      placed: placeOwned(owned.items, itemState, sources, first),
     };
   };
   /** Whether the item was in an extradimensional space when it was left out, by its address. */

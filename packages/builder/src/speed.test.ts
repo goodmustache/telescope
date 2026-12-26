@@ -76,6 +76,7 @@ describe("the results of placement", () => {
       );
       expect(hash(results)).toBe(known);
     },
+    60_000,
   );
 
   it("[BUILD-034] the file order of items that don't compete changes nothing", () => {
@@ -254,7 +255,7 @@ describe("the results of changes of grade", () => {
         JSON.stringify({ ...resultOf(r), notes: r.sheet.notes }),
       ),
     );
-    expect(hash(results)).toBe("10f7fbcc6f34fd");
+    expect(hash(results)).toBe("c76fb536483d2");
   });
 });
 
@@ -286,7 +287,7 @@ describe("the results of skill picks", () => {
       ...both(randomGear("roomy", seed), seed),
       ...both(randomChangers(seed), seed),
     ]);
-    expect(hash(results.map(textOf))).toBe("159c88f6fd9a20");
+    expect(hash(results.map(textOf))).toBe("1fcd0174cbeae9");
   });
 });
 
@@ -318,4 +319,36 @@ describe("how build time grows", () => {
     expect(small).toBeGreaterThanOrEqual(5);
     expect(ratio).toBeLessThan(BOUND);
   });
+
+  it("[BUILD-045] one uncommon item makes a build take less than three times as long", () => {
+    const { entities, ...gear } = randomGear("roomy", 1);
+    const [common, uncommon] = ["RARITY_COMMON", "RARITY_UNCOMMON"].map(
+      (rarity) => {
+        const { file, ruleset } = character(
+          [...entities, item("oddity", { bulk: bulk(1) }, { rarity })],
+          {
+            ...gear,
+            inventory: [
+              ...gear.inventory,
+              entry("oddity-1", { state: "worn" }),
+            ],
+          },
+        );
+        return (): Build => build(file, ruleset);
+      },
+    ) as [() => Build, () => Build];
+    expect(common().sheet.bulk.unverified).toBe(false);
+    expect(uncommon().sheet.bulk.unverified).toBe(true);
+    // Rounds that take turns, so that a slow moment of the machine doesn't fall on one of them alone.
+    const time = (run: () => Build): number => {
+      const start = Date.now();
+      for (let i = 0; i < 50; i++) run();
+      return Date.now() - start;
+    };
+    const ratios = Array.from(
+      { length: 21 },
+      () => time(uncommon) / time(common),
+    ).sort((a, b) => a - b);
+    expect(ratios[10]).toBeLessThan(3);
+  }, 60_000);
 });

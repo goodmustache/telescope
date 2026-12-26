@@ -43,7 +43,7 @@ import { withItemPicks } from "./item-choices.ts";
 import { compareStrings, ownerChoiceKey } from "./keys.ts";
 import { type ItemView, itemMatches } from "./match.ts";
 import { evaluate, readsLoadout } from "./predicate.ts";
-import { dataProblem, show } from "./slots.ts";
+import { dataProblem, ofEffect, show } from "./slots.ts";
 import {
   type GrantedCopy,
   instanceKey,
@@ -167,8 +167,6 @@ export interface Owned {
   readonly items: readonly OwnedItem[];
   /** The addresses of the items that stand unverified by themselves, whatever grades there are. */
   readonly unverified: ReadonlySet<Address>;
-  /** One of the grade changes that count is unverified, so the items could differ without it. */
-  readonly isDoubtful: boolean;
   /** The addresses of the items that change the grade of others. */
   readonly regraders: ReadonlySet<Address>;
   readonly problems: readonly BuildProblem[];
@@ -664,9 +662,12 @@ function gradeChanges(
       continue;
     if (!always || readsLoadout(when)) {
       problems.push(
-        dataProblem(
-          owner.entityId,
-          `${show(owner.entityId)} changes the grade of items depending on how gear is worn, held or placed, which a grade can't; the change is skipped.`,
+        ofEffect(
+          effect,
+          dataProblem(
+            owner.entityId,
+            `${show(owner.entityId)} changes the grade of items depending on how gear is worn, held or placed, which a grade can't; the change is skipped.`,
+          ),
         ),
       );
       continue;
@@ -839,6 +840,8 @@ class Collection {
     private readonly away: (address: Address) => Away,
     private readonly unverifiedOwners: ReadonlySet<string>,
     changes: readonly GradeChange[],
+    /** Leaves out the items that are unverified by themselves, with what is built into them. */
+    private readonly onlyVerified: boolean,
   ) {
     this.gear = gearByAddress(file);
     // Modelling choice: a character without a size has gear made for a Medium creature, as most is.
@@ -919,8 +922,13 @@ class Collection {
       for (const id of idsOf(node.entity)) this.byId.get(id)?.delete(node);
   }
 
+  private keep(into: (Fault | Node)[], node: Node | undefined): void {
+    if (node !== undefined) into.push(node);
+  }
+
   private addCopy(copy: GrantedCopy): void {
-    this.roots.push(
+    this.keep(
+      this.roots,
       this.place({
         address: copy.address,
         origin: "granted",
@@ -964,7 +972,7 @@ class Collection {
       presets: [],
       hosts: [],
     };
-    this.roots.push(this.place(seed, { faults }));
+    this.keep(this.roots, this.place(seed, { faults }));
   }
 
   /** The item entity `id` at `address`. One that is missing is `problem`, unless the ruleset already reports it. */
@@ -1003,14 +1011,17 @@ class Collection {
     return value;
   }
 
-  /** The item of `seed` and its built-in parts, at the grades that every change so far leaves them. */
+  /**
+   * The item of `seed` and its built-in parts, at the grades that every change so far leaves them; undefined when it is
+   * left out as unverified.
+   */
   private place(
     seed: Seed,
     {
       host,
       faults = [],
     }: { readonly host?: Node; readonly faults?: Fault[] } = {},
-  ): Node {
+  ): Node | undefined {
     const { address, origin, copy, entry } = seed;
     const gear = entry === undefined ? this.gear.get(address) : undefined;
     const replacement =
@@ -1058,6 +1069,7 @@ class Collection {
         (isChosen && (entity?.rarity ?? 0) > Rarity.COMMON),
       faults,
     };
+    if (this.onlyVerified && fixed.doubted) return undefined;
     // Nothing changes the grade that the file gives in `grantedGear`.
     const ids = gearGrade === undefined && isItem(entity) ? idsOf(entity) : [];
     const grade =
@@ -1265,7 +1277,8 @@ class Collection {
         contents,
       );
       if (entity === undefined) continue;
-      contents.push(
+      this.keep(
+        contents,
         this.place(
           {
             address,
@@ -1333,7 +1346,10 @@ export interface CollectOptions {
   readonly unverifiedOwners?: ReadonlySet<string>;
   /** The addresses of the items whose changes of grade don't count. */
   readonly without?: ReadonlySet<Address>;
-  /** Leave out the changes of grade that something unverified makes. */
+  /**
+   * Leave out bought and replacement items that are unverified, with their parts and changes of grade, and every
+   * uncommon pick in an owned item's choices (BUILD-049).
+   */
   readonly onlyVerified?: boolean;
 }
 
@@ -1383,12 +1399,16 @@ export function collectOwned(
 ): Owned {
   const away = awayReader(file, state.copies ?? new Map(), state.entities);
   const granted = grantedGradeChanges(state, { unverifiedOwners, without });
-  const { problems, notes } = granted;
-  const counts = (c: GradeChange): boolean => !(onlyVerified && c.unverified);
-  const changes = granted.changes.filter(counts);
-  let isDoubtful = changes.some((c) => c.unverified);
+  const { changes, problems, notes } = granted;
   const regraders = new Set(granted.regraders);
-  const list = new Collection(file, state, away, unverifiedOwners, changes);
+  const list = new Collection(
+    file,
+    state,
+    away,
+    unverifiedOwners,
+    changes,
+    onlyVerified,
+  );
   const read = new Set<Address>();
   const queue = new AddressQueue();
   const unread = (address: Address): Node | undefined => {
@@ -1419,7 +1439,7 @@ export function collectOwned(
     const owner = { entityId: entity?.id ?? address, via: address };
     // Judging every item's picks is the costly part, and `regrade` changes the items they are judged by.
     const picks = effects.some(readsPicks)
-      ? withItemPicks(list.items(), state).choicePicks
+      ? withItemPicks(list.items(), state, onlyVerified).choicePicks
       : undefined;
     const found = gradeChanges(
       effects,
@@ -1432,9 +1452,7 @@ export function collectOwned(
     if (without.has(address)) continue;
     if (found.changes.length > 0) regraders.add(address);
     notes.push(...found.notes);
-    const further = found.changes.filter(counts);
-    isDoubtful ||= further.some((c) => c.unverified);
-    enqueue(list.regrade(further));
+    enqueue(list.regrade(found.changes));
   }
   const nodes = list.all();
   return {
@@ -1442,7 +1460,6 @@ export function collectOwned(
     unverified: new Set(
       nodes.filter((node) => node.doubted).map((node) => node.seed.address),
     ),
-    isDoubtful,
     regraders,
     problems: distinct([...problems, ...list.problems()], (p) =>
       JSON.stringify(p),

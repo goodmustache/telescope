@@ -117,6 +117,26 @@ describe("trainings [BUILD-031]", () => {
     expect(weaponRank(makeState(), attackView())).toEqual({ rank: 0 });
   });
 
+  it("[BUILD-031] [BUILD-049] of equal ranks a verified one wins, then the earliest", () => {
+    const given = (source: string, order: number, unverified: boolean) => ({
+      ...weaponTraining(MARTIAL, 2, { source, order }),
+      ...(unverified ? { unverified } : {}),
+    });
+    const winner = (...gearTrainings: ReturnType<typeof given>[]) =>
+      [gearTrainings, gearTrainings.toReversed()].map(
+        (all) => weaponRank(gear({ gearTrainings: all }), attackView()).source,
+      );
+    expect(
+      winner(given("feat.odd", 1, true), given("feat.known", 2, false)),
+    ).toEqual(["feat.known", "feat.known"]);
+    expect(
+      winner(given("feat.known", 1, false), given("feat.odd", 2, true)),
+    ).toEqual(["feat.known", "feat.known"]);
+    expect(
+      winner(given("feat.first", 1, true), given("feat.second", 2, true)),
+    ).toEqual(["feat.first", "feat.first"]);
+  });
+
   it("[BUILD-031] a training from a choice reads the picks of its owner", () => {
     const owner = { entityId: "feat.pick", via: "character/general-feat-1@1" };
     const training = {
@@ -294,6 +314,26 @@ describe("mirrors [BUILD-031]", () => {
     expect(at(1)).toEqual({ rank: 1, source: "class.sample" });
     expect(at(2)).toEqual({ rank: 2, source: "feat.mirror" });
     expect(at(3)).toEqual({ rank: 3, source: "feat.mirror" });
+  });
+
+  it("[BUILD-031] [BUILD-049] a mirrored rank is unverified when the mirror is, and when the rank of `from` is", () => {
+    const of = (training: boolean, mirrored: boolean) =>
+      armorRank(
+        gear({
+          gearTrainings: [{ ...armorTraining(LIGHT, 2), unverified: training }],
+          mirrors: [
+            {
+              ...mirror(armors(LIGHT), armors(MEDIUM)),
+              unverified: mirrored,
+            },
+          ],
+        }),
+        armorView("MEDIUM"),
+      );
+    const mirrored = { rank: 2, source: "feat.mirror" };
+    expect(of(false, false)).toEqual(mirrored);
+    expect(of(true, false)).toEqual({ ...mirrored, unverified: true });
+    expect(of(false, true)).toEqual({ ...mirrored, unverified: true });
   });
 
   it("[BUILD-031] an untrained `from` gives nothing", () => {

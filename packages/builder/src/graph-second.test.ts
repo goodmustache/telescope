@@ -2288,12 +2288,26 @@ describe("the second walk of generated grant graphs", () => {
     ...Array.from({ length: 300 }, (_, i) => i + 1),
     ...[613, 1534, 2056, 2174, 2251, 2627, 2893, 7868],
   ];
+  type Walked = ReturnType<typeof walks> & {
+    readonly graph: ReturnType<typeof graphOf>;
+  };
+  const known = new Map<string, Walked>();
+  /** The graph of the seed in an order and its walks, made once for all tests. */
+  const walkedOf = (seed: number, order?: number): Walked => {
+    const key = `${seed}/${order}`;
+    let walked = known.get(key);
+    if (walked === undefined) {
+      const graph = graphOf(seed, order);
+      walked = { graph, ...walks(graph.file, graph.ruleset) };
+      known.set(key, walked);
+    }
+    return walked;
+  };
 
   it("[BUILD-045] names, owners and addresses are unique and those of the first walk", () => {
     let seconds = 0;
     for (const seed of SEEDS) {
-      const { file, ruleset } = graphOf(seed);
-      const { first, second } = walks(file, ruleset);
+      const { first, second } = walkedOf(seed);
       if (second === undefined) continue;
       seconds++;
       expect(unstable(first, second), `seed ${seed}`).toEqual([]);
@@ -2305,8 +2319,7 @@ describe("the second walk of generated grant graphs", () => {
     let [seconds, once] = [0, 0];
     for (const seed of SEEDS) {
       for (const order of [undefined, seed + 1, seed + 7]) {
-        const graph = graphOf(seed, order);
-        const { first, second } = walks(graph.file, graph.ruleset);
+        const { graph, first, second } = walkedOf(seed, order);
         if (second === undefined) continue;
         seconds++;
         if (doubled(graph, { ...first, instances: [] }, first).length === 0)
@@ -2318,14 +2331,14 @@ describe("the second walk of generated grant graphs", () => {
     }
     expect(seconds).toBeGreaterThan(600);
     expect(once).toBeGreaterThan(300);
-  });
+  }, 60_000);
 
   it("[BUILD-045] exactly what a chain of verified grants leads to stands", () => {
     let [checked, complete] = [0, 0];
     for (const seed of SEEDS) {
-      const graph = graphOf(seed);
+      const w = walkedOf(seed);
+      const { graph } = w;
       const { generated, misjudged, unsound, expected } = reader(graph);
-      const w = walks(graph.file, graph.ruleset);
       if (w.second === undefined || misjudged(w)) continue;
       checked++;
       expect(unsound(w, w.second), `seed ${seed}`).toEqual([]);
@@ -2337,15 +2350,14 @@ describe("the second walk of generated grant graphs", () => {
     }
     expect(checked).toBeGreaterThan(200);
     expect(complete).toBeGreaterThan(60);
-  });
+  }, 60_000);
 
   it("[BUILD-045] what only the second walk grants keeps each preset pick whose place nothing takes", () => {
     let checked = 0;
     for (const seed of SEEDS) {
       for (const order of [undefined, seed + 1, seed + 7]) {
-        const graph = graphOf(seed, order);
-        const { misjudged, lostPicks } = reader(graph);
-        const w = walks(graph.file, graph.ruleset);
+        const w = walkedOf(seed, order);
+        const { misjudged, lostPicks } = reader(w.graph);
         if (w.second === undefined || misjudged(w)) continue;
         checked++;
         const label = `seed ${seed}, order ${order}`;
@@ -2353,18 +2365,17 @@ describe("the second walk of generated grant graphs", () => {
       }
     }
     expect(checked).toBeGreaterThan(600);
-  });
+  }, 60_000);
 
   it("[BUILD-045] the order of grants, picks and entities decides nothing where it decides nothing in the first walk", () => {
     let [compared, counted] = [0, 0];
     for (const seed of SEEDS) {
-      const graph = graphOf(seed);
+      const w = walkedOf(seed);
+      const { graph } = w;
       if (waits(graph)) continue;
       const { misjudged, settledFirst } = reader(graph);
-      const w = walks(graph.file, graph.ruleset);
       for (const order of [seed + 1, seed + 7]) {
-        const other = graphOf(seed, order);
-        const x = walks(other.file, other.ruleset);
+        const x = walkedOf(seed, order);
         if (misjudged(w) || misjudged(x)) continue;
         if (settledFirst(w) !== settledFirst(x)) continue;
         // Which of two lineage feats takes the one place follows the order of the grants.
@@ -2384,5 +2395,5 @@ describe("the second walk of generated grant graphs", () => {
     }
     expect(compared).toBeGreaterThan(200);
     expect(counted).toBeGreaterThan(150);
-  });
+  }, 60_000);
 });

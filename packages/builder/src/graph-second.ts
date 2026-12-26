@@ -1,5 +1,4 @@
 // The second walk of the grant graph, without what is unverified (BUILD-045).
-import { Rarity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { GrantPath } from "./grant-path.ts";
 import { pickPlacementOf, type PlacementInfo } from "./graph-placements.ts";
@@ -20,7 +19,7 @@ import {
   type Placement,
   pickPlacement,
 } from "./prerequisites.ts";
-import type { SlotDef } from "./slots.ts";
+import { isUncommon, type SlotDef } from "./slots.ts";
 import { instanceKey } from "./state.ts";
 import type { Pick } from "./types.ts";
 import { worship } from "./worship.ts";
@@ -29,21 +28,6 @@ import { worship } from "./worship.ts";
 interface Settled {
   readonly dropped: ReadonlySet<Placement>;
   readonly unverified: ReadonlySet<Placement>;
-}
-
-/** The entity that `pick` names, for an inventory entry its item. */
-function entityOf(input: GraphInput, pick: Pick): string | undefined {
-  if (typeof pick === "string") return pick;
-  if ("spell" in pick) return pick.spell;
-  const entry = "owned" in pick ? input.owned?.get(pick.owned) : undefined;
-  return typeof entry === "object" ? entry.itemId : undefined;
-}
-
-/** Whether `pick` is of an uncommon or rarer entity (RULING-012). */
-function isUncommon(input: GraphInput, pick: Pick): boolean {
-  const id = entityOf(input, pick);
-  const entity = id === undefined ? undefined : input.entities.get(id);
-  return entity !== undefined && entity.rarity > Rarity.COMMON;
 }
 
 /** The own names of the grants to leave out. */

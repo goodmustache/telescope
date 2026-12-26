@@ -1,12 +1,5 @@
 // Each item's statistics after every effect that changes it (BUILD-036).
-import {
-  clone,
-  create,
-  type DescMessage,
-  equals,
-  isFieldSet,
-  type MessageShape,
-} from "@bufbuild/protobuf";
+import { clone, create, isFieldSet } from "@bufbuild/protobuf";
 import {
   ArmorCategory,
   type Bulk,
@@ -22,7 +15,6 @@ import {
   type ExtraDamage,
   ExtraDamageSchema,
   type ModifyItem,
-  ModifyItemSchema,
   ShieldChangeSchema,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import {
@@ -36,17 +28,15 @@ import {
 import {
   AreaShape,
   type AreaStats,
-  AreaStatsSchema,
   ItemMatchSchema,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/match_pb.js";
 import type { Expr } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
 import type { Predicate } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
-import { evalExpr, readsUnverified } from "./expr.ts";
+import { evalExpr } from "./expr.ts";
 import { compareStrings } from "./keys.ts";
 import {
   configTraits,
   type EvalContext,
-  type HandsRead,
   type Loadout,
   loadoutBefore,
   optionTraits,
@@ -71,8 +61,9 @@ import {
   conditionProblem,
   expressionProblems,
   predicateError,
+  valueProblem,
 } from "./problems.ts";
-import { dataProblem, show } from "./slots.ts";
+import { show } from "./slots.ts";
 import { instanceKey, instanceOrder, type Owner, type State } from "./state.ts";
 import type { BuildProblem } from "./types.ts";
 
@@ -83,17 +74,15 @@ export interface AddedArea {
   /** The entity whose effect it is. */
   readonly source: string;
   readonly effectId: string;
-  /** What adds it, or the Strike it stands beside, is unverified (BUILD-026). */
-  readonly unverified: boolean;
 }
 
-/** A condition of an effect that an attack decides, with what the effect's other parts read besides the attack. */
+/** A condition of an effect that an attack decides, with the hands that the effect's other parts read. */
 export interface EffectCondition {
   readonly effectId: string;
   readonly when: Predicate;
   readonly owner: Owner;
   readonly order: number;
-  readonly hands: HandsRead;
+  readonly hands: number;
 }
 
 /** What an effect that applies only in play would change. */
@@ -139,8 +128,6 @@ export interface EffectiveMode {
   /** The range increment in feet; unset on a melee Strike and on an area attack without one. */
   readonly range?: number;
   readonly traits: readonly Trait[];
-  /** The item, or what changed this mode, is unverified (BUILD-026). Added areas and extra damage say it themselves. */
-  readonly unverified: boolean;
 }
 
 /** Damage an effect adds to a Strike. */
@@ -151,7 +138,7 @@ export type EffectDamage = ExtraDamage & {
   readonly via?: string;
   readonly effectId: string;
   readonly truth: Truth;
-  /** What adds it, or a number of hands that `value` reads, is unverified (BUILD-026). */
+  /** What adds it is unverified (BUILD-049). */
   readonly unverified: boolean;
 };
 
@@ -167,8 +154,6 @@ export interface EffectiveItem {
   /** What could change the item in play. */
   readonly notes: readonly string[];
   readonly view: ItemView;
-  /** The item is unverified, or a statistic or trait differs from its verified one (BUILD-026). */
-  readonly unverified: boolean;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -211,11 +196,6 @@ interface Work {
   readonly host?: ItemView;
 }
 
-/** An item after its changes, before what is unverified is worked out. */
-type Finished = Omit<EffectiveItem, "unverified" | "modes"> & {
-  readonly modes: readonly Omit<EffectiveMode, "unverified">[];
-};
-
 /** A `ModifyItem` that applies, or could apply in play. */
 interface Change {
   readonly effect: Effect;
@@ -229,10 +209,8 @@ interface Change {
   readonly extraDamage: readonly EffectDamage[];
   /** The loadout that its expressions read. */
   readonly loadout: Loadout;
-  /** What has the effect is unverified (BUILD-026). */
+  /** What has the effect is unverified (BUILD-049). */
   readonly unverified: boolean;
-  /** It can change numbers that don't say so themselves. Extra damage does say it, and no other number rests on it. */
-  readonly doubtsSheet: boolean;
   /** The address of the item the effect's own item is in. */
   readonly host?: Address;
 }
@@ -249,9 +227,7 @@ const THROWN = "thrown";
  * The statistics of every item after the changes that `modifiers` and the items' own effects make, by address.
  *
  * Of `modifiers`, those that belong to an owned item are left out, since that item's effects are read here.
- * `isUnverified` says which items are. A change that applies only in play marks nothing but the damage it adds.
- * `sure` has the items as they are without unverified changes of grade, when there are such changes. `verified` is the
- * items after the verified changes alone, unset when the unverified ones change nothing but extra damage.
+ * `isUnverified` says which items are, and so what marks the damage that their effects add.
  */
 export function effectiveItems(
   items: readonly PlacedItem[],
@@ -259,52 +235,24 @@ export function effectiveItems(
   state: State,
   loadout: Loadout,
   isUnverified: (address: Address) => boolean = () => false,
-  sure?: Settled,
 ): {
   items: ReadonlyMap<Address, EffectiveItem>;
-  verified?: ReadonlyMap<Address, EffectiveItem>;
   problems: readonly BuildProblem[];
 } {
   const problems = new Map<string, BuildProblem>();
-  const run = (
-    from: Settled,
-    changes: readonly Change[],
-  ): ReadonlyMap<Address, Finished> =>
-    changed(from.items, changes, from.state, from.loadout);
-  const given = { items, state, loadout, isUnverified };
-  const changes = changesIn(given, modifiers, problems);
-  const now = run(given, changes);
-  const verified =
-    sure !== undefined || changes.some((c) => c.doubtsSheet)
-      ? run(
-          sure ?? given,
-          (sure === undefined
-            ? changes
-            : changesIn(sure, modifiers, new Map())
-          ).filter((c) => !c.unverified),
-        )
-      : undefined;
+  const changes = changesIn(
+    { items, state, loadout, isUnverified },
+    modifiers,
+    problems,
+  );
   return {
-    items: new Map(
-      [...now].map(([address, item]) => [
-        address,
-        compared(item, verified?.get(address), isUnverified(address)),
-      ]),
-    ),
-    ...(verified && {
-      verified: new Map(
-        [...verified].map(([address, item]) => [
-          address,
-          compared(item, item, (sure ?? given).isUnverified(address)),
-        ]),
-      ),
-    }),
+    items: changed(items, changes, state, loadout),
     problems: [...problems.values()],
   };
 }
 
 /** The owned items in their places, with the state that has their picks. */
-export interface Settled {
+interface Given {
   readonly items: readonly PlacedItem[];
   readonly state: State;
   readonly loadout: Loadout;
@@ -321,7 +269,7 @@ function changed(
   changes: readonly Change[],
   state: State,
   loadout: Loadout,
-): ReadonlyMap<Address, Finished> {
+): ReadonlyMap<Address, EffectiveItem> {
   const ctx: EvalContext = { loadout };
   const { entries } = loadout;
   const reach = hostReach(entries, state);
@@ -329,7 +277,7 @@ function changed(
     change,
     match: matcher(change, state, reach),
   }));
-  const after = (item: PlacedItem, failing: Failing): Finished[] =>
+  const after = (item: PlacedItem, failing: Failing): EffectiveItem[] =>
     startWork(item, state, ctx, entries).flatMap((work) => {
       const applied: Reached[] = [];
       // What is on a companion keeps its own statistics.
@@ -372,7 +320,7 @@ function changed(
 function addFailing(
   failing: Failing,
   work: Work,
-  item: Finished,
+  item: EffectiveItem,
   applied: readonly Reached[],
   state: State,
 ): boolean {
@@ -448,74 +396,6 @@ export function attackViewOf(
     hands,
   };
 }
-
-// ---- What is unverified ------------------------------------------------------------------------------------------
-
-/** `now` with what differs from `verified`, the same item without what is unverified, marked. */
-function compared(
-  now: Finished,
-  verified: Finished | undefined,
-  itself: boolean,
-): EffectiveItem {
-  const before = itself || verified === undefined ? now : verified;
-  const modeBefore = (mode: Finished["modes"][number]) =>
-    before === now
-      ? mode
-      : before.modes.find((m) => m.id === mode.id && m.kind === mode.kind);
-  const modes = now.modes.map((mode) => {
-    const sure = itself ? undefined : modeBefore(mode);
-    const unverified = !sameMode(mode, sure);
-    return {
-      ...mode,
-      areas: mode.areas.map((a) => ({
-        ...a,
-        unverified: a.unverified || unverified,
-      })),
-      unverified,
-    };
-  });
-  return {
-    ...now,
-    modes,
-    unverified:
-      itself ||
-      modes.some((m) => m.unverified) ||
-      (before !== now &&
-        !(
-          equals(ItemBodySchema, now.body, before.body) &&
-          sameTraits(now.traits, before.traits)
-        )),
-  };
-}
-
-const sameTraits = (a: readonly Trait[], b: readonly Trait[]): boolean =>
-  a.length === b.length &&
-  a.every(({ name, value }) =>
-    b.some((t) => t.name === name && t.value === value),
-  );
-
-/** Whether two modes are worth the same in an attack. Their conditions say when there is one, not what it is worth. */
-const sameMode = (
-  a: Finished["modes"][number],
-  b: Finished["modes"][number] | undefined,
-): boolean =>
-  b !== undefined &&
-  a.groupId === b.groupId &&
-  a.range === b.range &&
-  a.twoHandDie === b.twoHandDie &&
-  a.ignoresKickback === b.ignoresKickback &&
-  a.allowsAreaStrike === b.allowsAreaStrike &&
-  a.fullRangeAutoFire === b.fullRangeAutoFire &&
-  sameTraits(a.traits, b.traits) &&
-  same(WeaponDamageSchema, a.damage, b.damage) &&
-  same(AreaStatsSchema, a.area, b.area);
-
-const same = <D extends DescMessage>(
-  schema: D,
-  a: MessageShape<D> | undefined,
-  b: MessageShape<D> | undefined,
-): boolean =>
-  a === b || (a !== undefined && b !== undefined && equals(schema, a, b));
 
 // ---- Where an item starts ----------------------------------------------------------------------------------------
 
@@ -636,7 +516,7 @@ function withTraits(
  * takes those of the values; `activate.ts` reports the conditions.
  */
 function changesIn(
-  { items, state, loadout, isUnverified }: Settled,
+  { items, state, loadout, isUnverified }: Given,
   modifiers: readonly ModifierSource[],
   problems: Map<string, BuildProblem>,
 ): Change[] {
@@ -672,11 +552,6 @@ function changesIn(
     const given = { state, owner, order, loadout, truth, unverified, problems };
     const extra = extraDamageOf(modify, effect.id, given);
     if (extra === undefined) return;
-    const { items, extraDamage } = modify;
-    const onlyDamage = create(ModifyItemSchema, {
-      extraDamage,
-      ...(items === undefined ? {} : { items }),
-    });
     changes.push({
       effect,
       modify,
@@ -691,7 +566,6 @@ function changesIn(
         ...optionTraits(modify.traitsChoice, owner, effects, state),
       ],
       unverified,
-      doubtsSheet: unverified && !equals(ModifyItemSchema, modify, onlyDamage),
       ...(host === undefined ? {} : { host }),
     });
   };
@@ -793,10 +667,7 @@ function extraDamageOf(
         ...(owner.via === undefined ? {} : { via: owner.via }),
         effectId,
         truth,
-        unverified:
-          unverified ||
-          (value !== undefined &&
-            readsUnverified(value, state, owner, order, loadout)),
+        unverified,
       }),
     );
   }
@@ -815,16 +686,6 @@ export function valueError(
   const r = evalExpr(value, state, owner, undefined, order, ctx);
   return "error" in r ? r.error : undefined;
 }
-
-export const valueProblem = (
-  entityId: string,
-  effectId: string,
-  error: string,
-): BuildProblem =>
-  dataProblem(
-    entityId,
-    `Effect ${show(effectId)} of ${show(entityId)} cannot be computed: ${show(error)}.`,
-  );
 
 // ---- What a change reaches ---------------------------------------------------------------------------------------
 
@@ -1076,7 +937,6 @@ function changeStrike(
       from: name,
       source: owner.entityId,
       effectId: change.effect.id,
-      unverified: change.unverified,
     });
 }
 
@@ -1088,11 +948,7 @@ const conditionOf = (
   when,
   owner,
   order,
-  hands: {
-    hands: loadout.hands,
-    handsUnverified: loadout.handsUnverified,
-    ...(loadout.judged && { judged: loadout.judged }),
-  },
+  hands: loadout.hands,
 });
 
 function setDamageType({ damage, view }: Strike, id: string): void {
@@ -1227,7 +1083,7 @@ function finish(
   work: Work,
   state: State,
   entries: Loadout["entries"],
-): Finished {
+): EffectiveItem {
   const { placed, body, base, strikes, view } = work;
   const { grantor, weaponConfig } = placed;
   const pickedId = (choiceId: string | undefined): string | undefined =>
@@ -1290,7 +1146,7 @@ function finish(
   };
 }
 
-function modeOf(strike: Strike): Omit<Finished["modes"][number], "notes"> {
+function modeOf(strike: Strike): Omit<EffectiveMode, "notes"> {
   const { mode, area, damage, view } = strike;
   const range = rangeOf(strike);
   const twoHandDie = twoHandDieOf(strike);

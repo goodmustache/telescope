@@ -104,12 +104,6 @@ function areaAttacks(
       proficiencyPart(gear.ranks, "class-dc"),
     ],
     sources: dcSources(gear),
-    doubted: new Set([
-      ...gear.sources
-        .filter((s) => s.unverified && s.truth !== false)
-        .map((s) => s.source),
-      ...gear.unverified,
-    ]),
     damage: new Map(),
     unsized: new Map(),
   };
@@ -139,8 +133,6 @@ interface Run extends DamageRun {
   /** The class DC without modifiers. */
   readonly base: readonly Part[];
   readonly sources: readonly DcSource[];
-  /** The entities whose base parts are unverified. */
-  readonly doubted: ReadonlySet<string>;
   /** Of every mode so far: each launcher of a grenade deals the same. */
   readonly damage: Map<ReadyAttack["mode"], AreaAttack["damage"]>;
   /** The problems of areas without a size, by the item or the effect that has the area. */
@@ -241,10 +233,14 @@ function shotOf(
     );
   } else {
     const { source, effectId, from } = added;
-    const problem = dataProblem(
-      source,
-      `${show(from)} adds an area without a size to a weapon, so the sheet leaves that attack out.`,
-    );
+    const problem = {
+      ...dataProblem(
+        source,
+        `${show(from)} adds an area without a size to a weapon, so the sheet leaves that attack out.`,
+      ),
+      effectId,
+      part: "area" as const,
+    };
     report(unsized, ["area", source, effectId], problem);
   }
   return [];
@@ -313,8 +309,7 @@ function areaAttack(
     traits: attack.mode.traits.map((t) =>
       t.value === "" ? traitName(t.name) : `${traitName(t.name)} ${t.value}`,
     ),
-    unverified:
-      added?.unverified === true || parts.some((p) => p.mode.unverified),
+    unverified: false,
     notes: [
       ...new Set([
         ...parts.flatMap((p) => playNotes(run, p)),
@@ -326,13 +321,17 @@ function areaAttack(
   };
 }
 
+const UNKNOWN = "Whether you can make this attack couldn't be worked out.";
+const IN_PLAY = "Only play decides whether you can make this attack.";
+
+/** Whether only something in play decides if the attack can be made, which its notes alone say. */
+export const isSituational = ({ notes }: AreaAttack): boolean =>
+  notes.includes(IN_PLAY) || notes.includes(UNKNOWN);
+
 /** What the attack's conditions leave open. */
 function conditionNotes(conditions: readonly AttackCondition[]): string[] {
-  if (conditions.some((c) => c.problems.length > 0))
-    return ["Whether you can make this attack couldn't be worked out."];
-  return conditions.some((c) => c.truth === "situational")
-    ? ["Only play decides whether you can make this attack."]
-    : [];
+  if (conditions.some((c) => c.problems.length > 0)) return [UNKNOWN];
+  return conditions.some((c) => c.truth === "situational") ? [IN_PLAY] : [];
 }
 
 const nameOf = ({ placed }: EffectiveItem): string =>
@@ -450,7 +449,7 @@ function launched(
  * Modelling choice: no attribute and no modifier on Strike damage is added (RULING-033, RULING-034).
  */
 function damageOf(run: Run, attack: ReadyAttack): AreaAttack["damage"] {
-  const { gear, doubted } = run;
+  const { gear } = run;
   const { mode } = attack;
   if (run.damage.has(mode)) return run.damage.get(mode);
   const { damage } = mode;
@@ -469,7 +468,6 @@ function damageOf(run: Run, attack: ReadyAttack): AreaAttack["damage"] {
             gear.state,
             () => true,
             damage === undefined ? [] : damageLines(gear, attack),
-            doubted,
           ),
           extra,
         };
@@ -528,7 +526,7 @@ function dcOf(
   attack: ReadyAttack,
   more: readonly OwnLine[] = [],
 ): Stat {
-  const { gear, base, doubted } = run;
+  const { gear, base } = run;
   return computeStat(
     "area-dc",
     base,
@@ -536,7 +534,6 @@ function dcOf(
     gear.state,
     () => true,
     [...trackingLines(gear, attack), ...shoddyLines(gear, attack), ...more],
-    doubted,
   );
 }
 

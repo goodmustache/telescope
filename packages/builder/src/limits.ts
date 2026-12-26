@@ -49,7 +49,7 @@ export function hands(gear: Gear): {
   const parts = partsOf(gear);
   const message = overuse(used, inHand(gear), parts, total);
   return {
-    value: { total, used, unverified: loadout.freeHandsUnverified, parts },
+    value: { total, used, unverified: false, parts },
     problems:
       message === undefined
         ? []
@@ -84,7 +84,7 @@ function partsOf({ file, loadout, state }: Gear): HandsSheet["parts"] {
         {
           label: "never below 0",
           value: loadout.hands - sum,
-          unverified: loadout.handsUnverified,
+          unverified: false,
         },
       ];
 }
@@ -230,7 +230,7 @@ export function limits(gear: Gear): {
   value: Limits;
   problems: readonly BuildProblem[];
 } {
-  const { loadout, sources, state, unverified, unverifiedItems } = gear;
+  const { loadout, sources, state } = gear;
   const progression = progressionOf(state);
   const body =
     progression?.body.case === "progression"
@@ -261,21 +261,20 @@ export function limits(gear: Gear): {
     state,
     (s) => s.target === SelectorTarget.AUGMENTATION_LIMIT,
     [],
-    unverified,
   );
   const byAddress = new Map(loadout.items.map((i) => [i.address, i]));
-  const implants = implantsOf(gear, byAddress);
+  const implantsUsed = implantsOf(gear, byAddress);
   const invested = loadout.items.filter(
     (i) => i.invested && i.placed && i.effectiveState !== "elsewhere",
   );
   const investedUsed = countOf(invested, byAddress);
 
   const problems: BuildProblem[] = [];
-  if (implantLimit !== undefined && implants.used > Math.max(0, max.total))
+  if (implantLimit !== undefined && implantsUsed > Math.max(0, max.total))
     problems.push({
       kind: "too-many-implants",
       severity: "warning",
-      message: `The character has ${implants.used} implants that count against a limit of ${max.total}.`,
+      message: `The character has ${implantsUsed} implants that count against a limit of ${max.total}.`,
     });
   if (investedLimit !== undefined && investedUsed > investedLimit)
     problems.push({
@@ -285,11 +284,11 @@ export function limits(gear: Gear): {
     });
   return {
     value: {
-      implants: { ...implants, max },
+      implants: { used: implantsUsed, unverified: false, max },
       invested: {
         used: investedUsed,
         max: investedLimit ?? 0,
-        unverified: invested.some((i) => unverifiedItems.has(i.address)),
+        unverified: false,
       },
     },
     problems,
@@ -309,10 +308,7 @@ const countOf = (items: readonly PlacedItem[], byAddress: ByAddress): number =>
  * Modelling choice: an exemption for a number of copies covers the character's copies of that item together, whichever
  * they are.
  */
-function implantsOf(
-  { loadout, state, unverifiedItems }: Gear,
-  byAddress: ByAddress,
-): { used: number; unverified: boolean } {
+function implantsOf({ loadout, state }: Gear, byAddress: ByAddress): number {
   const counted: PlacedItem[] = [];
   const exempt = new Map<string, PlacedItem[]>();
   for (const item of loadout.items) {
@@ -333,17 +329,12 @@ function implantsOf(
     else same.push(item);
   }
   let used = countOf(counted, byAddress);
-  const doubted = (some: readonly PlacedItem[]) =>
-    some.some((i) => unverifiedItems.has(i.address));
-  let unverified = doubted(counted);
   for (const same of exempt.values()) {
     // An exemption without a number covers every copy; the schema refuses 0.
     const copies = same[0]?.body?.implantExemption?.copies || Infinity;
-    const over = Math.max(0, countOf(same, byAddress) - copies);
-    used += over;
-    if (over > 0 && doubted(same)) unverified = true;
+    used += Math.max(0, countOf(same, byAddress) - copies);
   }
-  return { used, unverified };
+  return used;
 }
 
 /** Whether the item's own exemption covers one of its grade now. */

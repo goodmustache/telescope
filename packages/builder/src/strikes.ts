@@ -29,7 +29,6 @@ import {
   hostReach,
   type HostReach,
   valueError,
-  valueProblem,
 } from "./effective.ts";
 import { evalExpr } from "./expr.ts";
 import type { Gear } from "./gear.ts";
@@ -42,8 +41,9 @@ import { traitName } from "./pools.ts";
 import { evaluate, itemOf, picksAt, type Truth } from "./predicate.ts";
 import {
   conditionProblem,
-  expressionProblems,
+  effectProblems,
   predicateError,
+  valueProblem,
 } from "./problems.ts";
 import { instanceOrder, type Owner, type State } from "./state.ts";
 import { attributePart, rankPart } from "./stats.ts";
@@ -58,20 +58,12 @@ export function strikes(
   const run: Run = {
     ...damageRun(gear, problems),
     sources: strikeSources(gear),
-    doubted: new Set([
-      ...gear.sources
-        .filter((s) => s.unverified && s.truth !== false)
-        .map((s) => s.source),
-      ...gear.unverified,
-    ]),
   };
   return strikingAttacks(gear).map((attack) => strikeOf(run, attack));
 }
 
 interface Run extends DamageRun {
   readonly sources: readonly StrikeSource[];
-  /** The entities whose base parts are unverified. */
-  readonly doubted: ReadonlySet<string>;
 }
 
 // ---- Which attacks are Strikes -----------------------------------------------------------------------------------
@@ -146,7 +138,6 @@ function strikeOf(run: Run, attack: ReadyAttack): Strike {
       gear.state,
       () => true,
       attackLines(gear, attack),
-      run.doubted,
     ),
     damage: {
       dice: damage?.dice ?? 0,
@@ -160,7 +151,6 @@ function strikeOf(run: Run, attack: ReadyAttack): Strike {
         gear.state,
         () => true,
         damage === undefined ? [] : damageLines(gear, attack),
-        run.doubted,
       ),
       extra: mode.extraDamage.flatMap((d) => extraPart(run, attack, d)),
     },
@@ -170,7 +160,7 @@ function strikeOf(run: Run, attack: ReadyAttack): Strike {
     ),
     ...(mode.range === undefined ? {} : { rangeIncrement: mode.range }),
     situational: conditionOf(run, attack).truth === "situational",
-    unverified: mode.unverified,
+    unverified: false,
     notes: [
       ...playNotes(run, attack),
       ...sizeNotes(gear, attack),
@@ -569,15 +559,13 @@ export function reportEffect(
   state: State,
   ctx: EvalContext,
 ): boolean {
-  const { entityId } = owner;
-  const entity = { id: entityId, effects: [effect] };
-  const found = expressionProblems(state, [{ entity, owner }], [], ctx);
-  for (const problem of found) {
-    // Only the problem of a condition names its effect.
-    const part = problem.effectId === undefined ? "value" : "when";
-    report(problems, [part, entityId, effect.id], problem);
-  }
-  return found.length > 0;
+  const before = instanceOrder(state, owner);
+  const { value, when } = effectProblems(state, owner, effect, before, ctx);
+  if (value !== undefined)
+    report(problems, ["value", owner.entityId, effect.id], value);
+  if (when !== undefined)
+    report(problems, ["when", owner.entityId, effect.id], when);
+  return value !== undefined || when !== undefined;
 }
 
 /** Whether the attack can be made, with one problem for each condition, however many attacks it fails for. */

@@ -74,7 +74,7 @@ const flags = (b: Build) =>
 describe("uncommon items", () => {
   const plain = modifier("m", "PERCEPTION", 1, WORN);
 
-  it("[BUILD-033] an uncommon item that was bought stands unverified, with what its effects reach", () => {
+  it("[BUILD-033] [BUILD-049] an uncommon item that was bought stands unverified, with what its effects reach", () => {
     const b = play([charm([plain], UNCOMMON)], worn("charm"));
     expect(perception(b)).toEqual({ plus: 1, unverified: true });
     expect(flags(b)).toEqual([["charm-1", true]]);
@@ -84,7 +84,7 @@ describe("uncommon items", () => {
     expect(flags(common)).toEqual([["charm-1", false]]);
   });
 
-  it("[BUILD-033] so does an uncommon item that replaces a granted one, but not one a grant names", () => {
+  it("[BUILD-033] [BUILD-049] so does an uncommon item that replaces a granted one, but not one a grant names", () => {
     const entities = [
       item("plain"),
       charm([plain], UNCOMMON),
@@ -151,7 +151,7 @@ describe("uncommon items", () => {
     expect(b.items).toHaveLength(2);
   });
 
-  it("[BUILD-026] every kind of thing an uncommon item gives is marked", () => {
+  it("[BUILD-049] every kind of thing an uncommon item gives is marked", () => {
     const kinds: JsonObject[] = [
       {
         note: {
@@ -352,7 +352,7 @@ describe("expressions that read the loadout", () => {
 describe("values that read the hands", () => {
   const twoMore = rareFeat(addHands("h", { add: 2 }));
 
-  it("[BUILD-026] an item's value is unverified when an unverified source gives some of the hands it reads", () => {
+  it("[BUILD-049] an item's value is unverified when an unverified source gives some of the hands it reads", () => {
     for (const value of [HANDS, FREE_HANDS]) {
       const glove = charm([worth("m", value, WORN)]);
       for (const how of [
@@ -370,14 +370,14 @@ describe("values that read the hands", () => {
     }
   });
 
-  it("[BUILD-026] a granted value reads the hands from before it, and the free hands at the end", () => {
+  it("[BUILD-027] [BUILD-049] a granted value reads the hands from before it, and the free hands at the end", () => {
     const of = (value: JsonObject) =>
       perception(play([twoMore], { background: [worth("m", value)], ...RARE }));
     expect(of(HANDS)).toEqual({ plus: 2, unverified: false });
     expect(of(FREE_HANDS)).toEqual({ plus: 4, unverified: true });
   });
 
-  it("[BUILD-026] an uncommon item that gives or takes hands marks what reads them", () => {
+  it("[BUILD-049] an uncommon item that gives or takes hands marks what reads them", () => {
     const arm = item(
       "arm",
       {},
@@ -410,7 +410,7 @@ describe("values that read the hands", () => {
     ).toEqual({ plus: 2, unverified: false });
   });
 
-  it("[BUILD-026] so does a hand that only a level table or a sum reads", () => {
+  it("[BUILD-049] so does a hand that only a level table or a sum reads", () => {
     const rare = { ...rifle, ...UNCOMMON };
     const zero = { constant: 0 };
     for (const value of [
@@ -426,7 +426,7 @@ describe("values that read the hands", () => {
       ).toEqual({ plus: 0, unverified: true });
   });
 
-  it("[BUILD-026] a later value is in doubt by the graph's hands before it, not by those of an item or of the file", () => {
+  it("[BUILD-049] a later value is in doubt by the graph's hands before it, not by those of an item or of the file", () => {
     // The background's pick comes before the general feat that reads the hands.
     const at = (effect: JsonObject, hands?: number) =>
       play(
@@ -457,7 +457,7 @@ describe("values that read the hands", () => {
     expect(perception(byItem)).toEqual({ plus: 2, unverified: false });
   });
 
-  it("[BUILD-026] a total that a verified source or the file sets is not in doubt", () => {
+  it("[BUILD-049] a total that a verified source or the file sets is not in doubt", () => {
     const glove = charm([worth("m", HANDS, WORN)]);
     const set = item(
       "frame",
@@ -476,7 +476,7 @@ describe("values that read the hands", () => {
     ).toEqual({ plus: 5, unverified: false });
   });
 
-  it("[BUILD-026] other values that read the hands are marked too", () => {
+  it("[BUILD-049] other values that read the hands are marked too", () => {
     const kinds: JsonObject[] = [
       { setSpeed: { movementId: "movement.fly", value: HANDS } },
       { resistance: { damageTypeId: "damage-type.fire", value: HANDS } },

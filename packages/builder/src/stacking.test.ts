@@ -36,6 +36,20 @@ describe("stack", () => {
     ]);
   });
 
+  it("[BUILD-023] of two equal bonuses the verified one applies, though the other's source comes first", () => {
+    const doubted = { ...c(1, "status", "feat.a"), unverified: true };
+    const sure = c(1, "status", "feat.b");
+    for (const cands of [
+      [doubted, sure],
+      [sure, doubted],
+    ])
+      expect(
+        stack(cands)
+          .filter((l) => l.status === "applied")
+          .map((l) => l.source),
+      ).toEqual(["feat.b"]);
+  });
+
   it("[BUILD-023] two untyped penalties add", () => {
     expect(
       statuses([c(-1, "untyped", "feat.a"), c(-2, "untyped", "feat.b")]),

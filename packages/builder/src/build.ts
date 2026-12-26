@@ -3,21 +3,16 @@
 import { Activation } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import {
+  doubtedItems,
+  picksUncommon,
   settleGear,
-  type SettledItems,
   sheetOf,
-  withDoubtedParts,
 } from "./assemble.ts";
 import { whileProblems } from "./activate.ts";
 import { type BoostSource, settleAttributes } from "./attributes.ts";
 import { attributeName } from "./expr.ts";
-import {
-  choiceOf,
-  type GraphInput,
-  type GraphRun,
-  type Instance,
-  runGraph,
-} from "./graph.ts";
+import { choiceOf, type GraphInput, type GraphRun, runGraph } from "./graph.ts";
+import { unverifiedAfter, verifiedRun } from "./graph-second.ts";
 import { choiceKey, compareStrings } from "./keys.ts";
 import { checkPicks } from "./legality.ts";
 import { ownedEntries, skippedOriginals } from "./owned.ts";
@@ -32,6 +27,7 @@ import {
 import {
   expressionProblems,
   gapProblems,
+  markProblems,
   missingIds,
   selectionProblems,
   sortProblems,
@@ -56,6 +52,7 @@ import type {
   Ruleset,
 } from "./types.ts";
 import { activeVariants } from "./variants.ts";
+import { markDifferences } from "./verified.ts";
 import { worship } from "./worship.ts";
 
 /** The fixed point's result over every round: the drops, and the last round's unverified and failed placements. */
@@ -290,15 +287,32 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
     ),
   );
 
-  // The sheet.
-  const unverified = unverifiedInstances(final.instances, fp.unverified);
-  const settle = (onlyVerified: boolean): SettledItems =>
-    settleGear(final, { file, unverified, onlyVerified });
-  const collected = settle(false);
-  const sure = collected.owned.isDoubtful ? settle(true) : undefined;
-  const items =
-    sure === undefined ? collected : withDoubtedParts(collected, sure);
-  const assembled = sheetOf(final, items, items.owned.unverified, {
+  // The sheet, and a second one without what is unverified, which says what of the first depends on that (BUILD-049).
+  const second = verifiedRun(input, final, {
+    dropped: new Set(fp.dropped.keys()),
+    unverified: fp.unverified,
+  });
+  const unverified = unverifiedAfter(final, second);
+  const items = settleGear(final, { file, unverified, onlyVerified: false });
+  const sureRun = second ?? final;
+  const chosen = items.placed.worn.armor;
+  const sureItems =
+    second !== undefined ||
+    items.owned.unverified.size > 0 ||
+    picksUncommon(items)
+      ? settleGear(sureRun, {
+          file,
+          unverified: [],
+          onlyVerified: true,
+          first: {
+            placed: new Set(
+              items.placed.items.flatMap((i) => (i.placed ? [i.address] : [])),
+            ),
+            ...(chosen === undefined ? {} : { armor: chosen.address }),
+          },
+        })
+      : undefined;
+  const how = {
     file,
     entities,
     attributes: settled.values,
@@ -307,8 +321,24 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
     klass,
     phaseA: input.phaseA,
     unverified,
-    sure,
-  });
+  };
+  const assembled = sheetOf(final, items, doubtedItems(items, sureItems), how);
+  const standing = (entity: Entity | undefined): Entity | undefined =>
+    sureRun.instances.some((i) => i.entity.id === entity?.id)
+      ? entity
+      : undefined;
+  const sure =
+    sureItems &&
+    sheetOf(sureRun, sureItems, new Set(), {
+      ...how,
+      unverified: [],
+      ancestry: standing(how.ancestry),
+      klass: standing(how.klass),
+    });
+  const sheet =
+    sure === undefined
+      ? assembled.sheet
+      : markDifferences(assembled.sheet, sure.sheet);
 
   // The open choices, by key.
   const choices = new Map<string, OpenChoice>();
@@ -378,9 +408,14 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
     choices: [...choices.values()].toSorted((a, b) =>
       compareStrings(a.key, b.key),
     ),
-    problems: sortProblems([...problems, ...assembled.problems]),
+    problems: sortProblems([
+      ...problems,
+      ...(sure === undefined
+        ? assembled.problems
+        : markProblems(assembled.problems, sure.problems)),
+    ]),
     items: assembled.items,
-    sheet: assembled.sheet,
+    sheet,
   };
 };
 
@@ -496,28 +531,4 @@ function placementProblems(
     if (info !== undefined) report(p, info.check.reason, true);
   }
   return out;
-}
-
-/**
- * Which instances stand unverified: an uncommon or rarer pick (RULING-012), a placement whose prerequisite or
- * condition could not be settled, and everything such an instance granted.
- *
- * Modelling choice: uncommon access is not checked, so such picks stand, flagged unverified (RULING-012).
- */
-function unverifiedInstances(
-  instances: readonly Instance[],
-  placements: ReadonlySet<Placement>,
-): boolean[] {
-  const memo = new Map<Instance, boolean>();
-  const of = (inst: Instance): boolean => {
-    const known = memo.get(inst);
-    if (known !== undefined) return known;
-    const v =
-      inst.uncommonPick ||
-      (inst.placement !== undefined && placements.has(inst.placement)) ||
-      (inst.parent !== undefined && of(inst.parent));
-    memo.set(inst, v);
-    return v;
-  };
-  return instances.map(of);
 }

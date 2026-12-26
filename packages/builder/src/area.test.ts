@@ -774,6 +774,7 @@ describe("shape, size and range", () => {
     expect(errors(b)).toEqual([
       expect.stringMatching(/^background\.fixture: .*Wide shot/),
     ]);
+    expect(b.problems.flatMap((p) => p.part ?? [])).toEqual(["area"]);
   });
 
   it("[BUILD-043] two effects that add an area without any size are two problems", () => {

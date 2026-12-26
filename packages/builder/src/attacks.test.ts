@@ -558,6 +558,7 @@ describe("conditions that can't be computed", () => {
           severity: "error",
           entityId: "background.fixture",
           effectId: "c",
+          part: "strikeWhen",
           message: `The attack condition of effect "c" of "background.fixture" ${WHY}`,
         },
       ]);

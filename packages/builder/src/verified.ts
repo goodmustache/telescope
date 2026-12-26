@@ -1,59 +1,80 @@
-// Marks what unverified changes of items change on the sheet (BUILD-036): the numbers that differ from those of a
-// second sheet, worked out without such changes.
+// Marks what depends on something unverified (BUILD-049): the numbers that differ from those of a second sheet, which is
+// worked out without what is unverified.
+import { isSituational } from "./area.ts";
 import { compareStrings } from "./keys.ts";
 import { initiativeNote } from "./pipeline.ts";
 import type {
   AreaAttack,
   BulkLine,
   BulkSheet,
-  CheckedPart,
   DamagePart,
   Granted,
   HandsSheet,
   InitiativeLine,
   Limits,
   ModifierLine,
+  Part,
   Sheet,
   Stat,
   Strike,
   Wealth,
 } from "./types.ts";
 
-type Marked = { readonly unverified: boolean };
+type Flagged = { readonly unverified?: boolean };
 
-/** The line as unverified when there is no `sure` one, or that one is unverified itself, or `differs` from it. */
-const mark = <T extends Marked>(
-  line: T,
-  sure: Marked | undefined,
+/** What the sheet states as one whole is unverified exactly when it differs, whatever mark it came with. */
+const judged = <T extends { readonly unverified: boolean }>(
+  entry: T,
   differs: boolean,
 ): T =>
-  (differs || sure?.unverified !== false) && !line.unverified
-    ? { ...line, unverified: true }
-    : line;
+  entry.unverified === differs ? entry : { ...entry, unverified: differs };
+
+/** A line of a breakdown keeps the mark of its source, and is unverified too when it differs. */
+const line = <T extends Flagged>(l: T, differs: boolean): T =>
+  differs && l.unverified !== true ? { ...l, unverified: true } : l;
+
+/** Everything a line says, apart from its mark. */
+const exact = (value: unknown): string =>
+  JSON.stringify(value, (key, v: unknown) =>
+    key === "unverified" ? undefined : v,
+  );
 
 /**
- * Each of `now` with the one of `sure` that has the same key, and those of `sure` that `now` lacks. Of several with one
- * key, the first goes with the first.
+ * Each of `now` with one of `sure`, and those of `sure` that `now` lacks. An equal line goes first, then one with an
+ * equal key, the closest of `keys` first. Of several alike, the verified ones go first.
  */
-function paired<T>(
+function paired<T extends Flagged>(
   now: readonly T[],
   sure: readonly T[],
-  keyOf: (line: T) => unknown,
+  ...keys: readonly ((line: T) => unknown)[]
 ): {
   readonly pairs: readonly (readonly [now: T, sure: T | undefined])[];
   readonly lost: readonly T[];
 } {
-  const left = new Map<string, T[]>();
-  for (const line of sure) {
-    const key = JSON.stringify(keyOf(line));
-    const same = left.get(key);
-    if (same === undefined) left.set(key, [line]);
-    else same.push(line);
+  const found = new Map<T, T>();
+  const left = new Set(sure);
+  let open = [
+    ...now.filter((l) => l.unverified !== true),
+    ...now.filter((l) => l.unverified === true),
+  ];
+  for (const keyOf of [(l: T): unknown => l, ...keys]) {
+    if (left.size === 0) break;
+    const byKey = new Map<string, T[]>();
+    for (const l of left) {
+      const key = exact(keyOf(l));
+      const alike = byKey.get(key);
+      if (alike === undefined) byKey.set(key, [l]);
+      else alike.push(l);
+    }
+    open = open.filter((l) => {
+      const match = byKey.get(exact(keyOf(l)))?.shift();
+      if (match === undefined) return true;
+      found.set(l, match);
+      left.delete(match);
+      return false;
+    });
   }
-  const pairs = now.map(
-    (line) => [line, left.get(JSON.stringify(keyOf(line)))?.shift()] as const,
-  );
-  return { pairs, lost: [...left.values()].flat() };
+  return { pairs: now.map((l) => [l, found.get(l)] as const), lost: [...left] };
 }
 
 const differ = <T>(
@@ -65,34 +86,84 @@ const differ = <T>(
 const same = (a: unknown, b: unknown): boolean =>
   a === b || JSON.stringify(a) === JSON.stringify(b);
 
-const applies = ({ status, value }: ModifierLine): boolean =>
+const applies = ({
+  status,
+  value,
+}: Pick<ModifierLine, "status" | "value">): boolean =>
   status === "applied" && value !== 0;
 
-const lineKey = (l: ModifierLine): unknown => [
-  l.source,
-  l.effectId,
-  l.bonusType,
-];
+/** Whether the line has a value and only something in play decides if it counts. */
+const maybe = ({ status, value }: Pick<ModifierLine, "status" | "value">) =>
+  status === "situational" && value !== 0;
 
-/** Those of `sure` that count there and that `now` lacks, as lines of 0. */
-const goneLines = <T extends ModifierLine>(
+type AnyPart = Flagged & {
+  readonly value: number;
+  readonly label?: string;
+  readonly source?: string;
+};
+
+/** What gives a part, or its label when no entity does. */
+const giver = (part: AnyPart): unknown => part.source ?? part.label;
+
+/** The parts of `now` marked by what `sure` has of them, and an unverified part of 0 for each that counts only there. */
+function parts<T extends AnyPart>(
   now: readonly T[],
   sure: readonly T[],
-): T[] =>
-  paired(now, sure, lineKey)
-    .lost.filter(applies)
-    .map((line) => ({ ...line, value: 0 }));
+  ...more: readonly ((part: T) => unknown)[]
+): readonly T[] {
+  const { pairs, lost } = paired<T>(now, sure, giver);
+  return [
+    ...pairs.map(([p, s]) =>
+      line(p, s === undefined || differ(p, s, (part) => part.value, ...more)),
+    ),
+    ...lost
+      .filter((p) => p.value !== 0)
+      .map((p) => ({ ...p, value: 0, unverified: true as const })),
+  ];
+}
 
-/** A total that differs is unverified, and what it no longer counts is a line of 0. */
-function stat<T extends Stat>(now: T, sure: T | undefined): T {
-  if (now.total === sure?.total) return mark(now, sure, false);
+type AnyLine = Omit<ModifierLine, "unverified"> & Flagged;
+
+/** Each of `now` marked by what `sure` has of it, and those of `sure` that count there and that `now` lacks. */
+function modifiers<T extends AnyLine>(
+  now: readonly T[],
+  sure: readonly T[],
+): { readonly kept: readonly T[]; readonly gone: readonly T[] } {
+  const { pairs, lost } = paired<T>(
+    now,
+    sure,
+    (l) => [l.source, l.effectId, l.bonusType, l.value],
+    (l) => [l.source, l.effectId, l.bonusType],
+  );
+  return {
+    kept: pairs.map(([l, s]) =>
+      line(
+        l,
+        s === undefined ||
+          l.value !== s.value ||
+          maybe(l) !== maybe(s) ||
+          (applies(l) && s.status !== "applied"),
+      ),
+    ),
+    gone: lost.filter(applies),
+  };
+}
+
+/** A total that `differs` is unverified; what counts only in `sure` is an unverified line of 0. */
+function stat<T extends Stat>(
+  now: T,
+  sure: T | undefined,
+  differs = now.total !== sure?.total,
+): T {
+  const { kept, gone } = modifiers(now.modifiers, sure?.modifiers ?? []);
   return {
     ...now,
+    base: parts<Part>(now.base, sure?.base ?? []),
     modifiers: [
-      ...now.modifiers,
-      ...goneLines(now.modifiers, sure?.modifiers ?? []),
+      ...kept,
+      ...gone.map((l) => ({ ...l, value: 0, unverified: true as const })),
     ],
-    unverified: true,
+    unverified: sure === undefined || differs,
   };
 }
 
@@ -108,7 +179,7 @@ const granted = (
   keyOf: (g: Granted) => unknown = (g) => [g.id, g.source],
 ): Granted[] =>
   paired(now, sure, keyOf).pairs.map(([g, s]) =>
-    mark(g, s, s?.value !== g.value),
+    judged(g, s === undefined || s.value !== g.value),
   );
 
 /** One resistance or weakness of each type counts, whatever gives it. */
@@ -122,8 +193,8 @@ const noteOf = (line: InitiativeLine): string =>
   initiativeNote({ ...line, situational: line.status === "situational" });
 
 /**
- * The modifiers of initiative, which have no total on the sheet: those that count are compared by their sum. A check
- * that rolls it has them as notes, which `notes` changes as the lines are.
+ * The modifiers of initiative, which have no total on the sheet. A check that rolls it has them as notes, which
+ * `notes` changes as the lines are.
  */
 function initiative(
   now: readonly InitiativeLine[],
@@ -135,17 +206,7 @@ function initiative(
     sure: readonly string[],
   ) => readonly string[];
 } {
-  const sum = (lines: readonly InitiativeLine[]): number =>
-    lines.filter(applies).reduce((n, l) => n + l.value, 0);
-  const isSame = sum(now) === sum(sure);
-  const isSure = isSame && !sure.some((l) => applies(l) && l.unverified);
-  const { pairs, lost } = paired(now, sure, lineKey);
-  const kept = pairs.map(([line, s]) =>
-    isSure && line.status === "applied"
-      ? line
-      : mark(line, s, line.value !== s?.value),
-  );
-  const gone = isSame ? [] : lost.filter(applies);
+  const { kept, gone } = modifiers(now, sure);
   const asGone = (l: InitiativeLine): InitiativeLine => ({
     ...l,
     value: 0,
@@ -155,9 +216,9 @@ function initiative(
     lines: [...kept, ...gone.map(asGone)],
     notes: (notes, sureNotes) => {
       const changed = [...notes];
-      now.forEach((line, i) => {
+      now.forEach((l, i) => {
         const marked = kept[i];
-        const at = changed.indexOf(noteOf(line));
+        const at = changed.indexOf(noteOf(l));
         if (marked !== undefined && at !== -1) changed[at] = noteOf(marked);
       });
       return [
@@ -170,26 +231,18 @@ function initiative(
   };
 }
 
-const checked = <T extends CheckedPart>(
-  now: readonly T[],
-  sure: readonly T[],
-  ...more: readonly ((part: T) => unknown)[]
-): T[] =>
-  paired(now, sure, (p) => p.source).pairs.map(([p, s]) =>
-    mark(p, s, s === undefined || differ(p, s, (part) => part.value, ...more)),
-  );
-
-const wealth = (now: Wealth, sure: Wealth): Wealth =>
-  mark(
+function wealth(now: Wealth, sure: Wealth): Wealth {
+  const { pairs, lost } = paired(now.lines, sure.lines, (l) => l.item);
+  return judged(
     {
       ...now,
-      upbUnverified: now.upbUnverified || now.upb !== sure.upb,
-      budgetParts: checked(now.budgetParts, sure.budgetParts),
-      lines: paired(now.lines, sure.lines, (l) => l.item).pairs.map(([l, s]) =>
-        mark(l, s ?? l, l.credits !== (s?.credits ?? 0)),
-      ),
+      upbUnverified: now.upb !== sure.upb,
+      budgetParts: parts(now.budgetParts, sure.budgetParts),
+      lines: [
+        ...pairs.map(([l, s]) => line(l, l.credits !== (s?.credits ?? 0))),
+        ...lost.map((l) => ({ ...l, credits: 0, unverified: true })),
+      ],
     },
-    sure,
     differ(
       now,
       sure,
@@ -198,59 +251,62 @@ const wealth = (now: Wealth, sure: Wealth): Wealth =>
       (w) => w.left,
     ),
   );
+}
 
-/** What the line's slots take off, with a 0 for what only an unverified change takes away. */
+/** What the line's slots take off, with a 0 for what counts only in `sure`. */
 function bulkLine(now: BulkLine, sure: BulkLine | undefined): BulkLine {
   const { pairs, lost } = paired(
     now.ignored,
     sure?.ignored ?? [],
     (i) => i.source,
   );
-  const ignored = [
-    ...pairs.map(([i, s]) => mark(i, s ?? i, i.value !== (s?.value ?? 0))),
-    ...lost
-      .filter((i) => i.value !== 0)
-      .map((i) => ({ ...i, value: 0, unverified: true })),
-  ];
-  return mark(
-    { ...now, ignored },
-    sure ?? now,
-    now.bulk !== (sure?.bulk ?? 0) || ignored.some((i) => i.unverified),
+  const off = (l: BulkLine | undefined): number =>
+    (l?.ignored ?? []).reduce((sum, i) => sum + i.value, 0);
+  return line(
+    {
+      ...now,
+      ignored: [
+        ...pairs.map(([i, s]) => line(i, i.value !== (s?.value ?? 0))),
+        ...lost
+          .filter((i) => i.value !== 0)
+          .map((i) => ({ ...i, value: 0, unverified: true })),
+      ],
+    },
+    now.bulk !== (sure?.bulk ?? 0) || off(now) !== off(sure),
   );
 }
 
 function bulk(now: BulkSheet, sure: BulkSheet): BulkSheet {
   const { pairs, lost } = paired(now.lines, sure.lines, (l) => l.item);
-  const lines = [
-    ...pairs.map(([l, s]) => bulkLine(l, s)),
-    ...lost
-      .map((l) => bulkLine({ ...l, bulk: 0, ignored: [] }, l))
-      .filter((l) => l.unverified),
-  ];
-  return mark(
+  return judged(
     {
       ...now,
-      lines,
+      lines: [
+        ...pairs.map(([l, s]) => bulkLine(l, s)),
+        ...lost
+          .map((l) =>
+            bulkLine({ ...l, bulk: 0, ignored: [], unverified: false }, l),
+          )
+          .filter((l) => l.unverified),
+      ],
       encumbered: stat(now.encumbered, sure.encumbered),
       maximum: stat(now.maximum, sure.maximum),
     },
-    sure,
-    now.carried !== sure.carried || lines.some((l) => l.unverified),
+    now.carried !== sure.carried,
   );
 }
 
 const hands = (now: HandsSheet, sure: HandsSheet): HandsSheet =>
-  mark(
+  judged(
     {
       ...now,
-      parts: checked(
+      parts: parts(
         now.parts,
         sure.parts,
         (p) => p.maxBulk,
         (p) => p.holdOnly,
       ),
     },
-    sure,
     differ(
       now,
       sure,
@@ -260,14 +316,12 @@ const hands = (now: HandsSheet, sure: HandsSheet): HandsSheet =>
   );
 
 const limits = (now: Limits, sure: Limits): Limits => ({
-  implants: mark(
+  implants: judged(
     { ...now.implants, max: stat(now.implants.max, sure.implants.max) },
-    sure.implants,
     now.implants.used !== sure.implants.used,
   ),
-  invested: mark(
+  invested: judged(
     now.invested,
-    sure.invested,
     differ(
       now.invested,
       sure.invested,
@@ -298,18 +352,25 @@ function damage<T extends Damage>(
     e.value,
     e.typeId,
     e.persistent,
+    e.situational,
   ];
+  const deals = (e: DamagePart): boolean =>
+    e.dice !== 0 || (e.value ?? 0) !== 0;
   return {
     damage: {
       ...now,
       bonus: stat(now.bonus, sure?.bonus),
-      extra: pairs.map(([e, s]) =>
-        mark(e, s, s === undefined || !same(shown(e), shown(s))),
-      ),
+      extra: [
+        ...pairs.map(([e, s]) =>
+          line(e, s === undefined || !same(shown(e), shown(s))),
+        ),
+        ...lost
+          .filter(deals)
+          .map((e) => ({ ...e, dice: 0, value: 0, unverified: true })),
+      ],
     },
     differs:
       sure === undefined ||
-      lost.length > 0 ||
       differ<Damage>(
         now,
         sure,
@@ -328,16 +389,17 @@ const strikes = (
   paired(now, sure, (s) => [s.item, s.itemId, s.modeId, s.kind]).pairs.map(
     ([n, s]) => {
       const dealt = damage(n.damage, s?.damage);
-      return mark(
+      return judged(
         { ...n, attack: stat(n.attack, s?.attack), damage: dealt.damage },
-        s,
-        dealt.differs ||
+        s === undefined ||
+          dealt.differs ||
           differ(
             n,
-            s ?? n,
+            s,
             (a) => a.map,
             traitsOf,
             (a) => a.rangeIncrement,
+            (a) => a.situational,
           ),
       );
     },
@@ -358,17 +420,17 @@ const areaAttacks = (
   ]).pairs.map(([n, s]) => {
     const dealt =
       n.damage === undefined ? undefined : damage(n.damage, s?.damage);
-    return mark(
+    return judged(
       {
         ...n,
         ...(n.dc === undefined ? {} : { dc: stat(n.dc, s?.dc) }),
         ...(dealt === undefined ? {} : { damage: dealt.damage }),
       },
-      s,
-      dealt?.differs === true ||
+      s === undefined ||
+        dealt?.differs === true ||
         differ(
           n,
-          s ?? n,
+          s,
           (a) => a.damage === undefined,
           (a) => a.actions,
           (a) => a.save,
@@ -376,13 +438,14 @@ const areaAttacks = (
           (a) => a.size,
           (a) => a.range,
           traitsOf,
+          isSituational,
         ),
     );
   });
 
 /**
- * `now` with each number marked unverified that `sure`, the sheet without unverified changes of items, has another of
- * or lacks. What only `sure` has shows as a line of 0 beside the number it changed.
+ * `now` with each number marked unverified that `sure`, the sheet without what is unverified, has another of or lacks. A line
+ * keeps the mark of its source too. What counts only in `sure` shows as an unverified line of 0.
  */
 export function markDifferences(now: Sheet, sure: Sheet): Sheet {
   const rolled = initiative(now.initiative, sure.initiative);
@@ -395,7 +458,20 @@ export function markDifferences(now: Sheet, sure: Sheet): Sheet {
       ]),
     ),
     initiative: rolled.lines,
-    speeds: stats(now.speeds, sure.speeds),
+    speeds: new Map(
+      [...now.speeds].map(([id, s]) => {
+        const known = sure.speeds.get(id);
+        return [
+          id,
+          stat(
+            s,
+            known,
+            s.total !== known?.total ||
+              s.situationalOnly !== known.situationalOnly,
+          ),
+        ];
+      }),
+    ),
     senses: granted(now.senses, sure.senses),
     languages: granted(now.languages, sure.languages),
     resistances: highest(now.resistances, sure.resistances),

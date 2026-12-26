@@ -11,7 +11,7 @@ import { SlotKind } from "@goodmustache/sf2e-schema/ts/sf2e/v1/match_pb.js";
 import { type HandPart, handsAt } from "./body.ts";
 import type { AttackView, ItemView } from "./match.ts";
 import type { Address } from "./owned.ts";
-import { type PlacedItem, wornArmor } from "./place.ts";
+import { type PlacedItem, type WornArmor, wornArmor } from "./place.ts";
 import { itemOf, picksAt } from "./predicate.ts";
 import type { Owner, State } from "./state.ts";
 
@@ -27,21 +27,15 @@ export interface Loadout {
   readonly hands: number;
   /** The graph's and those of the placed items, in application order. */
   readonly handParts: readonly HandPart[];
-  /** The number follows from a part that is unverified (BUILD-026). */
-  readonly handsUnverified: boolean;
   readonly freeHands: number;
-  /** `handsUnverified`, or an unverified item takes some of the hands. */
-  readonly freeHandsUnverified: boolean;
   /** The armor that counts for AC. */
   readonly armor?: PlacedItem;
+  /** The other worn armors that add to it. */
+  readonly beside: readonly PlacedItem[];
   /** The armor's category after every change, unset while items' statistics are worked out (BUILD-036). */
   readonly armorCategory?: ArmorCategory;
   /** Every item that is the character's own and has statistics, by address. */
   readonly entries: ReadonlyMap<Address, LoadoutEntry>;
-  /** The loadout whose armor and entries leave out the items that stand unverified, when there are any. */
-  readonly verified?: Loadout;
-  /** The loadout that decides conditions instead of this one: a condition marks nothing (BUILD-026). */
-  readonly judged?: Loadout;
 }
 
 /** What a predicate or an expression reads beyond the build: none of it is there for a prerequisite (RULING-060). */
@@ -54,15 +48,15 @@ export interface EvalContext {
 
 /**
  * The loadout of `items`, whose hands are `fileHands` when the file gives them, else the sum of `parts`: those of
- * `handsAt(state)`, then those of the placement. `state` has the picks of the choices that configure a weapon, and
- * `isUnverified` says which items are.
+ * `handsAt(state)`, then those of the placement. `state` has the picks of the choices that configure a weapon. `worn` is
+ * what the placement says of the armor.
  */
 export function loadoutOf(
   items: readonly PlacedItem[],
   parts: readonly HandPart[],
   fileHands: number | undefined,
   state: State,
-  isUnverified: (address: Address) => boolean = () => false,
+  { armor, beside }: WornArmor = wornArmor(items),
 ): Loadout {
   const installed = new Map(
     items.map((i) => [
@@ -83,37 +77,18 @@ export function loadoutOf(
   }
   const handParts = parts.toSorted((a, b) => a.order - b.order);
   const hands = Math.max(0, fileHands ?? totalHands(handParts, state));
-  const { armor } = wornArmor(items);
-  const handsUnverified = fileHands === undefined && unverifiedHands(handParts);
-  let used = 0;
-  let usedUnverified = false;
-  for (const item of items) {
-    const n = handsUsed(item, state, entries);
-    used += n;
-    if (n > 0 && isUnverified(item.address)) usedUnverified = true;
-  }
-  const armorless: Loadout = {
+  const used = items.reduce(
+    (sum, item) => sum + handsUsed(item, state, entries),
+    0,
+  );
+  return {
     items,
     hands,
     handParts,
-    handsUnverified,
     freeHands: Math.max(0, hands - used),
-    freeHandsUnverified: handsUnverified || usedUnverified,
+    ...(armor === undefined ? {} : { armor }),
+    beside,
     entries,
-  };
-  const loadout = armor === undefined ? armorless : { ...armorless, armor };
-  const sure = items.filter((i) => !isUnverified(i.address));
-  if (sure.length === items.length) return loadout;
-  const { armor: sureArmor } = wornArmor(sure);
-  return {
-    ...loadout,
-    verified: {
-      ...armorless,
-      ...(sureArmor === undefined ? {} : { armor: sureArmor }),
-      entries: new Map(
-        [...entries].filter(([address]) => !isUnverified(address)),
-      ),
-    },
   };
 }
 
@@ -123,49 +98,14 @@ export function loadoutBefore(
   state: State,
   order: number,
 ): Loadout {
-  const handsUnverified =
-    state.fileHands === undefined &&
-    unverifiedHands(
-      loadout.handParts.filter((p) => p.item === undefined && p.order < order),
-    );
-  return withHands(loadout, {
-    hands: handsAt(state, order).total,
-    handsUnverified,
-  });
+  return withHands(loadout, handsAt(state, order).total);
 }
 
-/** The hands a condition reads, which `withHands` puts on a loadout. */
-export type HandsRead = Pick<Loadout, "hands" | "handsUnverified" | "judged">;
-
-/**
- * The loadout with other hands, and so every other form of it that it holds. The one that decides conditions has those
- * of the `judged` given with the hands, else the same ones.
- */
-export function withHands(
-  loadout: Loadout,
-  { hands, handsUnverified, judged: deciding }: HandsRead,
-): Loadout {
-  const { verified, judged } = loadout;
-  return {
-    ...loadout,
-    hands,
-    handsUnverified,
-    ...(verified && { verified: { ...verified, hands } }),
-    ...(judged && { judged: { ...judged, hands: deciding?.hands ?? hands } }),
-  };
-}
-
-/** Whether one of the parts that make up the total is unverified: those from the last one that sets the number on. */
-export function unverifiedHands(parts: readonly HandPart[]): boolean {
-  return parts
-    .slice(
-      Math.max(
-        0,
-        parts.findLastIndex((p) => p.set),
-      ),
-    )
-    .some((p) => p.unverified);
-}
+/** The loadout with other hands. */
+export const withHands = (loadout: Loadout, hands: number): Loadout => ({
+  ...loadout,
+  hands,
+});
 
 /** The sum of the parts from the last one that sets the number on, with the hands of a character without ancestry. */
 function totalHands(parts: readonly HandPart[], state: State): number {

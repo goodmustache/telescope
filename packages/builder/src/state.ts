@@ -25,6 +25,8 @@ export interface Training {
   readonly order: number;
   /** The key of the skill slot whose pick gave it (BUILD-013, BUILD-014); unset for any other training. */
   readonly choice?: string;
+  /** What gives it is unverified (BUILD-049). */
+  readonly unverified?: boolean;
 }
 
 /**

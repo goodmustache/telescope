@@ -3,6 +3,7 @@ import type { Gap } from "@telescope/ruleset";
 import {
   capMessage,
   gapProblems,
+  markProblems,
   MAX_MESSAGE,
   missingIds,
   sortProblems,
@@ -42,6 +43,37 @@ describe("problems", () => {
     expect(cut.length).toBeLessThanOrEqual(MAX_MESSAGE);
     expect(cut).toBe(`${"a".repeat(MAX_MESSAGE - 2)}…`);
     expect(capMessage("short")).toBe("short");
+  });
+
+  it("[BUILD-030] [BUILD-049] a problem that the second build lacks is unverified, whatever the message or the order", () => {
+    const base = { ...problem("one"), entityId: "item.a", item: "a-1" };
+    const others = [
+      { ...base, kind: "bad-state" as const },
+      { ...base, key: "k" },
+      { ...base, pick: 1 },
+      { ...base, entityId: "item.b" },
+      { ...base, item: "a-2" },
+      { ...base, effectId: "e" },
+      { ...base, mode: "m" },
+    ];
+    const sure = [{ ...base, message: "two" }, problem("only there")];
+    expect(markProblems([base, ...others], sure)).toEqual([
+      base,
+      ...others.map((p) => ({ ...p, unverified: true })),
+    ]);
+    // One of two that differ only in the message doesn't depend on which comes first.
+    const twins = [base, { ...base, message: "three" }];
+    expect(markProblems(twins, sure)).toEqual(twins);
+    expect(markProblems(twins.toReversed(), sure)).toEqual(twins.toReversed());
+  });
+
+  it("[BUILD-030] a repeat that is unverified gives way to the verified one", () => {
+    const doubted = { ...problem("same"), unverified: true as const };
+    for (const both of [
+      [doubted, problem("same")],
+      [problem("same"), doubted],
+    ])
+      expect(sortProblems(both)).toEqual([problem("same")]);
   });
 
   it("[BUILD-030] problems sort by key, then pick, keep ties in order and drop repeats", () => {

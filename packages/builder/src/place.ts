@@ -62,7 +62,7 @@ import {
 import type { ModifierSource } from "./pipeline.ts";
 import { evaluate, readsLoadout, type Truth } from "./predicate.ts";
 import { capMessage } from "./problems.ts";
-import { dataProblem, show } from "./slots.ts";
+import { dataProblem, ofEffect, show } from "./slots.ts";
 import {
   firstItemOrder,
   instanceKey,
@@ -98,6 +98,7 @@ export interface PlacedItem extends OwnedItem {
 
 export interface Placement {
   readonly items: readonly PlacedItem[];
+  readonly worn: WornArmor;
   /** The hands that follow those of `handsAt(state)`. */
   readonly hands: readonly HandPart[];
   readonly problems: readonly BuildProblem[];
@@ -105,6 +106,22 @@ export interface Placement {
 }
 
 type Picks = NonNullable<MatchContext["picks"]>;
+
+/** What the second build takes from the placement of the first (BUILD-049). */
+export interface FirstChoices {
+  /** The items that the first build placed. */
+  readonly placed: ReadonlySet<Address>;
+  /** The armor that counts for AC in the first build. */
+  readonly armor?: Address;
+}
+
+/** The armor that counts for AC and what is worn with it. */
+export interface WornArmor {
+  readonly armor?: PlacedItem;
+  /** The other worn armors that the one that counts allows. */
+  readonly beside: readonly PlacedItem[];
+  readonly problems: readonly BuildProblem[];
+}
 
 /** A slot and what is in it. */
 interface Room {
@@ -509,6 +526,9 @@ class Placer {
     private readonly items: readonly OwnedItem[],
     private readonly state: State,
     private readonly restart: Restart,
+    /** The turn of each item in a round; without it they go in their own order. */
+    private readonly turns: readonly number[] | undefined,
+    private readonly first: FirstChoices | undefined,
   ) {
     this.size = sizeAt(state) || Size.MEDIUM;
     this.results = items.map(() => undefined);
@@ -750,8 +770,10 @@ class Placer {
 
   /** Where everything is after `run`. */
   placement(): Placement {
+    const items = this.placedItems();
     return {
-      items: this.items.map((item, index) => this.placedItem(item, index)),
+      items,
+      worn: wornArmor(items, this.first),
       hands: this.hands.toSorted((a, b) => a.order - b.order),
       problems: [
         ...this.problems,
@@ -760,6 +782,10 @@ class Placer {
       ],
       notes: this.notes,
     };
+  }
+
+  private placedItems(): readonly PlacedItem[] {
+    return this.items.map((item, index) => this.placedItem(item, index));
   }
 
   private changeOf(host: Host): Change {
@@ -790,8 +816,13 @@ class Placer {
       }
     }
     this.dirty = new Map();
+    const turn = (index: number) => this.turns?.[index] ?? index;
+    // The turns decide who gets the room; what the placed items change still applies in the items' order.
     this.finishRound(
-      tried.toSorted((a, b) => a - b).filter((index) => this.tryPlace(index)),
+      tried
+        .toSorted((a, b) => turn(a) - turn(b))
+        .filter((index) => this.tryPlace(index))
+        .toSorted((a, b) => a - b),
     );
     return true;
   }
@@ -867,9 +898,7 @@ class Placer {
   private acArmor(): Host | undefined {
     if (!this.armorKnown) {
       this.armorKnown = true;
-      const { armor } = wornArmor(
-        this.items.map((item, index) => this.placedItem(item, index)),
-      );
+      const { armor } = wornArmor(this.placedItems(), this.first);
       this.armor = armor && this.hosts.get(armor.address);
     }
     return this.armor;
@@ -1473,9 +1502,12 @@ class Placer {
     if (readsLoadout(effect.when)) {
       if (!this.faulty.has(effect))
         this.problems.push(
-          dataProblem(
-            owner.entityId,
-            `${show(owner.entityId)} gives ${kind.case === "grantSlot" ? "a slot" : "hands"} depending on what is worn, wielded or held, which placement can't know yet; the effect is skipped.`,
+          ofEffect(
+            effect,
+            dataProblem(
+              owner.entityId,
+              `${show(owner.entityId)} gives ${kind.case === "grantSlot" ? "a slot" : "hands"} depending on what is worn, wielded or held, which placement can't know yet; the effect is skipped.`,
+            ),
           ),
         );
       this.faulty.add(effect);
@@ -1803,10 +1835,30 @@ function holds({ slot, host }: Room, load: number): boolean {
   return load <= (capacityBulk.kind === BulkKind.LIGHT ? times : 0);
 }
 
+/** The turn of each item in a round when those in `first` go first, then the others, each group by address (BUILD-049). */
+function turnsOf(
+  items: readonly OwnedItem[],
+  first: FirstChoices["placed"],
+): readonly number[] {
+  const turns = items.map(() => 0);
+  items
+    .map(({ address }, index) => ({ address, index }))
+    .toSorted(
+      (a, b) =>
+        Number(first.has(b.address)) - Number(first.has(a.address)) ||
+        compareStrings(a.address, b.address),
+    )
+    .forEach(({ index }, turn) => {
+      turns[index] = turn;
+    });
+  return turns;
+}
+
 /**
  * Puts every owned item in its place. `state` is the one `withItemPicks` returns for these items: without it, an item
  * the graph doesn't have has no picks. `sources` are the passive and toggled effects of the graph's instances: those
- * that grant slots apply before the first round.
+ * that grant slots apply before the first round. With `first`, the items that the first build placed go first in every
+ * round, then the others, each group by address; without it, the items go in the order given.
  *
  * Modelling choice: of the slots given for one id of one host, the highest in rank counts from the start, unless nothing
  * would give it then. So placement starts again whenever a filled slot turns out not to be that one.
@@ -1819,10 +1871,12 @@ export const placeOwned = (
   items: readonly OwnedItem[],
   state: State,
   sources: readonly ModifierSource[],
+  first?: FirstChoices,
 ): Placement => {
+  const turns = first && turnsOf(items, first.placed);
   let restart: Restart = { forced: new Map(), undone: new Set() };
   for (;;) {
-    const placer = new Placer(items, state, restart);
+    const placer = new Placer(items, state, restart, turns, first);
     const next = placer.run(sources);
     if (next === undefined) return placer.placement();
     restart = next;
@@ -1830,18 +1884,17 @@ export const placeOwned = (
 };
 
 /**
- * The armor that counts for AC: the one that can't be removed, else the first worn one. `beside` is what is worn with
- * it.
+ * The armor that counts for AC: the one that can't be removed, else the first worn one. With `first`, the worn ones go
+ * by address, after the one that the first build chose (BUILD-049).
  *
  * Rules: Starfinder Player Core › Equipment › Armor › Armor Class
  * Modelling choice: a character wears one armor, and what is worn over armor that can't be removed adds to it only
  * when that armor says so.
  */
-export function wornArmor(items: readonly PlacedItem[]): {
-  armor?: PlacedItem;
-  beside: readonly PlacedItem[];
-  problems: readonly BuildProblem[];
-} {
+export function wornArmor(
+  items: readonly PlacedItem[],
+  first?: FirstChoices,
+): WornArmor {
   const worn = items.filter(
     (i) =>
       i.placed &&
@@ -1849,7 +1902,16 @@ export function wornArmor(items: readonly PlacedItem[]): {
       i.effectiveState === "worn" &&
       i.body?.armor !== undefined,
   );
-  const armor = worn.find((i) => i.body?.armor?.exclusive === true) ?? worn[0];
+  const chosen = (i: PlacedItem): number => Number(i.address === first?.armor);
+  const ranked =
+    first === undefined
+      ? worn
+      : worn.toSorted(
+          (a, b) =>
+            chosen(b) - chosen(a) || compareStrings(a.address, b.address),
+        );
+  const armor =
+    ranked.find((i) => i.body?.armor?.exclusive === true) ?? ranked[0];
   if (armor === undefined) return { beside: [], problems: [] };
   const others = worn.filter((i) => i !== armor);
   const isBeside = (i: PlacedItem): boolean =>

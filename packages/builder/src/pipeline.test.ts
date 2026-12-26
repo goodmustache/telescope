@@ -115,9 +115,8 @@ const sheetOf = (
           items: [],
           hands: 2,
           handParts: [],
-          handsUnverified: false,
           freeHands: 2,
-          freeHandsUnverified: false,
+          beside: [],
           entries: new Map(),
         },
         unverifiedItems: new Set(),
@@ -620,6 +619,39 @@ describe("computeSheet", () => {
     expect(total(sheet, "movement.fly")).toBe(35);
   });
 
+  it("[BUILD-026] [BUILD-049] of equal speeds, resistances and weaknesses a verified one wins", () => {
+    const damage = {
+      damageTypeId: "damage-type.fire",
+      value: { constant: 3 },
+    };
+    const gives = (source: string, unverified: boolean) =>
+      [
+        eff({
+          id: "s",
+          setSpeed: {
+            movementId: "movement.land",
+            value: { constant: 30 },
+          },
+        }),
+        eff({ id: "r", resistance: damage }),
+        eff({ id: "w", weakness: damage }),
+      ].map((effect) => src(source, effect, { unverified }));
+    const both = [gives("feat.odd", true), gives("feat.known", false)];
+    for (const sources of [both, both.toReversed()]) {
+      const sheet = sheetOf(sources.flat());
+      expect(stat(sheet, "movement.land").base[0]?.source).toBe("feat.known");
+      expect(
+        [...sheet.resistances, ...sheet.weaknesses].map((g) => [
+          g.source,
+          g.unverified,
+        ]),
+      ).toEqual([
+        ["feat.known", false],
+        ["feat.known", false],
+      ]);
+    }
+  });
+
   it("[BUILD-020] [BUILD-026] a toggled or situational setSpeed is listed as situational on its speed, never summed", () => {
     const speed = (
       id: string,
@@ -922,16 +954,18 @@ describe("computeSheet", () => {
     ]);
   });
 
-  it("[BUILD-026] an unverified source marks its grants and the stats it changes", () => {
+  it("[BUILD-049] an unverified source marks its grants, lines and parts, and no total", () => {
     const sheet = sheetOf([
       src("feat.odd", modifier("m", "PERCEPTION", 1), { unverified: true }),
       src("feat.odd", eff({ id: "s", grantSense: { senseId: "sense.x" } }), {
         unverified: true,
       }),
     ]);
-    expect(stat(sheet, "perception").unverified).toBe(true);
-    expect(stat(sheet, "dc.perception").unverified).toBe(true);
-    expect(stat(sheet, "skill.brawn").unverified).toBe(false);
+    for (const id of ["perception", "dc.perception"])
+      expect(stat(sheet, id)).toMatchObject({
+        unverified: false,
+        modifiers: [{ source: "feat.odd", unverified: true }],
+      });
     expect(sheet.senses).toEqual([
       { id: "sense.x", source: "feat.odd", unverified: true },
     ]);
@@ -949,48 +983,16 @@ describe("computeSheet", () => {
           { unverified: true },
         ),
       ],
-      sampleState({ trainings: [train("perception", 1, "feat.odd")] }),
+      sampleState({
+        trainings: [
+          { ...train("perception", 1, "feat.odd"), unverified: true },
+        ],
+      }),
     );
-    expect(stat(trained, "perception").unverified).toBe(true);
-  });
-
-  it("[BUILD-026] without a loadout, a value is in doubt by the hands that an unverified source gives before it", () => {
-    const odd = {
-      value: 1,
-      source: "feat.odd",
-      order: 1,
-      holdOnly: false,
-    };
-    const at = (order: number, kind: string, fileHands?: number) => {
-      const reads = eff({
-        id: "m",
-        activation: "ACTIVATION_PASSIVE",
-        modifier: {
-          selector: { target: "SELECTOR_TARGET_PERCEPTION" },
-          bonusType: "BONUS_TYPE_UNTYPED",
-          value: kind === "" ? { constant: 1 } : { ref: { kind } },
-        },
-      });
-      return stat(
-        sheetOf(
-          [src("feat.reader", reads, { order })],
-          {
-            ...sampleState(),
-            granted: new Map([
-              ["feat.reader", { entity: ent("feat.reader"), order }],
-            ]),
-            hands: [odd],
-            ...(fileHands === undefined ? {} : { fileHands }),
-          },
-          extras({ unverifiedEntities: new Set(["feat.odd"]) }),
-        ),
-        "perception",
-      ).unverified;
-    };
-    expect(at(2, "REF_KIND_HANDS")).toBe(true);
-    expect(at(0, "REF_KIND_HANDS")).toBe(false);
-    expect(at(2, "REF_KIND_HANDS", 4)).toBe(false);
-    expect(at(2, "")).toBe(false);
+    expect(stat(trained, "perception").unverified).toBe(false);
+    expect(
+      stat(trained, "perception").base.filter((p) => p.unverified === true),
+    ).toMatchObject([{ source: "feat.odd" }]);
   });
 
   it("[BUILD-026] worship lists deities and philosophies in order with edicts and anathema, marking the patron", () => {
@@ -1140,11 +1142,11 @@ describe("computeSheet", () => {
       expect(total(stuck, "movement.land")).toBe(2);
     });
 
-    it("[BUILD-026] a Speed penalty from an item that stands unverified marks the Speed, and one that holds only sometimes isn't counted", () => {
+    it("[BUILD-023] [BUILD-049] a Speed penalty from an item that stands unverified is a marked line, and one that holds only sometimes isn't counted", () => {
       const doubted = wearing([land(25)], [heavy(-5, { unverified: true })]);
       expect(stat(doubted, "movement.land")).toMatchObject({
         total: 20,
-        unverified: true,
+        modifiers: [{ value: -5, unverified: true }],
       });
       const sometimes = wearing(
         [land(25)],
@@ -1182,7 +1184,7 @@ describe("computeSheet", () => {
     });
   });
 
-  it("[BUILD-038] an item's own lines stack with the modifiers of a stat, and an applied one that is unverified marks it", () => {
+  it("[BUILD-038] an item's own lines stack with the modifiers of a stat and keep their mark", () => {
     const own = (value: number, unverified: boolean) => ({
       value,
       bonusType: "item" as const,
@@ -1202,26 +1204,19 @@ describe("computeSheet", () => {
       );
     expect(ac(3, true)).toMatchObject({
       total: 13,
-      unverified: true,
-      modifiers: [{ status: "suppressed" }, { status: "applied" }],
+      modifiers: [
+        { status: "suppressed" },
+        { status: "applied", unverified: true },
+      ],
     });
-    expect(ac(3, false).unverified).toBe(false);
-    expect(ac(1, true)).toMatchObject({ total: 12, unverified: false });
-  });
-
-  it("[BUILD-038] a base part is unverified when the source it names is one of the unverified entities", () => {
-    const stats = (names: readonly string[]) =>
-      computeStat(
-        "ac",
-        [{ label: "trained", value: 3, source: "item.suit" }],
-        [],
-        sampleState(),
-        () => true,
-        undefined,
-        new Set(names),
-      ).unverified;
-    expect(stats(["item.suit"])).toBe(true);
-    expect(stats(["item.other"])).toBe(false);
+    expect(ac(2, true)).toMatchObject({
+      total: 12,
+      modifiers: [
+        { status: "applied" },
+        { status: "suppressed", unverified: true },
+      ],
+    });
+    expect(ac(2, false).modifiers.some((m) => "unverified" in m)).toBe(false);
   });
 
   it("[BUILD-021] holds every stat id, in a fixed order", () => {

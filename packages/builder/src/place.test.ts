@@ -2425,7 +2425,7 @@ describe("placement: grants of slots and hands", () => {
     expect(r.get("gun-1").slots.map((s) => s.slot.count)).toEqual([1, 5]);
   });
 
-  it("[BUILD-034] a slot with the id of an earlier one replaces it and keeps what is in it", () => {
+  it("[BUILD-047] a slot with the id of an earlier one replaces it and keeps what is in it", () => {
     const bigger = item(
       "tuner",
       { installsInto: ["SLOT_KIND_STONE"] },

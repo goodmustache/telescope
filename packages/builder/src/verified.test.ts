@@ -86,13 +86,13 @@ const raised = (
   });
 
 describe("an effect of an item whose grade an unverified feat raises", () => {
-  it("[BUILD-033] [BUILD-036] one that both grades have marks nothing", () => {
+  it("[BUILD-036] [BUILD-049] one that both grades have marks nothing", () => {
     const b = raised([ac], [ac, athletics(1)]);
     expect(statOf(b, "ac").total).toBe(14);
     expect(flags(b)).toEqual(["skill.athletics"]);
   });
 
-  it("[BUILD-033] [BUILD-036] nor does a Speed or a change to initiative that both grades have", () => {
+  it("[BUILD-036] [BUILD-049] nor does a Speed or a change to initiative that both grades have", () => {
     const fly: JsonObject = {
       id: "fly",
       activation: "ACTIVATION_PASSIVE",
@@ -141,11 +141,10 @@ describe("an effect of an item whose grade an unverified feat raises", () => {
     expect(of([burn("a", 1)], [burn("a", 2)])).toEqual([
       [false, [["a", 2, true]]],
     ]);
-    // Damage that is gone leaves no part to mark.
-    expect(of([burn("a", 1)], [ac])).toEqual([[true, []]]);
+    expect(of([burn("a", 1)], [ac])).toEqual([[false, [["a", 0, true]]]]);
   });
 
-  it("[BUILD-026] [BUILD-036] a number that it no longer changes has an unverified line of 0", () => {
+  it("[BUILD-049] a number that it no longer changes has an unverified line of 0", () => {
     const b = raised([athletics(-2)], [ac]);
     expect(statOf(b, "skill.athletics").total).toBe(0);
     expect(lines(b, "skill.athletics")).toEqual([[0, "ath"]]);
@@ -166,7 +165,7 @@ describe("an effect of an item whose grade an unverified feat raises", () => {
     ]);
   });
 
-  it("[BUILD-033] [BUILD-036] a part that the grade takes away marks what it changed", () => {
+  it("[BUILD-033] [BUILD-036] [BUILD-049] a part that the grade takes away marks what it changed", () => {
     const lamp = item("lamp", { bulk: bulk(2) }, { effects: [athletics(1)] });
     const b = wear(
       [
@@ -195,7 +194,34 @@ describe("an effect of an item whose grade an unverified feat raises", () => {
     });
   });
 
-  it("[BUILD-033] [BUILD-036] a part of the same id that is another item is another part", () => {
+  it("[BUILD-039] [BUILD-049] a part that the grade takes away has a line of 0 credits", () => {
+    const lamp = item("lamp", {
+      variants: [
+        variant("COMMERCIAL"),
+        variant("TACTICAL", { price: { credits: 40 } }),
+      ],
+    });
+    const kit = graded(
+      "kit",
+      { builtIn: [{ id: "lamp", itemId: "item.lamp" }] },
+      { builtIn: [{ id: "pen", itemId: "item.pen" }] },
+    );
+    const how: Wearer = {
+      ...worn("kit"),
+      grantedGear: [{ of: "kit-1+lamp", grade: "tactical" }],
+    };
+    const all = [kit, lamp, item("pen")];
+    expect(wear(all, how).sheet.wealth.lines).toEqual([
+      { item: "kit-1+lamp", credits: 40, unverified: false },
+    ]);
+    const { wealth } = wear([...all, raises("kit")], { ...RARE, ...how }).sheet;
+    expect(wealth).toMatchObject({ spent: 0, unverified: true });
+    expect(wealth.lines).toEqual([
+      { item: "kit-1+lamp", credits: 0, unverified: true },
+    ]);
+  });
+
+  it("[BUILD-033] [BUILD-036] [BUILD-049] a part of the same id that is another item is another part", () => {
     const part = (name: string): JsonObject => ({
       builtIn: [{ id: "part", itemId: `item.${name}` }],
     });
@@ -229,7 +255,7 @@ describe("an effect of an item whose grade an unverified feat raises", () => {
     });
   });
 
-  it("[BUILD-033] [BUILD-036] a part of the same id has its own changes to other items", () => {
+  it("[BUILD-033] [BUILD-036] [BUILD-049] a part of the same id has its own changes to other items", () => {
     const part = (name: string): JsonObject => ({
       builtIn: [{ id: "part", itemId: `item.${name}` }],
     });
@@ -310,7 +336,7 @@ describe("what an unverified grade gives a place", () => {
     },
   );
 
-  it("[BUILD-033] [BUILD-036] an upgrade in a slot that only the grade gives marks what it changes", () => {
+  it("[BUILD-036] [BUILD-049] an upgrade in a slot that only the grade gives marks what it changes", () => {
     const b = wear(
       [graded("suit", armor(0), armor(1), armor(0)), pad, raises("suit")],
       {
@@ -355,8 +381,8 @@ describe("a value that reads an item", () => {
           effects: [RESILIENCE],
         }),
       );
-    expect(of(resilient)).toEqual(["ac", "save.reflex"]);
-    expect(of({})).toEqual(["ac"]);
+    expect(of(resilient)).toEqual(["save.reflex"]);
+    expect(of({})).toEqual([]);
   });
 
   it("[BUILD-036] so is the tracking of a picked weapon that only an unverified grade gives", () => {
@@ -619,7 +645,7 @@ describe("an area attack of a weapon whose grade an unverified feat raises", () 
       ]);
   });
 
-  it("[BUILD-036] [BUILD-043] so is every attack of a launcher whose tracking differs, with its DC", () => {
+  it("[BUILD-036] [BUILD-043] a launcher whose tracking differs marks the DC of its attacks", () => {
     expect(
       marks(
         [grades(launcher(), tracking("1"), tracking("2")), grenade("shell")],
@@ -628,7 +654,7 @@ describe("an area attack of a weapon whose grade an unverified feat raises", () 
     ).toEqual([
       [
         "launcher-1 shell-1 area burst 10 120",
-        true,
+        false,
         [2, false],
         [19, true, ["item:tracking 2 applied"]],
       ],
@@ -899,7 +925,7 @@ describe("every kind of number on the sheet", () => {
     expect(marks({ traits: ["glow"] })).toEqual([true]);
   });
 
-  it("[BUILD-026] a condition that an unverified grade meets marks nothing", () => {
+  it("[BUILD-049] a condition that only an unverified grade meets marks the total", () => {
     const b = wear([kitOf([], []), raises("kit")], {
       ...RARE,
       ...worn("kit"),
@@ -916,10 +942,10 @@ describe("every kind of number on the sheet", () => {
       ],
     });
     expect(statOf(b, "ac").total).toBe(14);
-    expect(flags(b)).toEqual([]);
+    expect(flags(b)).toEqual(["ac"]);
   });
 
-  it("[BUILD-036] nor does one of a Strike that reads the hands from before its own entity", () => {
+  it("[BUILD-036] a condition of a Strike that reads the hands from before its own entity marks nothing", () => {
     const b = wear(
       [
         kitOf([], []),
@@ -956,7 +982,7 @@ describe("every kind of number on the sheet", () => {
     ]);
   });
 
-  it("[BUILD-026] nor does one of an item's change that reads the hands which an unverified grade gives", () => {
+  it("[BUILD-049] one of an item's change that only the hands of an unverified grade meet marks the Strike", () => {
     const strikeWhen = (id: string, op: string, hands: number) =>
       change(id, {
         strikeWhen: {
@@ -999,12 +1025,12 @@ describe("every kind of number on the sheet", () => {
     };
     const many = strikeWhen("many", "GE", 4);
     const fewer = strikeWhen("fewer", "LE", 3);
-    expect(strikes([], [many])).toEqual([["gun-1", false]]);
-    expect(strikes([many], [])).toEqual([["gun-1", false]]);
+    expect(strikes([], [many])).toEqual([["gun-1", true]]);
+    expect(strikes([many], [])).toEqual([["gun-1", true]]);
     expect(strikes([], [fewer])).toEqual([]);
   });
 
-  it("[BUILD-026] nor does one of a change to another item", () => {
+  it("[BUILD-049] so does one of a change to another item", () => {
     const b = wear([suit("LIGHT"), kitOf([], []), raises("kit")], {
       ...RARE,
       inventory: [entry("suit-1", WORN), entry("kit-1", WORN)],
@@ -1023,10 +1049,10 @@ describe("every kind of number on the sheet", () => {
       ],
     });
     expect(statOf(b, "ac").modifiers.map((m) => m.value)).toEqual([1]);
-    expect(flags(b)).toEqual([]);
+    expect(flags(b)).toEqual(["ac"]);
   });
 
-  it("[BUILD-026] nor does one on the armor's category, which a change decides", () => {
+  it("[BUILD-049] nor does one on the armor's category, which a change decides", () => {
     const b = wear([suit("LIGHT"), kitOf([], []), raises("kit")], {
       ...RARE,
       inventory: [entry("suit-1", WORN), entry("kit-1", WORN)],

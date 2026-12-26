@@ -418,7 +418,7 @@ describe("the attack and the damage", () => {
     expect(under([], {})).toEqual([2, true, []]);
   });
 
-  it("[BUILD-042] tracking marks the attack when the weapon or the trait's value is unverified", () => {
+  it("[BUILD-042] tracking marks the attack when the trait's value is unverified, and an unverified weapon marks every number", () => {
     const marks = (weapon: JsonObject, ...effects: JsonObject[]) =>
       with1(weapon, { feats: ["feat.rare"] }, {}, [
         feat("feat.rare", "GENERAL", {}, effects, UNCOMMON),
@@ -431,7 +431,7 @@ describe("the attack and the damage", () => {
       gun("gun", {}, { traits: ["tracking:1"], rest });
     const add = { addTraits: [{ name: "tracking", value: "1" }] };
     expect(marks(tracked())).toEqual([[6, false, false]]);
-    expect(marks(tracked(UNCOMMON))).toEqual([[6, true, false]]);
+    expect(marks(tracked(UNCOMMON))).toEqual([[6, true, true]]);
     expect(marks(gun(), change("c", add))).toEqual([[6, true, false]]);
     // The change leaves the value as it is.
     expect(marks(tracked(), change("c", { rangeBonus: 10 }))).toEqual([
@@ -586,8 +586,12 @@ describe("the attack and the damage", () => {
       ],
     ])(
       "[BUILD-036] kickback %s for a weak character",
-      (_, weapon, body, attack, damage) => {
-        expect(numbers(weapon, body, FRAIL)).toEqual([true, attack, damage]);
+      (name, weapon, body, attack, damage) => {
+        expect(numbers(weapon, body, FRAIL)).toEqual([
+          name !== "ignored",
+          attack,
+          damage,
+        ]);
       },
     );
 
@@ -596,7 +600,7 @@ describe("the attack and the damage", () => {
       const kick = having("kickback");
       expect(numbers(kick, to("kickback"))).toEqual([true, same, gone]);
       expect(numbers(kick, { ignoreKickbackPenalty: true })).toEqual([
-        true,
+        false,
         same,
         [1, false, "item:kickback 1 applied"],
       ]);
@@ -1340,7 +1344,7 @@ describe("where ranks come from, and what is unverified", () => {
     ]);
   });
 
-  it("[BUILD-042] an uncommon weapon is unverified, and so is a number with a line of its traits", () => {
+  it("[BUILD-042] an uncommon weapon is unverified, and so is every number of its Strike", () => {
     const s = only(
       gun("gun", {}, { traits: ["kickback", "volley:30"], rest: UNCOMMON }),
       { background: FRAIL },
@@ -1355,7 +1359,7 @@ describe("where ranks come from, and what is unverified", () => {
       plain.unverified,
       plain.attack.unverified,
       plain.damage.bonus.unverified,
-    ]).toEqual([true, false, false]);
+    ]).toEqual([true, true, true]);
     expect(only(gun(), {}, { shoddy: true }).attack.unverified).toBe(false);
     expect(
       only(gun("gun", {}, { rest: UNCOMMON }), {}, { shoddy: true }).attack
@@ -1370,7 +1374,7 @@ describe("where ranks come from, and what is unverified", () => {
     const [s] = b.sheet.strikes;
     expect(s?.attack.base).toEqual([
       { label: "dexterity", value: 2 },
-      { label: "trained", value: 3, source: "feat.drill" },
+      { label: "trained", value: 3, source: "feat.drill", unverified: true },
     ]);
     expect([
       s?.unverified,
@@ -2083,17 +2087,15 @@ describe("what the effects on a Strike read", () => {
     ]);
   });
 
-  it("[BUILD-036] any one thing that only an unverified change gives marks the Strike", () => {
+  it("[BUILD-036] [BUILD-049] any one thing on the Strike that only an unverified change gives marks it", () => {
     const marked = (body: JsonObject, traits = ["kickback"]) =>
       with1(gun("gun", {}, { traits }), { feats: ["feat.rare"] }, {}, [
         feat("feat.rare", "GENERAL", {}, [change("c", body)], UNCOMMON),
       ]).sheet.strikes.map((s) => s.unverified);
     for (const body of [
-      { groupId: "weapon-group.axe" },
       { rangeBonus: 10 },
-      { ignoreKickbackPenalty: true },
-      { allowAreaStrike: true },
-      { fullRangeAutoFire: true },
+      { die: 12 },
+      { damageTypeId: COLD },
       { removeTraits: [{ name: "kickback" }] },
       { addTraits: [{ name: "volley", value: "30" }] },
     ])
@@ -2103,7 +2105,14 @@ describe("what the effects on a Strike read", () => {
       addTraits: [{ name: "volley", value: "50" }],
     };
     expect(marked(longer, ["volley:30"])).toEqual([true]);
-    expect(marked({ groupId: "weapon-group.beam" })).toEqual([false]);
+    // The Strike shows none of these.
+    for (const body of [
+      { groupId: "weapon-group.axe" },
+      { ignoreKickbackPenalty: true },
+      { allowAreaStrike: true },
+      { fullRangeAutoFire: true },
+    ])
+      expect([body, marked(body)]).toEqual([body, [false]]);
   });
 
   it("[BUILD-036] a change that an item has only by an unverified grade is unverified", () => {
@@ -2148,7 +2157,7 @@ describe("what the effects on a Strike read", () => {
   });
 
   /** The gun, which an uncommon feat makes tactical. */
-  const regraded = (weapon: JsonObject, ...background: JsonObject[]) =>
+  const regradedSheet = (weapon: JsonObject, ...background: JsonObject[]) =>
     with1(gun("gun", {}, weapon), { background, feats: ["feat.rare"] }, {}, [
       feat(
         "feat.rare",
@@ -2157,7 +2166,9 @@ describe("what the effects on a Strike read", () => {
         [change("raise", { grade: "ITEM_GRADE_TACTICAL" })],
         UNCOMMON,
       ),
-    ]).sheet.strikes.map((s) => [s.damage.dice, s.unverified]);
+    ]).sheet;
+  const regraded = (...how: Parameters<typeof regradedSheet>) =>
+    regradedSheet(...how).strikes.map((s) => [s.damage.dice, s.unverified]);
 
   it("[BUILD-036] a verified change that only the unverified grade lets in marks the Strike", () => {
     const tactical = { weapon: [{}], grades: ["ITEM_GRADE_TACTICAL"] };
@@ -2167,7 +2178,7 @@ describe("what the effects on a Strike read", () => {
     expect(regraded({}, change("c", { dice: 3 }))).toEqual([[3, false]]);
   });
 
-  it("[BUILD-036] so does another area of the weapon at that grade", () => {
+  it("[BUILD-036] another area of the weapon at that grade marks the area attack and not the Strike", () => {
     const at = (size: number) => ({
       category: "WEAPON_CATEGORY_SIMPLE",
       groupId: "weapon-group.beam",
@@ -2185,8 +2196,12 @@ describe("what the effects on a Strike read", () => {
       },
     });
     const allow = change("allow", { allowAreaStrike: true });
-    expect(regraded(weapon(30), allow)).toEqual([[1, true]]);
-    expect(regraded(weapon(15), allow)).toEqual([[1, false]]);
+    const marks = (size: number) => {
+      const { strikes, areaAttacks } = regradedSheet(weapon(size), allow);
+      return [strikes, areaAttacks].map((all) => all.map((a) => a.unverified));
+    };
+    expect(marks(30)).toEqual([[false], [true]]);
+    expect(marks(15)).toEqual([[false], [false]]);
   });
 
   it("[BUILD-036] a bought item's own effect reads all the hands, also those it gives", () => {
@@ -2266,6 +2281,7 @@ describe("an effect whose condition only an attack makes fail", () => {
     severity: "error",
     entityId: "background.fixture",
     effectId: "c",
+    part: "when",
     message:
       'The condition of effect "c" of "background.fixture" cannot be computed: "the expression divides by zero".',
   };
@@ -2454,7 +2470,7 @@ describe("an effect whose condition only an attack makes fail", () => {
             ids,
           ),
         ).toEqual([
-          [undefined, `Effect ${OF}`],
+          ["c", `Effect ${OF}`],
           ["c", `The condition of effect ${OF}`],
         ]);
       expect(
@@ -2464,7 +2480,7 @@ describe("an effect whose condition only an attack makes fail", () => {
         ),
       ).toEqual([
         ["c", `The attack condition of effect ${OF}`],
-        [undefined, `Effect ${OF}`],
+        ["c", `Effect ${OF}`],
       ]);
     }
     // Both fail with one die.

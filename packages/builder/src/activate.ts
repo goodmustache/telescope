@@ -20,7 +20,13 @@ import type { ModifierSource } from "./pipeline.ts";
 import { isActive, isWhile } from "./place.ts";
 import { evaluate, readsLoadout, trainingRank } from "./predicate.ts";
 import { expressionProblems } from "./problems.ts";
-import { dataProblem, grantedSkills, redundantSkills, show } from "./slots.ts";
+import {
+  dataProblem,
+  grantedSkills,
+  ofEffect,
+  redundantSkills,
+  show,
+} from "./slots.ts";
 import {
   firstItemOrder,
   instanceKey,
@@ -59,11 +65,14 @@ const opensChoice = ({ kind }: Effect): boolean =>
   (kind.case === "grantLanguage" && kind.value.choiceCount !== undefined);
 
 const cannotApply = (entityId: string, effect: Effect): BuildProblem =>
-  dataProblem(
-    entityId,
-    `Effect ${show(effect.id)} of ${show(entityId)} is of a kind (${show(effect.kind.case)}) that cannot apply there, so it does nothing.`,
-    undefined,
-    "warning",
+  ofEffect(
+    effect,
+    dataProblem(
+      entityId,
+      `Effect ${show(effect.id)} of ${show(entityId)} is of a kind (${show(effect.kind.case)}) that cannot apply there, so it does nothing.`,
+      undefined,
+      "warning",
+    ),
   );
 
 /** A skill grant that replaces a redundant training with something else, and what it trains. */
@@ -129,7 +138,12 @@ class Collector {
     const { selector } = effect.kind.value;
     const rank = trainingRank(effect.kind.value.rank);
     if (rank === undefined || selector === undefined) return;
-    const training = { rank, source: source.source, order };
+    const training = {
+      rank,
+      source: source.source,
+      order,
+      ...(source.unverified ? { unverified: true } : {}),
+    };
     const gear = gearSelector(selector);
     if (gear !== undefined) {
       this.gearTrainings.push({ ...gear, ...training, owner });
@@ -170,11 +184,14 @@ class Collector {
       const before = [...keyedTrainings(state, order), ...held];
       if (redundantSkills(grant, entity, state, owner, before).length > 0)
         this.problems.push(
-          dataProblem(
-            entity.id,
-            `Effect ${show(effect.id)} of ${show(entity.id)} trains a skill that is trained already, and what should replace it cannot apply there.`,
-            undefined,
-            "warning",
+          ofEffect(
+            effect,
+            dataProblem(
+              entity.id,
+              `Effect ${show(effect.id)} of ${show(entity.id)} trains a skill that is trained already, and what should replace it cannot apply there.`,
+              undefined,
+              "warning",
+            ),
           ),
         );
       held.push(...trained);
@@ -192,7 +209,7 @@ class Collector {
  * character has with them, unless the item is in a storage slot (RULING-021).
  *
  * `inGraph` are the entities that the graph applies, which has reported their attribute boosts, and `earlier` is
- * what `applyLoadout` trained.
+ * what `applyLoadout` trained. The items at `unverified` stand unverified, and so does what they give.
  */
 export function activate(
   items: ReadonlyMap<Address, EffectiveItem>,
@@ -200,6 +217,7 @@ export function activate(
   loadout: Loadout,
   inGraph: ReadonlySet<string> = new Set(),
   earlier: readonly Training[] = [],
+  unverified: ReadonlySet<Address> = new Set(),
 ): Activated {
   const out = new Collector(state, earlier);
   const ctx: EvalContext = { loadout };
@@ -230,7 +248,7 @@ export function activate(
           source: entity.id,
           truth:
             when === undefined || evaluate(when, state, before, owner, ctx),
-          unverified: false,
+          unverified: unverified.has(item.address),
           order: item.viaGraph ? before : first + index,
           item: item.address,
           siblings: item.effects,

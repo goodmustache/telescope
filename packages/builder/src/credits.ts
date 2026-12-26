@@ -13,7 +13,7 @@ import { ItemVariantSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/item_pb.
 import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import type { Gear } from "./gear.ts";
 import { type Address, copiesOf, hostOf, listedView } from "./owned.ts";
-import { computeStat, type ModifierSource } from "./pipeline.ts";
+import { computeStat } from "./pipeline.ts";
 import type { PlacedItem } from "./place.ts";
 import { progressionOf, show } from "./slots.ts";
 import { instanceOrder, type State } from "./state.ts";
@@ -45,14 +45,10 @@ export function wealth(gear: Gear): {
   const lines: Wealth["lines"][number][] = [];
   let spent = 0;
   let upb = 0;
-  let upbUnverified = false;
   for (const item of items) {
     const cost = costOf(item, context);
-    const upbs =
+    upb +=
       unitCost(cost.price?.upb ?? 0, item) * copiesOf(item, context.byAddress);
-    upb += upbs;
-    if (upbs !== 0 && gear.unverifiedItems.has(item.address))
-      upbUnverified = true;
     if (cost.notForSale)
       problems.push({
         kind: "not-for-sale",
@@ -83,8 +79,8 @@ export function wealth(gear: Gear): {
       spent,
       left: budget - spent,
       upb,
-      upbUnverified,
-      unverified: [...budgetParts, ...lines].some((l) => l.unverified),
+      upbUnverified: false,
+      unverified: false,
       budgetParts,
       lines,
     },
@@ -95,31 +91,19 @@ export function wealth(gear: Gear): {
 /** The parts of the budget, and whether the data gives a starting wealth, without which nothing is over budget. */
 function budgetOf(gear: Gear): { parts: CheckedPart[]; known: boolean } {
   const { state, sources } = gear;
-  const doubted = new Set([
-    ...sources
-      .filter((s) => s.truth !== false && s.unverified)
-      .map((s) => s.source),
-    ...gear.unverified,
-  ]);
   const progression = progressionOf(state);
   const start =
     progression?.body.case === "progression"
       ? progression.body.value.startingWealth
       : undefined;
-  const reaching = (some: readonly ModifierSource[]) =>
-    computeStat(
-      "starting-wealth",
-      [],
-      some,
-      state,
-      (s) => s.target === SelectorTarget.STARTING_WEALTH,
-      [],
-      doubted,
-    );
-  // One source at a time says which line is unverified; all of them together say which lines apply.
-  const singles = sources
-    .map((s) => reaching([s]))
-    .filter((s) => s.modifiers.length > 0);
+  const { modifiers } = computeStat(
+    "starting-wealth",
+    [],
+    sources,
+    state,
+    (s) => s.target === SelectorTarget.STARTING_WEALTH,
+    [],
+  );
   return {
     known: start !== undefined,
     parts: [
@@ -130,17 +114,17 @@ function budgetOf(gear: Gear): { parts: CheckedPart[]; known: boolean } {
               label: "starting wealth",
               value: start.credits,
               source: progression.id,
-              unverified: doubted.has(progression.id),
+              unverified: gear.unverified.has(progression.id),
             },
           ]),
-      ...reaching(sources).modifiers.flatMap(({ value, source, status }, i) =>
+      ...modifiers.flatMap(({ value, source, status, unverified }) =>
         status === "applied"
           ? [
               {
                 label: state.entities.get(source)?.name ?? source,
                 value,
                 source,
-                unverified: singles[i]?.unverified ?? false,
+                unverified: unverified === true,
               },
             ]
           : [],

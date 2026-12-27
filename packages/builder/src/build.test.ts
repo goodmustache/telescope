@@ -18,6 +18,7 @@ import {
   isTrained,
   LINEAGE,
   TEXT_ONLY,
+  UNSETTLED,
   without,
 } from "../test/fixtures/grant-graphs.ts";
 import {
@@ -1031,7 +1032,8 @@ const TRAINS_ALPHA = trainSkill("train", "skill.alpha");
 
 /**
  * The character whose background gives `background` and a choice `two` of two feats, picked `two`. `feat.gift` (which
- * repeats) and `feat.once` grant what is picked in their choice. Every feat has a line on the AC.
+ * repeats) and `feat.once` grant what is picked in their choice. `options` are option
+ * picks by slot. Every feat has a line on the AC.
  */
 function granting(
   made: Readonly<Record<string, Made>>,
@@ -1039,6 +1041,7 @@ function granting(
   picked: {
     readonly two?: readonly string[];
     readonly feats?: readonly string[];
+    readonly options?: Readonly<Record<string, string>>;
   } = {},
 ) {
   const line = modifier("line", "AC", 1);
@@ -1068,13 +1071,21 @@ function granting(
         ...background,
         ...(picked.two === undefined
           ? []
-          : [some("two", 2), grantPicks("give", "two")]),
+          : [
+              some("two", Math.max(2, picked.two.length)),
+              grantPicks("give", "two"),
+            ]),
       ],
       ...(picked.two === undefined
         ? {}
         : {
             choices: [
               { slot: "background.fixture/two", level: 1, picks: picked.two },
+              ...Object.entries(picked.options ?? {}).map(([slot, option]) => ({
+                slot,
+                level: 1,
+                picks: [{ option }],
+              })),
             ],
           }),
       ...(picked.feats === undefined ? {} : { feats: picked.feats }),
@@ -1158,31 +1169,591 @@ describe("a prerequisite judged without the feat", () => {
     expect(marks("feat.e")).toEqual([true, true]);
   });
 
-  it("[BUILD-019] a feat that the run without it doesn't reach is still judged: an uncheckable prerequisite leaves it unverified", () => {
-    const { applied, marks } = granting(
-      {
-        "feat.a": { needs: TEXT_ONLY, gives: [grantFixed("b", "feat.b")] },
-        "feat.b": { gives: [grantFixed("a", "feat.a")] },
+  const NOT_ALPHA = {
+    prerequisites: { not: isTrained("alpha") },
+  };
+  it.each<{ how: string; made: Record<string, Made> }>([
+    {
+      how: "itself",
+      made: {
+        "feat.c": { needs: NOT_ALPHA, gives: [grantFixed("g", "feat.c")] },
       },
-      [],
-      { two: ["feat.b"], feats: ["feat.a"] },
+    },
+    {
+      how: "a feat that grants it",
+      made: {
+        "feat.c": { needs: NOT_ALPHA, gives: [grantFixed("g", "feat.d")] },
+        "feat.d": { gives: [grantFixed("g", "feat.c")] },
+      },
+    },
+    {
+      how: "a feat whose preset picks it",
+      made: {
+        "feat.c": {
+          needs: NOT_ALPHA,
+          gives: [filled("g", "feat.once", ["feat.c"])],
+        },
+      },
+    },
+  ])(
+    "[BUILD-019] a repeat isn't judged: a picked feat that grants $how gets one problem",
+    ({ made }) => {
+      const { b, applied } = granting(made, [TRAINS_ALPHA], {
+        two: ["feat.c"],
+      });
+      expect(applied.filter((id) => id === "feat.c")).toEqual(["feat.c"]);
+      expect(
+        b.problems.filter((p) => p.kind === "prerequisite-not-met"),
+      ).toMatchObject([
+        { key: "background.fixture/two@1", pick: 0, entityId: "feat.c" },
+      ]);
+    },
+  );
+
+  it("[BUILD-019] a repeat isn't judged: a feat that a waived grant gives isn't refused where its own grants give it again", () => {
+    const { b, applied, unmet } = granting(
+      {
+        "feat.c": { needs: UNMET, gives: [grantFixed("g", "feat.d")] },
+        "feat.d": { gives: [grantFixed("g", "feat.c")] },
+      },
+      [grantFixed("g0", "feat.c", { ignorePrerequisites: true })],
     );
-    expect(new Set(applied)).toEqual(new Set(["feat.a", "feat.b"]));
-    expect(new Set(marks("feat.a"))).toEqual(new Set([true]));
+    expect(applied).toEqual(["feat.c", "feat.d"]);
+    expect(unmet).toEqual([]);
+    expect(b.problems).toMatchObject([{ kind: "data", entityId: "feat.c" }]);
   });
 
-  it("[BUILD-019] a feat that the run without it doesn't reach is still judged: a false prerequisite drops it", () => {
+  // Without `feat.a` the copy of `feat.c` that it repeats is gone, so the preset's `feat.c` would stand there.
+  it("[BUILD-019] a repeat whose prerequisite is false doesn't meet another feat's prerequisite where the feat it repeats is left out", () => {
     const { applied, unmet } = granting(
       {
-        "feat.a": { gives: [grantFixed("b", "feat.b")] },
-        "feat.c": { gives: [grantFixed("b", "feat.b")] },
-        "feat.b": { needs: UNMET, gives: [grantFixed("a", "feat.a")] },
+        "feat.a": {
+          needs: {
+            prerequisites: {
+              term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.c" },
+            },
+          },
+          repeatable: true,
+          gives: [grantFixed("c", "feat.c", { ignorePrerequisites: true })],
+        },
+        "feat.c": {
+          needs: UNMET,
+          repeatable: true,
+          gives: [grantFixed("d", "feat.d")],
+        },
+        "feat.d": { gives: [filled("g", "feat.once", ["feat.a", "feat.c"])] },
       },
       [],
-      { two: ["feat.a", "feat.c"] },
+      { two: ["feat.d", "feat.a"] },
     );
-    expect(applied).toEqual(["feat.a", "feat.c"]);
-    expect(new Set(unmet)).toEqual(new Set(["feat.b"]));
+    expect(applied).toEqual(["feat.d", "feat.once"]);
+    expect(new Set(unmet)).toEqual(new Set(["feat.a", "feat.c"]));
+  });
+
+  // Without `feat.c` its first copy is gone, so `feat.b` doesn't give the second and that run doesn't reach it.
+  it.each([
+    {
+      what: "a false prerequisite drops it",
+      needs: UNMET,
+      applied: ["feat.b", "feat.c"],
+      unmet: ["feat.c"],
+      marks: [false],
+    },
+    {
+      what: "a false non-monotone one is reported and the feat stands",
+      needs: { prerequisites: without("feat.b") },
+      applied: ["feat.b", "feat.c", "feat.c"],
+      unmet: ["feat.c"],
+      marks: [false, false],
+    },
+    {
+      what: "an uncheckable one leaves it unverified",
+      needs: { prerequisites: { not: UNSETTLED } },
+      applied: ["feat.b", "feat.c", "feat.c"],
+      unmet: [],
+      marks: [false, true],
+    },
+  ])(
+    "[BUILD-019] a feat that the run without it doesn't reach is judged: $what",
+    ({ needs, applied, unmet, marks }) => {
+      const r = granting(
+        {
+          "feat.b": {
+            gives: [
+              {
+                ...grantFixed("c", "feat.c"),
+                when: {
+                  term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.c" },
+                },
+              },
+            ],
+          },
+          "feat.c": { needs, repeatable: true },
+        },
+        [
+          grantFixed("a", "feat.c", { ignorePrerequisites: true }),
+          grantFixed("b", "feat.b"),
+        ],
+      );
+      expect(r.applied).toEqual(applied);
+      expect(r.unmet).toEqual(unmet);
+      expect(r.marks("feat.c")).toEqual(marks);
+    },
+  );
+
+  // The refused pick of `feat.c` grants `feat.a` again, and that one `feat.b`: only leaving out what a failed feat
+  // gives lets the pick of `feat.b` stand. Without `feat.e` its choice of a feat has another key.
+  it.each([
+    {
+      what: "a false prerequisite drops it",
+      needs: UNMET,
+      unmet: ["feat.a", "feat.e"],
+      marks: [false],
+    },
+    {
+      what: "a false non-monotone one is reported and the feat stands",
+      needs: { prerequisites: without("feat.b") },
+      unmet: ["feat.a", "feat.e"],
+      marks: [false, false],
+    },
+    {
+      what: "an uncheckable one leaves it unverified",
+      needs: TEXT_ONLY,
+      unmet: ["feat.a"],
+      marks: [false, true],
+    },
+    {
+      what: "an uncheckable non-monotone one leaves it unverified",
+      needs: { prerequisites: { not: UNSETTLED } },
+      unmet: ["feat.a"],
+      marks: [false, true],
+    },
+    {
+      what: "a met one lets it stand",
+      needs: {
+        prerequisites: {
+          term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.b" },
+        },
+      },
+      unmet: ["feat.a"],
+      marks: [false, false],
+    },
+  ])(
+    "[BUILD-019] a feat that only the final run reaches is judged: $what",
+    ({ needs, unmet, marks }) => {
+      const r = granting(
+        {
+          "feat.a": { needs: NEEDS_ALPHA, gives: [grantFixed("b", "feat.b")] },
+          "feat.b": {
+            gives: [
+              {
+                ...filled("g", "feat.gift", ["feat.e"]),
+                when: without("feat.a"),
+              },
+            ],
+          },
+          "feat.c": { gives: [grantFixed("a", "feat.a")] },
+          "feat.d": {
+            gives: [grantFixed("e", "feat.e", { ignorePrerequisites: true })],
+          },
+          "feat.e": {
+            needs,
+            repeatable: true,
+            gives: [grantFixed("g", "feat.gift")],
+          },
+        },
+        [grantFixed("c", "feat.c")],
+        { two: ["feat.d", "feat.c", "feat.b"] },
+      );
+      expect(r.unmet).toEqual(unmet);
+      expect(r.marks("feat.e")).toEqual(marks);
+    },
+  );
+
+  // As above, only the final run lets the pick of `feat.b` stand, so its grant of the failed `feat.e` is new there.
+  it("[BUILD-019] a new grant of a failed feat stands where its prerequisite is waived", () => {
+    const { applied, unmet } = granting(
+      {
+        "feat.a": { needs: NEEDS_ALPHA, gives: [grantFixed("b", "feat.b")] },
+        "feat.b": {
+          gives: [
+            {
+              ...grantFixed("e", "feat.e", { ignorePrerequisites: true }),
+              when: without("feat.a"),
+            },
+          ],
+        },
+        "feat.c": { gives: [grantFixed("a", "feat.a")] },
+        "feat.e": { needs: UNMET },
+      },
+      [grantFixed("c", "feat.c")],
+      { two: ["feat.c", "feat.b", "feat.e"] },
+    );
+    expect(applied).toEqual(["feat.b", "feat.c", "feat.e"]);
+    // The pick of `feat.e` failed before the grant stood.
+    expect(unmet).toEqual(["feat.a", "feat.e"]);
+  });
+
+  it("[BUILD-019] a pick that only the final run reaches and that fails has one problem, though a waived grant of its feat then stands", () => {
+    const { b, applied } = granting(
+      {
+        "feat.a": { needs: NEEDS_ALPHA, gives: [grantFixed("b", "feat.b")] },
+        "feat.b": {
+          gives: [
+            {
+              ...filled("g", "feat.gift", ["feat.e"]),
+              when: without("feat.a"),
+            },
+          ],
+        },
+        "feat.c": { gives: [grantFixed("a", "feat.a")] },
+        "feat.d": {
+          gives: [
+            {
+              ...grantFixed("e", "feat.e", { ignorePrerequisites: true }),
+              when: without("feat.e"),
+            },
+          ],
+        },
+        "feat.e": { needs: UNMET, gives: [grantFixed("g", "feat.gift")] },
+      },
+      [grantFixed("c", "feat.c")],
+      { two: ["feat.c", "feat.b", "feat.d"] },
+    );
+    expect(applied.filter((id) => id === "feat.e")).toEqual(["feat.e"]);
+    expect(
+      b.problems.filter((p) => p.entityId === "feat.e").map((p) => p.kind),
+    ).toEqual(["prerequisite-not-met"]);
+  });
+
+  it("[BUILD-019] a feat that only the final run reaches stands on what a waived grant of it would give", () => {
+    const { applied, unmet } = granting(
+      {
+        "feat.a": { needs: NEEDS_ALPHA, gives: [grantFixed("b", "feat.b")] },
+        "feat.b": {
+          gives: [
+            {
+              ...filled("g", "feat.gift", ["feat.e"]),
+              when: without("feat.a"),
+            },
+          ],
+        },
+        "feat.c": { gives: [grantFixed("a", "feat.a")] },
+        "feat.d": {
+          gives: [grantFixed("e", "feat.e", { ignorePrerequisites: true })],
+        },
+        "feat.e": {
+          needs: {
+            prerequisites: {
+              term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.x" },
+            },
+          },
+          repeatable: true,
+          gives: [grantFixed("x", "feat.x"), grantFixed("g", "feat.gift")],
+        },
+        "feat.f": {
+          gives: [
+            {
+              ...grantFixed("e", "feat.e", { ignorePrerequisites: true }),
+              // The first run reaches this grant, and the final one doesn't.
+              when: {
+                any: {
+                  items: [
+                    { term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.a" } },
+                    without("feat.e"),
+                  ],
+                },
+              },
+            },
+          ],
+        },
+        "feat.x": {},
+      },
+      [grantFixed("c", "feat.c")],
+      { two: ["feat.d", "feat.c", "feat.b", "feat.f"] },
+    );
+    expect(applied.filter((id) => id === "feat.e")).toHaveLength(2);
+    expect(unmet).toEqual(["feat.a"]);
+  });
+
+  // In the first round `feat.y` is refused as a second lineage feat, so the granted `feat.p` fails, and so does the repeat
+  // of it that the background's preset gives. Then `feat.y` trains alpha, and that repeat stands.
+  it.each([
+    {
+      what: "a feat that needs it stands",
+      needs: {
+        prerequisites: {
+          term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.p" },
+        },
+      },
+      unmet: ["feat.z", "feat.p"],
+    },
+    {
+      what: "a feat that needs its absence fails",
+      needs: { prerequisites: without("feat.p") },
+      unmet: ["feat.z", "feat.p", "feat.q"],
+    },
+  ])(
+    "[BUILD-019] a repeat that failed counts once it stands: $what",
+    ({ needs, unmet }) => {
+      const r = granting(
+        {
+          "feat.z": { needs: UNMET, lineage: true },
+          "feat.y": { lineage: true, gives: [TRAINS_ALPHA] },
+          "feat.p": {
+            needs: NEEDS_ALPHA,
+            gives: [filled("g", "feat.once", ["feat.x"])],
+          },
+          "feat.x": { gives: [grantFixed("g", "feat.p")] },
+          "feat.q": { needs },
+        },
+        [
+          grantFixed("g0", "feat.z"),
+          grantFixed("g1", "feat.y"),
+          grantFixed("g2", "feat.p"),
+          filled("g3", "feat.once", ["feat.x"]),
+          grantFixed("g4", "feat.q"),
+        ],
+      );
+      expect(r.applied).toEqual([
+        "feat.once",
+        "feat.p",
+        "feat.q",
+        "feat.x",
+        "feat.y",
+      ]);
+      expect(new Set(r.unmet)).toEqual(new Set(unmet));
+    },
+  );
+
+  it.each([
+    { how: "a pick", second: filled("g", "feat.gift", ["feat.e"]) },
+    { how: "a fixed grant", second: grantFixed("v", "feat.e") },
+  ])(
+    "[BUILD-019] $how that only the final run reaches fails beside a waived grant of its feat that meets its prerequisite",
+    ({ second }) => {
+      const { applied, unmet } = granting(
+        {
+          "feat.a": { needs: UNMET, gives: [grantFixed("b", "feat.b")] },
+          "feat.b": {
+            gives: [
+              grantFixed("w", "feat.e", { ignorePrerequisites: true }),
+              second,
+            ].map((g) => ({ ...g, when: without("feat.a") })),
+          },
+          "feat.c": { gives: [grantFixed("a", "feat.a")] },
+          "feat.e": {
+            needs: NEEDS_ALPHA,
+            repeatable: true,
+            gives: [TRAINS_ALPHA],
+          },
+        },
+        [grantFixed("c", "feat.c")],
+        { two: ["feat.c", "feat.b"] },
+      );
+      expect(applied.filter((id) => id === "feat.e")).toEqual(["feat.e"]);
+      expect(unmet).toEqual(["feat.a", "feat.e"]);
+    },
+  );
+
+  /**
+   * While `feat.a` counts, `feat.s` grants the `feat.p` that stands, and the copy under `feat.h` is a repeat in a
+   * cycle. In the final run the lineage feat `feat.b` keeps out `feat.s`, so that copy stands.
+   */
+  const STANDS_LATE: Record<string, Made> = {
+    "feat.a": { needs: UNMET, gives: [grantFixed("b", "feat.b")] },
+    "feat.b": { lineage: true },
+    "feat.c": { gives: [grantFixed("a", "feat.a")] },
+    "feat.h": { gives: [filled("g", "feat.once", ["feat.x"])] },
+    "feat.s": { lineage: true, gives: [grantFixed("p", "feat.p")] },
+    "feat.x": { gives: [grantFixed("g", "feat.p")] },
+  };
+  const LATE_PICKS = ["feat.c", "feat.b", "feat.s", "feat.h"];
+  const LATE_OPTION = "background.fixture/two@1>feat.once/pick@1>feat.o/o";
+
+  it.each([
+    {
+      what: "a false prerequisite fails",
+      needs: { prerequisites: without("feat.c") },
+      failed: true,
+    },
+    {
+      what: "an uncheckable prerequisite is unverified",
+      needs: { prerequisites: UNSETTLED },
+      failed: false,
+    },
+  ])(
+    "[BUILD-019] a repeat that stands only in the final run is judged there: $what",
+    ({ needs, failed }) => {
+      const { marks, unmet } = granting(
+        {
+          ...STANDS_LATE,
+          "feat.p": { needs, gives: [filled("g", "feat.once", ["feat.x"])] },
+        },
+        [grantFixed("c", "feat.c")],
+        { two: LATE_PICKS },
+      );
+      expect(unmet.includes("feat.p")).toBe(failed);
+      expect(marks("feat.p")).toEqual([!failed]);
+    },
+  );
+
+  it("[BUILD-019] an option pick that opens only in the final run is judged there", () => {
+    const { b } = granting(
+      {
+        ...STANDS_LATE,
+        "feat.b": {
+          gives: [TRAINS_ALPHA, grantFixed("l", "feat.l")].map((g) => ({
+            ...g,
+            when: without("feat.a"),
+          })),
+        },
+        "feat.l": { lineage: true },
+        "feat.o": {
+          gives: [
+            {
+              id: "o",
+              activation: "ACTIVATION_PASSIVE",
+              choiceSet: {
+                id: "o",
+                count: { constant: 1 },
+                optionList: {
+                  options: [
+                    { id: "one", label: "One", when: isTrained("beta") },
+                  ],
+                },
+              },
+            },
+          ],
+        },
+        "feat.p": {
+          needs: NEEDS_ALPHA,
+          gives: [
+            filled("g", "feat.once", ["feat.x"]),
+            grantFixed("o", "feat.o"),
+          ],
+        },
+        "feat.s": {
+          lineage: true,
+          gives: [grantFixed("p", "feat.p", { ignorePrerequisites: true })],
+        },
+      },
+      [grantFixed("c", "feat.c")],
+      {
+        two: LATE_PICKS,
+        options: { [LATE_OPTION]: "one" },
+      },
+    );
+    expect(b.problems.filter((p) => p.kind === "illegal-pick")).toMatchObject([
+      { key: `${LATE_OPTION}@1` },
+    ]);
+  });
+
+  // `feat.p` first fails as a repeat in a cycle and then stands; `feat.q` is there only without `feat.a`.
+  it("[BUILD-019] a feat that only the final run has counts a repeat that failed and stands there", () => {
+    const { applied, unmet } = granting(
+      {
+        "feat.a": { needs: UNMET, gives: [grantFixed("b", "feat.b")] },
+        "feat.b": {
+          gives: [{ ...grantFixed("q", "feat.q"), when: without("feat.a") }],
+        },
+        "feat.c": { gives: [grantFixed("a", "feat.a")] },
+        "feat.p": {
+          needs: NEEDS_ALPHA,
+          gives: [filled("g", "feat.once", ["feat.x"])],
+        },
+        "feat.q": {
+          needs: {
+            prerequisites: {
+              term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.p" },
+            },
+          },
+        },
+        "feat.x": { gives: [grantFixed("g", "feat.p")] },
+        "feat.y": { lineage: true, gives: [TRAINS_ALPHA] },
+        "feat.z": { needs: UNMET, lineage: true },
+      },
+      [
+        grantFixed("g0", "feat.z"),
+        grantFixed("g1", "feat.y"),
+        grantFixed("g2", "feat.p"),
+        filled("g3", "feat.once", ["feat.x"]),
+        grantFixed("c", "feat.c"),
+      ],
+      { two: ["feat.c", "feat.b"] },
+    );
+    expect(applied).toContain("feat.q");
+    expect(unmet).not.toContain("feat.q");
+  });
+
+  it("[BUILD-019] a pick of a repeatable feat left out of the final run is prerequisite-not-met though the feat stands", () => {
+    const { b } = granting(
+      {
+        "feat.a": { needs: NEEDS_ALPHA, gives: [grantFixed("b", "feat.b")] },
+        "feat.b": {
+          gives: [
+            {
+              ...filled("g", "feat.gift", ["feat.e"]),
+              when: without("feat.a"),
+            },
+          ],
+        },
+        "feat.c": { gives: [grantFixed("a", "feat.a")] },
+        "feat.d": {
+          gives: [grantFixed("e", "feat.e", { ignorePrerequisites: true })],
+        },
+        "feat.e": {
+          needs: UNMET,
+          repeatable: true,
+          gives: [grantFixed("g", "feat.gift")],
+        },
+      },
+      [grantFixed("c", "feat.c")],
+      { two: ["feat.d", "feat.c", "feat.b", "feat.e"] },
+    );
+    const kinds = b.problems
+      .filter((p) => p.entityId === "feat.e")
+      .map((p) => p.kind);
+    expect(kinds).toEqual(["prerequisite-not-met", "prerequisite-not-met"]);
+  });
+
+  // `feat.d` alone gives the `feat.b` that it needs, so it fails and the pick of `feat.b` is no longer a repeat.
+  it("[BUILD-019] a repeat that nothing but a failed feat's own grant holds up fails with it", () => {
+    const { applied, unmet } = granting(
+      {
+        "feat.a": {},
+        "feat.b": {
+          needs: { prerequisites: HAS_A },
+          gives: [grantFixed("b", "feat.b")],
+        },
+        "feat.d": {
+          needs: {
+            prerequisites: {
+              term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.b" },
+            },
+          },
+          gives: [grantFixed("b", "feat.b", { ignorePrerequisites: true })],
+        },
+      },
+      [],
+      { two: ["feat.d", "feat.b"] },
+    );
+    expect(applied).toEqual([]);
+    expect(unmet).toEqual(["feat.d", "feat.b"]);
+  });
+
+  it("[BUILD-019] the problem of a preset's pick has the pick's index", () => {
+    const { b } = granting({ "feat.ok": {}, "feat.z": { needs: UNMET } }, [
+      filled("g", "feat.once", ["feat.ok", "feat.z"]),
+    ]);
+    expect(b.problems).toMatchObject([
+      {
+        kind: "prerequisite-not-met",
+        key: "feat.once/pick@1",
+        pick: 1,
+        entityId: "feat.z",
+      },
+    ]);
   });
 
   it("[BUILD-019] a preset's feat whose choice has another key without the feat is unverified", () => {
@@ -1338,6 +1909,242 @@ describe("a prerequisite judged without the feat", () => {
     );
     expect(applied).toEqual(["feat.b", "feat.c", "feat.y"]);
     expect(new Set(unmet)).toEqual(new Set(["feat.b", "feat.z"]));
+  });
+
+  it("[BUILD-019] what only a failed feat gives doesn't stand once the feat is dropped, though other feats could grant it anew", () => {
+    const { b, applied, unmet } = granting(
+      {
+        "feat.failed": { needs: UNMET, gives: [grantFixed("t", "feat.train")] },
+        "feat.train": {
+          needs: {
+            prerequisites: {
+              term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.failed" },
+            },
+          },
+          gives: [TRAINS_ALPHA, grantFixed("f", "feat.failed")],
+        },
+        "feat.trained": { needs: NEEDS_ALPHA },
+      },
+      [grantFixed("g0", "feat.failed")],
+      { two: ["feat.train", "feat.failed"], feats: ["feat.trained"] },
+    );
+    expect(applied).toEqual([]);
+    expect(new Set(unmet)).toEqual(
+      new Set(["feat.failed", "feat.train", "feat.trained"]),
+    );
+    expect(b.problems).toHaveLength(unmet.length);
+  });
+
+  it("[BUILD-019] a pick refused as the duplicate of a grant that falls with a failed feat applies", () => {
+    const { b, applied, unmet } = granting(
+      {
+        "feat.failed": {
+          needs: UNMET,
+          gives: [filled("g", "feat.once", ["feat.between"])],
+        },
+        "feat.first": { gives: [filled("g", "feat.once", ["feat.failed"])] },
+        "feat.between": { gives: [grantFixed("p", "feat.picked")] },
+        "feat.picked": { gives: [grantFixed("f", "feat.failed")] },
+      },
+      [],
+      { two: ["feat.failed", "feat.picked"], feats: ["feat.first"] },
+    );
+    expect(applied).toEqual(["feat.first", "feat.once", "feat.picked"]);
+    expect(new Set(unmet)).toEqual(new Set(["feat.failed"]));
+    expect(b.problems).toHaveLength(unmet.length);
+  });
+
+  it("[BUILD-017] [BUILD-019] a pick that the final state leaves out beside a grant of its feat is one duplicate", () => {
+    const { b, applied } = granting(
+      {
+        "feat.a": {
+          gives: [grantFixed("d", "feat.d", { ignorePrerequisites: true })],
+        },
+        "feat.b": { lineage: true },
+        "feat.d": {
+          needs: UNMET,
+          lineage: true,
+          gives: [grantFixed("d", "feat.d")],
+        },
+      },
+      [filled("g", "feat.gift", ["feat.a"])],
+      { two: ["feat.b", "feat.d"] },
+    );
+    expect(applied).toEqual(["feat.a", "feat.d", "feat.gift"]);
+    expect(
+      b.problems.filter((p) => p.key === "background.fixture/two@1"),
+    ).toMatchObject([
+      { kind: "lineage-limit", pick: 0, entityId: "feat.b" },
+      { kind: "duplicate-feat", pick: 1, entityId: "feat.d" },
+    ]);
+  });
+
+  it("[BUILD-017] [BUILD-019] a repeatable feat's failed pick beside a grant of it that stands is no duplicate", () => {
+    const { b, applied } = granting(
+      {
+        "feat.a": { needs: NEEDS_ALPHA, gives: [grantFixed("b", "feat.b")] },
+        "feat.b": {
+          gives: [
+            {
+              ...filled("g", "feat.gift", ["feat.e"]),
+              when: without("feat.a"),
+            },
+          ],
+        },
+        "feat.c": { gives: [grantFixed("a", "feat.a")] },
+        "feat.e": { needs: UNMET, repeatable: true },
+      },
+      [
+        grantFixed("c", "feat.c"),
+        grantFixed("e", "feat.e", { ignorePrerequisites: true }),
+      ],
+      { two: ["feat.c", "feat.b", "feat.e"] },
+    );
+    expect(applied).toEqual(["feat.b", "feat.c", "feat.e", "feat.gift"]);
+    expect(b.problems.filter((p) => p.entityId === "feat.e")).toMatchObject([
+      { kind: "prerequisite-not-met", key: "background.fixture/two@1" },
+      {
+        kind: "prerequisite-not-met",
+        key: "background.fixture/two@1>feat.gift/pick@1",
+      },
+    ]);
+  });
+
+  it("[BUILD-019] a pick that the final state leaves out has the problem of its feat's prerequisite once", () => {
+    const { b, applied } = granting(
+      {
+        "feat.a": {
+          needs: {
+            prerequisites: {
+              term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.g" },
+            },
+          },
+          gives: [TRAINS_ALPHA],
+        },
+        "feat.e": { needs: NEEDS_ALPHA, lineage: true },
+        "feat.f": {
+          gives: [grantFixed("e", "feat.e"), grantFixed("g", "feat.g")],
+        },
+        "feat.g": { lineage: true, gives: [grantFixed("a", "feat.a")] },
+      },
+      [filled("o", "feat.once", ["feat.f"])],
+      { two: ["feat.a", "feat.e"] },
+    );
+    expect(applied).not.toContain("feat.e");
+    expect(
+      b.problems.filter(
+        (p) => p.key === "background.fixture/two@1" && p.pick === 1,
+      ),
+    ).toMatchObject([{ kind: "prerequisite-not-met", entityId: "feat.e" }]);
+  });
+
+  describe("what the final state leaves out gives nothing in the second walk either", () => {
+    /** The character whose `feat.a` alone would meet its own prerequisite, with the AC line on `lines`. */
+    const looped = (lines: string, gives: readonly JsonObject[]) =>
+      play(
+        [
+          skill("alpha", "ATTRIBUTE_WISDOM"),
+          feat("feat.gift", "GENERAL", {}, [
+            some("pick", 3),
+            grantPicks("give", "pick"),
+          ]),
+          ...Object.entries<{
+            readonly needs?: JsonObject;
+            readonly gives?: readonly JsonObject[];
+            readonly lineage?: true;
+          }>({
+            "feat.a": { needs: { prerequisites: HAS_A }, lineage: true },
+            "feat.b": {
+              needs: NEEDS_ALPHA,
+              gives: [grantFixed("a", "feat.a"), ...gives],
+            },
+            "feat.d": { gives: [grantFixed("a", "feat.a")] },
+            "feat.e": {
+              needs: TEXT_ONLY,
+              gives: [grantFixed("g", "feat.g"), ...gives],
+            },
+            "feat.f": {
+              lineage: true,
+              gives: [
+                TRAINS_ALPHA,
+                filled("gift", "feat.gift", ["feat.d", "feat.g"]),
+              ],
+            },
+            "feat.g": { gives: [grantFixed("b", "feat.b")] },
+            "feat.h": {},
+          }).map(([id, m]) =>
+            feat(
+              id,
+              "GENERAL",
+              { ...m.needs },
+              [
+                ...(m.gives ?? []),
+                ...(id === lines ? [modifier("line", "AC", 1)] : []),
+              ],
+              m.lineage ? LINEAGE : {},
+            ),
+          ),
+        ],
+        {
+          background: [some("two", 2), grantPicks("give", "two")],
+          choices: [
+            {
+              slot: "background.fixture/two",
+              level: 1,
+              picks: ["feat.f", "feat.e"],
+            },
+          ],
+        },
+      );
+    const linesOf = (b: Build, source: string) =>
+      stat(b, "ac").modifiers.filter((m) => m.source === source);
+
+    it("[BUILD-019] [BUILD-045] [BUILD-049] a number that it and an unverified feat give is unverified", () => {
+      const b = looped("feat.h", [grantFixed("h", "feat.h")]);
+      expect(linesOf(b, "feat.h")).toMatchObject([
+        { value: 1, unverified: true },
+      ]);
+      expect(stat(b, "ac")).toMatchObject({ total: 14, unverified: true });
+    });
+
+    it("[BUILD-019] [BUILD-045] [BUILD-049] a number that it alone would change is verified, without a line of it", () => {
+      const b = looped("feat.b", []);
+      expect(linesOf(b, "feat.b")).toEqual([]);
+      expect(stat(b, "ac")).toMatchObject({ total: 13, unverified: false });
+    });
+
+    it("[BUILD-019] [BUILD-045] [BUILD-049] also where another source of its grantor stands in there", () => {
+      const b = play(
+        [
+          feat("feat.a", "GENERAL", TEXT_ONLY, [grantFixed("f", "feat.f")]),
+          feat("feat.d", "GENERAL", {}, [grantFixed("f", "feat.f")]),
+          feat("feat.f", "GENERAL", {}, [grantFixed("e", "feat.e")]),
+          feat(
+            "feat.e",
+            "GENERAL",
+            {
+              prerequisites: {
+                term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.e" },
+              },
+            },
+            [grantFixed("a", "feat.a"), modifier("line", "AC", 1)],
+          ),
+        ],
+        {
+          background: [some("two", 2), grantPicks("give", "two")],
+          choices: [
+            {
+              slot: "background.fixture/two",
+              level: 1,
+              picks: ["feat.a", "feat.f"],
+            },
+          ],
+          feats: ["feat.d"],
+        },
+      );
+      expect(linesOf(b, "feat.e")).toEqual([]);
+      expect(stat(b, "ac")).toMatchObject({ total: 13, unverified: false });
+    });
   });
 
   it("[BUILD-019] a false prerequisite drops a feat whose choice key another preset fills without it", () => {

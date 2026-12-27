@@ -11,7 +11,13 @@ import {
 import { whileProblems } from "./activate.ts";
 import { type BoostSource, settleAttributes } from "./attributes.ts";
 import { attributeName } from "./expr.ts";
-import { choiceOf, type GraphInput, type GraphRun, runGraph } from "./graph.ts";
+import {
+  choiceOf,
+  type GraphInput,
+  type GraphRun,
+  isRepeatable,
+  runGraph,
+} from "./graph.ts";
 import type { PlacementInfo } from "./graph-placements.ts";
 import { movedCopies, unverifiedAfter, verifiedRun } from "./graph-second.ts";
 import { choiceKey, compareStrings } from "./keys.ts";
@@ -187,13 +193,16 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
   >();
   /** The placements whose prerequisite was judged false. */
   const failed = new Set<Placement>();
-  /** Phase B without `dropped`; one that judges a placement gets its feat and what the run being judged drops. */
+  /**
+   * Phase B without `dropped`; one that judges a placement gets its feat and what the run being judged drops. The final
+   * run leaves out what a failed feat gives as those do, so it names its own drops.
+   */
   const run = (
     dropped: ReadonlySet<Placement>,
     withoutFeat?: string,
     droppedThere: ReadonlySet<Placement> = new Set(),
   ): GraphRun => {
-    // Only a rerun that judges once a prerequisite has failed depends on the run being judged.
+    // Only once a prerequisite has failed does a rerun depend on `droppedThere`.
     const feats = new Set(
       [...droppedThere].flatMap((p) =>
         failed.has(p) ? (known.get(p)?.featId ?? []) : [],
@@ -234,12 +243,16 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
   // A drop can unmask placements the earlier runs never reached: a pick or a later fixed grant that was a duplicate of
   // the dropped feat (a dropped grant holds nothing), a grant whose `when` the dropped feat made false. The fixed point
   // then runs again over every placement reached so far, with the drops so far kept out for good. This ends: placements
-  // are finite, every round adds at least one, and a drop only removes, so no placement is ever let back in.
+  // are finite, every round adds or drops at least one, and a drop is for good.
   const dropped = new Map<Placement, DropReason>();
   const reached = new Set<Placement>(run(new Set()).placements.keys());
+  // A repeat whose prerequisite is false gives nothing and gets no problem, but where the feat it repeats is left out it
+  // would stand: a run that judges another feat goes without it, unless it stands in the run being judged.
+  const hollow = new Set<Placement>();
   let fp: FixedPointResult;
   let final: GraphRun;
   for (;;) {
+    const hollowBefore = hollow.size;
     const placements = [...reached].filter((p) => !dropped.has(p));
     const allBut = (kept: ReadonlySet<Placement>): Set<Placement> =>
       new Set([...dropped.keys(), ...placements.filter((p) => !kept.has(p))]);
@@ -250,6 +263,17 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
       judgedRuns.set(judged, r);
       return r;
     };
+    const standing = new WeakMap<GraphRun, ReadonlySet<string | undefined>>();
+    /** Whether the feat of `p` applies in `r`; a repeat of it does not. */
+    const stands = (p: Placement, r: GraphRun): boolean => {
+      const all =
+        standing.get(r) ?? new Set(r.instances.map((i) => i.placement));
+      standing.set(r, all);
+      return all.has(p);
+    };
+    /** What a run that judges a feat of `r` goes without. */
+    const hollowIn = (r: GraphRun): Placement[] =>
+      [...hollow].filter((q) => !stands(q, r));
     // What only the run being judged reaches is judged by the check recorded there. What neither reaches has lost its
     // grantor or slot: it is not judged, so a drop never cascades.
     const infoOf = (
@@ -259,52 +283,73 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
     ): PlacementInfo | undefined =>
       byState.get(state)?.placements.get(p) ??
       judgedRun(judged).placements.get(p);
-    // A waived grant that gives nothing in the run being judged stays in: with it the feat applies whatever the others say.
-    const idle = (
-      judged: ReadonlySet<Placement>,
-      featId: string,
-    ): Placement[] => {
-      const waived = [...judged].filter((q) => {
-        const info = known.get(q);
-        return info?.waived === true && info.featId === featId;
-      });
-      if (waived.length === 0) return [];
-      const stands = new Set(
-        judgedRun(judged).instances.map((i) => i.placement),
-      );
-      return waived.filter((q) => !stands.has(q));
+    /** Whether `p` repeats, in the run being judged, a feat that stands there. */
+    const repeats = (p: Placement, judged: ReadonlySet<Placement>): boolean => {
+      const r = judgedRun(judged);
+      return r.placements.get(p)?.featId !== undefined && !stands(p, r);
     };
+    // A waived grant that gives nothing in the run `r` being judged stays in: with it the feat applies whatever the others
+    // say.
+    const idle = (
+      kept: Iterable<Placement>,
+      featId: string,
+      r: GraphRun,
+    ): Placement[] =>
+      [...kept].filter((q) => {
+        const info = known.get(q);
+        return info?.waived === true && info.featId === featId && !stands(q, r);
+      });
+    const without = (p: Placement): Placement[] => {
+      const info = known.get(p);
+      return placements.filter((q) => {
+        const other = known.get(q);
+        if (info?.featId !== undefined) return other?.featId === info.featId;
+        return other?.reason === "when" && other.key === info?.key;
+      });
+    };
+    const verdictOf = (p: Placement, info: PlacementInfo, state: State) => {
+      const verdict = keepPlacement(info.check, state, inFeatPool);
+      // The pool is judged first, and hides a prerequisite that is false too.
+      const own =
+        verdict === "pool"
+          ? keepPlacement(info.check, state, () => true)
+          : verdict;
+      if (own === "prerequisite") failed.add(p);
+      return verdict;
+    };
+    /** What a pass didn't judge. */
+    const missed = new Set<Placement>();
     const round = fixedPoint(
       placements,
       (kept, p, judged) => {
         const featId = known.get(p)?.featId;
-        const stay = featId === undefined ? [] : idle(judged, featId);
-        return run(allBut(new Set([...kept, ...stay])), featId, allBut(judged))
-          .state;
+        const r = judgedRun(judged);
+        const stay = featId === undefined ? [] : idle(judged, featId, r);
+        const repeated = hollowIn(r);
+        return run(
+          new Set([...allBut(new Set([...kept, ...stay])), ...repeated]),
+          featId,
+          new Set([...allBut(judged), ...repeated]),
+        ).state;
       },
-      (p) => {
-        const info = known.get(p);
-        return placements.filter((q) => {
-          const other = known.get(q);
-          if (info?.featId !== undefined) return other?.featId === info.featId;
-          return other?.reason === "when" && other.key === info?.key;
-        });
+      without,
+      (p, state, judged) => {
+        const info = infoOf(p, state, judged);
+        const repeat = repeats(p, judged);
+        if (info !== undefined && !repeat) return verdictOf(p, info, state);
+        missed.add(p);
+        if (
+          info !== undefined &&
+          keepPlacement(info.check, state, () => true) === "prerequisite"
+        ) {
+          failed.add(p);
+          hollow.add(p);
+        }
+        return true;
       },
       (p, state, judged) => {
         const info = infoOf(p, state, judged);
-        if (info === undefined) return true;
-        const verdict = keepPlacement(info.check, state, inFeatPool);
-        // The pool is judged first, and hides a prerequisite that is false too.
-        const own =
-          verdict === "pool"
-            ? keepPlacement(info.check, state, () => true)
-            : verdict;
-        if (own === "prerequisite") failed.add(p);
-        return verdict;
-      },
-      (p, state, judged) => {
-        const info = infoOf(p, state, judged);
-        return info === undefined
+        return info === undefined || repeats(p, judged)
           ? true
           : nonMonotonePlacement(info.check, state);
       },
@@ -314,15 +359,49 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
       },
     );
     for (const [p, reason] of round.dropped) dropped.set(p, reason);
-    final = run(new Set(dropped.keys()));
-    fp = {
-      dropped,
-      unverified: round.unverified,
-      failedOnce: round.failedOnce,
-    };
+    const out = new Set(dropped.keys());
+    final = run(out, undefined, out);
+    const unverified = new Set(round.unverified);
+    const failedOnce = new Set(round.failedOnce);
+    fp = { dropped, unverified, failedOnce };
     const unseen = [...final.placements.keys()].filter((p) => !reached.has(p));
-    if (unseen.length === 0) break;
     for (const p of unseen) reached.add(p);
+    if (unseen.length > 0) continue;
+    // The final run leaves out more than the runs being judged, so a pick refused there can stand here with what it
+    // gives. What no pass judged, or only by a run without its feat, is judged here.
+    let settled = hollow.size === hollowBefore;
+    const { placements: judgedLast } = run(out);
+    for (const p of [...final.placements.keys()].toSorted(compareStrings)) {
+      const info = final.placements.get(p);
+      if (info === undefined || dropped.has(p)) continue;
+      if (judgedLast.has(p) && !missed.has(p)) continue;
+      const { featId } = info;
+      if (featId !== undefined && !stands(p, final)) continue;
+      const stay = new Set(
+        featId === undefined ? [] : idle(placements, featId, final),
+      );
+      const repeated = hollowIn(final);
+      const { state } = run(
+        new Set([
+          ...out,
+          ...repeated,
+          ...without(p).filter((q) => !stay.has(q)),
+        ]),
+        featId,
+        new Set([...out, ...repeated]),
+      );
+      const verdict = verdictOf(p, info, state);
+      if (verdict !== true && verdict !== "situational") {
+        dropped.set(p, verdict);
+        settled = false;
+        continue;
+      }
+      const late = nonMonotonePlacement(info.check, state);
+      if (late === false) failedOnce.add(p);
+      else if (verdict === "situational" || late === "situational")
+        unverified.add(p);
+    }
+    if (settled) break;
   }
   const state = final.state;
   problems.push(...final.problems);
@@ -363,7 +442,7 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
 
   // The sheet, and a second one without what is unverified, which says what of the first depends on that (BUILD-049).
   const second = verifiedRun(input, final, {
-    dropped: new Set(fp.dropped.keys()),
+    dropped: new Set([...fp.dropped.keys(), ...final.leftOut]),
     unverified: fp.unverified,
   });
   const unverified = unverifiedAfter(final, second, fp.unverified);
@@ -558,7 +637,8 @@ function keyAttributeOf(
 
 /**
  * The fixed point's problems, for the placements the final run reaches: a drop or a failed non-monotone check is one
- * problem on its choice key and pick (a granted feat has neither, only its entity id).
+ * problem on its choice key and pick (a granted feat has neither, only its entity id). A pick that the final run alone
+ * leaves out has one too: its feat's prerequisite is false, or the feat stands without the pick.
  */
 function placementProblems(
   final: GraphRun,
@@ -567,7 +647,7 @@ function placementProblems(
   const out: BuildProblem[] = [];
   const report = (
     p: Placement,
-    reason: "pool" | "prerequisite" | "when",
+    reason: "duplicate" | "pool" | "prerequisite" | "when",
     kept: boolean,
   ): void => {
     const info = final.placements.get(p);
@@ -578,7 +658,14 @@ function placementProblems(
       ...(info.featId === undefined ? {} : { entityId: info.featId }),
     };
     const tail = kept ? "" : ", so it does not apply";
-    if (reason === "pool") {
+    if (reason === "duplicate") {
+      out.push({
+        ...where,
+        kind: "duplicate-feat",
+        severity: "error",
+        message: `Feat ${show(info.featId)} is already taken and cannot be taken again.`,
+      });
+    } else if (reason === "pool") {
       out.push({
         ...where,
         kind: "illegal-pick",
@@ -602,6 +689,14 @@ function placementProblems(
     }
   };
   for (const [p, reason] of fp.dropped) report(p, reason, false);
+  for (const p of final.leftOut) {
+    const info = final.placements.get(p);
+    if (info?.key === undefined) continue;
+    const duplicate = final.instances.some(
+      ({ entity }) => entity.id === info.featId && !isRepeatable(entity),
+    );
+    report(p, duplicate ? "duplicate" : "prerequisite", false);
+  }
   for (const p of fp.failedOnce) {
     const info = final.placements.get(p);
     if (info !== undefined) report(p, info.check.reason, true);

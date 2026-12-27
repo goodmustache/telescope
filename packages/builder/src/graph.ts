@@ -96,8 +96,8 @@ export interface GraphInput {
   /** The feat every grant and pick of which is left out, unless its prerequisite is waived (BUILD-019). */
   readonly withoutFeat?: string;
   /**
-   * The feats whose prerequisite has failed, in a run that judges a placement, and what the run being judged reaches:
-   * a grant or pick of such a feat that `reached` lacks is left out too (BUILD-019).
+   * The feats whose prerequisite has failed, in the final run or one that judges a placement, and what a run with only
+   * the drops so far reaches: a grant or pick of such a feat that `reached` lacks is left out too (BUILD-019).
    */
   readonly failed?: {
     readonly feats: ReadonlySet<string>;
@@ -142,6 +142,8 @@ export interface GraphRun {
   readonly problems: readonly BuildProblem[];
   /** Every placement the run reached, dropped or not. */
   readonly placements: ReadonlyMap<Placement, PlacementInfo>;
+  /** The placements left out by `withoutFeat` or `failed`; one of them can be dropped as well. */
+  readonly leftOut: ReadonlySet<Placement>;
   /** What each merged grant was merged into, by their names. */
   readonly merged: ReadonlyMap<GrantName, GrantName>;
   /** How many grants the run reached under each name before a number told them apart. */
@@ -149,7 +151,7 @@ export interface GraphRun {
   /** The instance that a further fixed grant of each feat, or a further grant of a like copy of an item, merges into. */
   readonly fixedNames: ReadonlyMap<string, GrantName>;
   readonly copyNames: ReadonlyMap<string, GrantName>;
-  /** The names of the placements the run reached, dropped ones included. */
+  /** The names of the placements the run reached, those dropped or left out included. */
   readonly placementNames: ReadonlyMap<Placement, GrantName>;
   /** The prerequisite checks of merged feat grants. */
   readonly mergedChecks: ReadonlyMap<GrantName, PlacementInfo["check"]>;
@@ -416,6 +418,7 @@ class Walk {
   private readonly standing = new Set<GrantName>();
   private readonly merged = new Map<GrantName, GrantName>();
   private readonly placementNames = new Map<Placement, GrantName>();
+  private readonly leftOut = new Set<Placement>();
   private readonly mergedChecks = new Map<GrantName, PlacementInfo["check"]>();
   private readonly refusedChecks = new Map<GrantName, PlacementInfo["check"]>();
   private readonly owners = new Set<string>();
@@ -625,8 +628,11 @@ class Walk {
     if (check !== undefined) {
       if (isNew && this.plan?.holds(check) === false) return;
       if (this.leavesOut(check, opts.placement)) {
-        if (opts.placement !== undefined)
+        if (opts.placement !== undefined) {
           this.placements.set(opts.placement, { check, featId: entity.id });
+          this.nameOf(opts.placement, ownName);
+          this.leftOut.add(opts.placement);
+        }
         return;
       }
       if (
@@ -1012,10 +1018,10 @@ class Walk {
       const p = pickPlacementOf(this.input.entities, def, pick, index);
       if (p === undefined) return true;
       this.placements.set(p.placement, p.info);
-      return (
-        !this.dropped.has(p.placement) &&
-        !this.leavesOut(p.info.check, p.placement)
-      );
+      if (this.dropped.has(p.placement)) return false;
+      if (!this.leavesOut(p.info.check, p.placement)) return true;
+      this.leftOut.add(p.placement);
+      return false;
     };
     let applying: readonly IndexedPick[];
     let problems: BuildProblem[] = [];
@@ -1673,6 +1679,7 @@ class Walk {
       defs: [...this.defs.values()].filter((d) => d.grantor !== CHARACTER),
       problems,
       placements: this.placements,
+      leftOut: this.leftOut,
       merged: this.merged,
       named: this.named,
       fixedNames: this.fixedNames,

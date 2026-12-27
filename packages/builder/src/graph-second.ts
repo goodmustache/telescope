@@ -205,6 +205,10 @@ export function verifiedRun(
     keepPlacement(check, first.state, inFeatPool) === true &&
     nonMonotonePlacement(check, first.state) !== "situational";
 
+  const presets = new Map<string, readonly Pick[]>();
+  for (const { key, preset } of first.defs)
+    if (preset !== undefined) presets.set(key, preset.picks);
+
   const applying = new Map<string, readonly IndexedPick[]>();
   for (const [key, picks] of first.applying) {
     const indexes = first.applyingIndexes.get(key) ?? [];
@@ -214,14 +218,14 @@ export function verifiedRun(
         .map((pick, i) => ({ pick, index: indexes[i] ?? i }))
         .filter(
           ({ pick, index }) =>
-            !uncommon(pick) && !unverified.has(pickPlacement(key, index)),
+            !uncommon(pick) &&
+            !unverified.has(
+              pickPlacement(key, index, presets.has(key) ? pick : undefined),
+            ),
         ),
     );
   }
 
-  const presets = new Map<string, readonly Pick[]>();
-  for (const { key, preset } of first.defs)
-    if (preset !== undefined) presets.set(key, preset.picks);
   const refusesPreset = (def: SlotDef, pick: Pick): boolean => {
     if (uncommon(pick)) return true;
     const placed = pickPlacementOf(input.entities, def, pick, 0);

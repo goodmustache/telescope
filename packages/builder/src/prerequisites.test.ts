@@ -155,6 +155,7 @@ function world(specs: Readonly<Record<Placement, Spec>>) {
 
   return {
     placements,
+    run,
     runs: () => runs,
     solve: (order: readonly Placement[] = placements) =>
       fixedPoint(
@@ -527,5 +528,49 @@ describe("prerequisite fixed point [BUILD-019]", () => {
     expect(Date.now() - started).toBeLessThan(5000);
     expect(r.passes).toBe(201);
     expect(r.dropped.size).toBe(200);
+  });
+});
+
+describe("the names of placements", () => {
+  it("[BUILD-019] a pick that a preset fills holds the picked value beside the index", () => {
+    expect(pickPlacement("feat.once/pick@1", 1)).toBe("feat.once/pick@1#1");
+    expect(pickPlacement("feat.once/pick@1", 1, "feat.a")).toBe(
+      'feat.once/pick@1#1="feat.a"',
+    );
+    expect(pickPlacement("feat.once/pick@1", 1, { option: "one" })).toBe(
+      'feat.once/pick@1#1={"option":"one"}',
+    );
+  });
+});
+
+describe("what the callbacks of the fixed point get", () => {
+  it("[BUILD-019] each run and verdict gets the placements kept in the pass that judges", () => {
+    const calls: unknown[] = [];
+    const state = world({}).run(new Set());
+    fixedPoint(
+      ["p", "q"],
+      (kept, p, judged) => {
+        calls.push(["run", p, [...kept], [...judged]]);
+        return state;
+      },
+      (p) => [p],
+      (p, _, judged) => {
+        calls.push(["keep", p, [...judged]]);
+        return p === "p" ? "prerequisite" : true;
+      },
+      (p, _, judged) => {
+        calls.push(["late", p, [...judged]]);
+        return true;
+      },
+    );
+    expect(calls).toEqual([
+      ["run", "p", ["q"], ["p", "q"]],
+      ["keep", "p", ["p", "q"]],
+      ["run", "q", ["p"], ["p", "q"]],
+      ["keep", "q", ["p", "q"]],
+      ["run", "q", [], ["q"]],
+      ["keep", "q", ["q"]],
+      ["late", "q", ["q"]],
+    ]);
   });
 });

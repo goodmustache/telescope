@@ -3,10 +3,11 @@ import type { Predicate } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_p
 import { compareStrings } from "./keys.ts";
 import { evaluate, isMonotone, type Truth } from "./predicate.ts";
 import type { Owner, State } from "./state.ts";
+import type { Pick } from "./types.ts";
 
 /**
  * A placement the fixed point judges. `<choice key>#<pick index>` is a picked feat, or a pick of an option-list
- * choice whose option has a `when`. A granted feat is `<grantor's placement, or the grantor's id when it is not a
+ * choice whose option has a `when`; a pick that a preset fills has `=<the pick as JSON>` after it. A granted feat is `<grantor's placement, or the grantor's id when it is not a
  * feat>/<effect id>#<n>`, n its index in that effect's granted ids. One repeatable feat in two slots is judged per
  * placement.
  */
@@ -18,9 +19,19 @@ export type Placement = string;
  */
 export type DropReason = "pool" | "prerequisite" | "when";
 
-/** The placement of pick `index` of the choice keyed `choiceKey`. */
-export function pickPlacement(choiceKey: string, index: number): Placement {
-  return `${choiceKey}#${index}`;
+/**
+ * The placement of pick `index` of the choice keyed `choiceKey`. `preset` is the pick when a preset fills the choice:
+ * grants with other presets can open a choice under the same key, so there the index alone names no one pick.
+ */
+export function pickPlacement(
+  choiceKey: string,
+  index: number,
+  preset?: Pick,
+): Placement {
+  const placement = `${choiceKey}#${index}`;
+  return preset === undefined
+    ? placement
+    : `${placement}=${JSON.stringify(preset)}`;
 }
 
 /**
@@ -99,11 +110,12 @@ export function nonMonotonePlacement(
  * Runs phase B (`run`) with every placement kept, drops at once every placement whose `keep` gives a `DropReason`,
  * and repeats until a pass drops nothing; a dropped placement never returns. At most (placements + 1) passes.
  *
- * Each placement is judged on its own "without itself" state: `run(kept minus without(p))`, phase B rerun without
- * those placements and what they grant. For a feat, `without(p)` is every placement of the same feat id (BUILD-019);
- * for an option pick, every pick of the same choice (BUILD-017). A pass therefore costs at most one phase-B run per
- * kept placement plus one, so the whole loop is at most (placements + 1)² runs. That is quadratic, which is acceptable
- * at level-1 sizes. Runs with the same kept set may be memoised.
+ * Each placement is judged on its own "without itself" state: `run(kept minus without(p), p, judged)`, phase B rerun
+ * without those placements and what they grant. For a feat, `without(p)` is every placement of the same feat id
+ * (BUILD-019); for an option pick, every pick of the same choice (BUILD-017). `judged` is what is kept in the pass
+ * that judges: a placement of the feat of `p` that it doesn't name, `run` leaves out by itself. A pass therefore costs
+ * at most one phase-B run per kept placement plus one, so the whole loop is at most (placements + 1)² runs. That is
+ * quadratic, which is acceptable at level-1 sizes. Runs with the same kept set may be memoised.
  *
  * `keep` checks the pool first (`inFeatPool`, ancestry slots only), then a feat's monotone prerequisites or an option
  * pick's monotone `when`. `nonMonotone` is evaluated once per kept placement, on its "without itself" state of the
@@ -122,13 +134,26 @@ export function nonMonotonePlacement(
  * Modelling choice: monotone checks only lose truth as placements drop, so dropping every failure at once and never
  * re-admitting reaches the greatest fixed point whatever the order; a non-monotone check is read once at the end so
  * nothing oscillates (RULING-007).
+ * Modelling choice: a feat is judged without every placement of its feat id, not only without the one being judged.
  */
 export const fixedPoint = (
   placements: readonly Placement[],
-  run: (kept: ReadonlySet<Placement>) => State,
+  run: (
+    kept: ReadonlySet<Placement>,
+    p: Placement,
+    judged: ReadonlySet<Placement>,
+  ) => State,
   without: (p: Placement) => readonly Placement[],
-  keep: (p: Placement, state: State) => true | "situational" | DropReason,
-  nonMonotone: (p: Placement, state: State) => Truth,
+  keep: (
+    p: Placement,
+    state: State,
+    judged: ReadonlySet<Placement>,
+  ) => true | "situational" | DropReason,
+  nonMonotone: (
+    p: Placement,
+    state: State,
+    judged: ReadonlySet<Placement>,
+  ) => Truth,
 ): {
   kept: Set<Placement>;
   dropped: Map<Placement, DropReason>;
@@ -149,8 +174,12 @@ export const fixedPoint = (
     const drops: [Placement, DropReason][] = [];
     for (const p of kept) {
       const excluded = new Set(without(p)).add(p);
-      const state = run(new Set([...kept].filter((q) => !excluded.has(q))));
-      const verdict = keep(p, state);
+      const state = run(
+        new Set([...kept].filter((q) => !excluded.has(q))),
+        p,
+        kept,
+      );
+      const verdict = keep(p, state, kept);
       judged.set(p, { state, verdict });
       if (verdict !== true && verdict !== "situational")
         drops.push([p, verdict]);
@@ -164,7 +193,7 @@ export const fixedPoint = (
   const unverified = new Set<Placement>();
   const failedOnce = new Set<Placement>();
   for (const [p, { state, verdict }] of judged) {
-    const late = nonMonotone(p, state);
+    const late = nonMonotone(p, state, kept);
     if (late === false) failedOnce.add(p);
     else if (verdict === "situational" || late === "situational")
       unverified.add(p);

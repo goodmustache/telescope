@@ -93,6 +93,16 @@ export interface GraphInput {
   readonly owned?: ReadonlyMap<string, OwnedEntry>;
   /** No worshipped deity is the patron, whatever the picks say (BUILD-045). */
   readonly noPatron?: boolean;
+  /** The feat every grant and pick of which is left out, unless its prerequisite is waived (BUILD-019). */
+  readonly withoutFeat?: string;
+  /**
+   * The feats whose prerequisite has failed, in a run that judges a placement, and what the run being judged reaches:
+   * a grant or pick of such a feat that `reached` lacks is left out too (BUILD-019).
+   */
+  readonly failed?: {
+    readonly feats: ReadonlySet<string>;
+    readonly reached: ReadonlyMap<Placement, PlacementInfo>;
+  };
   /** The addresses of the granted items whose effects and choice sets the graph skips (BUILD-002). */
   readonly skipped?: (
     copies: ReadonlyMap<string, GrantedCopy>,
@@ -614,6 +624,11 @@ class Walk {
       : undefined;
     if (check !== undefined) {
       if (isNew && this.plan?.holds(check) === false) return;
+      if (this.leavesOut(check, opts.placement)) {
+        if (opts.placement !== undefined)
+          this.placements.set(opts.placement, { check, featId: entity.id });
+        return;
+      }
       if (
         above === undefined &&
         this.repeatsFixedFeat(entity, ownName, check, opts.grantor)
@@ -724,6 +739,21 @@ class Walk {
     if (entity.body.case === "progression")
       this.grantUnarmedAttacks(inst, entity.body.value.unarmedAttackIds);
     this.stack.delete(entity.id);
+  }
+
+  /** Whether this run is without the feat of `check`, or that is a new placement of a failed feat (BUILD-019). */
+  private leavesOut(
+    { featId, ignorePrerequisites }: PlacementInfo["check"],
+    placement: Placement | undefined,
+  ): boolean {
+    if (featId === undefined || ignorePrerequisites) return false;
+    const { withoutFeat, failed } = this.input;
+    return (
+      featId === withoutFeat ||
+      (failed?.feats.has(featId) === true &&
+        placement !== undefined &&
+        !failed.reached.has(placement))
+    );
   }
 
   private nameOf(placement: Placement, name: GrantName): void {
@@ -982,7 +1012,10 @@ class Walk {
       const p = pickPlacementOf(this.input.entities, def, pick, index);
       if (p === undefined) return true;
       this.placements.set(p.placement, p.info);
-      return !this.dropped.has(p.placement);
+      return (
+        !this.dropped.has(p.placement) &&
+        !this.leavesOut(p.info.check, p.placement)
+      );
     };
     let applying: readonly IndexedPick[];
     let problems: BuildProblem[] = [];
@@ -1372,7 +1405,13 @@ class Walk {
             ? {}
             : { grantor: parent.entity.id, parent }),
           ...(e.body.case === "feat"
-            ? { placement: pickPlacement(key, index) }
+            ? {
+                placement: pickPlacement(
+                  key,
+                  index,
+                  this.defs.get(key)?.preset === undefined ? undefined : pick,
+                ),
+              }
             : {}),
           ...(e.body.case === "item" &&
           parent !== undefined &&

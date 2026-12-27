@@ -12,6 +12,7 @@ import { whileProblems } from "./activate.ts";
 import { type BoostSource, settleAttributes } from "./attributes.ts";
 import { attributeName } from "./expr.ts";
 import { choiceOf, type GraphInput, type GraphRun, runGraph } from "./graph.ts";
+import type { PlacementInfo } from "./graph-placements.ts";
 import { movedCopies, unverifiedAfter, verifiedRun } from "./graph-second.ts";
 import { choiceKey, compareStrings } from "./keys.ts";
 import { checkPicks } from "./legality.ts";
@@ -176,13 +177,44 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
   const byState = new WeakMap<State, GraphRun>();
   const known = new Map<
     Placement,
-    { featId?: string; key?: string; reason: string }
+    {
+      featId?: string;
+      key?: string;
+      reason: string;
+      waived: boolean;
+    }
   >();
-  const run = (dropped: ReadonlySet<Placement>): GraphRun => {
-    const id = [...dropped].toSorted(compareStrings).join("\n");
+  /** The placements whose prerequisite was judged false. */
+  const failed = new Set<Placement>();
+  /** Phase B without `dropped`; one that judges a placement gets its feat and what the run being judged drops. */
+  const run = (
+    dropped: ReadonlySet<Placement>,
+    withoutFeat?: string,
+    droppedThere: ReadonlySet<Placement> = new Set(),
+  ): GraphRun => {
+    // Only a rerun that judges once a prerequisite has failed depends on the run being judged.
+    const feats = new Set(
+      [...droppedThere].flatMap((p) =>
+        failed.has(p) ? (known.get(p)?.featId ?? []) : [],
+      ),
+    );
+    const id = JSON.stringify([
+      withoutFeat ?? "",
+      [...dropped].toSorted(compareStrings),
+      feats.size === 0 ? [] : [...droppedThere].toSorted(compareStrings),
+    ]);
     let r = runs.get(id);
     if (r === undefined) {
-      r = runGraph(input, dropped);
+      r = runGraph(
+        {
+          ...input,
+          ...(withoutFeat === undefined ? {} : { withoutFeat }),
+          ...(feats.size === 0
+            ? {}
+            : { failed: { feats, reached: run(droppedThere).placements } }),
+        },
+        dropped,
+      );
       runs.set(id, r);
       byState.set(r.state, r);
       for (const [p, info] of r.placements) {
@@ -191,6 +223,7 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
             ...(info.featId === undefined ? {} : { featId: info.featId }),
             ...(info.key === undefined ? {} : { key: info.key }),
             reason: info.check.reason,
+            waived: info.check.ignorePrerequisites,
           });
         }
       }
@@ -207,13 +240,42 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
   let final: GraphRun;
   for (;;) {
     const placements = [...reached].filter((p) => !dropped.has(p));
+    const allBut = (kept: ReadonlySet<Placement>): Set<Placement> =>
+      new Set([...dropped.keys(), ...placements.filter((p) => !kept.has(p))]);
     const runWithout = (kept: ReadonlySet<Placement>): GraphRun =>
-      run(
-        new Set([...dropped.keys(), ...placements.filter((p) => !kept.has(p))]),
+      run(allBut(kept));
+    // What only the run being judged reaches is judged by the check recorded there. What neither reaches has lost its
+    // grantor or slot: it is not judged, so a drop never cascades.
+    const infoOf = (
+      p: Placement,
+      state: State,
+      judged: ReadonlySet<Placement>,
+    ): PlacementInfo | undefined =>
+      byState.get(state)?.placements.get(p) ??
+      runWithout(judged).placements.get(p);
+    // A waived grant that gives nothing in the run being judged stays in: with it the feat applies whatever the others say.
+    const idle = (
+      judged: ReadonlySet<Placement>,
+      featId: string,
+    ): Placement[] => {
+      const waived = [...judged].filter((q) => {
+        const info = known.get(q);
+        return info?.waived === true && info.featId === featId;
+      });
+      if (waived.length === 0) return [];
+      const stands = new Set(
+        runWithout(judged).instances.map((i) => i.placement),
       );
+      return waived.filter((q) => !stands.has(q));
+    };
     const round = fixedPoint(
       placements,
-      (kept) => runWithout(kept).state,
+      (kept, p, judged) => {
+        const featId = known.get(p)?.featId;
+        const stay = featId === undefined ? [] : idle(judged, featId);
+        return run(allBut(new Set([...kept, ...stay])), featId, allBut(judged))
+          .state;
+      },
       (p) => {
         const info = known.get(p);
         return placements.filter((q) => {
@@ -222,15 +284,20 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
           return other?.reason === "when" && other.key === info?.key;
         });
       },
-      // A placement the state does not reach has lost its grantor or slot: it is not judged, so a drop never cascades.
-      (p, state) => {
-        const info = byState.get(state)?.placements.get(p);
-        return info === undefined
-          ? true
-          : keepPlacement(info.check, state, inFeatPool);
+      (p, state, judged) => {
+        const info = infoOf(p, state, judged);
+        if (info === undefined) return true;
+        const verdict = keepPlacement(info.check, state, inFeatPool);
+        // The pool is judged first, and hides a prerequisite that is false too.
+        const own =
+          verdict === "pool"
+            ? keepPlacement(info.check, state, () => true)
+            : verdict;
+        if (own === "prerequisite") failed.add(p);
+        return verdict;
       },
-      (p, state) => {
-        const info = byState.get(state)?.placements.get(p);
+      (p, state, judged) => {
+        const info = infoOf(p, state, judged);
         return info === undefined
           ? true
           : nonMonotonePlacement(info.check, state);
@@ -273,17 +340,14 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
         },
         owner,
       })),
-      [...final.placements.values()].flatMap((info) =>
-        info.check.predicate === undefined || fp.dropped.has(placementOf(info))
-          ? []
-          : [
-              {
-                featId: info.featId ?? info.check.owner.entityId,
-                predicate: info.check.predicate,
-                owner: info.check.owner,
-              },
-            ],
-      ),
+      // Those of dropped feats and option picks too: another part of the prerequisite or condition can be false.
+      [...final.placements.values()].map(({ featId, check }) => ({
+        featId: featId ?? check.owner.entityId,
+        ...(check.predicate === undefined
+          ? {}
+          : { predicate: check.predicate }),
+        owner: check.owner,
+      })),
     ),
   );
 
@@ -481,9 +545,6 @@ function keyAttributeOf(
     values[a].parts.some((p) => p.source === klass.id && p.value >= 0),
   );
 }
-
-const placementOf = (info: { key?: string; pick?: number }): string =>
-  info.key === undefined ? "" : `${info.key}#${info.pick ?? 0}`;
 
 /**
  * The fixed point's problems, for the placements the final run reaches: a drop or a failed non-monotone check is one

@@ -109,7 +109,11 @@ export function pickPlacementOf(
   pick: Pick,
   index: number,
 ): { placement: Placement; info: PlacementInfo } | undefined {
-  const placement = pickPlacement(def.key, index);
+  const placement = pickPlacement(
+    def.key,
+    index,
+    def.preset === undefined ? undefined : pick,
+  );
   if (typeof pick === "string") {
     const feat = entities.get(pick);
     if (feat?.body.case !== "feat") return undefined;

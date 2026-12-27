@@ -93,7 +93,17 @@ export interface GraphInput {
   readonly owned?: ReadonlyMap<string, OwnedEntry>;
   /** No worshipped deity is the patron, whatever the picks say (BUILD-045). */
   readonly noPatron?: boolean;
-  /** The feat every grant and pick of which is left out, unless its prerequisite is waived (BUILD-019). */
+  /**
+   * The feat every grant and pick of which is left out, unless its prerequisite is waived (BUILD-019).
+   *
+   * Known limit: what this feat, or one it leads to, keeps out on the real sheet takes effect here, and can meet the
+   * prerequisite being judged. It takes one of these, for example:
+   * - The feat leads to a feat with a choice (of a feat, a skill or anything else a prerequisite can read), and a later
+   *   source of that one, which only repeats it on the real sheet, fills the choice differently.
+   * - The feat is a lineage feat or leads to one, and a second lineage feat, from another choice or a grant, is refused
+   *   beside it.
+   * - An effect or grant applies only while the character lacks the feat.
+   */
   readonly withoutFeat?: string;
   /**
    * The feats whose prerequisite has failed, in the final run or one that judges a placement, and what a run with only
@@ -610,6 +620,9 @@ class Walk {
   /**
    * Grants one instance of `entity`, opens its slots and applies its effects step by step (`STEPS`), each step in list
    * order, so a granted entity reads what its grantor gives wherever its grant is listed (BUILD-002, BUILD-020).
+   *
+   * Known limit: each nested grant is a nested call, so a chain of hundreds of grants, each made by the one before, can
+   * overflow the stack (BUILD-001). Published chains are a handful long.
    */
   private grant(entity: Entity, owner: Owner, opts: GrantOptions): void {
     const fixedFeat =
@@ -889,6 +902,11 @@ class Walk {
    * two instances' choice keys differ.
    *
    * Modelling choice: the first instance in application order keeps the plain `via`, so the keys are deterministic.
+   *
+   * Known limit: in a run that leaves out only the first of two such instances (BUILD-019), the second gets the plain
+   * `via`, and with it the picks stored for the first. By those wrong picks, the feat or option being judged can stand
+   * or drop wrongly. It takes any entity with a choice that applies twice under one nearest choice, first through that
+   * feat or option.
    */
   private distinctOwner(
     entityId: string,

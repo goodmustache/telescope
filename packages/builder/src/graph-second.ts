@@ -324,7 +324,14 @@ export function unverifiedAfter(
   );
 }
 
-/** The addresses in the first walk of the granted items that the second has at another address, with that address. */
+/**
+ * The addresses in the first walk of the granted items that the second has at another address, with that address.
+ *
+ * Known limit: only the item itself is compared under its new address. Its Strikes, area attacks, Bulk line and
+ * problems are compared by address alone, so they are marked unverified even when nothing in them differs, and an item
+ * with Bulk gets a second, unverified line of 0. It takes feats that grant each other in a circle and lead to an item,
+ * and a pick of one of them that applies only without what is unverified.
+ */
 export function movedCopies(
   first: GraphRun,
   second: GraphRun | undefined,

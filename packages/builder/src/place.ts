@@ -1652,6 +1652,13 @@ class Placer {
 
   // ---- Results ---------------------------------------------------------------------------------------------------
 
+  /**
+   * The item as the build shows it.
+   *
+   * Known limit: slots that other owned items give this one are listed in the order they were added to it, so the order
+   * of those items in the file can change the order of the slots. It takes two owned items that give different slots to
+   * the same item.
+   */
   private placedItem(item: OwnedItem, index: number): PlacedItem {
     const result = this.results[index];
     if (result === undefined)

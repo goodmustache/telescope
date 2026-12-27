@@ -1457,6 +1457,42 @@ describe("the second walk", () => {
       grantPicks("give", "pick", how),
     ]);
 
+  it("[BUILD-045] of two lineage feats that a grant clashes with, it gives way to the one that goes before the other", () => {
+    // `e` is granted again by the background, and that grant leads to `a`, which must not take the place of `e`.
+    const w = run(
+      [
+        chooser("feat.gift"),
+        chooser("feat.once"),
+        feat("feat.a", "GENERAL", {}, [], LINEAGE),
+        feat("feat.b", "GENERAL", {}, [grantFixed("c", "feat.c")], UNCOMMON),
+        feat("feat.c", "GENERAL", {}, [], LINEAGE),
+        feat("feat.d", "GENERAL", {}, [grantFixed("a", "feat.a")]),
+        feat(
+          "feat.e",
+          "GENERAL",
+          {},
+          [picking("once", "feat.once", ["feat.a"])],
+          LINEAGE,
+        ),
+      ],
+      {
+        background: [
+          picking("gift", "feat.gift", ["feat.b"]),
+          grantFixed("e", "feat.e"),
+          picking("once", "feat.once", ["feat.e"]),
+          choose("two", "FEAT"),
+          grantPicks("give", "two"),
+        ],
+        choices: [
+          { slot: "background.fixture/two", level: 1, picks: ["feat.d"] },
+        ],
+      },
+    );
+    expect(w.marks("feat.b")).toEqual([true]);
+    expect(w.marks("feat.c")).toEqual([true]);
+    expect(w.marks("feat.e")).toEqual([false]);
+  });
+
   describe("a pick that only the second walk has, above a fixed grant of its feat", () => {
     /**
      * `feat.outer` grants `feat.inner` by `inners`, and `feat.inner` grants `feat.outer` and `gives`. In the first walk

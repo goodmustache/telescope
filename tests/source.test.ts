@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tests for the tokenizer behind the scans of docs/specs/release.md (RELEASE-009, RELEASE-016).
+// Tests for the tokenizer behind the scans of docs/specs/release.md (RELEASE-009, RELEASE-015).
 import { describe, expect, it } from "vitest";
 import { lex } from "./helpers/source.ts";
 import { expressionEnd } from "./helpers/scope.ts";

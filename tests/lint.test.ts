@@ -26,6 +26,7 @@ import {
   workspaceManifest,
 } from "./helpers/repo.ts";
 import { rootBunfig } from "./helpers/bunfig.ts";
+import { committedLock } from "./helpers/lock.ts";
 import { packageJsonWithOverride } from "../scripts/upstream.mjs";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 
@@ -140,6 +141,19 @@ const WITH_OPTIONS = [
   "no-unused-vars",
   "typescript/switch-exhaustiveness-check",
 ];
+
+/** Why `spec` isn't an exact version that the lockfile text resolves `name` to, or `undefined`. */
+function pinProblem(
+  name: string,
+  spec: string | undefined,
+  lock: string,
+): string | undefined {
+  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(spec ?? ""))
+    return `${name}: ${spec} is not an exact version`;
+  return lock.includes(`\n    "${name}": ["${name}@${spec}",`)
+    ? undefined
+    : `${name}: bun.lock does not resolve ${spec}`;
+}
 
 /** Oxlint through `bun run`, so the third-party `tsrs-lint` launcher (`#!/usr/bin/env node`) gets `bun run`'s node link. */
 function oxlint(cwd: string, args: string[]) {
@@ -284,16 +298,35 @@ describe("Oxlint", () => {
 
   it("[REPO-005] the lint dependencies are exact and the ESLint presets are gone", () => {
     const dev = pkg.devDependencies;
-    expect(dev["oxlint"]).toBe("1.98.0");
-    expect(dev["tsrs"]).toBe("7.1.0-rc.5");
+    const lock = committedLock(root);
+    for (const name of [
+      "oxlint",
+      "tsrs",
+      "@typescript-eslint/parser",
+      "@typescript-eslint/eslint-plugin",
+      "eslint",
+      "eslint-plugin-svelte",
+      "globals",
+    ])
+      expect(pinProblem(name, dev[name], lock)).toBeUndefined();
     expect(dev).not.toHaveProperty("oxlint-tsgolint");
-    expect(dev["@typescript-eslint/parser"]).toBe("8.76.0");
-    expect(dev["@typescript-eslint/eslint-plugin"]).toBe("8.76.0");
-    expect(dev["eslint"]).toBe("10.17.0");
-    expect(dev["eslint-plugin-svelte"]).toBe("3.24.1");
-    expect(dev["globals"]).toBe("17.15.0");
     expect(dev).not.toHaveProperty("@eslint/js");
     expect(dev).not.toHaveProperty("typescript-eslint");
+  });
+
+  it.each([["^1.2.3"], ["~1.2.3"], ["1.2"], ["latest"], [undefined]])(
+    "[REPO-005] %j is not an exact version",
+    (spec) => {
+      expect(pinProblem("a", spec, '\n    "a": ["a@1.2.3", ""],')).toContain(
+        "not an exact version",
+      );
+    },
+  );
+
+  it("[REPO-005] an exact version must be the one bun.lock resolves", () => {
+    const lock = '\n    "a": ["a@1.2.3", ""],';
+    expect(pinProblem("a", "1.2.3", lock)).toBeUndefined();
+    expect(pinProblem("a", "1.2.4", lock)).toContain("does not resolve");
   });
 
   it("[REPO-005] no tracked package.json outside guard-git/ names oxlint-tsgolint or typescript other than as an exact 6.x.y", () => {

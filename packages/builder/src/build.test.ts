@@ -2354,7 +2354,9 @@ describe("a prerequisite judged without the feat", () => {
       { kind: "illegal-pick", key: "background.fixture/style@1", pick: 0 },
       { kind: "illegal-pick", key: "background.fixture/style@1", pick: 1 },
     ]);
-    expect(b.problems[0]?.message).toContain("cannot be computed");
+    expect(b.problems[0]?.message).toBe(
+      'The condition of an option of "background.fixture" cannot be computed: "the expression divides by zero".',
+    );
   });
 
   const FREE = { ignorePrerequisites: true };

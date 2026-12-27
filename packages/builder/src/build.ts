@@ -432,6 +432,7 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
       // Those of dropped feats and option picks too: another part of the prerequisite or condition can be false.
       [...final.placements.values()].map(({ featId, check }) => ({
         featId: featId ?? check.owner.entityId,
+        reason: check.reason,
         ...(check.predicate === undefined
           ? {}
           : { predicate: check.predicate }),

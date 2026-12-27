@@ -2299,7 +2299,7 @@ describe("an effect whose condition only an attack makes fail", () => {
       'The condition of effect "c" of "background.fixture" cannot be computed: "the expression divides by zero".',
   };
 
-  it("[BUILD-036] adds no trait, damage or note to that attack, with one problem, and all to another", () => {
+  it("[BUILD-050] adds no trait, damage or note to that attack, with one problem, and all to another", () => {
     for (const extra of [{}, { activation: "ACTIVATION_TOGGLED" }]) {
       const c = change("c", body, undefined, { when: bad, ...extra });
       expect(at([c], ["gun-1", "gun-2"])).toEqual({
@@ -2320,7 +2320,7 @@ describe("an effect whose condition only an attack makes fail", () => {
     }
   });
 
-  it("[BUILD-036] is a problem without damage too, and none for an attack it doesn't reach", () => {
+  it("[BUILD-050] is a problem without damage too, and none for an attack it doesn't reach", () => {
     const noDamage = { addTraits: body.addTraits };
     const c = (items?: JsonObject) =>
       change("c", noDamage, items, { when: bad });
@@ -2355,7 +2355,7 @@ describe("an effect whose condition only an attack makes fail", () => {
     ["two-1", "gun-1"],
   ];
 
-  it("[BUILD-036] so does one that holds without an attack, and it changes the others outright", () => {
+  it("[BUILD-050] so does one that holds without an attack, and it changes the others outright", () => {
     const when = both(holds, bad);
     for (const [fields, extra] of [
       [{ addTraits: body.addTraits }, 0],
@@ -2374,7 +2374,7 @@ describe("an effect whose condition only an attack makes fail", () => {
     ).toEqual([]);
   });
 
-  it("[BUILD-036] one that holds without an attack is judged with the dice it gives, in application order", () => {
+  it("[BUILD-050] one that holds without an attack is judged with the dice it gives, in application order", () => {
     const when = both(holds, bad);
     const dice = (...background: JsonObject[]) => {
       const b = armed([two], {
@@ -2468,7 +2468,7 @@ describe("an effect whose condition only an attack makes fail", () => {
   const sets = (id: string, dice: number, extra: JsonObject) =>
     change(id, { dice }, undefined, extra);
 
-  it("[BUILD-036] effects that fail only by another that stays left out come back together", () => {
+  it("[BUILD-050] effects that fail only by another that stays left out come back together", () => {
     const e = adds("e", "agile", failsAt(1));
     const d = adds("d", "deadly", failsAt(1));
     const one = sets("one", 1, failsAt(1, 2));
@@ -2483,7 +2483,7 @@ describe("an effect whose condition only an attack makes fail", () => {
       });
   });
 
-  it("[BUILD-036] effects left out stay so together when one fails once all are back", () => {
+  it("[BUILD-050] effects left out stay so together when one fails once all are back", () => {
     const e = adds("e", "agile", failsAt(1));
     const one = sets("one", 1, failsAt(1));
     expect(outcome(2, e, one)).toEqual({
@@ -2518,7 +2518,7 @@ describe("an effect whose condition only an attack makes fail", () => {
     });
   });
 
-  it("[BUILD-036] the problems of an effect left out are those it has for the attack in the end", () => {
+  it("[BUILD-050] the problems of an effect left out are those it has for the attack in the end", () => {
     const e = (...dice: number[]) =>
       change(
         "e",
@@ -2559,7 +2559,7 @@ describe("an effect whose condition only an attack makes fail", () => {
     const thrown = [{ name: "thrown", value: "20" }];
     const all = { weapon: [{}] };
 
-    it("[BUILD-036] gives no thrown Strike where another effect fails for the attack it makes", () => {
+    it("[BUILD-050] gives no thrown Strike where another effect fails for the attack it makes", () => {
       const makes = change("makes", { addTraits: thrown }, all, failsAt(2));
       const two = change("two", { dice: 2 }, all, failsAt(1, 2));
       expect(found(blade("one"), makes, two)).toEqual({
@@ -2575,7 +2575,7 @@ describe("an effect whose condition only an attack makes fail", () => {
       ]);
     });
 
-    it("[BUILD-036] allows no Strike with an area weapon where another effect fails for the attack it allows", () => {
+    it("[BUILD-050] allows no Strike with an area weapon where another effect fails for the attack it allows", () => {
       // The thrown Strike of a mode with an area is there only by `allowAreaStrike`.
       const weapon = blade(
         "one",
@@ -2603,7 +2603,7 @@ describe("an effect whose condition only an attack makes fail", () => {
     });
   });
 
-  it("[BUILD-036] of the messages for several attacks, one that says that effects changed them comes last", () => {
+  it("[BUILD-050] of the messages for several attacks, one that says that effects changed them comes last", () => {
     const e = change(
       "e",
       {
@@ -2634,7 +2634,7 @@ describe("an effect whose condition only an attack makes fail", () => {
     ]);
   });
 
-  it("[BUILD-036] many effects whose conditions read what the others change don't exhaust the stack", () => {
+  it("[BUILD-050] many effects whose conditions read what the others change don't exhaust the stack", () => {
     const n = 600;
     const many = Array.from({ length: n }, (_, i) =>
       change(`c${i}`, { dice: 1 }, undefined, { when: both(holds, bad) }),
@@ -2684,7 +2684,7 @@ describe("an effect whose condition only an attack makes fail", () => {
     ).toEqual({ strikes: { "gun-1": plain }, problems: [] });
   });
 
-  it("[BUILD-036] reasons that differ between attacks are one problem in any inventory order", () => {
+  it("[BUILD-050] reasons that differ between attacks are one problem in any inventory order", () => {
     for (const fields of [body, { addTraits: body.addTraits }])
       for (const when of [both(bad, huge), both(holds, bad, huge)])
         for (const ids of orders)
@@ -2700,7 +2700,7 @@ describe("an effect whose condition only an attack makes fail", () => {
     expect(second).toEqual(first);
   });
 
-  it("[BUILD-036] a value and a condition that fail are a problem each", () => {
+  it("[BUILD-050] a value and a condition that fail are a problem each", () => {
     const value = huge.compare.lhs;
     const kinds = (background: JsonObject[], ids: string[]) =>
       at(background, ids).problems.map((p) => [

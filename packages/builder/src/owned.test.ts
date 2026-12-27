@@ -368,6 +368,25 @@ describe("owned items", () => {
     expect(brief(r.problems)).toEqual([["data", "item.rack"]]);
   });
 
+  it("[BUILD-030] a built-in part that repeats an id and one that isn't an item have problems of different parts", () => {
+    const r = own(
+      [
+        item("rack", {
+          builtIn: [
+            { id: "arm", itemId: "item.gone" },
+            { id: "arm", itemId: "item.lamp" },
+          ],
+        }),
+        item("lamp"),
+      ],
+      { inventory: [{ id: "rack-1", item: "item.rack", state: "carried" }] },
+    );
+    expect(r.problems.map((p) => [p.entityId, p.part, p.effectId])).toEqual([
+      ["item.rack", "part-item", undefined],
+      ["item.rack", "part-id", undefined],
+    ]);
+  });
+
   it("[BUILD-030][BUILD-033] a grantedGear entry that names an inventory entry changes nothing and is an orphaned pick", () => {
     const r = own([item("rope", { weapon: {} })], {
       inventory: [{ id: "rope-1", item: "item.rope", state: "carried" }],

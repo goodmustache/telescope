@@ -1208,6 +1208,42 @@ describe("problems of the items and the sheet", () => {
     ]);
   });
 
+  it.each([
+    ["part-id", "part-item"],
+    ["part-item", "part-id"],
+  ])(
+    "[BUILD-049] a built-in %s fault of a verified host doesn't vouch for its %s fault",
+    (verified, unverified) => {
+      const parts: Record<string, JsonObject[]> = {
+        "part-id": [
+          { id: "a", itemId: "item.chip" },
+          { id: "a", itemId: "item.chip" },
+        ],
+        "part-item": [{ id: "b", itemId: "skill.spare" }],
+      };
+      const all = [
+        item("kit", {
+          variants: [
+            variant("COMMERCIAL", { builtIn: parts[verified] as JsonObject[] }),
+            variant("TACTICAL", {
+              builtIn: [verified, unverified].flatMap(
+                (p) => parts[p] as JsonObject[],
+              ),
+            }),
+          ],
+        }),
+        item("chip"),
+        SPARE,
+        rare(upgrade("TACTICAL", { itemIds: ["item.kit"] })),
+      ];
+      const b = play(all, { ...RARE, inventory: [wornItem("kit")] });
+      expect(b.problems.map((p) => [p.part, p.unverified])).toEqual([
+        [verified, undefined],
+        [unverified, true],
+      ]);
+    },
+  );
+
   it("[BUILD-034] [BUILD-049] of two items that the second build has room for one of, the same one is flagged in any order of the file", () => {
     const swapped = (room: number, name: string): JsonObject =>
       item(
@@ -1371,6 +1407,108 @@ describe("problems of the items and the sheet", () => {
           ["a-1", undefined],
           ["z-1", true],
         ]);
+    });
+
+    it("[BUILD-041] [BUILD-049] stay the one that got the slots, when one in them can't be removed", () => {
+      const strap = item(
+        "strap",
+        {},
+        {
+          effects: [
+            {
+              id: "gives",
+              activation: PASSIVE,
+              grantSlot: { slot: slot("eye", "STONE"), wornArmor: true },
+            },
+          ],
+        },
+      );
+      for (const [uncommon, exclusive] of [
+        ["late", false],
+        ["late", true],
+        ["early", false],
+        ["early", true],
+      ] as const) {
+        const armor = (
+          name: string,
+          acBonus: number,
+          rest: JsonObject,
+          body: JsonObject = {},
+        ): JsonObject =>
+          item(
+            name,
+            {
+              armor: { category: "ARMOR_CATEGORY_LIGHT", acBonus, ...rest },
+              ...body,
+            },
+            name === uncommon ? UNCOMMON : {},
+          );
+        inBothOrders(
+          plays([
+            armor("early", 1, {}),
+            armor(
+              "late",
+              3,
+              { exclusive },
+              {
+                installsInto: ["SLOT_KIND_STONE"],
+              },
+            ),
+            strap,
+          ]),
+          [
+            wornItem("early"),
+            wornItem("strap"),
+            entry("late-1", { in: "early-1" }),
+          ],
+          (b) => {
+            expect(statOf(b, "ac")).toMatchObject({
+              total: 14,
+              unverified: uncommon === "early",
+            });
+          },
+        );
+      }
+    });
+
+    it("[BUILD-041] [BUILD-049] stay the one that got the slots before an exclusive one, when neither is left out", () => {
+      const armor = { category: "ARMOR_CATEGORY_LIGHT" };
+      inBothOrders(
+        plays([
+          item("early", { armor: { ...armor, acBonus: 1 } }),
+          item("late", {
+            armor: { ...armor, acBonus: 3, exclusive: true },
+            installsInto: ["SLOT_KIND_STONE"],
+          }),
+          item(
+            "strap",
+            {},
+            {
+              effects: [
+                {
+                  id: "gives",
+                  activation: PASSIVE,
+                  grantSlot: { slot: slot("eye", "STONE"), wornArmor: true },
+                },
+              ],
+            },
+          ),
+          item("odd", {}, UNCOMMON),
+        ]),
+        [
+          wornItem("early"),
+          wornItem("strap"),
+          entry("late-1", { in: "early-1" }),
+          entry("odd-1"),
+        ],
+        (b) => {
+          expect(statOf(b, "ac")).toMatchObject({
+            total: 14,
+            unverified: false,
+          });
+          expect(flags(b, "two-armors")).toEqual([["late-1", undefined]]);
+        },
+      );
     });
 
     it("[BUILD-034] [BUILD-041] [BUILD-049] don't come from another choice of armor than the first build's", () => {

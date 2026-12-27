@@ -27,7 +27,7 @@ The roadmap is GitHub Project [goodmustache #1](https://github.com/orgs/goodmust
 - If the card is a draft, convert it to a telescope issue: `gh api graphql -f query='mutation($i:ID!,$r:ID!){convertProjectV2DraftIssueItemToIssue(input:{itemId:$i,repositoryId:$r}){item{id}}}' -f i=<item id> -f r=$(gh repo view goodmustache/telescope --json id -q .id)`. Then give it a type, and a label if one fits.
 - Split it into sub-issues that can run in parallel within a wave, with blocked-by links between waves. Plan the tree first as a table: wave, issue, type, label, repo, blocked by. Create each with `gh issue create -R goodmustache/telescope --parent <card #> -p Telescope --type <type> [--label <label>]`, then set Status to Ready and copy the card's Step and Repos with `gh project item-edit` (field ids: `gh project field-list 1 --owner goodmustache`).
 - Every new issue **must** have a type: `Bug` (something behaves wrongly, including wrong data or a flaky test), `Feature` (new functionality or game data) or `Chore` (everything else: docs, tooling, refactors, version pins, releases). Set it with `--type` on `gh issue create` or `gh issue edit <n> -R goodmustache/telescope`.
-- Labels are optional. When creating an issue, add `documentation` if it mainly changes docs or specs, or `dependencies` if it updates or pins a version or configures Dependabot. When moving one, add a label that has come to apply and remove any that no longer does (`gh issue edit <n> -R goodmustache/telescope --add-label <label> --remove-label <label>`): `question` while it waits for an answer from the user, `wontfix` when closing it as not planned, `duplicate` when closing it as a duplicate.
+- Labels are optional: `documentation` or `dependencies` when one fits.
 - Move the card to In progress when work starts, and each sub-issue through In progress, In review and Done.
 - A follow-up found while working a card (a deferred finding, a spec gap, tech debt) becomes its sub-issue at once, except an edge case with no real case ([Reviews](#reviews)). The card is Done when all of them are and its living spec is `status: implemented`.
 
@@ -50,7 +50,9 @@ Never rely on memory for a rule. `CLAUDE.md` says which sources may be read and 
 - Keep tasks small: one finding group, or one script with its test. Shared files go to a scaffold task or are merged by the main session, from one patch per agent against a common commit (`git apply -3`).
 - A task that needs another's exports works against a stub written from the design, so it needn't wait.
 - Before repeating work a sibling repo has done, read that pull request's review findings and check each one across the whole target repo.
-- The last task is "update living specs and run spec-gap-audit". Spec compaction and the pre-PR review follow it.
+- The last task is "update living specs and run spec-gap-audit", followed by the pre-PR review. Skip the audit when no source file and no requirement changed, and say so in the pull request.
+- Tighten a requirement when `spec:check` reports it as too long. When a requirement imports one from another repo, cite the child ID, not a split parent, and override each clause that differs.
+- A card's last pull request deletes its plan.
 
 ### Plan review
 
@@ -79,22 +81,20 @@ Record waivers in the document.
 
 ## Subagents
 
-| Agent            | Use                                   |
-| ---------------- | ------------------------------------- |
-| `implementer`    | one planned task                      |
-| `fix-wave`       | one group of related review findings  |
-| `task-reviewer`  | one task's diff, and its later rounds |
-| `reviewer`       | a design, a plan or a whole branch    |
-| `rules-reviewer` | rules claims, one per book or area    |
-| `corpus-runner`  | corpus, PDF and test runs             |
-| `spec-auditor`   | specs against code and tests          |
+| Agent            | Use                                                                |
+| ---------------- | ------------------------------------------------------------------ |
+| `implementer`    | one planned task                                                   |
+| `fix-wave`       | one group of related review findings                               |
+| `task-reviewer`  | one task's diff, and its later rounds                              |
+| `reviewer`       | a design, a plan or a whole branch, and the `spec-gap-audit` skill |
+| `rules-reviewer` | rules claims, one per book or area                                 |
+| `corpus-runner`  | corpus, PDF and test runs                                          |
 
 Use a general-purpose agent only when none fits.
 
 - Run independent work in parallel, but never two editors on one checkout. Cross-repo work goes in dependency order.
 - Set the model explicitly: the cheapest that can do the job, the most capable for design, plan and whole-branch reviews. The model given at dispatch overrides the one in the agent's file.
-- Use the LSP for `.ts` and `.proto` files (definitions, references, symbols) and `rg` elsewhere.
-- Tell subagents to commit unsigned, to search code as above, and to follow the rules on docs under [Commits](#commits).
+- Tell subagents to commit unsigned and to follow the rules on docs under [Commits](#commits).
 - Pass inputs as file paths, give each agent one task, and ask for a short reply with the details in a file.
 - Run at most two test processes at once, and serialise full suites with a lock (`lockf -k <tmp>/test.lock bun run test` on macOS). telescope's `bun run test` is that whole allowance, so nothing else runs tests beside it. A fix agent runs the full suite before it commits.
 
@@ -107,11 +107,7 @@ Use a general-purpose agent only when none fits.
 - **Fix the class, not the instance.** State the cause at its broadest, list every instance in the repo, and fix them together. Recheck earlier rounds' classes too. If a cause recurs, find out why the earlier fix missed it.
 - Send fixes back to the reviewer that raised them. It checks its own findings and what the fix broke; unrelated new problems wait for the next cycle, unless they concern security, data loss or correctness.
 - Mutation-check new tests and call sites: delete the argument or the guard, and see a test fail.
-- Review guard-git for accidents, not attacks: plausible commands that slip through, and everyday commands it wrongly blocks.
-
-### Spec compaction
-
-After `spec-gap-audit`, one agent per repo tightens the spec files the branch touched. The readers are agents, so aim for precise text with no repetition or filler, and prefer lists and tables. Keep every requirement ID, MUST and SHOULD, value, edge case, citation and cross-reference; when unsure a cut is safe, keep the text. Rerun `bun run spec:check` afterwards. When a requirement imports one from another repo, cite the child ID, not a split parent, and override each clause that differs.
+- Review guard-git for accidents, not attacks. In its command hook, fix only the everyday commands it wrongly blocks.
 
 ### Pre-PR review
 
@@ -125,7 +121,7 @@ Repeat steps 3 and 4 **without stopping for approval**, until a round has no Cri
 ## Commits
 
 - One commit per theme: the spec, each feature area, the version.
-- Run `bun scripts/repo-guard.mjs` before every commit and push.
+- Run `bun scripts/repo-guard.mjs` before every push.
 - Commit unsigned while working (`git -c commit.gpgsign=false commit …`) and sign the branch once, right before pushing.
 - A fix amends the branch commit it belongs to, pushed or not; leave no fixup commits: `git commit --fixup=<sha>`, then `GIT_SEQUENCE_EDITOR=: git -c commit.gpgsign=false rebase --autosquash <base>`. Amend only commits that exist on this branch alone (`origin/main..HEAD`), and never rebase across a subtree-pull merge.
 - After an amend, check that `git status` is clean and that the message still matches the diff. `git add` with one missing path stages nothing.
@@ -144,7 +140,7 @@ Pull a guard-git release into a host as [guard-git's README](https://github.com/
 
 ### Dependabot
 
-A Dependabot pull request needs no lockfile commit (REPO-013). It needs a commit by hand when it moves a version that tests name: oxlint, tsrs, telescope's ESLint packages (`eslint`, `eslint-plugin-svelte`, `@typescript-eslint/*`, `globals`), or an action's major. Dependabot stops rebasing a pull request once someone else commits to it.
+A Dependabot pull request needs no lockfile commit (REPO-013). It needs a commit by hand only when an action's major moves. Dependabot stops rebasing a pull request once someone else commits to it.
 
 If Dependabot ignores `@dependabot rebase`, don't use `gh pr update-branch --rebase`: the commit it writes is unsigned, so `main` refuses it. Cherry-pick the commit onto a new branch from `main`, sign it, open a pull request that says "Supersedes #N", and close the old one.
 

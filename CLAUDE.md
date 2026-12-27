@@ -37,11 +37,9 @@ bun run test:e2e        # Playwright (Chromium) on the production build; first: 
 
 [docs/workflow.md](docs/workflow.md) is the process for all repos: board and issues (GitHub Project [goodmustache #1](https://github.com/orgs/goodmustache/projects/1); `gh project item-edit` needs the `project` token scope), plans, rules and plan reviews, subagents, commits, pull requests, merging. The spec loop is [docs/specs/README.md](docs/specs/README.md).
 
-- Brainstorm (`superpowers:brainstorming`; design doc in `docs/superpowers/specs/` naming the requirement IDs it adds, changes or removes), then update the living spec **before** code. Tests cite IDs as `[AREA-NNN]`.
+- Spec first: update the living spec **before** code. Tests cite requirement IDs as `[AREA-NNN]`.
 - A change that makes or depends on a ruling against the official rules adds or updates its entry in [docs/rulings.md](docs/rulings.md) (the single rulings record for all three repos) with the spec change. Code citing one ends its `Modelling choice:` line with `(RULING-NNN)`.
-- Plan (`superpowers:writing-plans`, in `docs/superpowers/plans/`); the last task is "update living specs and run spec-gap-audit", followed only by spec compaction and the pre-PR review. Implement test-first (`superpowers:test-driven-development`, `superpowers:subagent-driven-development`).
-- Verify with `bun run spec:check`, the `spec-gap-audit` skill (or `spec-auditor` agent) and `bun scripts/repo-guard.mjs`. CodeQL (`.github/workflows/codeql.yml`) must report no open alert in the PR's diff. Run `legal-check` when game data, UI text, branding, network calls or dependencies change.
-- Classify each bug as _spec missing_, _spec wrong_ or _code violates spec_, fix the spec where needed, and add a regression test citing the ID.
+- CodeQL (`.github/workflows/codeql.yml`) must report no open alert in the PR's diff. Run `legal-check` when game data, UI text, branding, network calls or dependencies change.
 - A schema change starts as an sf2e-schema spec and gets a semver tag; each consumer treats a pin bump as its own spec.
 
 ## Hard rules

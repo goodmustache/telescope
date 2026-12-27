@@ -1251,10 +1251,13 @@ class Collection {
       const address = `${seed.address}+${part.id}`;
       if (ids.has(part.id)) {
         contents.push({
-          problem: dataProblem(
-            hostId,
-            `${show(hostId)} has two built-in parts with the id ${show(part.id)}; only the first is used.`,
-          ),
+          problem: {
+            ...dataProblem(
+              hostId,
+              `${show(hostId)} has two built-in parts with the id ${show(part.id)}; only the first is used.`,
+            ),
+            part: "part-id",
+          },
         });
         continue;
       }
@@ -1275,10 +1278,13 @@ class Collection {
       const entity = this.find(
         part.itemId,
         address,
-        dataProblem(
-          hostId,
-          `${show(hostId)} has the built-in part ${show(part.itemId)}, which is not an item of the ruleset.`,
-        ),
+        {
+          ...dataProblem(
+            hostId,
+            `${show(hostId)} has the built-in part ${show(part.itemId)}, which is not an item of the ruleset.`,
+          ),
+          part: "part-item",
+        },
         contents,
       );
       if (entity === undefined) continue;

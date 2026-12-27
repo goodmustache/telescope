@@ -53,8 +53,10 @@ export interface BuildProblem {
   readonly mode?: string;
   /** With `entityId`, the effect whose value or condition it is (BUILD-036, BUILD-042). */
   readonly effectId?: string;
-  /** With `effectId`, what of the effect failed: its value, its `when`, its attack condition or the area it adds. */
-  readonly part?: "value" | "when" | "strikeWhen" | "area";
+  /** What failed. With `effectId`, of the effect: its value, its `when`, its attack condition or the area it adds.
+   * Without it, of the built-in parts of `entityId`: two have one id, or one isn't an item of the ruleset. */
+  readonly part?:
+    "value" | "when" | "strikeWhen" | "area" | "part-id" | "part-item";
   /** Set when a build without what is unverified lacks the problem (BUILD-049); never on a problem of the graph. */
   readonly unverified?: true;
   /** At most 1,000 characters; every interpolated value is escaped. */

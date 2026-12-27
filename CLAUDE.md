@@ -23,6 +23,8 @@ bun run typecheck       # tsrs for engines + tests/, svelte-check for apps/web
 bun run test            # vitest: every package and repo-level tests/
 bun run test:packages   # vitest: every package
 bun run test:repo       # vitest: repo-level tests/
+bun run probe <file|->  # run a snippet inside packages/builder (BUILD-051)
+bun run bench           # time the builder, or compare it with --base <ref> (BUILD-051)
 bun run release:check   # version vs. tags and CHANGELOG.md
 bun run checks          # spec:check, release:check, lint and typecheck together
 BASE_PATH=/telescope bun run build   # empty or unset BASE_PATH serves at the root

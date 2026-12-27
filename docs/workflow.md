@@ -106,6 +106,7 @@ Use a general-purpose agent only when none fits.
 - **Check an edge case against real cases before fixing it.** Look for at least one current real case: published content (the published books and Society scenarios, whether or not our data has them yet), or something a player can do in the app. With one, fix it. Without one, fix it only when the fix is minimal; otherwise describe it in a doc comment (TSDoc, a `.proto` comment) at the code where it arises, saying what goes wrong and what content would make it real. Remove the comment when a fix makes it untrue, and fix the case when such content appears.
 - **Fix the class, not the instance.** State the cause at its broadest, list every instance in the repo, and fix them together. Recheck earlier rounds' classes too. If a cause recurs, find out why the earlier fix missed it.
 - Send fixes back to the reviewer that raised them. It checks its own findings and what the fix broke; unrelated new problems wait for the next cycle, unless they concern security, data loss or correctness.
+- To try the builder on a character, run `bun run probe <file>` instead of a file in `src/`. To time it, or compare it with another commit, run `bun run bench [--base <ref>]`.
 - Mutation-check new tests and call sites: delete the argument or the guard, and see a test fail.
 - Review guard-git for accidents, not attacks. In its command hook, fix only the everyday commands it wrongly blocks.
 

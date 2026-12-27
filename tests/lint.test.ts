@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tests for docs/specs/repo-hygiene.md: type-aware Oxlint with a trimmed ESLint (REPO-005) and the engine import ban (ARCH-001).
+// Tests for docs/specs/repo-hygiene.md: type-aware Oxlint with a trimmed ESLint (REPO-005) and the engine import ban (ARCH-001), and for the type check of the developer tools (BUILD-051, docs/specs/builder.md).
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -385,7 +385,7 @@ describe("Oxlint", () => {
     ).toEqual([]);
   });
 
-  it("[REPO-005] every engine package pins tsrs at the root's exact version and type-checks with it", () => {
+  it("[REPO-005] [BUILD-051] every engine package pins tsrs at the root's exact version and type-checks with it", () => {
     const rootTsrs = pkg.devDependencies["tsrs"];
     expect(rootTsrs).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
     for (const dir of ["builder", "character", "ruleset", "society"]) {
@@ -394,8 +394,10 @@ describe("Oxlint", () => {
         devDependencies: Record<string, string>;
       };
       expect(m.devDependencies["tsrs"], dir).toBe(rootTsrs);
+      const tools =
+        dir === "builder" ? " && tsrs --noEmit -p tools/tsconfig.json" : "";
       expect(m.scripts["typecheck"], dir).toBe(
-        "tsrs --noEmit -p tsconfig.json",
+        `tsrs --noEmit -p tsconfig.json${tools}`,
       );
     }
     expect(pkg.scripts["typecheck"]).toBe(

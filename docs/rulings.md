@@ -112,7 +112,7 @@ Level-1 prerequisites and option conditions are checked on the final level-1 sta
 - **Ruling:** Prerequisites are evaluated against the final level-1 state without the feat itself. Each pass evaluates every picked feat's monotone prerequisites (positive terms only) with all surviving feats included, drops every failing feat at once and recomputes; it stops when a pass drops nothing, and a dropped feat never returns. A non-monotone prerequisite is evaluated once on the final state and, if false, is reported but does not drop the feat. Granted feats that ignore prerequisites skip the check. A choice option's condition (`ChoiceOption.when`) is evaluated on the final level-1 state without that choice's own picks and what they grant, not on the grantor's state, so a feat later in the order (Twin Weapons) can make options of an earlier class feature's choice legal. A monotone condition is checked in the same passes: picks whose condition is false are dropped with the failing feats, never return, apply nothing and are reported illegal. A non-monotone condition is evaluated once on the final state and, if false, the pick is reported illegal but not dropped. Effect activation predicates keep reading the state before their grantor.
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: only individual feat text such as pp. 52 and 143; no general rule.
-- **Implemented in:** BUILD-016, BUILD-017, BUILD-019; sf2e-schema `ChoiceOption.when` annotation.
+- **Implemented in:** BUILD-016, BUILD-017, BUILD-019, MODEL-034; sf2e-schema `ChoiceOption.when` annotation.
 - **Revisit when:** a book gives a general prerequisite order for character creation.
 
 ### RULING-008
@@ -323,7 +323,7 @@ A stowed item stops all but its passive effects, and `ACTIVATION_WHILE_EQUIPPED`
     - Cloud Storage is storage in the body that works "as if it were a null space chamber" (Starfinder Player Core p. 123), so the rule for body slots doesn't settle it.
 - **Decided by:** user (design approval, 2026-12-12; 2026-12-24: what stops while an item is stowed, and that an invested item that is only carried is off; 2026-12-25: that an item marked `invested` counts toward the limit in every state, and when a toggled effect of an item with the invested trait applies). Recorded defaults: `WHILE_HELD`, implanted items, the `GEAR` term and `elsewhere` (2026-12-19); cheek pouches, Hideaway Limb, extradimensional items that don't print the rule, toggled effects of a stowed item, and what is in an item that is `elsewhere` (2026-12-24); when an item with the invested trait lends its upgrades (2026-12-25).
 - **Evidence searched:** Standard sources: no general rule for what a stowed item still does, and no general rules for an item left behind, apart from those on investiture (Starfinder Player Core p. 282). No search is recorded for `WHILE_HELD`, implanted items or the `GEAR` term.
-- **Implemented in:** sf2e-schema annotations of the `ACTIVATION_*` values, `ITEM_STATE_CARRIED` and `ITEM_STATE_ELSEWHERE`; MODEL-057, MODEL-062, BUILD-029, BUILD-034, BUILD-040, BUILD-048.
+- **Implemented in:** sf2e-schema annotations of the `ACTIVATION_*` values, `ITEM_STATE_CARRIED` and `ITEM_STATE_ELSEWHERE`; MODEL-055, MODEL-057, MODEL-062, BUILD-029, BUILD-034, BUILD-040, BUILD-048.
 - **Revisit when:** a book or an FAQ says what a stowed or left-behind item still does, the schema gets a field for one of the three printed exceptions without one, or data for one of the printed exceptions is entered.
 
 ### RULING-022
@@ -349,7 +349,7 @@ A deity with more than one divine skill gives one, picked by the character.
 - **Ruling:** The character picks one of the listed divine skills; every rule that reads the deity's divine skill uses that pick. A deity with one divine skill needs no pick.
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: no errata, FAQ or ruling on deities with two divine skills.
-- **Implemented in:** sf2e-schema `DeityBody.divine_skill_ids` annotation; BUILD-007.
+- **Implemented in:** sf2e-schema `DeityBody.divine_skill_ids` annotation; BUILD-007; MODEL-048.
 - **Revisit when:** errata or a FAQ says how a two-skill deity's divine skill is chosen.
 
 ### RULING-024
@@ -362,7 +362,7 @@ A character may worship several deities and philosophies; "your deity" reads one
 - **Ruling:** The worship choice (`character/deity`) takes any number of deities and philosophies. A rule reading "your deity" (divine attribute, divine skill, sanctification, deity Lore) uses one patron deity the character names (`character/patron-deity`, opened when two or more deities are worshipped); with one deity, that deity is the patron. A philosophy never satisfies a deity read. Worshipped deities other than the patron, and philosophies, apply no effects; the sheet lists the edicts and anathema of every worshipped deity and philosophy.
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: no errata, FAQ or ruling on several deities or on which one a deity-reading rule uses; no Starfinder book prints pantheon stat blocks (Player Core pp. 35–39, GM Core pp. 144–145).
-- **Implemented in:** sf2e-schema `PhilosophyBody` (MODEL-048) annotation; BUILD-002, BUILD-005, BUILD-006, BUILD-026.
+- **Implemented in:** sf2e-schema `PhilosophyBody` (MODEL-048) annotation; BUILD-002, BUILD-005, BUILD-006, BUILD-026, BUILD-045.
 - **Revisit when:** a Starfinder book prints pantheons with divine statistics, or errata or a FAQ addresses several deities.
 
 ### RULING-025
@@ -928,5 +928,5 @@ A grant of a named feat is enough, also when the character doesn't meet its prer
   - Starfinder Tech Core: Getaway Driver and Maker (p. 31).
 - **Decided by:** user (2026-12-26)
 - **Evidence searched:** On 2026-12-26: the corpus's errata and FAQ for Player Core and Galaxy Guide and the Winter 2025 errata post, Paizo's Pathfinder and Starfinder FAQ pages and Archives of Nethys for both games: no answer, and the entries stand on Archives of Nethys with no waiver or note (it gives Getaway Driver and Maker a choice of trained skills where the book prints one; neither version supplies the prerequisite). Pathfinder's Player Core (pp. 15, 215), summarised here, not followed, has the same general texts and no rule either way for a granted feat. The Paizo forums and Reddit couldn't be searched, so a developer's answer may exist. The list of entries comes from comparing each level-1 entry that grants a named feat with the feat's printed prerequisite; it goes by wording, so an unusual entry can be missed.
-- **Implemented in:** BUILD-019 and the data of each book.
+- **Implemented in:** BUILD-019, MODEL-039 and the data of each book.
 - **Revisit when:** errata, a FAQ or a developer says whether a granted feat needs its prerequisite.

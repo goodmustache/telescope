@@ -17,7 +17,8 @@ export type Block =
   | { type: "paragraph"; children: Inline[] }
   | { type: "list"; items: Inline[][] };
 
-const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+// Closing # signs need a space before them, so "## C#" keeps its own.
+const HEADING = /^(#{1,6})\s+(.*?)\s*(?:(?<=\s)#+)?\s*$/;
 const LIST_ITEM = /^\s*[-*]\s+(.*)$/;
 
 export function parseMarkdown(source: string): Block[] {

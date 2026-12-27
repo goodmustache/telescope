@@ -13,6 +13,17 @@ describe("parseMarkdown", () => {
     });
   });
 
+  it.each([
+    ["## C#", "C#"],
+    ["## C# ##", "C#"],
+    ["## A ##", "A"],
+    ["## A", "A"],
+  ])("closes the heading %j only with # after a space", (source, text) => {
+    expect(parseMarkdown(source)).toEqual([
+      { type: "heading", level: 2, children: [{ type: "text", text }] },
+    ]);
+  });
+
   it("parses strong, code and links", () => {
     expect(parseInline("**Contact:** <https://example.com/x>")).toEqual([
       { type: "strong", children: [{ type: "text", text: "Contact:" }] },

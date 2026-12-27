@@ -7,7 +7,7 @@ import {
 import { SlotKind } from "@goodmustache/sf2e-schema/ts/sf2e/v1/match_pb.js";
 import type { CharacterFile, InventoryEntry } from "@telescope/character";
 import { describe, expect, it, vi } from "vitest";
-import { play } from "../test/fixtures/activate.ts";
+import { play, statOf } from "../test/fixtures/activate.ts";
 import {
   choose,
   feat,
@@ -2417,6 +2417,322 @@ describe("placement: grants of slots and hands", () => {
       });
       expect(r.brief).toEqual([]);
       expect(r.at("pearl-1")).toEqual(["suit-1", "ear"]);
+    });
+
+    it("[BUILD-041] stays the one that got the slots, though one in them can't be removed", () => {
+      const light = (
+        name: string,
+        acBonus: number,
+        armor: JsonObject = {},
+        body: JsonObject = {},
+      ): JsonObject =>
+        item(name, {
+          armor: { category: "ARMOR_CATEGORY_LIGHT", acBonus, ...armor },
+          ...body,
+        });
+      const strap = item("strap", {}, { effects: [forArmor] });
+      const beside = {
+        allowedBeside: { categories: ["ARMOR_CATEGORY_LIGHT"] },
+      };
+      for (const [early, late, problems] of [
+        [{}, {}, ["late-1"]],
+        [{}, { exclusive: true }, ["late-1"]],
+        [beside, {}, []],
+        [beside, { exclusive: true }, []],
+      ] as const) {
+        const entities = [
+          light("early", 1, early),
+          light("late", 3, late, { installsInto: ["SLOT_KIND_STONE"] }),
+          strap,
+        ];
+        const inventory = [
+          entry("early-1", { state: "worn" }),
+          entry("strap-1", { state: "worn" }),
+          entry("late-1", { in: "early-1" }),
+        ];
+        for (const ordered of [inventory, inventory.toReversed()]) {
+          const b = play(entities, { inventory: ordered });
+          expect(statOf(b, "ac").total).toBe(14);
+          expect(
+            b.problems
+              .filter((x) => x.kind === "two-armors")
+              .map((x) => x.item),
+          ).toEqual(problems);
+        }
+      }
+    });
+
+    it("[BUILD-041] [BUILD-047] stays the one that got the slots when one of them replaces a filled slot", () => {
+      const armor = (
+        name: string,
+        acBonus: number,
+        body: JsonObject,
+        rest: JsonObject = {},
+      ): JsonObject =>
+        item(name, {
+          armor: { category: "ARMOR_CATEGORY_LIGHT", acBonus, ...rest },
+          ...body,
+        });
+      const inventory = [
+        entry("early-1", { state: "worn" }),
+        entry("strap-1", { state: "worn" }),
+        entry("pearl-1", { in: "early-1", slot: "eye" }),
+        entry("late-1", { in: "early-1", slot: "eye" }),
+      ];
+      for (const exclusive of [false, true])
+        for (const ordered of [inventory, inventory.toReversed()]) {
+          const b = play(
+            [
+              armor("early", 1, { slots: [slot("eye", "ORBITAL_CRYSTAL")] }),
+              armor(
+                "late",
+                3,
+                { installsInto: ["SLOT_KIND_STONE"] },
+                { exclusive },
+              ),
+              item("strap", {}, { effects: [forArmor] }),
+              item("pearl", { installsInto: ["SLOT_KIND_ORBITAL_CRYSTAL"] }),
+            ],
+            { inventory: ordered },
+          );
+          expect(statOf(b, "ac").total).toBe(14);
+          expect(
+            b.problems.map((x) => `${x.kind} ${x.item}`).toSorted(),
+          ).toEqual(["bad-placement pearl-1", "two-armors late-1"]);
+        }
+    });
+
+    it("[BUILD-041] [BUILD-047] is chosen again when a slot that left another armor out undoes itself", () => {
+      const armor = { category: "ARMOR_CATEGORY_LIGHT" };
+      const fits = { installsInto: ["SLOT_KIND_ORBITAL_CRYSTAL"] };
+      const inventory = [
+        entry("plain-1", { state: "worn" }),
+        entry("strap-1", { state: "worn" }),
+        entry("rack-1", { state: "worn" }),
+        entry("maker-1", { in: "rack-1", slot: "ear" }),
+        entry("shell-1", { in: "rack-1", slot: "ear" }),
+      ];
+      for (const ordered of [inventory, inventory.toReversed()]) {
+        const b = play(
+          [
+            item("plain", { armor: { ...armor, acBonus: 1 } }),
+            item("strap", {}, { effects: [forArmor] }),
+            item("rack", {
+              slots: [slot("ear", "ORBITAL_CRYSTAL", { count: 2 })],
+            }),
+            item("maker", fits, {
+              effects: [
+                givesSlot(slot("ear", "STONE"), {
+                  items: { itemIds: ["item.rack"] },
+                }),
+              ],
+            }),
+            item("shell", {
+              armor: { ...armor, acBonus: 3, exclusive: true },
+              ...fits,
+            }),
+          ],
+          { inventory: ordered },
+        );
+        expect(b.problems.map((x) => `${x.kind} ${x.item}`).toSorted()).toEqual(
+          ["bad-placement maker-1", "two-armors plain-1"],
+        );
+        expect(statOf(b, "ac").total).toBe(16);
+      }
+    });
+
+    it("[BUILD-041] [BUILD-047] stays the one that got a slot when another slot undoes itself", () => {
+      const armor = { category: "ARMOR_CATEGORY_LIGHT" };
+      const fits = { installsInto: ["SLOT_KIND_ORBITAL_CRYSTAL"] };
+      const inventory = [
+        entry("plain-1", { state: "worn" }),
+        entry("strap-1", { state: "worn" }),
+        entry("rack-1", { state: "worn" }),
+        entry("maker-1", { in: "rack-1", slot: "ear" }),
+        entry("pearl-1", { in: "plain-1", slot: "eye" }),
+        entry("shell-1", { in: "plain-1", slot: "eye" }),
+      ];
+      for (const ordered of [inventory, inventory.toReversed()]) {
+        const b = play(
+          [
+            item("plain", {
+              armor: { ...armor, acBonus: 1 },
+              slots: [slot("eye", "ORBITAL_CRYSTAL")],
+            }),
+            item("pearl", fits),
+            item("strap", {}, { effects: [forArmor] }),
+            item("rack", { slots: [slot("ear", "ORBITAL_CRYSTAL")] }),
+            item("maker", fits, {
+              effects: [
+                givesSlot(slot("ear", "STONE"), {
+                  items: { itemIds: ["item.rack"] },
+                }),
+              ],
+            }),
+            item("shell", {
+              armor: { ...armor, acBonus: 3, exclusive: true },
+              installsInto: ["SLOT_KIND_STONE"],
+            }),
+          ],
+          { inventory: ordered },
+        );
+        expect(b.problems.map((x) => `${x.kind} ${x.item}`).toSorted()).toEqual(
+          [
+            "bad-placement maker-1",
+            "bad-placement pearl-1",
+            "two-armors shell-1",
+          ],
+        );
+        expect(statOf(b, "ac").total).toBe(14);
+      }
+    });
+
+    describe("beside a slot that undoes itself", () => {
+      const fits = { installsInto: ["SLOT_KIND_ORBITAL_CRYSTAL"] };
+      const armor = (
+        name: string,
+        acBonus: number,
+        exclusive: boolean,
+        body: JsonObject,
+      ): JsonObject =>
+        item(name, {
+          armor: { category: "ARMOR_CATEGORY_LIGHT", acBonus, exclusive },
+          ...body,
+        });
+      const strap = item("strap", {}, { effects: [forArmor] });
+      const pearl = item("pearl", fits);
+      const loop = [
+        item("frame", {
+          slots: [slot("ear", "ORBITAL_CRYSTAL", { count: 2 })],
+        }),
+        item("loop", fits, {
+          effects: [
+            givesSlot(slot("ear", "STONE"), {
+              items: { itemIds: ["item.frame"] },
+            }),
+          ],
+        }),
+      ];
+      const looped = [
+        entry("frame-1", { state: "worn" }),
+        entry("loop-1", { in: "frame-1", slot: "ear" }),
+      ];
+      const outcome = (
+        entities: readonly JsonObject[],
+        inventory: readonly InventoryEntry[],
+      ) => {
+        const b = play(entities, { inventory });
+        return {
+          ac: statOf(b, "ac").total,
+          problems: b.problems.map((x) => `${x.kind} ${x.item}`).toSorted(),
+          filled: b.items
+            .flatMap((i) =>
+              i.slots
+                .filter((s) => s.occupants.length > 0)
+                .map(
+                  (s) =>
+                    `${i.address} ${s.id} ${s.kind}: ${s.occupants.toSorted().join()}`,
+                ),
+            )
+            .toSorted(),
+        };
+      };
+
+      it("[BUILD-041] [BUILD-047] stays the one whose slot holds what gives another item a slot", () => {
+        const inventory = [
+          entry("plain-1", { state: "worn" }),
+          entry("strap-1", { state: "worn" }),
+          entry("rack-1", { state: "worn" }),
+          entry("maker-1", { in: "plain-1", slot: "eye" }),
+          entry("pearl-1", { in: "rack-1", slot: "ring" }),
+          entry("shell-1", { in: "rack-1", slot: "ring" }),
+          ...looped,
+        ];
+        for (const exclusive of [false, true])
+          for (const ordered of [inventory, inventory.toReversed()])
+            expect(
+              outcome(
+                [
+                  armor("plain", 1, false, {}),
+                  strap,
+                  item("rack", { slots: [slot("ring", "ORBITAL_CRYSTAL")] }),
+                  item(
+                    "maker",
+                    { installsInto: ["SLOT_KIND_STONE"] },
+                    {
+                      effects: [
+                        givesSlot(slot("ring", "UPGRADE"), {
+                          items: { itemIds: ["item.rack"] },
+                        }),
+                      ],
+                    },
+                  ),
+                  pearl,
+                  armor("shell", 3, exclusive, {
+                    installsInto: ["SLOT_KIND_UPGRADE"],
+                  }),
+                  ...loop,
+                ],
+                ordered,
+              ),
+            ).toEqual({
+              ac: 14,
+              problems: [
+                "bad-placement loop-1",
+                "bad-placement pearl-1",
+                "two-armors shell-1",
+              ],
+              filled: [
+                "frame-1 ear orbital_crystal: loop-1",
+                "plain-1 eye stone: maker-1",
+                "rack-1 ring upgrade: shell-1",
+              ],
+            });
+      });
+
+      it("[BUILD-041] [BUILD-047] is chosen again, though its slot replaced a filled one", () => {
+        const inventory = [
+          entry("plain-1", { state: "worn" }),
+          entry("strap-1", { state: "worn" }),
+          entry("pearl-1", { in: "plain-1", slot: "eye" }),
+          ...looped,
+          entry("shell-1", { in: "frame-1", slot: "ear" }),
+        ];
+        const shell = {
+          ac: 16,
+          problems: ["bad-placement loop-1", "two-armors plain-1"],
+          filled: [
+            "frame-1 ear orbital_crystal: loop-1,shell-1",
+            "plain-1 eye orbital_crystal: pearl-1",
+          ],
+        };
+        const plain = {
+          ac: 14,
+          problems: [
+            "bad-placement loop-1",
+            "bad-placement pearl-1",
+            "two-armors shell-1",
+          ],
+          filled: ["frame-1 ear orbital_crystal: loop-1,shell-1"],
+        };
+        // Of armor that can be removed, the first worn one counts.
+        for (const [exclusive, inOrder] of [
+          [true, shell],
+          [false, plain],
+        ] as const) {
+          const entities = [
+            armor("plain", 1, false, {
+              slots: [slot("eye", "ORBITAL_CRYSTAL")],
+            }),
+            strap,
+            pearl,
+            armor("shell", 3, exclusive, fits),
+            ...loop,
+          ];
+          expect(outcome(entities, inventory)).toEqual(inOrder);
+          expect(outcome(entities, inventory.toReversed())).toEqual(shell);
+        }
+      });
     });
   });
 

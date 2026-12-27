@@ -570,7 +570,7 @@ Plated Vesk scales have no Speed penalty and negligible Bulk, and they give the 
 - **Ruling:** The page lists neither a Speed penalty nor Bulk, so there is none of either. With a flight suit on, the item bonus, Dexterity cap and proficiency come from the scales.
 - **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
 - **Evidence searched:** Gear sources: no entry on the Plated Vesk.
-- **Implemented in:** MODEL-054.
+- **Implemented in:** MODEL-054, BUILD-041.
 - **Revisit when:** errata or a FAQ gives the scales a Speed penalty or Bulk.
 
 ### RULING-041

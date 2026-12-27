@@ -200,6 +200,8 @@ interface Restart {
   readonly forced: ReadonlyMap<string, Replacement>;
   /** By `replacementKey`: the replacements that don't count, since nothing gives them once they stand. */
   readonly undone: ReadonlySet<string>;
+  /** The armor that counts, found before the slots it gets existed. */
+  readonly armor?: Address | undefined;
 }
 
 /** Why an item has no place in its host. */
@@ -586,10 +588,11 @@ class Placer {
    */
   private nextRestart(): Restart | undefined {
     const forced = new Map(this.restart.forced);
+    const armor = this.restart.armor ?? this.armor?.item?.address;
     if (this.pending.length > 0) {
       for (const r of this.pending.toSorted(compareReplacements))
         forced.set(slotKey(r.host, r.grant.slot.id), r);
-      return { ...this.restart, forced };
+      return { ...this.restart, forced, armor };
     }
     const missing = [...forced.values()]
       .filter((r) => !this.reached.has(replacementKey(r)))
@@ -612,7 +615,11 @@ class Placer {
       forced.delete(slotKey(r.host, r.grant.slot.id));
       undone.add(replacementKey(r));
     }
-    return { forced, undone };
+    // The armor that counts can hang on what is undone, and a slot that it got must not decide it: with one, all is found
+    // again.
+    return armor === undefined
+      ? { forced, undone }
+      : { forced: new Map(), undone };
   }
 
   /** The replacement in place because of which nothing gives this one, if there is one: the highest in rank of several. */
@@ -797,7 +804,7 @@ class Placer {
     const items = this.placedItems();
     return {
       items,
-      worn: wornArmor(items, this.first),
+      worn: wornArmor(items, this.first, this.armor?.item?.address),
       hands: this.hands.toSorted((a, b) => a.order - b.order),
       problems: [
         ...this.problems,
@@ -907,7 +914,8 @@ class Placer {
   /**
    * Once nothing else can be placed, finds the armor that counts for AC and gives it its slots.
    *
-   * Modelling choice: it stays the same from then on, so an armor that only those slots make room for never takes them.
+   * Modelling choice: it stays the same from then on, also when placement starts again with one of those slots, so an
+   * armor that only they make room for never takes them. Once a replacement is undone, it is found again without them.
    */
   private findArmor(): boolean {
     if (this.armorKnown || this.armorGrants.length === 0) return false;
@@ -918,11 +926,15 @@ class Placer {
     return armor !== undefined;
   }
 
-  /** The armor that counts for AC, as found the first time. */
+  /** The armor that counts for AC, as found before the slots it gets existed. */
   private acArmor(): Host | undefined {
     if (!this.armorKnown) {
       this.armorKnown = true;
-      const { armor } = wornArmor(this.placedItems(), this.first);
+      const { armor } = wornArmor(
+        this.placedItems(),
+        this.first,
+        this.restart.armor,
+      );
       this.armor = armor && this.hosts.get(armor.address);
     }
     return this.armor;
@@ -1909,15 +1921,18 @@ export const placeOwned = (
 
 /**
  * The armor that counts for AC: the one that can't be removed, else the first worn one. With `first`, the worn ones go
- * by address, after the one that the first build chose (BUILD-049).
+ * by address, after the one that the first build chose (BUILD-049). `found`, the armor that placement gave the slots
+ * meant for it, comes before every other: one that only those slots make room for never counts.
  *
  * Rules: Starfinder Player Core › Equipment › Armor › Armor Class
- * Modelling choice: a character wears one armor, and what is worn over armor that can't be removed adds to it only
- * when that armor says so.
+ * Rules: Starfinder Player Core › Ancestries & Backgrounds › Vesk › Vesk Heritages › Plated Vesk
+ * Modelling choice: a character wears one armor, and armor that can't be removed counts over what it lets be worn with
+ * it (RULING-040).
  */
 export function wornArmor(
   items: readonly PlacedItem[],
   first?: FirstChoices,
+  found?: Address,
 ): WornArmor {
   const worn = items.filter(
     (i) =>
@@ -1935,7 +1950,9 @@ export function wornArmor(
             chosen(b) - chosen(a) || compareStrings(a.address, b.address),
         );
   const armor =
-    ranked.find((i) => i.body?.armor?.exclusive === true) ?? ranked[0];
+    ranked.find((i) => i.address === found) ??
+    ranked.find((i) => i.body?.armor?.exclusive === true) ??
+    ranked[0];
   if (armor === undefined) return { beside: [], problems: [] };
   const others = worn.filter((i) => i !== armor);
   const isBeside = (i: PlacedItem): boolean =>

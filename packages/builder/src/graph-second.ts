@@ -259,12 +259,95 @@ export function verifiedRun(
   return withoutClashes(first, { ...input, rootPicks, noPatron }, plan);
 }
 
+/**
+ * The grants of the first walk that stand in the second under another name, by their names in the first, with that name:
+ * a fixed feat grant that a pick took in, and its own grants (BUILD-045).
+ */
+function renamed(
+  first: GraphRun,
+  second: GraphRun,
+  unverified: Settled["unverified"],
+): ReadonlyMap<GrantName, GrantName> {
+  const picked = (run: GraphRun, placement: Placement): boolean =>
+    run.placements.get(placement)?.key !== undefined;
+  const names = new Set(first.instances.map(({ name }) => name));
+  const verified = new Set(second.instances.map(({ name }) => name));
+  // The picks that only the second walk has. One can stand above a fixed grant of its feat that the first walk has,
+  // which is then a grant cycle, and vouches for one such grant.
+  const vouching = new Set(
+    second.instances.flatMap(({ name, placement }) =>
+      placement !== undefined && picked(second, placement) && !names.has(name)
+        ? [name]
+        : [],
+    ),
+  );
+  const standsAs = new Map<GrantName, GrantName>();
+  for (const { name, parent, placement } of first.instances) {
+    if (verified.has(name)) continue;
+    const grantor = parent && standsAs.get(parent.name);
+    const doubted = placement !== undefined && unverified.has(placement);
+    const given =
+      parent === undefined || grantor === undefined || doubted
+        ? name
+        : grantor + name.slice(parent.name.length);
+    if (verified.has(given)) {
+      standsAs.set(name, given);
+      continue;
+    }
+    const above = second.merged.get(given);
+    if (
+      above !== undefined &&
+      placement !== undefined &&
+      !picked(first, placement) &&
+      vouching.delete(above)
+    )
+      standsAs.set(name, above);
+  }
+  return standsAs;
+}
+
 /** By index in `first.instances`: whether the instance stands unverified. */
 export function unverifiedAfter(
   first: GraphRun,
   second: GraphRun | undefined,
+  unverified: Settled["unverified"],
 ): readonly boolean[] {
   if (second === undefined) return first.instances.map(() => false);
   const verified = new Set(second.instances.map(({ name }) => name));
-  return first.instances.map(({ name }) => !verified.has(name));
+  const standsAs = renamed(first, second, unverified);
+  return first.instances.map(
+    ({ name }) => !verified.has(name) && !standsAs.has(name),
+  );
+}
+
+/** The addresses in the first walk of the granted items that the second has at another address, with that address. */
+export function movedCopies(
+  first: GraphRun,
+  second: GraphRun | undefined,
+  unverified: Settled["unverified"],
+): ReadonlyMap<string, string> {
+  const moved = new Map<string, string>();
+  if (second === undefined) return moved;
+  const addresses = (run: GraphRun): ReadonlyMap<GrantName, string> => {
+    const byOwner = new Map(
+      [...(run.state.copies?.values() ?? [])].map((c) => [
+        instanceKey(c.owner),
+        c.address,
+      ]),
+    );
+    return new Map(
+      run.instances.flatMap(({ name, owner }) => {
+        const address = byOwner.get(instanceKey(owner));
+        return address === undefined ? [] : [[name, address] as const];
+      }),
+    );
+  };
+  const before = addresses(first);
+  const after = addresses(second);
+  for (const [name, under] of renamed(first, second, unverified)) {
+    const from = before.get(name);
+    const to = after.get(under);
+    if (from !== undefined && to !== undefined) moved.set(from, to);
+  }
+  return moved;
 }

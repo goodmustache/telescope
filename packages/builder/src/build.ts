@@ -12,7 +12,7 @@ import { whileProblems } from "./activate.ts";
 import { type BoostSource, settleAttributes } from "./attributes.ts";
 import { attributeName } from "./expr.ts";
 import { choiceOf, type GraphInput, type GraphRun, runGraph } from "./graph.ts";
-import { unverifiedAfter, verifiedRun } from "./graph-second.ts";
+import { movedCopies, unverifiedAfter, verifiedRun } from "./graph-second.ts";
 import { choiceKey, compareStrings } from "./keys.ts";
 import { checkPicks } from "./legality.ts";
 import { ownedEntries, skippedOriginals } from "./owned.ts";
@@ -292,7 +292,7 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
     dropped: new Set(fp.dropped.keys()),
     unverified: fp.unverified,
   });
-  const unverified = unverifiedAfter(final, second);
+  const unverified = unverifiedAfter(final, second, fp.unverified);
   const items = settleGear(final, { file, unverified, onlyVerified: false });
   const sureRun = second ?? final;
   const chosen = items.placed.worn.armor;
@@ -322,7 +322,12 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
     phaseA: input.phaseA,
     unverified,
   };
-  const assembled = sheetOf(final, items, doubtedItems(items, sureItems), how);
+  const doubted = doubtedItems(
+    items,
+    sureItems,
+    movedCopies(final, second, fp.unverified),
+  );
+  const assembled = sheetOf(final, items, doubted, how);
   const standing = (entity: Entity | undefined): Entity | undefined =>
     sureRun.instances.some((i) => i.entity.id === entity?.id)
       ? entity

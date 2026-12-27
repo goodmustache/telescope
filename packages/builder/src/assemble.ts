@@ -12,7 +12,7 @@ import type { Gear } from "./gear.ts";
 import type { GraphRun } from "./graph.ts";
 import { itemChoices, withItemPicks } from "./item-choices.ts";
 import { customProblems, summaryOf } from "./items.ts";
-import { compareStrings } from "./keys.ts";
+import { compareStrings, ownerChoiceKey } from "./keys.ts";
 import { hands, limits } from "./limits.ts";
 import { type Loadout, loadoutOf } from "./loadout.ts";
 import {
@@ -31,7 +31,7 @@ import {
   placeOwned,
   type PlacedItem,
 } from "./place.ts";
-import { evaluate } from "./predicate.ts";
+import { evaluate, picksAt } from "./predicate.ts";
 import { isSkillEntity, isUncommon, show } from "./slots.ts";
 import { instanceKey, type State } from "./state.ts";
 import type {
@@ -356,24 +356,83 @@ function withArmorCategory(
     : { ...loadout, armorCategory: suit.category };
 }
 
-/** The addresses at which `sure` has no item or another entity; none without `sure` (BUILD-033, BUILD-049). */
+/**
+ * The addresses at which `sure` has no item or another entity; none without `sure` (BUILD-033, BUILD-049). An item that
+ * `sure` has at the address that `moved` gives must have everything else in common with that one.
+ */
 export function doubtedItems(
   now: SettledItems,
   sure: SettledItems | undefined,
+  moved: ReadonlyMap<Address, Address>,
 ): ReadonlySet<Address> {
   const doubted = new Set<Address>();
   if (sure === undefined) return doubted;
   const known = new Map(sure.owned.items.map((i) => [i.address, i.entity?.id]));
+  const alike = moved.size === 0 ? undefined : alikeMoved(now, sure, moved);
   // A part comes after its host.
   for (const { address, origin, entity } of now.owned.items)
     if (
-      !known.has(address) ||
-      known.get(address) !== entity?.id ||
+      !(known.has(address)
+        ? known.get(address) === entity?.id
+        : alike?.has(address)) ||
       (origin === "built-in" &&
         doubted.has(address.slice(0, address.lastIndexOf("+"))))
     )
       doubted.add(address);
   return doubted;
+}
+
+/** The addresses in `now` of the items that `sure` has where `moved` says and that differ in nothing else. */
+function alikeMoved(
+  now: SettledItems,
+  sure: SettledItems,
+  moved: ReadonlyMap<Address, Address>,
+): ReadonlySet<Address> {
+  /** Where an item of `now` or a part of it is in `sure`. */
+  const at = (address: Address): Address => {
+    const end = address.indexOf("+");
+    const root = end === -1 ? address : address.slice(0, end);
+    return (moved.get(root) ?? root) + address.slice(root.length);
+  };
+  const said = (
+    item: PlacedItem,
+    { itemState }: SettledItems,
+    where: (address: Address) => Address,
+  ): string => {
+    const choices = ownerChoiceKey(ownerOf(item, itemState), "").slice(0, -2);
+    const picks = [...itemState.choicePicks]
+      .filter(([key]) => key.startsWith(choices))
+      .map(([key, picked]) => [key.slice(choices.length), picked]);
+    // Its `weaponConfig` names choices of the grantor, whose picks make the weapon what it is.
+    const { grantor, weaponConfig: config } = item;
+    const configured = [
+      config?.damageTypeChoice,
+      config?.groupChoice,
+      config?.traitsChoice,
+    ].map((id) =>
+      grantor === undefined || id === undefined || id === ""
+        ? []
+        : picksAt(itemState, grantor, id),
+    );
+    return JSON.stringify([item, picks, configured], (key, value: unknown) =>
+      key === "grantor"
+        ? undefined
+        : typeof value === "string"
+          ? where(value)
+          : value,
+    );
+  };
+  const there = new Map(sure.placed.items.map((i) => [i.address, i]));
+  return new Set(
+    now.placed.items.flatMap((item) => {
+      const other = there.get(at(item.address));
+      return other !== undefined &&
+        at(item.address) !== item.address &&
+        said(item, now, at) === said(other, sure, (address) => address)
+        ? [item.address]
+        : [];
+    }),
+  );
 }
 
 /** Whether a choice of an owned item has an uncommon or rarer pick. */

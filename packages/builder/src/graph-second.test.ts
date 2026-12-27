@@ -9,8 +9,10 @@ import {
   feat,
   grantFixed,
   grantPicks,
+  modifier,
   trainSkill,
 } from "../test/fixtures/build.ts";
+import { bulk } from "../test/fixtures/bulk.ts";
 import {
   FAILS,
   type Gift,
@@ -24,6 +26,7 @@ import {
 import { entity, skill } from "../test/fixtures/index.ts";
 import { entry } from "../test/fixtures/loadout.ts";
 import { randomSkills, shuffled } from "../test/fixtures/speed.ts";
+import { claw, COLD, FIRE } from "../test/fixtures/strikes.ts";
 import { build } from "./build.ts";
 import { type GraphRun, runGraph } from "./graph.ts";
 import { unverifiedAfter, verifiedRun } from "./graph-second.ts";
@@ -46,7 +49,7 @@ vi.mock(import("./prerequisites.ts"), async (original) => {
 function walks(file: CharacterFile, ruleset: Ruleset) {
   vi.mocked(runGraph).mockClear();
   vi.mocked(fixedPoint).mockClear();
-  build(file, ruleset);
+  const { items, sheet, problems } = build(file, ruleset);
   const input = vi.mocked(runGraph).mock.calls[0]?.[0];
   if (input === undefined) throw new Error("no walk");
   const rounds = vi
@@ -56,7 +59,7 @@ function walks(file: CharacterFile, ruleset: Ruleset) {
   const unverified = rounds.at(-1)?.unverified ?? new Set<string>();
   const first = runGraph(input, dropped);
   const second = verifiedRun(input, first, { dropped, unverified });
-  const marks = unverifiedAfter(first, second);
+  const marks = unverifiedAfter(first, second, unverified);
   return {
     first,
     second,
@@ -68,6 +71,10 @@ function walks(file: CharacterFile, ruleset: Ruleset) {
         inst.entity.id === id ? [marks[i]] : [],
       ),
     allMarks: marks,
+    /** The addresses of the items that `build` lists, by whether they are unverified. */
+    itemMarks: Object.fromEntries(items.map((i) => [i.address, i.unverified])),
+    sheet,
+    problems,
   };
 }
 
@@ -1019,26 +1026,33 @@ describe("the second walk", () => {
           doubt([orb]),
           sure([{ ...orb, when: without("feat.doubt") }]),
         ],
-        { background },
+        {
+          background,
+        },
       );
       expect(w.marks("item.orb")).toEqual([false]);
       expect(addressesOf(secondOf(w))).toEqual(["granted:item.orb"]);
     });
   });
 
-  it("[BUILD-045] a grant of a repeatable feat that only the second walk makes is an instance of its own", () => {
-    const gift = grantFixed("gift", "feat.gift");
-    const w = run(
-      [
-        doubt([gift]),
-        sure([{ ...gift, when: without("feat.doubt") }]),
-        feat("feat.gift", "GENERAL", { repeatable: true }),
-      ],
-      { background: [DOUBT, SURE] },
-    );
-    expect(w.marks("feat.gift")).toEqual([true]);
-    expect(instancesOf(secondOf(w), "feat.gift")).toHaveLength(1);
-    expect(unstable(w.first, secondOf(w))).toEqual([]);
+  it("[BUILD-045] a grant is its source: what never merges stays unverified when only the second walk grants it from elsewhere", () => {
+    for (const [id, gift] of [
+      ["feat.gift", grantFixed("gift", "feat.gift")],
+      ["item.orb", grantFixed("gift", "item.orb", { separate: true })],
+    ] as const) {
+      const w = run(
+        [
+          doubt([gift]),
+          sure([{ ...gift, when: without("feat.doubt") }]),
+          feat("feat.gift", "GENERAL", { repeatable: true }),
+          item("orb"),
+        ],
+        { background: [DOUBT, SURE] },
+      );
+      expect(w.marks(id), id).toEqual([true]);
+      expect(instancesOf(secondOf(w), id), id).toHaveLength(1);
+      expect(unstable(w.first, secondOf(w)), id).toEqual([]);
+    }
   });
 
   it("[BUILD-045] a grant cycle brings no unverified feat back", () => {
@@ -1416,6 +1430,457 @@ describe("the second walk", () => {
     expect(w.marks("feat.y")).toEqual([false]);
     expect(w.marks("feat.doubt")).toEqual([true]);
     expect(secondOf(w).instances.filter((i) => i.name === "")).toEqual([]);
+  });
+
+  /** A grant of a feat with a choice `pick`, which a preset fills with `picks`. */
+  const picking = (id: string, to: string, picks: string[]) =>
+    grantFixed(id, to, {
+      presets: [
+        {
+          choiceId: "pick",
+          picks: { picks: picks.map((entityId) => ({ entityId })) },
+        },
+      ],
+    });
+  /** A feat that grants up to three picks of its choice `pick`, as `how` says. */
+  const chooser = (id: string, how: JsonObject = {}) =>
+    feat(id, "GENERAL", {}, [
+      {
+        id: "pick",
+        activation: "ACTIVATION_PASSIVE",
+        choiceSet: {
+          id: "pick",
+          count: { constant: 3 },
+          filter: { kind: "ENTITY_KIND_FEAT" },
+        },
+      },
+      grantPicks("give", "pick", how),
+    ]);
+
+  describe("a pick that only the second walk has, above a fixed grant of its feat", () => {
+    /**
+     * `feat.outer` grants `feat.inner` by `inners`, and `feat.inner` grants `feat.outer` and `gives`. In the first walk
+     * `feat.once` stands through `feat.doubt`, without the preset that picks `feat.inner`.
+     */
+    const loop = (
+      inners: readonly string[],
+      gives: readonly JsonObject[] = [],
+      how: Play = {},
+      orb: JsonObject = {},
+    ): Walks =>
+      run(
+        [
+          doubt([grantFixed("once", "feat.once")]),
+          chooser("feat.once"),
+          feat(
+            "feat.outer",
+            "GENERAL",
+            {},
+            inners.map((id) => grantFixed(id, "feat.inner")),
+          ),
+          feat("feat.inner", "GENERAL", { repeatable: inners.length > 1 }, [
+            ...gives,
+            grantFixed("outer", "feat.outer"),
+          ]),
+          feat("feat.gift", "GENERAL", { repeatable: true }, [
+            grantFixed("last", "feat.last"),
+          ]),
+          feat("feat.last", "GENERAL", { repeatable: true }),
+          item("orb", { builtIn: [{ id: "lamp", itemId: "item.lamp" }] }, orb),
+          item("lamp"),
+        ],
+        {
+          ...how,
+          background: [
+            DOUBT,
+            picking("once", "feat.once", ["feat.inner"]),
+            grantFixed("outer", "feat.outer"),
+          ],
+        },
+      );
+
+    it("[BUILD-045] the fixed grant isn't unverified, nor is what it grants", () => {
+      const w = loop(
+        ["inner"],
+        [
+          grantFixed("gift", "feat.gift"),
+          grantFixed("orb", "item.orb", { separate: true }),
+        ],
+      );
+      expect(viasOf(w.first, "feat.inner")).toEqual([undefined]);
+      expect(viasOf(secondOf(w), "feat.inner")).toEqual([
+        expect.stringContaining("feat.once/pick"),
+      ]);
+      expect(w.marks("feat.doubt")).toEqual([true]);
+      expect(w.marks("feat.outer")).toEqual([false]);
+      expect(w.marks("feat.inner")).toEqual([false]);
+      expect(w.marks("feat.gift")).toEqual([false]);
+      expect(w.marks("feat.last")).toEqual([false]);
+      expect(w.marks("item.orb")).toEqual([false]);
+    });
+
+    const ORB = grantFixed("orb", "item.orb", { separate: true });
+
+    it("[BUILD-033] [BUILD-045] an item that the fixed grant gives isn't unverified, nor is what is built into it", () => {
+      const w = loop(["inner"], [ORB]);
+      expect(addressesOf(secondOf(w))).toEqual([
+        expect.stringContaining("granted:item.orb@"),
+      ]);
+      expect(w.itemMarks).toEqual({
+        "granted:item.orb": false,
+        "granted:item.orb+lamp": false,
+      });
+    });
+
+    it("[BUILD-033] [BUILD-045] such an item is unverified when the second build has it otherwise", () => {
+      const upgraded = loop(["inner"], [ORB], {
+        grantedGear: [{ of: "granted:item.orb", grade: "tactical" }],
+      });
+      expect(upgraded.itemMarks["granted:item.orb"]).toBe(true);
+      expect(upgraded.itemMarks["granted:item.orb+lamp"]).toBe(true);
+
+      const part = loop(["inner"], [ORB], {
+        grantedGear: [{ of: "granted:item.orb+lamp", grade: "tactical" }],
+      });
+      expect(part.itemMarks).toEqual({
+        "granted:item.orb": false,
+        "granted:item.orb+lamp": true,
+      });
+
+      const picked = loop(
+        ["inner"],
+        [ORB],
+        {
+          choices: [{ slot: "item.orb/own", level: 1, picks: ["feat.gift"] }],
+        },
+        { effects: [choose("own", "FEAT")] },
+      );
+      expect(picked.itemMarks["granted:item.orb"]).toBe(true);
+    });
+
+    it.each<{
+      field: string;
+      choice: JsonObject;
+      /** What `feat.inner` picks in the first build. */
+      pick: string | { option: string };
+      same: JsonObject;
+      other: JsonObject;
+    }>([
+      {
+        field: "damageTypeChoice",
+        choice: choose("config", "DAMAGE_TYPE"),
+        pick: COLD,
+        same: { entityId: COLD },
+        other: { entityId: FIRE },
+      },
+      {
+        field: "groupChoice",
+        choice: choose("config", "WEAPON_GROUP"),
+        pick: "weapon-group.axe",
+        same: { entityId: "weapon-group.axe" },
+        other: { entityId: "weapon-group.beam" },
+      },
+      {
+        field: "traitsChoice",
+        choice: {
+          id: "config",
+          activation: "ACTIVATION_PASSIVE",
+          choiceSet: {
+            id: "config",
+            count: { constant: 1 },
+            optionList: {
+              options: [
+                { id: "long", trait: { name: "reach" } },
+                { id: "light", trait: { name: "agile" } },
+              ],
+            },
+          },
+        },
+        pick: { option: "long" },
+        same: { option: "long" },
+        other: { option: "light" },
+      },
+    ])(
+      "[BUILD-033] such a weapon is unverified when what its grantor picked for its $field differs",
+      ({ field, choice, pick, same, other }) => {
+        /** `picks` are those of the grantor below a pick of `feat.once`. */
+        const config = (picks: readonly JsonObject[]) =>
+          run(
+            [
+              claw("orb"),
+              entity(FIRE, { damageType: {} }),
+              entity(COLD, { damageType: {} }),
+              entity("weapon-group.axe", { weaponGroup: {} }),
+              entity("weapon-group.beam", { weaponGroup: {} }),
+              doubt([grantFixed("once", "feat.once")]),
+              chooser(
+                "feat.once",
+                picks.length === 0
+                  ? {}
+                  : {
+                      presets: [
+                        { choiceId: "config", picks: { picks: [...picks] } },
+                      ],
+                    },
+              ),
+              feat("feat.outer", "GENERAL", {}, [
+                grantFixed("inner", "feat.inner"),
+              ]),
+              feat("feat.inner", "GENERAL", {}, [
+                choice,
+                grantFixed("orb", "item.orb", {
+                  separate: true,
+                  weaponConfig: { [field]: "config" },
+                }),
+                grantFixed("outer", "feat.outer"),
+              ]),
+            ],
+            {
+              background: [
+                DOUBT,
+                picking("once", "feat.once", ["feat.inner"]),
+                grantFixed("outer", "feat.outer"),
+              ],
+              choices: [{ slot: "feat.inner/config", level: 1, picks: [pick] }],
+            },
+          );
+        for (const [name, picks, unverified] of [
+          ["no pick", [], true],
+          ["another pick", [other], true],
+          ["the same pick", [same], false],
+        ] as const) {
+          const w = config(picks);
+          expect(w.marks("item.orb"), name).toEqual([false]);
+          expect(w.itemMarks, name).toEqual({ "granted:item.orb": unverified });
+        }
+      },
+    );
+
+    it("[BUILD-033] a known limit: the Strikes, area attacks and Bulk line of such an item stay unverified", () => {
+      const weapon = claw("orb", { range: 60 }, { body: { bulk: bulk(1) } });
+      const w = loop(
+        ["inner"],
+        [ORB],
+        {},
+        {
+          item: weapon["item"] as JsonObject,
+          traits: [{ name: "automatic" }],
+        },
+      );
+      expect(w.itemMarks).toEqual({ "granted:item.orb": false });
+      const ofOrb = (list: readonly { item: string; unverified: boolean }[]) =>
+        list.flatMap((l) =>
+          l.item === "granted:item.orb" ? [l.unverified] : [],
+        );
+      expect(ofOrb(w.sheet.strikes)).toEqual([true]);
+      expect(ofOrb(w.sheet.areaAttacks)).toEqual([true]);
+      expect(
+        w.sheet.bulk.lines.filter((l) => l.item === "granted:item.orb"),
+      ).toEqual([expect.objectContaining({ bulk: 1, unverified: true })]);
+      expect(w.sheet.bulk).toMatchObject({ carried: 1, unverified: false });
+    });
+
+    it("[BUILD-033] a known limit: a problem of such an item stays unverified", () => {
+      const w = loop(
+        ["inner"],
+        [ORB, grantFixed("second", "item.orb", { separate: true })],
+        {},
+        { item: { armor: { category: "ARMOR_CATEGORY_LIGHT" } } },
+      );
+      expect(Object.values(w.itemMarks)).toEqual([false, false]);
+      expect(w.problems.filter((p) => p.kind === "two-armors")).toEqual([
+        expect.objectContaining({ unverified: true }),
+      ]);
+    });
+
+    it.each<[string, Play]>([
+      [
+        "a grantedGear entry",
+        { grantedGear: [{ of: "granted:item.orb", state: "worn" }] },
+      ],
+      [
+        "a stored pick",
+        { choices: [{ slot: "item.orb/own", level: 1, picks: ["feat.gift"] }] },
+      ],
+      [
+        "an item placed in it",
+        {
+          inventory: [entry("lamp-1", { in: "granted:item.orb" })],
+        },
+      ],
+    ])(
+      "[BUILD-033] [BUILD-049] a known limit: such an item is unverified through %s, but not the modifier it gives",
+      (_, how) => {
+        const w = loop(["inner"], [ORB], how, {
+          item: {
+            slots: [
+              {
+                id: "main",
+                kind: "SLOT_KIND_STORAGE",
+                capacityBulk: bulk(4),
+              },
+            ],
+          },
+          effects: [choose("own", "FEAT"), modifier("keen", "PERCEPTION", 2)],
+        });
+        expect(w.itemMarks["granted:item.orb"]).toBe(true);
+        const perception = w.sheet.stats.get("perception");
+        expect(perception?.unverified).toBe(false);
+        const lines = perception?.modifiers.filter(
+          (m) => m.source === "item.orb",
+        );
+        expect(lines).toHaveLength(1);
+        expect(lines?.[0]).toMatchObject({ value: 2 });
+        expect(lines?.[0]?.unverified).toBeUndefined();
+      },
+    );
+
+    it("[BUILD-045] a grant of the fixed grant that a second such pick takes in isn't unverified", () => {
+      const w = run(
+        [
+          doubt([grantFixed("once", "feat.once")]),
+          chooser("feat.once"),
+          chooser("feat.d"),
+          feat("feat.outer", "GENERAL", {}, [
+            grantFixed("inner", "feat.inner"),
+          ]),
+          feat("feat.inner", "GENERAL", {}, [
+            grantFixed("c", "feat.c"),
+            grantFixed("outer", "feat.outer"),
+          ]),
+          feat("feat.c", "GENERAL", {}, [
+            {
+              ...picking("d", "feat.d", ["feat.inner"]),
+              when: without("feat.doubt"),
+            },
+          ]),
+        ],
+        {
+          background: [
+            DOUBT,
+            picking("once", "feat.once", ["feat.c"]),
+            grantFixed("outer", "feat.outer"),
+          ],
+        },
+      );
+      expect(w.marks("feat.inner")).toEqual([false]);
+      expect(w.marks("feat.c")).toEqual([false]);
+    });
+
+    it("[BUILD-045] what the fixed grant gives stays unverified when its own prerequisite isn't settled", () => {
+      const w = run(
+        [
+          skill("alpha", "ATTRIBUTE_WISDOM"),
+          doubt([grantFixed("once", "feat.once")]),
+          chooser("feat.once"),
+          feat("feat.outer", "GENERAL", {}, [
+            grantFixed("inner", "feat.inner"),
+          ]),
+          feat("feat.inner", "GENERAL", {}, [
+            grantFixed("gift", "feat.gift"),
+            grantFixed("outer", "feat.outer"),
+          ]),
+          // The final state meets the prerequisite, by what the feat itself trains.
+          feat(
+            "feat.gift",
+            "GENERAL",
+            {
+              repeatable: true,
+              prerequisites: {
+                any: { items: [UNSETTLED, isTrained("alpha")] },
+              },
+            },
+            [trainSkill("t", "skill.alpha")],
+          ),
+        ],
+        {
+          background: [
+            DOUBT,
+            picking("once", "feat.once", ["feat.inner"]),
+            grantFixed("outer", "feat.outer"),
+          ],
+        },
+      );
+      expect(has(secondOf(w), "feat.gift")).toBe(true);
+      expect(w.marks("feat.inner")).toEqual([false]);
+      expect(w.marks("feat.gift")).toEqual([true]);
+    });
+
+    it("[BUILD-045] of two fixed grants of the feat one pick vouches for one, with what that grants", () => {
+      const w = loop(["one", "two"], [grantFixed("gift", "feat.gift")]);
+      expect(instancesOf(secondOf(w), "feat.inner")).toHaveLength(1);
+      expect(w.marks("feat.inner")).toEqual([false, true]);
+      expect(w.marks("feat.gift")).toEqual([false, true]);
+      expect(w.marks("feat.last")).toEqual([false, true]);
+    });
+
+    it("[BUILD-045] a pick that the first walk has too vouches for no other grant", () => {
+      const w = run(
+        [
+          doubt(),
+          feat("feat.outer", "GENERAL", {}, [
+            grantFixed("inner", "feat.inner"),
+          ]),
+          feat("feat.inner", "GENERAL", { repeatable: true }, [
+            {
+              ...grantFixed("outer", "feat.outer"),
+              when: without("feat.doubt"),
+            },
+          ]),
+        ],
+        {
+          background: [
+            DOUBT,
+            choose("two", "FEAT"),
+            grantPicks("give", "two"),
+            grantFixed("outer", "feat.outer"),
+          ],
+          choices: [
+            { slot: "background.fixture/two", level: 1, picks: ["feat.inner"] },
+          ],
+        },
+      );
+      expect(instancesOf(secondOf(w), "feat.inner")).toHaveLength(1);
+      expect(instancesOf(w.first, "feat.inner")).toHaveLength(2);
+      expect(w.marks("feat.inner").filter((mark) => mark)).toHaveLength(1);
+    });
+
+    it("[BUILD-045] a known limit: a pick of the first walk in the loop stays unverified", () => {
+      const w = run(
+        [
+          doubt([grantFixed("once", "feat.once")]),
+          chooser("feat.once"),
+          chooser("feat.gift"),
+          feat("feat.outer", "GENERAL", {}, [
+            picking("gift", "feat.gift", ["feat.inner"]),
+          ]),
+          feat("feat.inner", "GENERAL", {}, [
+            grantFixed("outer", "feat.outer"),
+          ]),
+        ],
+        {
+          background: [
+            DOUBT,
+            picking("once", "feat.once", ["feat.inner"]),
+            grantFixed("outer", "feat.outer"),
+          ],
+        },
+      );
+      expect(instancesOf(secondOf(w), "feat.inner")).toHaveLength(1);
+      expect(w.marks("feat.inner")).toEqual([true]);
+    });
+
+    it("[BUILD-045] a known limit: what a choice of that feat gives stays unverified", () => {
+      const w = loop(
+        ["inner"],
+        [choose("own", "FEAT"), grantPicks("give", "own")],
+        {
+          choices: [{ slot: "feat.inner/own", level: 1, picks: ["feat.gift"] }],
+        },
+      );
+      expect(w.marks("feat.inner")).toEqual([false]);
+      expect(w.marks("feat.gift")).toEqual([true]);
+    });
   });
 
   it("[BUILD-045] a known limit: what is missing for a time can stay left out", () => {

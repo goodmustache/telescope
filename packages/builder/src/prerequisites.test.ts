@@ -14,6 +14,7 @@ import {
   type Placement,
   type PlacementCheck,
   pickPlacement,
+  verdictWithoutState,
 } from "./prerequisites.ts";
 import type { State } from "./state.ts";
 import type { Pick } from "./types.ts";
@@ -571,6 +572,83 @@ describe("what the callbacks of the fixed point get", () => {
       ["run", "q", [], ["q"]],
       ["keep", "q", ["q"]],
       ["late", "q", ["q"]],
+    ]);
+  });
+});
+
+describe("a verdict that no state can change", () => {
+  const check = (extra: Partial<PlacementCheck> = {}): PlacementCheck => ({
+    owner: { entityId: "feat.a" },
+    reason: "prerequisite",
+    featId: "feat.a",
+    ancestrySlot: false,
+    textOnly: false,
+    ignorePrerequisites: false,
+    ...extra,
+  });
+  const predicate = fromJson(PredicateSchema, has("feat.x"));
+
+  it.each([
+    ["no prerequisite", {}, true],
+    ["one given only as text", { textOnly: true }, "situational"],
+    ["a waived one", { predicate, ignorePrerequisites: true }, true],
+    [
+      "a waived one given only as text",
+      { textOnly: true, ignorePrerequisites: true },
+      true,
+    ],
+    ["one that reads the state", { predicate }, undefined],
+    ["an ancestry slot", { ancestrySlot: true }, undefined],
+    [
+      "an ancestry slot, with a waived prerequisite",
+      { ancestrySlot: true, predicate, ignorePrerequisites: true },
+      undefined,
+    ],
+  ] as const)("[BUILD-019] %s", (_, extra, verdict) => {
+    expect(verdictWithoutState(check(extra))).toBe(verdict);
+  });
+
+  it("[BUILD-019] a settled placement is judged without a run", () => {
+    const state = world({}).run(new Set());
+    const settled = new Map<Placement, true | "situational">([
+      ["sure", true],
+      ["text", "situational"],
+    ]);
+    const ran: Placement[] = [];
+    const asked: unknown[] = [];
+    const solve = (
+      known?: (
+        p: Placement,
+        judged: ReadonlySet<Placement>,
+      ) => true | "situational" | undefined,
+    ) =>
+      fixedPoint(
+        ["fails", "holds", "sure", "text"],
+        (_, p) => {
+          ran.push(p);
+          return state;
+        },
+        (p) => [p],
+        (p) =>
+          p === "fails" ? "prerequisite" : p === "text" ? "situational" : true,
+        () => true,
+        known,
+      );
+    const without = solve();
+    expect(new Set(ran)).toEqual(new Set(["fails", "holds", "sure", "text"]));
+    ran.length = 0;
+    const r = solve((p, judged) => {
+      asked.push([p, [...judged]]);
+      return settled.get(p);
+    });
+    expect(ran).toEqual(["fails", "holds", "holds"]);
+    expect(r).toEqual(without);
+    expect([...r.unverified]).toEqual(["text"]);
+    const first = ["fails", "holds", "sure", "text"];
+    const second = ["holds", "sure", "text"];
+    expect(asked).toEqual([
+      ...first.map((p) => [p, first]),
+      ...second.map((p) => [p, second]),
     ]);
   });
 });

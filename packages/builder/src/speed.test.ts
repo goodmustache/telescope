@@ -5,6 +5,7 @@ import {
   BOUND,
   failingChanges,
   gradeChangers,
+  grantChain,
   growth,
   maker,
   makersInABox,
@@ -315,6 +316,7 @@ describe("how build time grows", () => {
     ],
     ["items that each raise the grade of another", gradeChangers, 500],
     ["replacement slots", replacements, 1024],
+    ["a chain of grants without prerequisites", grantChain, 200],
     ["effects that can't be computed for a gun", failingChanges(), 600],
     [
       "effects that can't be computed for a gun, beside a match by another trait",

@@ -24,6 +24,7 @@ import {
   keepPlacement,
   nonMonotonePlacement,
   type Placement,
+  verdictWithoutState,
 } from "./prerequisites.ts";
 import {
   expressionProblems,
@@ -242,8 +243,13 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
     const placements = [...reached].filter((p) => !dropped.has(p));
     const allBut = (kept: ReadonlySet<Placement>): Set<Placement> =>
       new Set([...dropped.keys(), ...placements.filter((p) => !kept.has(p))]);
-    const runWithout = (kept: ReadonlySet<Placement>): GraphRun =>
-      run(allBut(kept));
+    // By the set itself: each pass judges every placement against one set, and naming a run takes as long as a walk.
+    const judgedRuns = new WeakMap<ReadonlySet<Placement>, GraphRun>();
+    const judgedRun = (judged: ReadonlySet<Placement>): GraphRun => {
+      const r = judgedRuns.get(judged) ?? run(allBut(judged));
+      judgedRuns.set(judged, r);
+      return r;
+    };
     // What only the run being judged reaches is judged by the check recorded there. What neither reaches has lost its
     // grantor or slot: it is not judged, so a drop never cascades.
     const infoOf = (
@@ -252,7 +258,7 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
       judged: ReadonlySet<Placement>,
     ): PlacementInfo | undefined =>
       byState.get(state)?.placements.get(p) ??
-      runWithout(judged).placements.get(p);
+      judgedRun(judged).placements.get(p);
     // A waived grant that gives nothing in the run being judged stays in: with it the feat applies whatever the others say.
     const idle = (
       judged: ReadonlySet<Placement>,
@@ -264,7 +270,7 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
       });
       if (waived.length === 0) return [];
       const stands = new Set(
-        runWithout(judged).instances.map((i) => i.placement),
+        judgedRun(judged).instances.map((i) => i.placement),
       );
       return waived.filter((q) => !stands.has(q));
     };
@@ -301,6 +307,10 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
         return info === undefined
           ? true
           : nonMonotonePlacement(info.check, state);
+      },
+      (p, judged) => {
+        const info = judgedRun(judged).placements.get(p);
+        return info === undefined ? undefined : verdictWithoutState(info.check);
       },
     );
     for (const [p, reason] of round.dropped) dropped.set(p, reason);

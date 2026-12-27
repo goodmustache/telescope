@@ -91,6 +91,16 @@ export function keepPlacement(
   return truth === false ? check.reason : truth === true ? true : "situational";
 }
 
+/** The verdict of `keepPlacement` when it reads nothing of the state; undefined when it does. */
+export function verdictWithoutState(
+  check: PlacementCheck,
+): true | "situational" | undefined {
+  if (check.ancestrySlot) return undefined;
+  if (check.ignorePrerequisites) return true;
+  if (check.predicate !== undefined) return undefined;
+  return check.textOnly ? "situational" : true;
+}
+
 /** A `nonMonotone` for `fixedPoint`: a non-monotone prerequisite or `when` read on the final state, else true. */
 export function nonMonotonePlacement(
   check: PlacementCheck,
@@ -115,7 +125,10 @@ export function nonMonotonePlacement(
  * (BUILD-019); for an option pick, every pick of the same choice (BUILD-017). `judged` is what is kept in the pass
  * that judges: a placement of the feat of `p` that it doesn't name, `run` leaves out by itself. A pass therefore costs
  * at most one phase-B run per kept placement plus one, so the whole loop is at most (placements + 1)² runs. That is
- * quadratic, which is acceptable at level-1 sizes. Runs with the same kept set may be memoised.
+ * quadratic, which is acceptable at level-1 sizes. Runs with the same kept set may be memoised. Each pass has a `judged`
+ * set of its own, which never changes.
+ *
+ * `known` gives the verdict of a placement that no state can change, which needs no run and no `nonMonotone`.
  *
  * `keep` checks the pool first (`inFeatPool`, ancestry slots only), then a feat's monotone prerequisites or an option
  * pick's monotone `when`. `nonMonotone` is evaluated once per kept placement, on its "without itself" state of the
@@ -154,6 +167,10 @@ export const fixedPoint = (
     state: State,
     judged: ReadonlySet<Placement>,
   ) => Truth,
+  known: (
+    p: Placement,
+    judged: ReadonlySet<Placement>,
+  ) => true | "situational" | undefined = () => undefined,
 ): {
   kept: Set<Placement>;
   dropped: Map<Placement, DropReason>;
@@ -161,18 +178,23 @@ export const fixedPoint = (
   failedOnce: Set<Placement>;
   passes: number;
 } => {
-  const kept = new Set([...new Set(placements)].toSorted(compareStrings));
+  let kept = new Set([...new Set(placements)].toSorted(compareStrings));
   const dropped = new Map<Placement, DropReason>();
   let passes = 0;
   let judged: Map<
     Placement,
-    { state: State; verdict: true | "situational" | DropReason }
+    { state?: State; verdict: true | "situational" | DropReason }
   >;
   for (;;) {
     passes += 1;
     judged = new Map();
     const drops: [Placement, DropReason][] = [];
     for (const p of kept) {
+      const settled = known(p, kept);
+      if (settled !== undefined) {
+        judged.set(p, { verdict: settled });
+        continue;
+      }
       const excluded = new Set(without(p)).add(p);
       const state = run(
         new Set([...kept].filter((q) => !excluded.has(q))),
@@ -185,15 +207,13 @@ export const fixedPoint = (
         drops.push([p, verdict]);
     }
     if (drops.length === 0) break;
-    for (const [p, reason] of drops) {
-      kept.delete(p);
-      dropped.set(p, reason);
-    }
+    for (const [p, reason] of drops) dropped.set(p, reason);
+    kept = new Set([...kept].filter((p) => !dropped.has(p)));
   }
   const unverified = new Set<Placement>();
   const failedOnce = new Set<Placement>();
   for (const [p, { state, verdict }] of judged) {
-    const late = nonMonotone(p, state, kept);
+    const late = state === undefined || nonMonotone(p, state, kept);
     if (late === false) failedOnce.add(p);
     else if (verdict === "situational" || late === "situational")
       unverified.add(p);

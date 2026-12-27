@@ -1266,6 +1266,19 @@ class Walk {
           });
         break;
       }
+      case undefined:
+      case "armorStrength":
+      case "attributeBoosts":
+      case "choiceSet":
+      case "grantSlot":
+      case "grantSpellcasting":
+      case "immunity":
+      case "modifier":
+      case "modifyItem":
+      case "note":
+      case "resistance":
+      case "resource":
+      case "weakness":
       default:
         break;
     }

@@ -205,6 +205,27 @@ function valueExpr(effect: Effect): Expr | undefined {
       return k.value.value;
     case "resource":
       return k.value.max;
+    case undefined:
+    case "armorFamiliarity":
+    case "armorStrength":
+    case "attributeBoosts":
+    case "choiceSet":
+    case "grantEntity":
+    case "grantFeatPool":
+    case "grantFeatSlot":
+    case "grantHands":
+    case "grantLanguage":
+    case "grantProficiency":
+    case "grantSanctification":
+    case "grantSense":
+    case "grantSlot":
+    case "grantSpellcasting":
+    case "immunity":
+    case "mirrorProficiency":
+    case "modifyItem":
+    case "note":
+    case "setSize":
+    case "weaponFamiliarity":
     default:
       return undefined;
   }
@@ -240,6 +261,8 @@ export function predicateError(
         if ("error" in r) return r.error;
       }
       return undefined;
+    case undefined:
+    case "term":
     default:
       return undefined;
   }

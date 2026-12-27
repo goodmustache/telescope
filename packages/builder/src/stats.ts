@@ -277,6 +277,22 @@ export function reach(
       ).map((a) => `attribute-check.${a}`);
     case SelectorTarget.SPEED:
       return speeds.filter((id) => key === "" || id === key);
+    case SelectorTarget.UNSPECIFIED:
+    case SelectorTarget.AC:
+    case SelectorTarget.STRIKE_ATTACK:
+    case SelectorTarget.STRIKE_DAMAGE:
+    case SelectorTarget.SPELL_ATTACK:
+    case SelectorTarget.SPELL_DC:
+    case SelectorTarget.INITIATIVE:
+    case SelectorTarget.WEAPON_PROFICIENCY:
+    case SelectorTarget.UNARMED:
+    case SelectorTarget.ARMOR_PROFICIENCY:
+    case SelectorTarget.UNARMORED:
+    case SelectorTarget.STARTING_WEALTH:
+    case SelectorTarget.BULK_LIMIT:
+    case SelectorTarget.CONTAINER_IGNORED_BULK:
+    case SelectorTarget.AUGMENTATION_LIMIT:
+    case SelectorTarget.AREA_DC:
     default:
       return [];
   }

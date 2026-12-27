@@ -418,6 +418,10 @@ function fitsCategory(
       return (
         category === FeatCategory.GENERAL || category === FeatCategory.SKILL
       );
+    case FeatCategory.UNSPECIFIED:
+    case FeatCategory.ANCESTRY:
+    case FeatCategory.SKILL:
+    case FeatCategory.ARCHETYPE:
     default:
       return category === slotCategory;
   }

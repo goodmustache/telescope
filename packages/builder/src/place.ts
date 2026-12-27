@@ -689,6 +689,7 @@ class Placer {
         return host === this.acArmor();
       case "items":
         return this.targets(grant, host, grant.target.value.hasInstalledIds);
+      case undefined:
       default:
         return false;
     }
@@ -1587,6 +1588,7 @@ class Placer {
         for (const host of this.hostsLike(grant.target.value, grant.from))
           this.grantTo(host, grant);
         return;
+      case undefined:
       default:
         return;
     }
@@ -1825,6 +1827,10 @@ class Placer {
         );
       case Size.LARGE:
         return false;
+      case Size.UNSPECIFIED:
+      case Size.TINY:
+      case Size.HUGE:
+      case Size.GARGANTUAN:
       default:
         return size !== this.size;
     }

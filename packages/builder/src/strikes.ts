@@ -448,6 +448,30 @@ function reachOf(
         ? () => true
         : ({ view: { item } }) =>
             item.itemId === key || item.baseItemId === key;
+    case SelectorTarget.UNSPECIFIED:
+    case SelectorTarget.SAVE:
+    case SelectorTarget.SKILL:
+    case SelectorTarget.PERCEPTION:
+    case SelectorTarget.AC:
+    case SelectorTarget.CLASS_DC:
+    case SelectorTarget.SPELL_ATTACK:
+    case SelectorTarget.SPELL_DC:
+    case SelectorTarget.SPEED:
+    case SelectorTarget.HP_MAX:
+    case SelectorTarget.ALL_SAVES:
+    case SelectorTarget.ALL_SKILLS:
+    case SelectorTarget.ALL_CHECKS:
+    case SelectorTarget.ATTRIBUTE_CHECK:
+    case SelectorTarget.INITIATIVE:
+    case SelectorTarget.WEAPON_PROFICIENCY:
+    case SelectorTarget.ARMOR_PROFICIENCY:
+    case SelectorTarget.UNARMORED:
+    case SelectorTarget.ALL_CHECKS_AND_DCS:
+    case SelectorTarget.STARTING_WEALTH:
+    case SelectorTarget.BULK_LIMIT:
+    case SelectorTarget.CONTAINER_IGNORED_BULK:
+    case SelectorTarget.AUGMENTATION_LIMIT:
+    case SelectorTarget.AREA_DC:
     default:
       return () => true;
   }

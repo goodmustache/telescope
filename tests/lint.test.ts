@@ -138,6 +138,7 @@ const WITH_OPTIONS = [
   "no-irregular-whitespace",
   "no-restricted-imports",
   "no-unused-vars",
+  "typescript/switch-exhaustiveness-check",
 ];
 
 /** Oxlint through `bun run`, so the third-party `tsrs-lint` launcher (`#!/usr/bin/env node`) gets `bun run`'s node link. */
@@ -691,6 +692,56 @@ describe("Oxlint", () => {
     );
     expect(res.status, res.stdout + res.stderr).toBe(1);
     expect(res.stdout).toContain("no-restricted-imports");
+  });
+
+  const BUILDER_SRC = join("packages", "builder", "src");
+  const lintSwitch = (body: string, dir = BUILDER_SRC, type = "K") => {
+    const root = oxlintDir();
+    mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(
+      join(root, dir, "x.ts"),
+      `export type K = "a" | "b" | "c";\nexport function f(k: ${type}): number {\n  switch (k) {\n${body}\n  }\n  return 0;\n}\n`,
+    );
+    return oxlint(root, ["--type-aware", join(dir, "x.ts")]);
+  };
+
+  it.each([
+    ["a missing case", '    case "a":\n    case "b":\n      return 1;'],
+    [
+      "a missing case behind a default",
+      '    case "a":\n    case "b":\n      return 1;\n    default:\n      return 2;',
+    ],
+  ])(
+    "[REPO-018] Oxlint fails a switch over a union in the builder's sources with %s",
+    (_, body) => {
+      const res = lintSwitch(body);
+      expect(res.status, res.stdout + res.stderr).toBe(1);
+      expect(res.stdout).toContain("switch-exhaustiveness-check");
+    },
+  );
+
+  it.each([
+    [
+      "every case of a union",
+      '    case "a":\n    case "b":\n    case "c":\n      return 1;',
+      BUILDER_SRC,
+      "K",
+    ],
+    [
+      "a string without a default",
+      '    case "a":\n      return 1;',
+      BUILDER_SRC,
+      "string",
+    ],
+    [
+      "a missing case outside the builder's sources",
+      '    case "a":\n      return 1;',
+      ENGINE_DIR,
+      "K",
+    ],
+  ])("[REPO-018] Oxlint accepts a switch with %s", (_, body, dir, type) => {
+    const res = lintSwitch(body, dir, type);
+    expect(res.status, res.stdout + res.stderr).toBe(0);
   });
 
   it("[ARCH-001] Oxlint accepts an engine file that imports another engine", () => {

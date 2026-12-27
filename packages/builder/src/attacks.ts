@@ -155,6 +155,9 @@ function canAttack(item: EffectiveItem, gear: Gear): boolean {
         placed.hostSlot !== undefined ||
         (placed.host !== undefined && hostLends(placed.host, gear))
       );
+    case "carried":
+    case "elsewhere":
+    case "held":
     default:
       return false;
   }

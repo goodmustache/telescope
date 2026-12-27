@@ -44,7 +44,25 @@ const SCRIPT_FUNCTIONS = new Map([
 describe("child process environments in scripts, hooks, configs and tests [RELEASE-015]", () => {
   it("[RELEASE-010] [RELEASE-015] every child process gets an env built from scratch", () => {
     expect(scanFiles(scannedFiles())).toEqual([]);
-  }, 30_000);
+  }, 5_000);
+
+  // The limit fails a scan that reads the whole text before each "(" or each child-process call.
+  it("[RELEASE-015] the scan's time grows with a file's length, not its square", () => {
+    const source = [
+      `f(1);${" ".repeat(60)}\n`.repeat(3000),
+      `spawnSync("a", [], { env: {} });${" ".repeat(60)}\n`.repeat(3_000),
+      "const env = testEnv();",
+      'spawnSync("a", [], { env });',
+      'spawnSync("b", [], { cwd });',
+      "const own = testEnv();",
+      'spawnSync("c", [], { env: own });',
+      "function g(own) {}",
+    ].join("\n");
+    expect(violations(source)).toEqual([
+      "spawnSync(…) without an env option",
+      "spawnSync(…) with `env: own`, a `own` in a file where `own` is also a parameter name",
+    ]);
+  }, 5_000);
 
   it.each([
     "const env = { ...process.env };",

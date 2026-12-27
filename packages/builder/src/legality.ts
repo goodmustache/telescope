@@ -73,6 +73,11 @@ const comesBefore = (a: string, b: string, state: State): boolean =>
  *
  * Modelling choice: a clash goes to the fixed grant, then to the first choice (`compareChoices`), then to the earlier
  * pick; the order is total and needs no application order.
+ *
+ * Known limit: two feats that grant each other, directly or through other feats, refuse each other when both are picked
+ * before either is granted: each pick is a duplicate of the other's grant. Neither applies, whatever their
+ * prerequisites. It takes two such feats that aren't repeatable, picked in one choice, in choices of one
+ * entity, or in feat slots that entities grant.
  */
 function heldBefore(featId: string, key: string, state: State): boolean {
   if (state.fixedFeats?.has(featId) === true) return true;
@@ -128,7 +133,13 @@ function reporter(key: string, picks: readonly Pick[]) {
   return { problems, report };
 }
 
-/** `checkPicks` for a slot already worked out: one of the character's, or an owned item's (BUILD-035). */
+/**
+ * `checkPicks` for a slot already worked out: one of the character's, or an owned item's (BUILD-035).
+ *
+ * Known limit: prerequisites are not known here, so a lineage feat that is dropped for a false one still counts, and a
+ * second lineage feat after it in the same choice is refused. It takes a choice of two or more feats that admits a
+ * lineage feat with a prerequisite.
+ */
 export function judgePicks(
   def: SlotDef,
   picks: readonly Pick[],

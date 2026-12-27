@@ -318,6 +318,8 @@ export function expressionProblems(
   }[],
   prerequisites: readonly {
     readonly featId: string;
+    /** `when`: the condition of an option pick, whose owner is `featId`. */
+    readonly reason: "prerequisite" | "when";
     readonly predicate?: Predicate;
     readonly owner: Owner;
   }[],
@@ -332,7 +334,7 @@ export function expressionProblems(
       if (when !== undefined) out.push(when);
     }
   }
-  for (const { featId, predicate, owner } of prerequisites) {
+  for (const { featId, reason, predicate, owner } of prerequisites) {
     const err = predicateError(
       predicate,
       state,
@@ -343,7 +345,7 @@ export function expressionProblems(
       out.push(
         dataProblem(
           featId,
-          `The prerequisites of ${show(featId)} cannot be computed: ${show(err)}.`,
+          `${reason === "when" ? "The condition of an option" : "The prerequisites"} of ${show(featId)} cannot be computed: ${show(err)}.`,
         ),
       );
     }

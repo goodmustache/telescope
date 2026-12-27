@@ -248,6 +248,11 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
   const reached = new Set<Placement>(run(new Set()).placements.keys());
   // A repeat whose prerequisite is false gives nothing and gets no problem, but where the feat it repeats is left out it
   // would stand: a run that judges another feat goes without it, unless it stands in the run being judged.
+  // Known limit: only a repeat inside a grant cycle gets here, since the graph records no other. Another repeat can
+  // stand in a run that judges a second feat, and meet that feat's prerequisite though its own is false. It takes a
+  // feat that leads, by a waived grant, to the feat that meets its prerequisite, and a later source of that one that
+  // isn't waived. A second lineage feat with a false prerequisite, from another choice or a grant, can do the same when
+  // it is refused beside the feat being judged.
   const hollow = new Set<Placement>();
   let fp: FixedPointResult;
   let final: GraphRun;
@@ -288,8 +293,11 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
       const r = judgedRun(judged);
       return r.placements.get(p)?.featId !== undefined && !stands(p, r);
     };
-    // A waived grant that gives nothing in the run `r` being judged stays in: with it the feat applies whatever the others
-    // say.
+    // A waived grant that gives nothing in the run `r` being judged stays in: with it the feat applies whatever the
+    // others say. Known limit: when what makes the grant stands only because of the feat, the feat can still meet its
+    // own prerequisite. It takes two feats that each have a source of their own: the first gives what its own
+    // prerequisite asks for, and the second grants the first by a waived grant and has a prerequisite that only the
+    // first meets.
     const idle = (
       kept: Iterable<Placement>,
       featId: string,
@@ -432,6 +440,7 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
       // Those of dropped feats and option picks too: another part of the prerequisite or condition can be false.
       [...final.placements.values()].map(({ featId, check }) => ({
         featId: featId ?? check.owner.entityId,
+        reason: check.reason,
         ...(check.predicate === undefined
           ? {}
           : { predicate: check.predicate }),
@@ -639,6 +648,16 @@ function keyAttributeOf(
  * The fixed point's problems, for the placements the final run reaches: a drop or a failed non-monotone check is one
  * problem on its choice key and pick (a granted feat has neither, only its entity id). A pick that the final run alone
  * leaves out has one too: its feat's prerequisite is false, or the feat stands without the pick.
+ *
+ * Known limits:
+ * - A pick or grant that only the final run turns into a repeat is judged like one that stands. The pick can get
+ *   `prerequisite-not-met` where `duplicate-feat` fits, and the grant a problem it shouldn't have; the sheet's numbers
+ *   are right. It takes a drop that lets in another source of the same feat, which was refused until then: a second
+ *   lineage feat that grants it, or a repeated feat whose own choice or conditional grant
+ *   leads to it.
+ * - A pick can get `prerequisite-not-met` here on top of its `too-many-picks` from the graph: it was within the count
+ *   when first judged, and over it once a later choice was filled. It takes a choice whose count falls as a later
+ *   choice of the same entity fills, and a drop that makes the pick in that later choice legal.
  */
 function placementProblems(
   final: GraphRun,

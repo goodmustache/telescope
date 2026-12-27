@@ -1954,6 +1954,21 @@ describe("a prerequisite judged without the feat", () => {
     expect(b.problems).toHaveLength(unmet.length);
   });
 
+  it("[BUILD-019] a pick refused as the duplicate of what a dropped feat's grant gives applies", () => {
+    const { b, applied, unmet } = granting(
+      {
+        "feat.a": { needs: UNMET, gives: [grantFixed("b", "feat.b")] },
+        "feat.b": { gives: [grantFixed("c", "feat.c")] },
+        "feat.c": {},
+      },
+      [grantFixed("g0", "feat.a")],
+      { two: ["feat.a", "feat.c"] },
+    );
+    expect(applied).toEqual(["feat.c"]);
+    expect(new Set(unmet)).toEqual(new Set(["feat.a"]));
+    expect(b.problems).toHaveLength(unmet.length);
+  });
+
   it("[BUILD-017] [BUILD-019] a pick that the final state leaves out beside a grant of its feat is one duplicate", () => {
     const { b, applied } = granting(
       {
@@ -2354,7 +2369,9 @@ describe("a prerequisite judged without the feat", () => {
       { kind: "illegal-pick", key: "background.fixture/style@1", pick: 0 },
       { kind: "illegal-pick", key: "background.fixture/style@1", pick: 1 },
     ]);
-    expect(b.problems[0]?.message).toContain("cannot be computed");
+    expect(b.problems[0]?.message).toBe(
+      'The condition of an option of "background.fixture" cannot be computed: "the expression divides by zero".',
+    );
   });
 
   const FREE = { ignorePrerequisites: true };

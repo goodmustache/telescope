@@ -27,7 +27,7 @@ The roadmap is GitHub Project [goodmustache #1](https://github.com/orgs/goodmust
 - If the card is a draft, convert it to a telescope issue: `gh api graphql -f query='mutation($i:ID!,$r:ID!){convertProjectV2DraftIssueItemToIssue(input:{itemId:$i,repositoryId:$r}){item{id}}}' -f i=<item id> -f r=$(gh repo view goodmustache/telescope --json id -q .id)`.
 - Split it into sub-issues that can run in parallel within a wave, with blocked-by links between waves. Plan the tree first as a table: wave, issue, repo, blocked by. Create each with `gh issue create -R goodmustache/telescope --parent <card #> -p Telescope`, then set Status to Ready and copy the card's Step and Repos with `gh project item-edit` (field ids: `gh project field-list 1 --owner goodmustache`).
 - Move the card to In progress when work starts, and each sub-issue through In progress, In review and Done.
-- A follow-up found while working a card (a deferred finding, a spec gap, tech debt) becomes its sub-issue at once. The card is Done when all of them are and its living spec is `status: implemented`.
+- A follow-up found while working a card (a deferred finding, a spec gap, tech debt) becomes its sub-issue at once, except an edge case with no real case ([Reviews](#reviews)). The card is Done when all of them are and its living spec is `status: implemented`.
 
 ## Rulebooks
 
@@ -101,6 +101,7 @@ Use a general-purpose agent only when none fits.
 - The first round uses a fresh reviewer that never saw the authoring conversation. Give it the target, a one-sentence intent and known open issues as bare symptoms: no summary, reasoning or rulings. Tell it not to report what linters, type checkers or CI catch.
 - Each finding has a location, evidence (`file:line`, a failing test or a book page), a concrete failure scenario and a severity. A few sure findings beat many doubtful ones.
 - Verify each finding yourself. Waive what is style-only, doubtful or not worth it, and record why where a fresh reader would raise it again.
+- **Check an edge case against real cases before fixing it.** Look for at least one current real case: published content (the published books and Society scenarios, whether or not our data has them yet), or something a player can do in the app. With one, fix it. Without one, fix it only when the fix is minimal; otherwise describe it in a doc comment (TSDoc, a `.proto` comment) at the code where it arises, saying what goes wrong and what content would make it real. Remove the comment when a fix makes it untrue, and fix the case when such content appears.
 - **Fix the class, not the instance.** State the cause at its broadest, list every instance in the repo, and fix them together. Recheck earlier rounds' classes too. If a cause recurs, find out why the earlier fix missed it.
 - Send fixes back to the reviewer that raised them. It checks its own findings and what the fix broke; unrelated new problems wait for the next cycle, unless they concern security, data loss or correctness.
 - Mutation-check new tests and call sites: delete the argument or the guard, and see a test fail.

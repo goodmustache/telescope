@@ -376,7 +376,7 @@ interface GrantOptions {
   readonly ignorePrerequisites?: boolean;
   /** The id of the granting effect, which picks the presets the instance takes (BUILD-016). */
   readonly effectId?: string;
-  /** `<grantor>/<effect id>` of a fixed grant or of an item's, which tells a second instance under one `via` apart. */
+  /** `<grantor>/<effect id>` of a grant of another entity, which tells a second instance under one `via` apart. */
   readonly collisionTag?: string;
   readonly grant?: GrantEntity;
 }
@@ -884,9 +884,9 @@ class Walk {
   }
 
   /**
-   * The owner of a new instance: `owner`, unless an instance of the same entity already has that `via` (two fixed
-   * grants under one nearest choice, or two grants of one picked item), when the grant's `<grantor>/<effect id>@1`
-   * extends the `via` so the two instances' choice keys differ.
+   * The owner of a new instance: `owner`, unless an instance of the same entity already has that `via` (two grants
+   * under one nearest choice, fixed or of a pick), when the grant's `<grantor>/<effect id>@1` extends the `via` so the
+   * two instances' choice keys differ.
    *
    * Modelling choice: the first instance in application order keeps the plain `via`, so the keys are deterministic.
    */
@@ -1419,9 +1419,7 @@ class Walk {
                 ),
               }
             : {}),
-          ...(e.body.case === "item" &&
-          parent !== undefined &&
-          opts.effectId !== undefined
+          ...(parent !== undefined && opts.effectId !== undefined
             ? { collisionTag: `${parent.entity.id}/${opts.effectId}` }
             : {}),
           picked: true,

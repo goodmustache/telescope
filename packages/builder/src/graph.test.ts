@@ -225,6 +225,160 @@ describe("via", () => {
     expect(b.problems).toEqual([]);
   });
 
+  describe("two copies of a picked feat", () => {
+    const some = (id: string, count = 2): JsonObject => {
+      const one = choose(id, "FEAT");
+      return {
+        ...one,
+        choiceSet: {
+          ...(one["choiceSet"] as JsonObject),
+          count: { constant: count },
+        },
+      };
+    };
+    const repeats = (id: string, effects: JsonObject[]) =>
+      feat(id, "GENERAL", { repeatable: true }, effects);
+    /** The character whose subclass gives `effects`, so what these grant has no `via`. */
+    const given = (
+      effects: JsonObject[],
+      feats: JsonObject[],
+      picks: Choice[] = [],
+    ) =>
+      run(
+        [
+          ...starterEntities().map((e) =>
+            e["id"] === "subclass.fixture-path"
+              ? entity("subclass.fixture-path", {
+                  subclass: { classId: "class.fixture", subclassKind: "path" },
+                  effects,
+                })
+              : e,
+          ),
+          ...feats,
+        ],
+        picks,
+      );
+    /** Grants `to`, whose choice `pick` is filled with `picks`. */
+    const filled = (to: string, picks: string[]) =>
+      grantFixed("g", to, {
+        presets: [
+          {
+            choiceId: "pick",
+            picks: { picks: picks.map((entityId) => ({ entityId })) },
+          },
+        ],
+      });
+    const FOCUS = choose("focus", "SKILL");
+    const GIFT = repeats("feat.gift", [
+      some("pick"),
+      grantPicks("give", "pick"),
+    ]);
+    /** The `via` and the picks of each choice of `slot`. */
+    const opened = (b: Build, slot: string) =>
+      b.choices
+        .filter((c) => c.slot === slot)
+        .map((c) => [c.via, c.picks, c.complete]);
+    const PICK = "feat.gift/pick@1";
+
+    it("[BUILD-003] a feat that a pick grants and one picked beside it get two vias", () => {
+      const b = given(
+        [filled("feat.gift", ["feat.other", "feat.extra"])],
+        [
+          GIFT,
+          repeats("feat.other", [grantFixed("g", "feat.extra")]),
+          repeats("feat.extra", [FOCUS]),
+        ],
+      );
+      expect(opened(b, "feat.extra/focus").map(([via]) => via)).toEqual([
+        PICK,
+        `${PICK}>feat.gift/give@1`,
+      ]);
+      expect(b.problems).toEqual([]);
+    });
+
+    it("[BUILD-003] each copy of a repeatable feat that a preset lists has a via of its own", () => {
+      const b = given(
+        [filled("feat.gift", ["feat.d", "feat.d", "feat.d"])],
+        [
+          {
+            ...GIFT,
+            effects: [some("pick", 3), grantPicks("give", "pick")],
+          },
+          repeats("feat.d", [FOCUS]),
+        ],
+      );
+      expect(opened(b, "feat.d/focus").map(([via]) => via)).toEqual([
+        PICK,
+        `${PICK}>feat.gift/give-2@1`,
+        `${PICK}>feat.gift/give@1`,
+      ]);
+      expect(b.problems).toEqual([]);
+    });
+
+    it("[BUILD-003] a pick stored once for two copies stays with the first, the second has an open choice, and the picked feats stay", () => {
+      const b = given(
+        [grantFixed("g", "feat.gift")],
+        [
+          GIFT,
+          repeats("feat.other", [grantFixed("g", "feat.extra")]),
+          repeats("feat.extra", [FOCUS]),
+        ],
+        [
+          pickIn("feat.gift/pick", "feat.other", "feat.extra"),
+          { ...pickIn("feat.extra/focus", "skill.finesse"), via: PICK },
+        ],
+      );
+      expect(choice(b, PICK)).toMatchObject({
+        picks: ["feat.other", "feat.extra"],
+        complete: true,
+      });
+      expect(opened(b, "feat.extra/focus")).toEqual([
+        [PICK, ["skill.finesse"], true],
+        [`${PICK}>feat.gift/give@1`, [], false],
+      ]);
+      expect(b.problems).toEqual([]);
+    });
+
+    it("[BUILD-003] picked feats that are all different have the plain via", () => {
+      const b = given(
+        [filled("feat.gift", ["feat.d", "feat.e"])],
+        [GIFT, repeats("feat.d", [FOCUS]), repeats("feat.e", [FOCUS])],
+      );
+      expect(opened(b, "feat.d/focus").map(([via]) => via)).toEqual([PICK]);
+      expect(opened(b, "feat.e/focus").map(([via]) => via)).toEqual([PICK]);
+    });
+
+    it("[BUILD-003] a pick stored below the second copy without that copy's via no longer applies, and the picked feats stay", () => {
+      const ONCE = "feat.once/pick@1";
+      const b = given(
+        [filled("feat.once", ["feat.d", "feat.d"])],
+        [
+          feat("feat.once", "GENERAL", {}, [
+            some("pick"),
+            grantPicks("give", "pick"),
+          ]),
+          repeats("feat.d", [grantFixed("g", "feat.gift")]),
+          repeats("feat.gift", [FOCUS]),
+        ],
+        [
+          { ...pickIn("feat.gift/focus", "skill.finesse"), via: ONCE },
+          {
+            ...pickIn("feat.gift/focus", "skill.insight"),
+            via: `${ONCE}>feat.d/g@1`,
+          },
+        ],
+      );
+      expect(choice(b, ONCE)?.picks).toEqual(["feat.d", "feat.d"]);
+      expect(opened(b, "feat.gift/focus")).toEqual([
+        [ONCE, ["skill.finesse"], true],
+        [`${ONCE}>feat.once/give@1`, [], false],
+      ]);
+      expect(kinds(b)).toEqual([
+        ["bad-via", `${ONCE}>feat.d/g@1>feat.gift/focus@1`],
+      ]);
+    });
+  });
+
   it("[BUILD-003] every instance reads its own choice through its via", () => {
     const counter = feat(
       "feat.counter",

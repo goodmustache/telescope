@@ -1753,7 +1753,7 @@ describe("the notes of an attack's conditions and hands", () => {
     },
   };
 
-  it("[BUILD-036] one fault with two reasons is one problem across a Strike and an area attack", () => {
+  it("[BUILD-050] one fault with two reasons is one problem across a Strike and an area attack", () => {
     const holds = {
       compare: { lhs: LARGE, op: "COMPARE_OP_GE", rhs: { constant: 1 } },
     };
@@ -1819,7 +1819,7 @@ describe("the notes of an attack's conditions and hands", () => {
       ]);
   });
 
-  it("[BUILD-036] an effect that holds without an attack adds nothing to an area attack it fails for", () => {
+  it("[BUILD-050] an effect that holds without an attack adds nothing to an area attack it fails for", () => {
     const always = {
       not: { compare: { lhs: LARGE, op: "COMPARE_OP_LT", rhs: LARGE } },
     };
@@ -1855,7 +1855,7 @@ describe("the notes of an attack's conditions and hands", () => {
     expect(data(b)).toEqual([["grenade-1", "item.grenade", undefined]]);
   });
 
-  it("[BUILD-036] an effect whose condition fails gives the area attack no note", () => {
+  it("[BUILD-050] an effect whose condition fails gives the area attack no note", () => {
     const c = change("c", { addTraits: [{ name: "agile" }] }, undefined, {
       when: bad,
     });

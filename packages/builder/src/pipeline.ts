@@ -48,7 +48,7 @@ export interface ModifierSource {
   /** The carrying instance's `via` (`Owner.via`): its choice refs and slot picks are keyed with it. */
   readonly via?: string;
   /** The effect's `when` and its carrier's place in application order, for a reader that evaluates the effect again
-   * with an attack (BUILD-036). */
+   * with an attack (BUILD-050). */
   readonly when?: Predicate;
   readonly order: number;
   /** The address of the owned item that carries it. */

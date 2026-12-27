@@ -538,7 +538,7 @@ describe("conditions that can't be computed", () => {
     ).toEqual([]);
   });
 
-  it("[BUILD-036] an effect's is one problem of the effect, however many guns it reaches", () => {
+  it("[BUILD-050] an effect's is one problem of the effect, however many guns it reaches", () => {
     for (const n of [1, 3]) {
       const { sheet, problems } = armed([gun()], {
         background: [change("c", { strikeWhen: BAD })],

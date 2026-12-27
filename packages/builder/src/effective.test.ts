@@ -1109,7 +1109,7 @@ describe("effectiveItems: order and conditions", () => {
     );
   });
 
-  it("[BUILD-036] extra damage that cannot be computed takes its whole effect away, with one problem", () => {
+  it("[BUILD-050] extra damage that cannot be computed takes its whole effect away, with one problem", () => {
     const { problems, get } = effective(
       [
         origin(
@@ -1813,7 +1813,7 @@ describe("effectiveItems: order and conditions", () => {
     });
   });
 
-  it("[BUILD-036] extra damage that can't be computed is one problem an effect, however many copies have it", () => {
+  it("[BUILD-050] extra damage that can't be computed is one problem an effect, however many copies have it", () => {
     const broken = (name: string, ...ids: string[]) =>
       item(
         name,
@@ -1891,7 +1891,7 @@ describe("effectiveItems: order and conditions", () => {
     ).toEqual(dice);
   });
 
-  it("[BUILD-036] extra damage that can't be computed is a problem though no item is the one it names", () => {
+  it("[BUILD-050] extra damage that can't be computed is a problem though no item is the one it names", () => {
     const { problems } = effective(
       [
         origin(
@@ -1909,7 +1909,7 @@ describe("effectiveItems: order and conditions", () => {
     ]);
   });
 
-  it("[BUILD-036] extra damage reads the loadout", () => {
+  it("[BUILD-036] [BUILD-050] extra damage reads the loadout", () => {
     const perHand = {
       op: {
         operator: "OPERATOR_DIV_FLOOR",

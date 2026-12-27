@@ -51,7 +51,7 @@ export interface BuildProblem {
   readonly item?: string;
   /** With `item`, the mode of the weapon whose condition it is (BUILD-042). */
   readonly mode?: string;
-  /** With `entityId`, the effect whose value or condition it is (BUILD-036, BUILD-042). */
+  /** With `entityId`, the effect whose value or condition it is (BUILD-042, BUILD-050). */
   readonly effectId?: string;
   /** What failed. With `effectId`, of the effect: its value, its `when`, its attack condition or the area it adds.
    * Without it, of the built-in parts of `entityId`: two have one id, or one isn't an item of the ruleset. */

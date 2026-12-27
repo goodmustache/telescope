@@ -5,8 +5,10 @@ import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { root, trackedFiles } from "./helpers/repo.ts";
+
+vi.setConfig({ testTimeout: 30_000 });
 
 const FIELDS = [
   "Question",

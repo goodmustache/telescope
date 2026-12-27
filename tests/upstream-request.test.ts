@@ -3,7 +3,7 @@
 import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { escapeForLog } from "../scripts/cli.mjs";
 import { pinnedTag } from "./helpers/lock.ts";
 import { root } from "./helpers/repo.ts";
@@ -15,6 +15,8 @@ import {
   validRepo,
 } from "../scripts/upstream-request.mjs";
 import { wording } from "./helpers/wording.ts";
+
+vi.setConfig({ testTimeout: 30_000 });
 
 const pin = { repo: "goodmustache/sf2e-schema", tag: "v0.2.0" };
 

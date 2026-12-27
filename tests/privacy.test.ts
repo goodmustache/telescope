@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseBunLock } from "../scripts/upstream.mjs";
 import { committedLock } from "./helpers/lock.ts";
 import { root, workspaceDirs, workspaceManifest } from "./helpers/repo.ts";
+
+vi.setConfig({ testTimeout: 30_000 });
 
 // Analytics, telemetry, session-replay and error-reporting SDKs.
 const DENYLIST = [

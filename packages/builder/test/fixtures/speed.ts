@@ -23,6 +23,9 @@ export const BOUND = 10;
 /** No round starts after this many ms. */
 const LIMIT = 20_000;
 
+/** How many times past `LIMIT` the smallest build may point: a slow machine isn't slow code. */
+const SLACK = 2.5;
+
 /**
  * How many times as long a build of `4 * n` takes as one of `n`: the median of several rounds, after one warm-up each.
  * `small` is how long one build of `n` takes in the fastest round, in ms.
@@ -31,8 +34,10 @@ const LIMIT = 20_000;
  * build but not a short one, so a single small build would look too fast beside it. Five rounds do, unless the ratio is
  * then near `BOUND`: more rounds, up to 15, tell a slow moment from slow code. No round starts after `LIMIT`.
  *
- * Throws after the small warm-up, before any large build, when the small one took so long that a large one of `BOUND`
- * times as long would go past `LIMIT`: slow code fails there instead of holding the run up.
+ * Throws before any large build when the small warm-up took so long that a large one of `BOUND` times as long would go
+ * past `LIMIT`, and before any small one when the faster of two builds of an eighth of `n` took so long that growth by
+ * `BOUND` for each four times the size would go `SLACK` times past it: slow code fails there instead of holding the run
+ * up or filling the memory.
  */
 export function growth(
   make: Sized,
@@ -43,13 +48,33 @@ export function growth(
     build(file, ruleset);
     return () => void build(file, ruleset);
   };
-  const began = Date.now();
-  const buildSmall = builder(n);
-  const warmUp = Date.now() - began;
-  if (warmUp * BOUND > LIMIT)
-    throw new Error(
-      `A build of size ${n} took ${warmUp} ms, too long to time one of size ${4 * n}: the code is far too slow.`,
-    );
+  const refuse = (size: number, ms: number, most: number): void => {
+    if (ms > most)
+      throw new Error(
+        `A build of size ${size} took ${ms} ms, too long to time one of size ${4 * n}: the code is far too slow.`,
+      );
+  };
+  const timed = (run: () => void): number => {
+    const start = Date.now();
+    run();
+    return Date.now() - start;
+  };
+  const eighth = Math.ceil(n / 8);
+  let buildEighth = (): void => {};
+  const first = timed(() => {
+    buildEighth = builder(eighth);
+  });
+  // The large one is 4 ** 2.5 times as large.
+  refuse(
+    eighth,
+    Math.min(first, timed(buildEighth)),
+    (SLACK * LIMIT) / BOUND ** 2.5,
+  );
+  let buildSmall = (): void => {};
+  const warmUp = timed(() => {
+    buildSmall = builder(n);
+  });
+  refuse(n, warmUp, LIMIT / BOUND);
   const buildLarge = builder(4 * n);
   const ratios: number[] = [];
   let small = Infinity;
@@ -655,6 +680,24 @@ export const replacements: Sized = (n) => {
         picks: [`skill.instead${i}`],
       })),
     },
+  );
+};
+
+/**
+ * `n` feats without prerequisites, the first granted by the background and each other one by the feat before it. Each
+ * also grants 14 feats of its own that grant nothing: more to judge without a deeper walk.
+ */
+export const grantChain: Sized = (n) => {
+  const leaves = Array.from({ length: 14 }, (_, j) => j);
+  return character(
+    Array.from({ length: n }, (_, i) => [
+      feat(`feat.link${i}`, "GENERAL", {}, [
+        ...leaves.map((j) => grantFixed(`leaf${j}`, `feat.leaf${i}-${j}`)),
+        ...(i + 1 < n ? [grantFixed("next", `feat.link${i + 1}`)] : []),
+      ]),
+      ...leaves.map((j) => feat(`feat.leaf${i}-${j}`, "GENERAL")),
+    ]).flat(),
+    { background: [grantFixed("chain", "feat.link0")] },
   );
 };
 

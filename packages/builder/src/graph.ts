@@ -93,6 +93,16 @@ export interface GraphInput {
   readonly owned?: ReadonlyMap<string, OwnedEntry>;
   /** No worshipped deity is the patron, whatever the picks say (BUILD-045). */
   readonly noPatron?: boolean;
+  /** The feat every grant and pick of which is left out, unless its prerequisite is waived (BUILD-019). */
+  readonly withoutFeat?: string;
+  /**
+   * The feats whose prerequisite has failed, in the final run or one that judges a placement, and what a run with only
+   * the drops so far reaches: a grant or pick of such a feat that `reached` lacks is left out too (BUILD-019).
+   */
+  readonly failed?: {
+    readonly feats: ReadonlySet<string>;
+    readonly reached: ReadonlyMap<Placement, PlacementInfo>;
+  };
   /** The addresses of the granted items whose effects and choice sets the graph skips (BUILD-002). */
   readonly skipped?: (
     copies: ReadonlyMap<string, GrantedCopy>,
@@ -132,6 +142,8 @@ export interface GraphRun {
   readonly problems: readonly BuildProblem[];
   /** Every placement the run reached, dropped or not. */
   readonly placements: ReadonlyMap<Placement, PlacementInfo>;
+  /** The placements left out by `withoutFeat` or `failed`; one of them can be dropped as well. */
+  readonly leftOut: ReadonlySet<Placement>;
   /** What each merged grant was merged into, by their names. */
   readonly merged: ReadonlyMap<GrantName, GrantName>;
   /** How many grants the run reached under each name before a number told them apart. */
@@ -139,7 +151,7 @@ export interface GraphRun {
   /** The instance that a further fixed grant of each feat, or a further grant of a like copy of an item, merges into. */
   readonly fixedNames: ReadonlyMap<string, GrantName>;
   readonly copyNames: ReadonlyMap<string, GrantName>;
-  /** The names of the placements the run reached, dropped ones included. */
+  /** The names of the placements the run reached, those dropped or left out included. */
   readonly placementNames: ReadonlyMap<Placement, GrantName>;
   /** The prerequisite checks of merged feat grants. */
   readonly mergedChecks: ReadonlyMap<GrantName, PlacementInfo["check"]>;
@@ -364,7 +376,7 @@ interface GrantOptions {
   readonly ignorePrerequisites?: boolean;
   /** The id of the granting effect, which picks the presets the instance takes (BUILD-016). */
   readonly effectId?: string;
-  /** `<grantor>/<effect id>` of a fixed grant or of an item's, which tells a second instance under one `via` apart. */
+  /** `<grantor>/<effect id>` of a grant of another entity, which tells a second instance under one `via` apart. */
   readonly collisionTag?: string;
   readonly grant?: GrantEntity;
 }
@@ -406,6 +418,7 @@ class Walk {
   private readonly standing = new Set<GrantName>();
   private readonly merged = new Map<GrantName, GrantName>();
   private readonly placementNames = new Map<Placement, GrantName>();
+  private readonly leftOut = new Set<Placement>();
   private readonly mergedChecks = new Map<GrantName, PlacementInfo["check"]>();
   private readonly refusedChecks = new Map<GrantName, PlacementInfo["check"]>();
   private readonly owners = new Set<string>();
@@ -614,6 +627,14 @@ class Walk {
       : undefined;
     if (check !== undefined) {
       if (isNew && this.plan?.holds(check) === false) return;
+      if (this.leavesOut(check, opts.placement)) {
+        if (opts.placement !== undefined) {
+          this.placements.set(opts.placement, { check, featId: entity.id });
+          this.nameOf(opts.placement, ownName);
+          this.leftOut.add(opts.placement);
+        }
+        return;
+      }
       if (
         above === undefined &&
         this.repeatsFixedFeat(entity, ownName, check, opts.grantor)
@@ -724,6 +745,21 @@ class Walk {
     if (entity.body.case === "progression")
       this.grantUnarmedAttacks(inst, entity.body.value.unarmedAttackIds);
     this.stack.delete(entity.id);
+  }
+
+  /** Whether this run is without the feat of `check`, or that is a new placement of a failed feat (BUILD-019). */
+  private leavesOut(
+    { featId, ignorePrerequisites }: PlacementInfo["check"],
+    placement: Placement | undefined,
+  ): boolean {
+    if (featId === undefined || ignorePrerequisites) return false;
+    const { withoutFeat, failed } = this.input;
+    return (
+      featId === withoutFeat ||
+      (failed?.feats.has(featId) === true &&
+        placement !== undefined &&
+        !failed.reached.has(placement))
+    );
   }
 
   private nameOf(placement: Placement, name: GrantName): void {
@@ -848,9 +884,9 @@ class Walk {
   }
 
   /**
-   * The owner of a new instance: `owner`, unless an instance of the same entity already has that `via` (two fixed
-   * grants under one nearest choice, or two grants of one picked item), when the grant's `<grantor>/<effect id>@1`
-   * extends the `via` so the two instances' choice keys differ.
+   * The owner of a new instance: `owner`, unless an instance of the same entity already has that `via` (two grants
+   * under one nearest choice, fixed or of a pick), when the grant's `<grantor>/<effect id>@1` extends the `via` so the
+   * two instances' choice keys differ.
    *
    * Modelling choice: the first instance in application order keeps the plain `via`, so the keys are deterministic.
    */
@@ -982,7 +1018,10 @@ class Walk {
       const p = pickPlacementOf(this.input.entities, def, pick, index);
       if (p === undefined) return true;
       this.placements.set(p.placement, p.info);
-      return !this.dropped.has(p.placement);
+      if (this.dropped.has(p.placement)) return false;
+      if (!this.leavesOut(p.info.check, p.placement)) return true;
+      this.leftOut.add(p.placement);
+      return false;
     };
     let applying: readonly IndexedPick[];
     let problems: BuildProblem[] = [];
@@ -1372,11 +1411,15 @@ class Walk {
             ? {}
             : { grantor: parent.entity.id, parent }),
           ...(e.body.case === "feat"
-            ? { placement: pickPlacement(key, index) }
+            ? {
+                placement: pickPlacement(
+                  key,
+                  index,
+                  this.defs.get(key)?.preset === undefined ? undefined : pick,
+                ),
+              }
             : {}),
-          ...(e.body.case === "item" &&
-          parent !== undefined &&
-          opts.effectId !== undefined
+          ...(parent !== undefined && opts.effectId !== undefined
             ? { collisionTag: `${parent.entity.id}/${opts.effectId}` }
             : {}),
           picked: true,
@@ -1634,6 +1677,7 @@ class Walk {
       defs: [...this.defs.values()].filter((d) => d.grantor !== CHARACTER),
       problems,
       placements: this.placements,
+      leftOut: this.leftOut,
       merged: this.merged,
       named: this.named,
       fixedNames: this.fixedNames,

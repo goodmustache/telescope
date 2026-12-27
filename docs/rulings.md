@@ -909,3 +909,24 @@ Where the table of a weapon or shield doesn't give its hands, the number comes f
 - **Evidence searched:** The corpus's errata and FAQ for Player Core and Galaxy Guide and the Winter 2025 errata post, on 2026-12-25: no entry on the hands of any of these. The corpus has no errata file for Tech Core or Galactic Ancestries. Archives of Nethys gives 2 hands for the injection shotgun, with Tech Core p. 100 as the source (accessed 2026-12-25, <https://2e.aonsrd.com/equipment/weapons/122-injection-shotgun>).
 - **Implemented in:** sf2e-data DATA-002 and `sources/README.md`.
 - **Revisit when:** errata or a FAQ fills in one of these values.
+
+### RULING-066
+
+A grant of a named feat is enough, also when the character doesn't meet its prerequisite; a feat the player picks, or gains through an archetype feat, needs it unless the entry waives it.
+
+- **Question:** An entry gives a named feat without waiving its prerequisite, and the character doesn't meet it. Do they have the feat?
+- **Official text:** for, and against.
+  - For: prerequisites are what you must have "to select this rules element" (Starfinder Player Core p. 16) and conditions "to select that feat" (p. 41).
+  - Against: of an archetype feat that "lets you select another feat", "You must always meet any prerequisites of the feat you gain in this way." (Starfinder Player Core p. 174). "Many feats and other abilities can be taken only if you meet their prerequisites." (Starfinder Player Core p. 452).
+  - Against, by contrast: other entries waive in words. "You gain the Quick Squeeze feat, even if you aren't trained in Acrobatics." (Starfinder Player Core p. 80, Tunnel Ysoki), where Early Stage Barathu (p. 47) gives the same feat with no waiver.
+  - Waivers of the two other kinds: "even if you don't meet the feat's prerequisites" (Starfinder Galactic Ancestries p. 43, Adorable Face, a pick between two feats) and "even if you don't meet the prerequisites" (Starfinder Tech Core p. 69, Pharmacologist Dedication).
+- **Status:** ambiguous
+- **Ruling:** A grant of a named feat is enough, also when its prerequisite isn't met and the entry prints no waiver: the grant leaves nothing to select, and four backgrounds give a feat whose prerequisite they don't supply, so their own feat would often be lost. The data sets `ignorePrerequisites` on such a grant. A feat picked from a granted choice needs its prerequisite unless the entry waives it, as Adorable Face does (Starfinder Galactic Ancestries p. 43). A feat gained through an archetype feat needs its prerequisite too, unless the entry waives it, as Pharmacologist Dedication does (Starfinder Tech Core p. 69). If this is wrong, a character has a feat they don't qualify for. The level-1 entries found that give a named feat with no waiver and don't supply its prerequisite:
+  - Starfinder Player Core: Early Stage Barathu (p. 47), Metabolic Manipulation (p. 48), Akitonian Kasatha and Kasath Survivalist (p. 55), Skitter Raised and Hug Master (p. 72), Tech Support (p. 96).
+  - Starfinder Galactic Ancestries: Generic Dictionary (p. 20), Bloodfilter Orocoran (p. 164), Nonthreatening Visage (p. 190), Hylaxian Diplomat Trox (p. 194).
+  - Starfinder Galaxy Guide: Xenobiologist (p. 97).
+  - Starfinder Tech Core: Getaway Driver and Maker (p. 31).
+- **Decided by:** user (2026-12-26)
+- **Evidence searched:** On 2026-12-26: the corpus's errata and FAQ for Player Core and Galaxy Guide and the Winter 2025 errata post, Paizo's Pathfinder and Starfinder FAQ pages and Archives of Nethys for both games: no answer, and the entries stand on Archives of Nethys with no waiver or note (it gives Getaway Driver and Maker a choice of trained skills where the book prints one; neither version supplies the prerequisite). Pathfinder's Player Core (pp. 15, 215), summarised here, not followed, has the same general texts and no rule either way for a granted feat. The Paizo forums and Reddit couldn't be searched, so a developer's answer may exist. The list of entries comes from comparing each level-1 entry that grants a named feat with the feat's printed prerequisite; it goes by wording, so an unusual entry can be missed.
+- **Implemented in:** BUILD-019 and the data of each book.
+- **Revisit when:** errata, a FAQ or a developer says whether a granted feat needs its prerequisite.

@@ -21,6 +21,7 @@
     "spec:check": "bun guard-git/spec-check.mjs --refs CLAUDE.md docs/versioning.md README.md",
     "release:check": "bun scripts/release.mjs check",
     "guard": "bun scripts/repo-guard.mjs",
+    "board": "bun scripts/board.mjs",
     "probe": "bun packages/builder/tools/probe.ts",
     "bench": "bun packages/builder/tools/bench.ts",
     "checks": "bun --filter @telescope/web prepare && bun run --parallel --no-exit-on-error spec:check release:check lint:files typecheck"

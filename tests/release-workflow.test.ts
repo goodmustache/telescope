@@ -2156,6 +2156,7 @@ describe("fork independence [RELEASE-006]", () => {
 
   it("[RELEASE-012] every script is checked", () => {
     expect([...scripts].sort()).toEqual([
+      "board.mjs",
       "build-site.mjs",
       "bun-child.mjs",
       "cli.mjs",

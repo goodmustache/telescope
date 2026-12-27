@@ -8,7 +8,7 @@ Telescope is a free, no-tracking, static single-page app for **Starfinder Second
 - `packages/ruleset`, `packages/character`, `packages/builder`, `packages/society`: Pure TypeScript engines (`@telescope/*`); `builder` turns a character file and a resolved ruleset into open choices, problems, the owned items and a computed sheet (`docs/specs/builder.md`). They **never** import Svelte, SvelteKit, DOM APIs, the Node types or app code (ARCH-001: `lib: ["ES2024"]`, `types: []`, Oxlint `no-restricted-imports`, `tests/architecture.test.ts`). Runtime dependencies: only `@bufbuild/protobuf` and `@goodmustache/sf2e-schema`.
 - `tests/`: Repo-level vitest tests.
 - `guard-git/`: The shared [guard-git](https://github.com/goodmustache/guard-git) subtree (REPO-006): hooks, spec check, workflow agents and skills, linked into `.claude/` (REPO-009). Never edit it here.
-- `scripts/`: The guard, setup-claude and the release scripts.
+- `scripts/`: The guard, setup-claude, the project board and the release scripts.
 - `docs/specs`: Living specs, the source of truth for behavior. `docs/rulings.md` is the rulings log; `docs/versioning.md` covers releases.
 - `LEGAL.md`: CUP and ORC notices, rendered by the app's footer and `/legal` page. Never edit without explicit approval.
 
@@ -23,6 +23,7 @@ bun run typecheck       # tsrs for engines + tests/, svelte-check for apps/web
 bun run test            # vitest: every package and repo-level tests/
 bun run test:packages   # vitest: every package
 bun run test:repo       # vitest: repo-level tests/
+bun run board           # issues and their fields on the project board (REPO-017)
 bun run probe <file|->  # run a snippet inside packages/builder (BUILD-051)
 bun run bench           # time the builder, or compare it with --base <ref> (BUILD-051)
 bun run release:check   # version vs. tags and CHANGELOG.md

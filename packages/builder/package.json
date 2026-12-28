@@ -22,7 +22,7 @@
   "devDependencies": {
     "@telescope/character": "workspace:*",
     "@telescope/ruleset": "workspace:*",
-    "tsrs": "7.1.0-rc.5",
+    "tsrs": "7.1.0",
     "vitest": "5.1.2"
   }
 }

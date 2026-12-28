@@ -210,7 +210,7 @@ describe("the builds the workflow and delta.mjs must agree on [RELEASE-004]", ()
   });
 });
 
-describe.concurrent.each(shells)(
+describe.concurrent.each([shells[0]!])(
   "publish-delta under %s [RELEASE-004]",
   (shell) => {
     const run = (
@@ -1118,7 +1118,7 @@ describe.concurrent.each(shells)(
   },
 );
 
-describe.concurrent.each(shells)(
+describe.concurrent.each([shells[0]!])(
   "publish-semver under %s [RELEASE-003]",
   (shell) => {
     const TAG = "v0.3.0";

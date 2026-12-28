@@ -40,7 +40,6 @@ describe("how build time grows", () => {
       makersInTheirHosts({ weapon: [{ host: true }] }),
       600,
     ],
-    ["items that each raise the grade of another", gradeChangers, 500],
     ["replacement slots", replacements, 1024],
     ["a chain of grants without prerequisites", grantChain, 200],
     ["effects that can't be computed for a gun", failingChanges(), 600],
@@ -55,6 +54,8 @@ describe("how build time grows", () => {
       ]),
       600,
     ],
+    // The closest to its bound, so it runs last of these, after the heaviest other files are done.
+    ["items that each raise the grade of another", gradeChangers, 500],
   ] as const)("[BUILD-046] %s", (_, make, n) => {
     const { small, ratio } = growth(make, n);
     expect(small).toBeGreaterThanOrEqual(5);

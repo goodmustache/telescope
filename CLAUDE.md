@@ -23,6 +23,7 @@ bun run typecheck       # tsrs for engines + tests/, svelte-check for apps/web
 bun run test            # vitest: every package and repo-level tests/
 bun run test:packages   # vitest: every package
 bun run test:repo       # vitest: repo-level tests/
+bun run wf <command>     # guard-git's workflow commands (guard-git/README.md)
 bun run board           # issues and their fields on the project board (REPO-017)
 bun run probe <file|->  # run a snippet inside packages/builder (BUILD-051)
 bun run bench           # time the builder, or compare it with --base <ref> (BUILD-051)

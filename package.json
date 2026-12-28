@@ -24,6 +24,7 @@
     "board": "bun scripts/board.mjs",
     "probe": "bun packages/builder/tools/probe.ts",
     "bench": "bun packages/builder/tools/bench.ts",
+    "wf": "bun guard-git/wf.mjs",
     "checks": "bun --filter @telescope/web prepare && bun run --parallel --no-exit-on-error spec:check release:check lint:files typecheck"
   },
   "devDependencies": {

@@ -294,6 +294,14 @@ describe("settings [REPO-008]", () => {
   });
 
   it.each([
+    "Bash(bun run wf ship*)",
+    "Bash(bun wf ship*)",
+    "Bash(bun guard-git/wf.mjs ship*)",
+  ])("[REPO-008] asks before wf ship, which pushes: %s", (rule) => {
+    expect(permissions.ask).toContain(rule);
+  });
+
+  it.each([
     "Edit(guard-git/**)",
     "Edit(.claude/skills/spec-gap-audit/**)",
     "Edit(scripts/repo-guard.mjs)",
@@ -508,83 +516,24 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-009]", () =
   ) as {
     hooks: {
       PreToolUse: { hooks: { command: string }[] }[];
-      Stop: { hooks: { command: string }[] }[];
     };
   };
   const preToolUse = settings.hooks.PreToolUse[0]!.hooks[0]!.command;
-  const stop = settings.hooks.Stop[0]!.hooks[0]!.command;
   const ENV_U =
     "env -u BUN_OPTIONS -u BUN_INSPECT -u BUN_INSPECT_PRELOAD -u BUN_INSPECT_CONNECT_TO";
 
-  it("[REPO-009] runs each hook with Bun from an empty external config, PreToolUse failing closed and Stop failing open", () => {
+  it("[REPO-009] package.json's wf script runs guard-git's workflow commands", () => {
+    const { scripts } = JSON.parse(committedPackageJson(root)) as {
+      scripts: Record<string, string>;
+    };
+    expect(scripts["wf"]).toBe("bun guard-git/wf.mjs");
+  });
+
+  it("[REPO-009] runs one hook, the PreToolUse command, with Bun from an empty external config, failing closed", () => {
+    expect(Object.keys(settings.hooks)).toEqual(["PreToolUse"]);
+    expect(settings.hooks.PreToolUse.flatMap((m) => m.hooks)).toHaveLength(1);
     expect(preToolUse).toBe(
       `f=$(mktemp) || exit 2; ${ENV_U} bun --no-env-file --config="$f" --tsconfig-override="$f" "\${CLAUDE_PROJECT_DIR}/guard-git/guard-git.mjs"; s=$?; rm -f "$f"; [ "$s" -eq 0 ] || exit 2`,
-    );
-    expect(stop).toBe(
-      `f=$(mktemp) || exit 0; ${ENV_U} bun --no-env-file --config="$f" --tsconfig-override="$f" "\${CLAUDE_PROJECT_DIR}/guard-git/stop-spec-check.mjs" --refs CLAUDE.md docs/versioning.md README.md; s=$?; rm -f "$f"; exit $s`,
-    );
-  });
-
-  describe("the Stop command run end to end", () => {
-    const ID = ["X", "001"].join("-");
-    function project(cite: boolean): string {
-      const dir = tempDir("stop-e2e-");
-      cpSync(join(root, "guard-git"), join(dir, "guard-git"), {
-        recursive: true,
-        filter: (src) => !src.split("/").includes("node_modules"),
-      });
-      mkdirSync(join(dir, "docs/specs"), { recursive: true });
-      mkdirSync(join(dir, "tests"));
-      for (const f of ["CLAUDE.md", "docs/versioning.md", "README.md"])
-        writeFileSync(join(dir, f), "");
-      writeFileSync(
-        join(dir, "docs/specs/x.md"),
-        `---\nstatus: implemented\nowner: t\n---\n# X\n\n## Requirements\n- **[${ID}]** It works.\n`,
-      );
-      writeFileSync(
-        join(dir, "tests/x.test.ts"),
-        `it("${cite ? `[${ID}] ` : ""}works", () => {});\n`,
-      );
-      return dir;
-    }
-    const runStop = (dir: string) =>
-      spawnSync("sh", ["-c", stop], {
-        cwd: dir,
-        env: testEnv({ HOME: process.env["HOME"], CLAUDE_PROJECT_DIR: dir }),
-        input: "{}",
-        encoding: "utf8",
-      });
-
-    it("[REPO-009] a failing spec check exits 0 with one JSON object carrying a systemMessage", () => {
-      const r = runStop(project(false));
-      expect(r.status, r.stderr).toBe(0);
-      const out = JSON.parse(r.stdout) as Record<string, unknown>;
-      expect(typeof out["systemMessage"]).toBe("string");
-      expect(out["systemMessage"]).toContain(ID);
-      expect(r.stdout.trim().split("\n")).toHaveLength(1);
-    });
-
-    it("[REPO-009] a passing spec check exits 0 and prints nothing", () => {
-      const r = runStop(project(true));
-      expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toBe("");
-    });
-  });
-
-  it("[REPO-009] the Stop command passes the options of spec:check to the Stop hook", () => {
-    const scripts = (
-      JSON.parse(committedPackageJson(root)) as {
-        scripts: Record<string, string>;
-      }
-    ).scripts;
-    const options = scripts["spec:check"]!.slice(
-      "bun guard-git/spec-check.mjs".length,
-    );
-    expect(scripts["spec:check"]).toMatch(
-      /^bun guard-git\/spec-check\.mjs --refs /,
-    );
-    expect(stop).toContain(
-      `"\${CLAUDE_PROJECT_DIR}/guard-git/stop-spec-check.mjs"${options}; s=$?`,
     );
   });
 
@@ -601,7 +550,7 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-009]", () =
         "",
       ]),
     ] as [string, string, string][];
-    expect(sharedAgents).toContain("spec-auditor.md");
+    expect(sharedAgents).toContain("reviewer.md");
     for (const [link, target, inner] of links) {
       const staged = spawnSync("git", ["ls-files", "-s", "--", link], {
         cwd: root,

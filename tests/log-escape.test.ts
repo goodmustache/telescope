@@ -15,7 +15,7 @@ import { errorForLog, escapeForLog } from "../scripts/cli.mjs";
 import { testEnv } from "./helpers/env.ts";
 import { wording } from "./helpers/wording.ts";
 import { copyGuardGit, root, scannedFiles } from "./helpers/repo.ts";
-import { lex } from "./helpers/source.ts";
+import { lex } from "../guard-git/source.mjs";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 import { rmSync } from "node:fs";
 import {

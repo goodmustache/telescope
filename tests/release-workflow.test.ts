@@ -47,7 +47,7 @@ import {
   DEFAULT_DATA,
   writeCurlStub,
 } from "./helpers/curl-stub.ts";
-import { lex } from "./helpers/source.ts";
+import { lex } from "../guard-git/source.mjs";
 import { parse } from "yaml";
 
 const workflow = loadWorkflow("publish.yml");

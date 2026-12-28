@@ -102,7 +102,10 @@ const refused = (
   ).toEqual([]);
   expect(r.writes).toEqual([]);
 };
-const asId = (id: string) => id as unknown as number;
+/** The rows of BAD_IDS that each place applying the id filter is run with. Only the filter refuses either one. */
+const PLACE_IDS = ["a string of digits", "above the safe integers"].map(
+  (name) => BAD_IDS.find(([n]) => n === name)!,
+);
 /** A gh error message that would start workflow commands if it reached the log as written. */
 const HOSTILE = "x\n::error::pwn ##[error]y\u2028z";
 /** A gh failure's stderr reached the log as one escaped line, and nothing in it started a workflow command. */
@@ -207,6 +210,29 @@ describe("the builds the workflow and delta.mjs must agree on [RELEASE-004]", ()
     );
     expect(r.stderr).toBe("");
     expect(r.stdout).toBe(`${matches}\n`);
+  });
+});
+
+describe("the ids the workflow and delta.mjs must agree on [RELEASE-009]", () => {
+  it("[RELEASE-009] the workflow's id filter writes each id of the shared tables as delta.mjs reads it", () => {
+    // jq reads the invalid JSON 01 as 1, so that row can't reach the workflow as written; delta.mjs refuses it as not JSON.
+    const bad = BAD_IDS.filter(([, text]) => text !== "01");
+    const texts = [...bad, ...GOOD_IDS].map(([, text]) => text);
+    const r = spawnSync(
+      shells[0]!,
+      ["-c", 'eval "$GH_HELPERS"; jq -r "$id_jq"\'.[] | id\''],
+      {
+        encoding: "utf8",
+        env: testEnv({ GH_HELPERS: PUBLISH.env!["GH_HELPERS"]! }),
+        input: `[${texts.join(",")}]`,
+      },
+    );
+    expect(r.stderr).toBe("");
+    const lines = r.stdout.trimEnd().split("\n");
+    expect(lines).toHaveLength(texts.length);
+    for (const [i, [name]] of bad.entries())
+      expect(lines[i], name).toMatch(/^invalid /);
+    expect(lines.slice(bad.length)).toEqual(GOOD_IDS.map(([, , id]) => id));
   });
 });
 
@@ -755,8 +781,7 @@ describe.concurrent.each([shells[0]!])(
       },
     );
 
-    // jq reads the invalid JSON 01 as 1, so that row can't reach the workflow as written; delta.mjs refuses it as not JSON.
-    it.each(BAD_IDS.filter(([, text]) => text !== "01"))(
+    it.each(PLACE_IDS)(
       "[RELEASE-009] a delta release id from the prune's read that is %s, as gh prints it, is refused as delta.mjs refuses it",
       async (_name, text) => {
         const r = await run(
@@ -1038,47 +1063,36 @@ describe.concurrent.each([shells[0]!])(
       },
     );
 
-    describe.each(BAD_IDS)(
+    describe.each(PLACE_IDS)(
       "a release or asset id that is %s [RELEASE-009]",
-      (_n, bad) => {
+      (_n, text) => {
+        const current =
+          '{"id":1,"tag_name":"delta","draft":false,"prerelease":true}';
         it("[RELEASE-009] the delta release id is refused", async () => {
+          const listed = `[[{"id":${text},"tag_name":"delta","draft":false,"prerelease":true}]]`;
           const r = await run(
-            published({
-              releases: [
-                release(asId(bad), "delta", build(PREV, "5-1"), {
-                  prerelease: true,
-                }),
-              ],
-            }),
+            published({ answers: { "GET releases": { raw: listed } } }),
           );
           refused(r, "the delta release has no id");
           expect(r.failed).toBe("Find the current build");
         });
         it("[RELEASE-009] a draft id is refused before anything is deleted", async () => {
+          const listed = `[[${current},{"id":${text},"tag_name":"delta","draft":true}]]`;
           const r = await run(
-            published({
-              releases: [
-                ...published().releases!,
-                release(asId(bad), "delta", [], { draft: true }),
-              ],
-            }),
+            published({ answers: { "GET releases": { raw: listed } } }),
           );
           refused(r, "a draft release has no id");
         });
         it("[RELEASE-009] an asset id is refused in the prune, which deletes nothing", async () => {
-          const old = {
-            id: asId(bad),
-            name: build(OLD, "4-1")[0]!,
-            updated_at: UPLOADED,
-          };
+          const old = `{"id":${text},"name":"${build(OLD, "4-1")[0]}","updated_at":"${UPLOADED}"}`;
+          const kept = build(PREV, "5-1").map((n) => JSON.stringify(asset(n)));
           const r = await run(
             published({
-              releases: [
-                release(1, "delta", [...build(PREV, "5-1")], {
-                  prerelease: true,
-                  assets: [old, ...build(PREV, "5-1").map((n) => asset(n))],
-                }),
-              ],
+              answers: {
+                "GET releases/1/assets": {
+                  raw: `[[${[old, ...kept].join(",")}]]`,
+                },
+              },
             }),
           );
           expect(r.tolerated).toEqual(["Prune old assets"]);
@@ -1939,11 +1953,12 @@ describe.concurrent.each([shells[0]!])(
       },
     );
 
-    it.each(BAD_IDS)(
+    it.each(PLACE_IDS)(
       "[RELEASE-009] a draft id that is %s is refused before anything is deleted",
-      async (_n, bad) => {
+      async (_n, text) => {
+        const listed = `[[{"id":${text},"tag_name":"${TAG}","draft":true}]]`;
         const r = await run({
-          releases: [release(asId(bad), TAG, [], { draft: true })],
+          answers: { "GET releases": { raw: listed } },
         });
         refused(r, "a draft release has no id");
       },

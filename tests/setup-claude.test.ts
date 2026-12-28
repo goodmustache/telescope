@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   inspectPreload,
   PLANTED_OPTIONS,
@@ -377,9 +377,9 @@ describe("setup-claude.sh", () => {
 
   it("[REPO-007] the wrapper runs when the entry path has a space, a $, a backtick, a \" and a '", () => {
     runWrapper(
+      installWrapper("setup-claude-a b$HOME`x\"y'z-"),
       () => {},
       () => ({}),
-      "setup-claude-a b$HOME`x\"y'z-",
     );
   });
 
@@ -387,64 +387,15 @@ describe("setup-claude.sh", () => {
     "[REPO-007] under %s, the wrapper runs when the entry path has a space, a $, a backtick, a \" and a '",
     (shell) => {
       runWrapper(
+        installWrapper("setup-claude-a b$HOME`x\"y'z-", shell),
         () => {},
         () => ({}),
-        "setup-claude-a b$HOME`x\"y'z-",
-        shell,
       );
     },
   );
 
-  it("[REPO-007] the wrapper strips BUN_OPTIONS, BUN_INSPECT, BUN_INSPECT_PRELOAD and BUN_INSPECT_CONNECT_TO before it runs bun", () => {
-    const { res, bin } = setup([], 0, 0, false);
-    expect(res.status, res.stderr).toBe(0);
-    const recorder = tempDir("setup-claude-recorder-");
-    const log = join(recorder, "log");
-    writeFileSync(
-      join(recorder, "bun"),
-      `#!/bin/sh\n{ echo "argv:$*"; env; } > ${sq(log)}\n`,
-    );
-    chmodSync(join(recorder, "bun"), 0o755);
-    const run = spawnSync(
-      join(bin, "typescript-language-server"),
-      ["--stdio"],
-      {
-        encoding: "utf8",
-        env: testEnv({
-          PATH: `${recorder}:/usr/bin:/bin`,
-          BUN_OPTIONS: "--x",
-          BUN_INSPECT: "ws://x",
-          BUN_INSPECT_PRELOAD: "/x",
-          BUN_INSPECT_CONNECT_TO: "ws://y",
-          BUN_KEEP: "kept",
-        }),
-      },
-    );
-    expect(run.status, run.stderr).toBe(0);
-    const lines = readFileSync(log, "utf8").split("\n");
-    expect(lines[0]).toMatch(
-      /^argv:--no-env-file --config=\/dev\/null --tsconfig-override=\/dev\/null .*cli\.mjs --stdio$/,
-    );
-    const names = lines.slice(1).map((l) => l.split("=")[0]);
-    for (const v of [
-      "BUN_OPTIONS",
-      "BUN_INSPECT",
-      "BUN_INSPECT_PRELOAD",
-      "BUN_INSPECT_CONNECT_TO",
-    ])
-      expect(names).not.toContain(v);
-    expect(names).toContain("BUN_KEEP");
-  });
-
-  /** Installs with the stub Bun, then runs the wrapper in a project with `plant`ed config, a cli.mjs that reports what reached it, and `vars` set. */
-  function runWrapper(
-    plant: (project: string) => void,
-    vars: (
-      inspect: ReturnType<typeof inspectPreload>,
-    ) => Record<string, string>,
-    globalName?: string,
-    shell?: string,
-  ) {
+  /** Installs with the stub Bun, then makes the entry report what was planted, beside a directory holding the real Bun. */
+  function installWrapper(globalName?: string, shell?: string) {
     const { res, bin, globalDir } = setup(
       [],
       0,
@@ -455,52 +406,121 @@ describe("setup-claude.sh", () => {
       shell,
     );
     expect(res.status, res.stderr).toBe(0);
+    const cli = join(
+      globalDir,
+      "node_modules/typescript-language-server/lib/cli.mjs",
+    );
     writeFileSync(
-      join(globalDir, "node_modules/typescript-language-server/lib/cli.mjs"),
+      cli,
       'console.log(`server ${process.env.PLANTED ?? "-"}`);\n',
     );
-    const project = tempDir("setup-claude-project-");
-    plant(project);
     const bunBin = tempDir("setup-claude-realbun-");
     symlinkSync(process.execPath, join(bunBin, "bun"));
+    return { wrapper: join(bin, "typescript-language-server"), cli, bunBin };
+  }
+
+  /** Runs an installed wrapper in a project with `plant`ed config and `vars` set, and checks that none of it reached the server. */
+  function runWrapper(
+    { wrapper, bunBin }: ReturnType<typeof installWrapper>,
+    plant: (project: string) => void,
+    vars: (
+      inspect: ReturnType<typeof inspectPreload>,
+    ) => Record<string, string>,
+  ) {
+    const project = tempDir("setup-claude-project-");
+    plant(project);
     const inspect = inspectPreload(tempDir("setup-claude-inspect-"));
-    const run = spawnSync(
-      join(bin, "typescript-language-server"),
-      ["--stdio"],
-      {
-        cwd: project,
-        encoding: "utf8",
-        env: testEnv({ PATH: `${bunBin}:/usr/bin:/bin`, ...vars(inspect) }),
-      },
-    );
+    const run = spawnSync(wrapper, ["--stdio"], {
+      cwd: project,
+      encoding: "utf8",
+      env: testEnv({ PATH: `${bunBin}:/usr/bin:/bin`, ...vars(inspect) }),
+    });
     expect(run.status, run.stderr).toBe(0);
     expect(run.stdout).toBe("server -\n");
     expect(existsSync(join(project, "planted"))).toBe(false);
     expect(inspect.ran()).toEqual([]);
   }
 
-  it.each(TSCONFIGS)(
-    "[REPO-007] the typescript-language-server wrapper ignores a bunfig.toml, a .env and a %s in the project it runs in",
-    (tsconfig) => {
-      runWrapper(
-        (project) => plantBunConfig(project, tsconfig),
-        () => ({}),
+  describe("the wrapper of one plain install", () => {
+    /** What the tests here only read: the installed wrapper, its entry, which prints what was planted, and a directory holding the real Bun. */
+    const shared: ReturnType<typeof installWrapper> & {
+      /** Set once the setup has finished. */
+      state?: string[];
+    } = { wrapper: "", cli: "", bunBin: "" };
+    const sharedState = (): string[] =>
+      [shared.wrapper, shared.cli].map((path) => readFileSync(path, "utf8"));
+    beforeAll(() => {
+      Object.assign(shared, installWrapper());
+      shared.state = sharedState();
+    }, 30_000);
+    afterAll(() => {
+      if (shared.state)
+        expect(sharedState(), "a test wrote to the shared install").toEqual(
+          shared.state,
+        );
+    });
+
+    it("[REPO-007] the wrapper strips BUN_OPTIONS, BUN_INSPECT, BUN_INSPECT_PRELOAD and BUN_INSPECT_CONNECT_TO before it runs bun", () => {
+      const recorder = tempDir("setup-claude-recorder-");
+      const log = join(recorder, "log");
+      writeFileSync(
+        join(recorder, "bun"),
+        `#!/bin/sh\n{ echo "argv:$*"; env; } > ${sq(log)}\n`,
       );
-    },
-  );
+      chmodSync(join(recorder, "bun"), 0o755);
+      const run = spawnSync(shared.wrapper, ["--stdio"], {
+        encoding: "utf8",
+        env: testEnv({
+          PATH: `${recorder}:/usr/bin:/bin`,
+          BUN_OPTIONS: "--x",
+          BUN_INSPECT: "ws://x",
+          BUN_INSPECT_PRELOAD: "/x",
+          BUN_INSPECT_CONNECT_TO: "ws://y",
+          BUN_KEEP: "kept",
+        }),
+      });
+      expect(run.status, run.stderr).toBe(0);
+      const lines = readFileSync(log, "utf8").split("\n");
+      expect(lines[0]).toMatch(
+        /^argv:--no-env-file --config=\/dev\/null --tsconfig-override=\/dev\/null .*cli\.mjs --stdio$/,
+      );
+      const names = lines.slice(1).map((l) => l.split("=")[0]);
+      for (const v of [
+        "BUN_OPTIONS",
+        "BUN_INSPECT",
+        "BUN_INSPECT_PRELOAD",
+        "BUN_INSPECT_CONNECT_TO",
+      ])
+        expect(names).not.toContain(v);
+      expect(names).toContain("BUN_KEEP");
+    });
 
-  it("[REPO-007] the typescript-language-server wrapper ignores BUN_OPTIONS in the environment", () => {
-    runWrapper(
-      (project) => plantBunConfig(project, "tsconfig.json"),
-      () => ({ BUN_OPTIONS: PLANTED_OPTIONS }),
+    it.each(TSCONFIGS)(
+      "[REPO-007] the typescript-language-server wrapper ignores a bunfig.toml, a .env and a %s in the project it runs in",
+      (tsconfig) => {
+        runWrapper(
+          shared,
+          (project) => plantBunConfig(project, tsconfig),
+          () => ({}),
+        );
+      },
     );
-  });
 
-  it("[REPO-007] the typescript-language-server wrapper ignores BUN_INSPECT_PRELOAD in the environment", () => {
-    runWrapper(
-      () => {},
-      (inspect) => inspect.env,
-    );
+    it("[REPO-007] the typescript-language-server wrapper ignores BUN_OPTIONS in the environment", () => {
+      runWrapper(
+        shared,
+        (project) => plantBunConfig(project, "tsconfig.json"),
+        () => ({ BUN_OPTIONS: PLANTED_OPTIONS }),
+      );
+    });
+
+    it("[REPO-007] the typescript-language-server wrapper ignores BUN_INSPECT_PRELOAD in the environment", () => {
+      runWrapper(
+        shared,
+        () => {},
+        (inspect) => inspect.env,
+      );
+    });
   });
 
   it("[REPO-007] warns, naming the directory, when Bun's global bin is not on PATH, and still succeeds", () => {

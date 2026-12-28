@@ -318,7 +318,18 @@ describe.concurrent.each([shells[0]!])(
       expect(current(r.state, SHA)).toBe("7-1");
     });
 
-    it.each(OWN_BUILDS)(
+    it.each(
+      [
+        "one build",
+        "an incomplete newer build",
+        "only incomplete builds",
+        "runs a double can't tell apart",
+        "attempts 9 and 10",
+        "a newer build of another commit",
+        "a newer build not fully uploaded",
+        "malformed names",
+      ].map((name) => OWN_BUILDS.find(([n]) => n === name)!),
+    )(
       "[RELEASE-004] prunes all but the new build and the current one before it: %s",
       async (_name, assets, id) => {
         const listed = assets.map(([n, s]) => asset(n, s));

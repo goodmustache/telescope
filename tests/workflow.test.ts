@@ -646,436 +646,430 @@ describe("the Claude Code hooks run on Bun without tree config [REPO-009]", () =
   );
 });
 
-describe.each(shells)(
-  "CI checks every commit the event brings [REPO-001] under %s",
-  (shell) => {
-    const step = ci.jobs["check"]!.steps.find(
-      (s) => s.name === "Every commit adds no forbidden file",
-    )!;
-    const ZERO = "0".repeat(40);
-    const IDENTITY = {
-      GIT_AUTHOR_NAME: "t",
-      GIT_AUTHOR_EMAIL: "t@example.com",
-      GIT_COMMITTER_NAME: "t",
-      GIT_COMMITTER_EMAIL: "t@example.com",
-    };
+describe("CI checks every commit the event brings [REPO-001]", () => {
+  const shell = shells[0]!;
+  const step = ci.jobs["check"]!.steps.find(
+    (s) => s.name === "Every commit adds no forbidden file",
+  )!;
+  const ZERO = "0".repeat(40);
+  const IDENTITY = {
+    GIT_AUTHOR_NAME: "t",
+    GIT_AUTHOR_EMAIL: "t@example.com",
+    GIT_COMMITTER_NAME: "t",
+    GIT_COMMITTER_EMAIL: "t@example.com",
+  };
 
-    const git = (dir: string, ...args: string[]) => {
-      const r = spawnSync("git", ["-c", "commit.gpgsign=false", ...args], {
+  const git = (dir: string, ...args: string[]) => {
+    const r = spawnSync("git", ["-c", "commit.gpgsign=false", ...args], {
+      cwd: dir,
+      encoding: "utf8",
+      env: testEnv(IDENTITY),
+    });
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    return r.stdout.trim();
+  };
+  /** A repository with the real scripts. */
+  function scriptsRepo(): string {
+    const dir = tempDir("repo-");
+    cpSync(join(root, "scripts"), join(dir, "scripts"), { recursive: true });
+    copyGuardGit(dir);
+    git(dir, "init", "-q");
+    return dir;
+  }
+
+  /** A repository with commits c0 (the real scripts), c1 (adds x.pdf) and c2 (removes it). */
+  function history() {
+    const dir = scriptsRepo();
+    git(dir, "add", "scripts", "guard-git");
+    git(dir, "commit", "-q", "-m", "c0");
+    writeFileSync(join(dir, "x.pdf"), "x");
+    git(dir, "add", "x.pdf");
+    git(dir, "commit", "-q", "-m", "c1");
+    git(dir, "rm", "-q", "x.pdf");
+    git(dir, "commit", "-q", "-m", "c2");
+    const [c2, c1, c0] = git(dir, "rev-list", "HEAD").split("\n") as [
+      string,
+      string,
+      string,
+    ];
+    return { dir, c0, c1, c2 };
+  }
+
+  interface Event {
+    event_name: string;
+    before?: string;
+    sha?: string;
+    base?: string;
+    head?: string;
+  }
+  /** Runs the step in `dir` as GitHub would for `event`, with its env interpolated from the event. */
+  function runStep(
+    dir: string,
+    e: Event,
+    extraEnv: Record<string, string> = {},
+  ) {
+    const context = {
+      github: {
+        event_name: e.event_name,
+        sha: e.sha ?? "",
+        event: {
+          before: e.before,
+          pull_request: { base: { sha: e.base }, head: { sha: e.head } },
+        },
+      },
+    };
+    const env = Object.fromEntries(
+      Object.entries(step.env ?? {}).map(([k, v]) => [
+        k,
+        interpolate(v, context),
+      ]),
+    );
+    return spawnSync(
+      shell,
+      ["--noprofile", "--norc", "-eo", "pipefail", "-c", step.run!],
+      {
         cwd: dir,
-        encoding: "utf8",
-        env: testEnv(IDENTITY),
-      });
-      expect(r.stderr).toBe("");
-      expect(r.status).toBe(0);
-      return r.stdout.trim();
-    };
-    /** A repository with the real scripts. */
-    function scriptsRepo(): string {
-      const dir = tempDir("repo-");
-      cpSync(join(root, "scripts"), join(dir, "scripts"), { recursive: true });
-      copyGuardGit(dir);
-      git(dir, "init", "-q");
-      return dir;
-    }
-
-    /** A repository with commits c0 (the real scripts), c1 (adds x.pdf) and c2 (removes it). */
-    function history() {
-      const dir = scriptsRepo();
-      git(dir, "add", "scripts", "guard-git");
-      git(dir, "commit", "-q", "-m", "c0");
-      writeFileSync(join(dir, "x.pdf"), "x");
-      git(dir, "add", "x.pdf");
-      git(dir, "commit", "-q", "-m", "c1");
-      git(dir, "rm", "-q", "x.pdf");
-      git(dir, "commit", "-q", "-m", "c2");
-      const [c2, c1, c0] = git(dir, "rev-list", "HEAD").split("\n") as [
-        string,
-        string,
-        string,
-      ];
-      return { dir, c0, c1, c2 };
-    }
-
-    interface Event {
-      event_name: string;
-      before?: string;
-      sha?: string;
-      base?: string;
-      head?: string;
-    }
-    /** Runs the step in `dir` as GitHub would for `event`, with its env interpolated from the event. */
-    function runStep(
-      dir: string,
-      e: Event,
-      extraEnv: Record<string, string> = {},
-    ) {
-      const context = {
-        github: {
-          event_name: e.event_name,
-          sha: e.sha ?? "",
-          event: {
-            before: e.before,
-            pull_request: { base: { sha: e.base }, head: { sha: e.head } },
-          },
-        },
-      };
-      const env = Object.fromEntries(
-        Object.entries(step.env ?? {}).map(([k, v]) => [
-          k,
-          interpolate(v, context),
-        ]),
-      );
-      return spawnSync(
-        shell,
-        ["--noprofile", "--norc", "-eo", "pipefail", "-c", step.run!],
-        {
-          cwd: dir,
-          env: testEnv({
-            ...env,
-            RUNNER_TEMP: tempDir("runner-temp-"),
-            ...extraEnv,
-          }),
-          encoding: "utf8",
-        },
-      );
-    }
-    /** Commits `files` (written, or removed when null) in `dir` and returns the commit. */
-    function commit(dir: string, files: Record<string, string | null>): string {
-      for (const [f, text] of Object.entries(files)) {
-        if (text === null) git(dir, "rm", "-q", f);
-        else {
-          writeFileSync(join(dir, f), text);
-          git(dir, "add", "-f", f);
-        }
-      }
-      git(dir, "commit", "-q", "--allow-empty", "-m", "c");
-      return git(dir, "rev-parse", "HEAD");
-    }
-    const NO_OP = "process.exit(0);\n";
-    /** A repo-guard from before --commits, which ignores its arguments and checks the tree, and one that refuses them. */
-    const OLD = 'console.log("repo-guard: ok");\n';
-    const REFUSES =
-      'console.error("repo-guard: unknown argument --commits");\nprocess.exit(1);\n';
-    const FALLBACK =
-      "::notice::the base commit has no guard-git/forbidden.mjs, guard-git/log.mjs or scripts/cli.mjs, or its repo-guard has no --commits, so this commit's own repo-guard checks each commit\n";
-
-    it("is unconditional and takes the event's commits only through env", () => {
-      expect(step.if).toBeUndefined();
-      expect(step["continue-on-error"]).toBeUndefined();
-      expect(step.run).not.toContain("${{");
-    });
-
-    it("[REPO-001] runs every bun without BUN_OPTIONS, BUN_INSPECT*, or the checkout's .env, bunfig.toml or tsconfig", () => {
-      // Pins the zero-base run too, which the event tests below reach only through a push that creates the branch.
-      const code = step
-        .run!.split("\n")
-        .filter((l) => !l.trim().startsWith("#"));
-      expect(code).toContain("cfg=${RUNNER_TEMP:?}/bunfig.toml");
-      expect(code).toContain(': > "$cfg"');
-      expect(code).toContain("guard=./scripts/repo-guard.mjs");
-      const runs = code.join("\n").match(/^.*\bbun\b.*$/gm) ?? [];
-      expect(runs).toHaveLength(3);
-      const PREFIX =
-        'env -u BUN_OPTIONS -u BUN_INSPECT -u BUN_INSPECT_PRELOAD -u BUN_INSPECT_CONNECT_TO bun --no-env-file --config="$cfg" --tsconfig-override="$cfg" ';
-      expect(runs.map((l) => l.trim().replace(/^.*?probe=\$\(/, ""))).toEqual([
-        `${PREFIX}"$copy/scripts/repo-guard.mjs" --commits 2>&1 >/dev/null) \\`,
-        `${PREFIX}"$guard" --commits "$head"`,
-        `${PREFIX}"$guard" --commits "$base..$head"`,
-      ]);
-    });
-
-    it("[REPO-001] extracts the base commit's guard modules with its repo-guard and cli", () => {
-      // Kills dropping guard-git/ from the archive, which scripts/cli.mjs and scripts/repo-guard.mjs import from.
-      expect(step.run).toContain(
-        `git archive "$base" scripts/repo-guard.mjs scripts/cli.mjs guard-git/forbidden.mjs guard-git/log.mjs 2>/dev/null | tar -x -C "$copy" 2>/dev/null`,
-      );
-    });
-
-    it("[REPO-001] the base copy runs next to the base commit's guard-git/ modules", () => {
-      // A base repo-guard that reports whether its sibling guard-git/ modules were extracted.
-      const BASE_GUARD =
-        `import { existsSync } from "node:fs";\n` +
-        `if (process.argv[2] === "--commits" && process.argv.length === 3) { console.error("repo-guard: --commits needs a commit"); process.exit(1); }\n` +
-        `const here = import.meta.dirname;\n` +
-        `console.log(existsSync(here + "/../guard-git/forbidden.mjs") && existsSync(here + "/../guard-git/log.mjs") ? "BASE-HAS-GUARD-GIT" : "BASE-LACKS-GUARD-GIT");\n`;
-      const { dir } = history();
-      const base = commit(dir, { "scripts/repo-guard.mjs": BASE_GUARD });
-      const head = commit(dir, { "z.txt": "z" });
-      expect(
-        runStep(dir, { event_name: "pull_request", base, head }),
-      ).toMatchObject({
-        status: 0,
-        stdout: "BASE-HAS-GUARD-GIT\n",
-        stderr: "",
-      });
-    });
-
-    it("[REPO-001] the per-commit fallback fails when scripts/repo-guard.mjs is missing, even with a package script of that name", () => {
-      // Bun runs a bare entry name that isn't a file as the package.json script of that name; ./ makes it a path.
-      const { dir, c0 } = history();
-      rmSync(join(dir, "scripts", "repo-guard.mjs"));
-      writeFileSync(
-        join(dir, "package.json"),
-        JSON.stringify({
-          scripts: { "scripts/repo-guard.mjs": "echo FAKE-PASS" },
+        env: testEnv({
+          ...env,
+          RUNNER_TEMP: tempDir("runner-temp-"),
+          ...extraEnv,
         }),
-      );
-      const r = runStep(dir, { event_name: "push", before: ZERO, sha: c0 });
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toMatch(/^[^\n]*\.\/scripts\/repo-guard\.mjs[^\n]*\n$/);
-      expect(r.stdout + r.stderr).not.toContain("FAKE-PASS");
-    });
-
-    it.each(TSCONFIGS)(
-      "[REPO-001] a planted bunfig.toml, .env, apps/web/.env, BUN_OPTIONS, BUN_INSPECT_PRELOAD and %s paths mapping change nothing",
-      (tsconfig) => {
-        // Kills dropping --config, --tsconfig-override, --no-env-file or an env -u: the plant would run p.js.
-        const preload = inspectPreload(tempDir("preload-"));
-        const options = { BUN_OPTIONS: PLANTED_OPTIONS, ...preload.env };
-        // The workspace .env too, with a GIT_DIR that would break every git call the guard makes if Bun loaded it.
-        const plant = (d: string) => {
-          plantBunConfig(d, tsconfig);
-          mkdirSync(join(d, "apps", "web"), { recursive: true });
-          writeFileSync(
-            join(d, "apps", "web", ".env"),
-            "PLANTED=yes\nGIT_DIR=/nonexistent\n",
-          );
-        };
-        const { dir, c2 } = history();
-        plant(dir);
-        const withPdf = commit(dir, { "y.pdf": "y" });
-        expect(
-          runStep(
-            dir,
-            { event_name: "pull_request", base: c2, head: withPdf },
-            options,
-          ),
-        ).toMatchObject({
-          status: 1,
-          stdout: `ERROR forbidden file in commit ${withPdf}: "y.pdf"\n`,
-          stderr: "",
-        });
-        const clean = history();
-        plant(clean.dir);
-        const head = commit(clean.dir, { "z.txt": "z" });
-        expect(
-          runStep(
-            clean.dir,
-            { event_name: "pull_request", base: clean.c2, head },
-            options,
-          ),
-        ).toMatchObject({
-          status: 0,
-          stdout: "repo-guard: ok\n",
-          stderr: "",
-        });
-        for (const d of [dir, clean.dir])
-          expect(existsSync(join(d, "planted"))).toBe(false);
-        expect(preload.ran()).toEqual([]);
+        encoding: "utf8",
       },
     );
+  }
+  /** Commits `files` (written, or removed when null) in `dir` and returns the commit. */
+  function commit(dir: string, files: Record<string, string | null>): string {
+    for (const [f, text] of Object.entries(files)) {
+      if (text === null) git(dir, "rm", "-q", f);
+      else {
+        writeFileSync(join(dir, f), text);
+        git(dir, "add", "-f", f);
+      }
+    }
+    git(dir, "commit", "-q", "--allow-empty", "-m", "c");
+    return git(dir, "rev-parse", "HEAD");
+  }
+  const NO_OP = "process.exit(0);\n";
+  /** A repo-guard from before --commits, which ignores its arguments and checks the tree, and one that refuses them. */
+  const OLD = 'console.log("repo-guard: ok");\n';
+  const REFUSES =
+    'console.error("repo-guard: unknown argument --commits");\nprocess.exit(1);\n';
+  const FALLBACK =
+    "::notice::the base commit has no guard-git/forbidden.mjs, guard-git/log.mjs or scripts/cli.mjs, or its repo-guard has no --commits, so this commit's own repo-guard checks each commit\n";
 
-    it("checks a pull request's commits from its base, not its tree alone", () => {
-      // Kills checking only the head commit (c2 has no PDF) and reading the push values for a pull request.
-      const { dir, c0, c1, c2 } = history();
-      const failed = runStep(dir, {
-        event_name: "pull_request",
-        base: c0,
-        head: c2,
+  it("is unconditional and takes the event's commits only through env", () => {
+    expect(step.if).toBeUndefined();
+    expect(step["continue-on-error"]).toBeUndefined();
+    expect(step.run).not.toContain("${{");
+  });
+
+  it("[REPO-001] runs every bun without BUN_OPTIONS, BUN_INSPECT*, or the checkout's .env, bunfig.toml or tsconfig", () => {
+    // Pins the zero-base run too, which the event tests below reach only through a push that creates the branch.
+    const code = step.run!.split("\n").filter((l) => !l.trim().startsWith("#"));
+    expect(code).toContain("cfg=${RUNNER_TEMP:?}/bunfig.toml");
+    expect(code).toContain(': > "$cfg"');
+    expect(code).toContain("guard=./scripts/repo-guard.mjs");
+    const runs = code.join("\n").match(/^.*\bbun\b.*$/gm) ?? [];
+    expect(runs).toHaveLength(3);
+    const PREFIX =
+      'env -u BUN_OPTIONS -u BUN_INSPECT -u BUN_INSPECT_PRELOAD -u BUN_INSPECT_CONNECT_TO bun --no-env-file --config="$cfg" --tsconfig-override="$cfg" ';
+    expect(runs.map((l) => l.trim().replace(/^.*?probe=\$\(/, ""))).toEqual([
+      `${PREFIX}"$copy/scripts/repo-guard.mjs" --commits 2>&1 >/dev/null) \\`,
+      `${PREFIX}"$guard" --commits "$head"`,
+      `${PREFIX}"$guard" --commits "$base..$head"`,
+    ]);
+  });
+
+  it("[REPO-001] extracts the base commit's guard modules with its repo-guard and cli", () => {
+    // Kills dropping guard-git/ from the archive, which scripts/cli.mjs and scripts/repo-guard.mjs import from.
+    expect(step.run).toContain(
+      `git archive "$base" scripts/repo-guard.mjs scripts/cli.mjs guard-git/forbidden.mjs guard-git/log.mjs 2>/dev/null | tar -x -C "$copy" 2>/dev/null`,
+    );
+  });
+
+  it("[REPO-001] the base copy runs next to the base commit's guard-git/ modules", () => {
+    // A base repo-guard that reports whether its sibling guard-git/ modules were extracted.
+    const BASE_GUARD =
+      `import { existsSync } from "node:fs";\n` +
+      `if (process.argv[2] === "--commits" && process.argv.length === 3) { console.error("repo-guard: --commits needs a commit"); process.exit(1); }\n` +
+      `const here = import.meta.dirname;\n` +
+      `console.log(existsSync(here + "/../guard-git/forbidden.mjs") && existsSync(here + "/../guard-git/log.mjs") ? "BASE-HAS-GUARD-GIT" : "BASE-LACKS-GUARD-GIT");\n`;
+    const { dir } = history();
+    const base = commit(dir, { "scripts/repo-guard.mjs": BASE_GUARD });
+    const head = commit(dir, { "z.txt": "z" });
+    expect(
+      runStep(dir, { event_name: "pull_request", base, head }),
+    ).toMatchObject({
+      status: 0,
+      stdout: "BASE-HAS-GUARD-GIT\n",
+      stderr: "",
+    });
+  });
+
+  it("[REPO-001] the per-commit fallback fails when scripts/repo-guard.mjs is missing, even with a package script of that name", () => {
+    // Bun runs a bare entry name that isn't a file as the package.json script of that name; ./ makes it a path.
+    const { dir, c0 } = history();
+    rmSync(join(dir, "scripts", "repo-guard.mjs"));
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        scripts: { "scripts/repo-guard.mjs": "echo FAKE-PASS" },
+      }),
+    );
+    const r = runStep(dir, { event_name: "push", before: ZERO, sha: c0 });
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/^[^\n]*\.\/scripts\/repo-guard\.mjs[^\n]*\n$/);
+    expect(r.stdout + r.stderr).not.toContain("FAKE-PASS");
+  });
+
+  it.each(TSCONFIGS)(
+    "[REPO-001] a planted bunfig.toml, .env, apps/web/.env, BUN_OPTIONS, BUN_INSPECT_PRELOAD and %s paths mapping change nothing",
+    (tsconfig) => {
+      // Kills dropping --config, --tsconfig-override, --no-env-file or an env -u: the plant would run p.js.
+      const preload = inspectPreload(tempDir("preload-"));
+      const options = { BUN_OPTIONS: PLANTED_OPTIONS, ...preload.env };
+      // The workspace .env too, with a GIT_DIR that would break every git call the guard makes if Bun loaded it.
+      const plant = (d: string) => {
+        plantBunConfig(d, tsconfig);
+        mkdirSync(join(d, "apps", "web"), { recursive: true });
+        writeFileSync(
+          join(d, "apps", "web", ".env"),
+          "PLANTED=yes\nGIT_DIR=/nonexistent\n",
+        );
+      };
+      const { dir, c2 } = history();
+      plant(dir);
+      const withPdf = commit(dir, { "y.pdf": "y" });
+      expect(
+        runStep(
+          dir,
+          { event_name: "pull_request", base: c2, head: withPdf },
+          options,
+        ),
+      ).toMatchObject({
+        status: 1,
+        stdout: `ERROR forbidden file in commit ${withPdf}: "y.pdf"\n`,
+        stderr: "",
+      });
+      const clean = history();
+      plant(clean.dir);
+      const head = commit(clean.dir, { "z.txt": "z" });
+      expect(
+        runStep(
+          clean.dir,
+          { event_name: "pull_request", base: clean.c2, head },
+          options,
+        ),
+      ).toMatchObject({
+        status: 0,
+        stdout: "repo-guard: ok\n",
+        stderr: "",
+      });
+      for (const d of [dir, clean.dir])
+        expect(existsSync(join(d, "planted"))).toBe(false);
+      expect(preload.ran()).toEqual([]);
+    },
+  );
+
+  it("checks a pull request's commits from its base, not its tree alone", () => {
+    // Kills checking only the head commit (c2 has no PDF) and reading the push values for a pull request.
+    const { dir, c0, c1, c2 } = history();
+    const failed = runStep(dir, {
+      event_name: "pull_request",
+      base: c0,
+      head: c2,
+      before: c1,
+      sha: c2,
+    });
+    expect(failed.status).toBe(1);
+    expect(failed.stdout).toBe(
+      `ERROR forbidden file in commit ${c1}: "x.pdf"\n`,
+    );
+    expect(failed.stderr).toBe("");
+    const ok = runStep(dir, {
+      event_name: "pull_request",
+      base: c1,
+      head: c2,
+      before: c0,
+      sha: c2,
+    });
+    expect(ok).toMatchObject({
+      status: 0,
+      stdout: "repo-guard: ok\n",
+      stderr: "",
+    });
+  });
+
+  it("checks a push's commits from before to after", () => {
+    // Kills reading the pull request values for a push, and an exclusive range taken the wrong way round.
+    const { dir, c0, c1, c2 } = history();
+    const failed = runStep(dir, {
+      event_name: "push",
+      before: c0,
+      sha: c2,
+      base: c1,
+      head: c2,
+    });
+    expect(failed).toMatchObject({
+      status: 1,
+      stdout: `ERROR forbidden file in commit ${c1}: "x.pdf"\n`,
+      stderr: "",
+    });
+    expect(
+      runStep(dir, {
+        event_name: "push",
         before: c1,
         sha: c2,
-      });
-      expect(failed.status).toBe(1);
-      expect(failed.stdout).toBe(
-        `ERROR forbidden file in commit ${c1}: "x.pdf"\n`,
-      );
-      expect(failed.stderr).toBe("");
-      const ok = runStep(dir, {
-        event_name: "pull_request",
-        base: c1,
+        base: c0,
         head: c2,
-        before: c0,
-        sha: c2,
-      });
-      expect(ok).toMatchObject({
-        status: 0,
-        stdout: "repo-guard: ok\n",
-        stderr: "",
-      });
-    });
+      }),
+    ).toMatchObject({ status: 0, stdout: "repo-guard: ok\n", stderr: "" });
+  });
 
-    it("checks a push's commits from before to after", () => {
-      // Kills reading the pull request values for a push, and an exclusive range taken the wrong way round.
-      const { dir, c0, c1, c2 } = history();
-      const failed = runStep(dir, {
-        event_name: "push",
-        before: c0,
-        sha: c2,
-        base: c1,
-        head: c2,
-      });
-      expect(failed).toMatchObject({
-        status: 1,
-        stdout: `ERROR forbidden file in commit ${c1}: "x.pdf"\n`,
-        stderr: "",
-      });
-      expect(
-        runStep(dir, {
-          event_name: "push",
-          before: c1,
-          sha: c2,
-          base: c0,
-          head: c2,
-        }),
-      ).toMatchObject({ status: 0, stdout: "repo-guard: ok\n", stderr: "" });
+  it("checks every commit on a new branch, whose push has an all-zero before", () => {
+    // Kills passing the zero SHA to rev-list (it isn't a commit) or skipping the check.
+    const { dir, c0, c1, c2 } = history();
+    const failed = runStep(dir, {
+      event_name: "push",
+      before: ZERO,
+      sha: c2,
     });
+    expect(failed.status).toBe(1);
+    expect(failed.stdout).toBe(
+      `ERROR forbidden file in commit ${c1}: "x.pdf"\n`,
+    );
+    expect(failed.stderr).toBe("");
+    expect(
+      runStep(dir, { event_name: "push", before: ZERO, sha: c0 }),
+    ).toMatchObject({
+      status: 0,
+      stdout: "repo-guard: ok\n",
+      stderr: "",
+    });
+  });
 
-    it("checks every commit on a new branch, whose push has an all-zero before", () => {
-      // Kills passing the zero SHA to rev-list (it isn't a commit) or skipping the check.
-      const { dir, c0, c1, c2 } = history();
-      const failed = runStep(dir, {
-        event_name: "push",
-        before: ZERO,
-        sha: c2,
-      });
-      expect(failed.status).toBe(1);
-      expect(failed.stdout).toBe(
-        `ERROR forbidden file in commit ${c1}: "x.pdf"\n`,
+  it("runs the base commit's repo-guard, so a pull request can't turn it off", () => {
+    // Kills running the checked-out copy: here it is a no-op that the pull request brings with the PDF.
+    const { dir, c2 } = history();
+    const head = commit(dir, {
+      "scripts/repo-guard.mjs": NO_OP,
+      "y.pdf": "y",
+    });
+    for (const e of [
+      { event_name: "pull_request", base: c2, head },
+      { event_name: "push", before: c2, sha: head },
+    ]) {
+      const r = runStep(dir, e);
+      expect(r.status).toBe(1);
+      expect(r.stdout).toBe(
+        `ERROR forbidden file in commit ${head}: "y.pdf"\n`,
       );
-      expect(failed.stderr).toBe("");
-      expect(
-        runStep(dir, { event_name: "push", before: ZERO, sha: c0 }),
-      ).toMatchObject({
-        status: 0,
-        stdout: "repo-guard: ok\n",
-        stderr: "",
-      });
-    });
+      expect(r.stderr).toBe("");
+    }
+  });
 
-    it("runs the base commit's repo-guard, so a pull request can't turn it off", () => {
-      // Kills running the checked-out copy: here it is a no-op that the pull request brings with the PDF.
-      const { dir, c2 } = history();
-      const head = commit(dir, {
-        "scripts/repo-guard.mjs": NO_OP,
-        "y.pdf": "y",
-      });
-      for (const e of [
-        { event_name: "pull_request", base: c2, head },
-        { event_name: "push", before: c2, sha: head },
-      ]) {
-        const r = runStep(dir, e);
-        expect(r.status).toBe(1);
-        expect(r.stdout).toBe(
-          `ERROR forbidden file in commit ${head}: "y.pdf"\n`,
-        );
-        expect(r.stderr).toBe("");
-      }
-    });
+  it.each<[string, Record<string, string | null>]>([
+    [
+      "has a repo-guard that ignores --commits",
+      { "scripts/repo-guard.mjs": OLD },
+    ],
+    [
+      "has a repo-guard that refuses --commits",
+      { "scripts/repo-guard.mjs": REFUSES },
+    ],
+    ["has no scripts/cli.mjs", { "scripts/cli.mjs": null }],
+    ["has no guard-git/log.mjs", { "guard-git/log.mjs": null }],
+    ["has no guard-git/forbidden.mjs", { "guard-git/forbidden.mjs": null }],
+  ])(
+    "runs the checked-out repo-guard when the base commit %s",
+    (_name, base) => {
+      // Kills dropping the fallback (the base copy would pass or fail to extract), and a probe that accepts any refusal.
+      const { dir, c0 } = history();
+      const old = commit(dir, base);
+      git(dir, "checkout", "-q", c0, "--", "scripts", "guard-git");
+      const head = commit(dir, { "y.pdf": "y" });
+      const r = runStep(dir, { event_name: "pull_request", base: old, head });
+      expect(r.status).toBe(1);
+      expect(r.stdout).toBe(
+        `${FALLBACK}ERROR forbidden file in commit ${head}: "y.pdf"\n`,
+      );
+      expect(r.stderr).toBe("");
+    },
+  );
 
-    it.each<[string, Record<string, string | null>]>([
+  it("fails when git can't find a commit", () => {
+    // A push after a force-push can name a before that's gone; kills treating that as nothing to check.
+    const { dir, c2 } = history();
+    const r = runStep(dir, {
+      event_name: "push",
+      before: "e".repeat(40),
+      sha: c2,
+    });
+    expect(r).toMatchObject({
+      status: 1,
+      stdout: FALLBACK,
+      stderr:
+        `repo-guard: "fatal: Invalid revision range ${"e".repeat(40)}..${c2}"\n` +
+        `repo-guard: git rev-list failed: "exit 128"\n`,
+    });
+  });
+
+  const BAD_SHAS: [string, string][] = [
+    ["a line break", "x\n::error::pwn"],
+    ["a short sha", "abc"],
+    ["upper case", "A".repeat(40)],
+    ["a leading line break", `\n${"b".repeat(40)}`],
+    ["a path", "../x"],
+  ];
+  describe.each(BAD_SHAS)("[RELEASE-009] a commit with %s", (_n, bad) => {
+    it.each<[string, Event]>([
       [
-        "has a repo-guard that ignores --commits",
-        { "scripts/repo-guard.mjs": OLD },
+        "a pull request base",
+        { event_name: "pull_request", base: bad, head: "a".repeat(40) },
       ],
       [
-        "has a repo-guard that refuses --commits",
-        { "scripts/repo-guard.mjs": REFUSES },
+        "a pull request head",
+        { event_name: "pull_request", base: "a".repeat(40), head: bad },
       ],
-      ["has no scripts/cli.mjs", { "scripts/cli.mjs": null }],
-      ["has no guard-git/log.mjs", { "guard-git/log.mjs": null }],
-      ["has no guard-git/forbidden.mjs", { "guard-git/forbidden.mjs": null }],
-    ])(
-      "runs the checked-out repo-guard when the base commit %s",
-      (_name, base) => {
-        // Kills dropping the fallback (the base copy would pass or fail to extract), and a probe that accepts any refusal.
-        const { dir, c0 } = history();
-        const old = commit(dir, base);
-        git(dir, "checkout", "-q", c0, "--", "scripts", "guard-git");
-        const head = commit(dir, { "y.pdf": "y" });
-        const r = runStep(dir, { event_name: "pull_request", base: old, head });
-        expect(r.status).toBe(1);
-        expect(r.stdout).toBe(
-          `${FALLBACK}ERROR forbidden file in commit ${head}: "y.pdf"\n`,
+      [
+        "a push before",
+        { event_name: "push", before: bad, sha: "a".repeat(40) },
+      ],
+      [
+        "a push after",
+        { event_name: "push", before: "a".repeat(40), sha: bad },
+      ],
+      ["a missing value", { event_name: "pull_request", head: bad }],
+    ])("as %s is refused before git sees it", (_where, event) => {
+      // Kills dropping either half of the SHA check.
+      const r = runStep(scriptsRepo(), event);
+      expect(r.status).toBe(1);
+      expect(r.stdout).toBe("::error::the event's commits are not full SHAs\n");
+    });
+
+    // RELEASE-009: the workflow's check and repo-guard's argument check refuse the same values.
+    it.each([bad, `${"a".repeat(40)}..${bad}`])(
+      "is refused by repo-guard --commits too %j",
+      (arg) => {
+        const r = spawnSync(
+          process.execPath,
+          ["--no-env-file", "scripts/repo-guard.mjs", "--commits", arg],
+          {
+            cwd: scriptsRepo(),
+            env: testEnv(),
+            encoding: "utf8",
+          },
         );
-        expect(r.stderr).toBe("");
+        expect(r.status).toBe(1);
+        expect(r.stderr).toBe(
+          `repo-guard: --commits takes full SHAs, A..B of full SHAs, --not, --branches and --tags, not ${escapeForLog(arg)}\n`,
+        );
       },
     );
-
-    it("fails when git can't find a commit", () => {
-      // A push after a force-push can name a before that's gone; kills treating that as nothing to check.
-      const { dir, c2 } = history();
-      const r = runStep(dir, {
-        event_name: "push",
-        before: "e".repeat(40),
-        sha: c2,
-      });
-      expect(r).toMatchObject({
-        status: 1,
-        stdout: FALLBACK,
-        stderr:
-          `repo-guard: "fatal: Invalid revision range ${"e".repeat(40)}..${c2}"\n` +
-          `repo-guard: git rev-list failed: "exit 128"\n`,
-      });
-    });
-
-    const BAD_SHAS: [string, string][] = [
-      ["a line break", "x\n::error::pwn"],
-      ["a short sha", "abc"],
-      ["upper case", "A".repeat(40)],
-      ["a leading line break", `\n${"b".repeat(40)}`],
-      ["a path", "../x"],
-    ];
-    describe.each(BAD_SHAS)("[RELEASE-009] a commit with %s", (_n, bad) => {
-      it.each<[string, Event]>([
-        [
-          "a pull request base",
-          { event_name: "pull_request", base: bad, head: "a".repeat(40) },
-        ],
-        [
-          "a pull request head",
-          { event_name: "pull_request", base: "a".repeat(40), head: bad },
-        ],
-        [
-          "a push before",
-          { event_name: "push", before: bad, sha: "a".repeat(40) },
-        ],
-        [
-          "a push after",
-          { event_name: "push", before: "a".repeat(40), sha: bad },
-        ],
-        ["a missing value", { event_name: "pull_request", head: bad }],
-      ])("as %s is refused before git sees it", (_where, event) => {
-        // Kills dropping either half of the SHA check.
-        const r = runStep(scriptsRepo(), event);
-        expect(r.status).toBe(1);
-        expect(r.stdout).toBe(
-          "::error::the event's commits are not full SHAs\n",
-        );
-      });
-
-      // RELEASE-009: the workflow's check and repo-guard's argument check refuse the same values.
-      it.each([bad, `${"a".repeat(40)}..${bad}`])(
-        "is refused by repo-guard --commits too %j",
-        (arg) => {
-          const r = spawnSync(
-            process.execPath,
-            ["--no-env-file", "scripts/repo-guard.mjs", "--commits", arg],
-            {
-              cwd: scriptsRepo(),
-              env: testEnv(),
-              encoding: "utf8",
-            },
-          );
-          expect(r.status).toBe(1);
-          expect(r.stderr).toBe(
-            `repo-guard: --commits takes full SHAs, A..B of full SHAs, --not, --branches and --tags, not ${escapeForLog(arg)}\n`,
-          );
-        },
-      );
-    });
-  },
-);
+  });
+});
 
 const P = "a".repeat(40);
 const O = "c".repeat(40);

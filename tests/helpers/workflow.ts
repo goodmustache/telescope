@@ -145,6 +145,7 @@ export const BAD_SHAS: [string, string][] = [
 /**
  * Release and asset ids, as the text gh prints, that both the workflow and `delta.mjs` must refuse: anything
  * but a JSON number that is a safe positive integer, as `Number.isSafeInteger` reads it after `JSON.parse`.
+ * Only `delta.mjs` refuses `01`: it isn't JSON, but jq reads it as 1.
  */
 export const BAD_IDS: [string, string][] = [
   ["a path", '"1/../2"'],
@@ -219,9 +220,11 @@ const builds = (bundle?: string): BuildsRow[] => {
     ],
     [
       "runs a double can't tell apart",
-      [...b(PREV, "9007199254740993-1"), ...b(PREV, "9007199254740992-1")].map(
-        (n) => [n],
-      ),
+      [
+        ...b(PREV, "9007199254740993-1"),
+        ...b(PREV, "9007199254740992-1"),
+        ...b(PREV, "9007199254740992-2"),
+      ].map((n) => [n]),
       "9007199254740993-1",
     ],
     [

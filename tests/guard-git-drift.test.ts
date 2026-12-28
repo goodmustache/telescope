@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Tests for docs/specs/repo-hygiene.md: the guard-git drift check (REPO-006).
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { NETWORK_TEST_ENV, networkNames, testEnv } from "./helpers/env.ts";
 import { gitWrapper } from "./helpers/git-wrapper.ts";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
@@ -12,7 +12,6 @@ import { DEFAULT_REMOTE } from "../scripts/guard-git-drift.mjs";
 import { wording } from "./helpers/wording.ts";
 
 vi.setConfig({ testTimeout: 30_000 });
-afterAll(removeTempDirs);
 
 const script = join(root, "scripts", "guard-git-drift.mjs");
 const IDENTITY = {
@@ -52,14 +51,6 @@ function release(dir: string, tag: string): string {
   return sha;
 }
 
-/** A guard-git upstream with v0.1.0 at its first commit, as a `file://` URL. */
-function upstream() {
-  const dir = tempDir("guard-git-upstream-");
-  git(dir, "init", "-q", "-b", "main");
-  const v1 = release(dir, "v0.1.0");
-  return { dir, url: `file://${dir}`, v1 };
-}
-
 /** A host with a file of its own and `guard-git/` added from `ref` of the upstream. */
 function host(url: string, ref: string) {
   const dir = tempDir("guard-git-host-");
@@ -68,6 +59,60 @@ function host(url: string, ref: string) {
   git(dir, "subtree", "add", "--prefix", "guard-git", "--squash", url, ref);
   return dir;
 }
+
+/** What most tests start from, built once: the upstream with v0.1.0 at its first commit, and a host that added it. */
+const shared: {
+  upstream: string;
+  host: string;
+  v1: string;
+  /** Set once the setup has finished. */
+  state?: string[];
+} = { upstream: "", host: "", v1: "" };
+
+/** The refs, config and working tree of each shared repository, which tests only copy. */
+function sharedState(): string[] {
+  return [shared.upstream, shared.host].flatMap((dir) => [
+    git(dir, "show-ref", "--head"),
+    git(dir, "config", "--local", "--list"),
+    git(dir, "status", "--porcelain", "--ignored"),
+  ]);
+}
+
+beforeAll(() => {
+  shared.upstream = tempDir("guard-git-upstream-");
+  git(shared.upstream, "init", "-q", "-b", "main");
+  shared.v1 = release(shared.upstream, "v0.1.0");
+  shared.host = host(`file://${shared.upstream}`, "v0.1.0");
+  shared.state = sharedState();
+}, 30_000);
+
+afterAll(() => {
+  try {
+    if (shared.state)
+      expect(sharedState(), "a test wrote to a shared repository").toEqual(
+        shared.state,
+      );
+  } finally {
+    removeTempDirs();
+  }
+});
+
+/** A copy of the repository `from`, its index refreshed so that git reads no file in it as modified. */
+function copyRepo(from: string, prefix: string): string {
+  const dir = tempDir(prefix);
+  cpSync(from, dir, { recursive: true });
+  git(dir, "update-index", "--refresh");
+  return dir;
+}
+
+/** A guard-git upstream of the test's own with v0.1.0 at its first commit, as a `file://` URL. */
+function upstream() {
+  const dir = copyRepo(shared.upstream, "guard-git-upstream-");
+  return { dir, url: `file://${dir}`, v1: shared.v1 };
+}
+
+/** A host of the test's own with `guard-git/` added from v0.1.0. */
+const taggedHost = (): string => copyRepo(shared.host, "guard-git-host-");
 
 function drift(dir: string, remote: string) {
   return spawnSync(
@@ -96,7 +141,7 @@ function mismatch(dir: string, up: string, split: string): string {
 describe("guard-git drift check [REPO-006]", () => {
   it("[REPO-006] passes when guard-git/ is the tree of a tagged upstream commit", () => {
     const up = upstream();
-    const dir = host(up.url, "v0.1.0");
+    const dir = taggedHost();
     expect(drift(dir, up.url)).toMatchObject({
       status: 0,
       stdout: "",
@@ -106,7 +151,7 @@ describe("guard-git drift check [REPO-006]", () => {
 
   it("[REPO-006] uses the newest subtree squash", () => {
     const up = upstream();
-    const dir = host(up.url, "v0.1.0");
+    const dir = taggedHost();
     release(up.dir, "v0.2.0");
     pull(dir, up.url, "v0.2.0");
     expect(drift(dir, up.url)).toMatchObject({
@@ -118,7 +163,7 @@ describe("guard-git drift check [REPO-006]", () => {
 
   it("[REPO-006] uses the newest squash, not the oldest or the highest tag, after a pull back", () => {
     const up = upstream();
-    const dir = host(up.url, "v0.1.0");
+    const dir = taggedHost();
     release(up.dir, "v0.2.0");
     release(up.dir, "v0.3.0");
     pull(dir, up.url, "v0.3.0");
@@ -135,7 +180,7 @@ describe("guard-git drift check [REPO-006]", () => {
 
   it("[REPO-006] fails when guard-git/ is the older tag's tree after a newer squash", () => {
     const up = upstream();
-    const dir = host(up.url, "v0.1.0");
+    const dir = taggedHost();
     release(up.dir, "v0.2.0");
     pull(dir, up.url, "v0.2.0");
     commit(dir, "guard-git/guard.mjs", "v0.1.0\n");
@@ -152,7 +197,7 @@ describe("guard-git drift check [REPO-006]", () => {
 
   it("[REPO-006] fails when a file under guard-git/ was edited", () => {
     const up = upstream();
-    const dir = host(up.url, "v0.1.0");
+    const dir = taggedHost();
     commit(dir, "guard-git/guard.mjs", "edited\n");
     const r = drift(dir, up.url);
     expect(r.status).toBe(1);
@@ -162,7 +207,7 @@ describe("guard-git drift check [REPO-006]", () => {
 
   it("[REPO-006] fails when a file was added under guard-git/", () => {
     const up = upstream();
-    const dir = host(up.url, "v0.1.0");
+    const dir = taggedHost();
     commit(dir, "guard-git/extra.mjs", "extra\n");
     const r = drift(dir, up.url);
     expect(r.status).toBe(1);
@@ -218,8 +263,7 @@ describe("guard-git drift check [REPO-006]", () => {
   });
 
   it("[REPO-006] fails when the remote can't be reached", () => {
-    const up = upstream();
-    const dir = host(up.url, "v0.1.0");
+    const dir = taggedHost();
     const r = drift(dir, `file://${join(dir, "no-such-repository")}`);
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
@@ -236,7 +280,7 @@ describe("guard-git drift check [REPO-006]", () => {
 describe("the environment of guard-git-drift.mjs's git [RELEASE-017]", () => {
   function driftWithWrapper(extra: Record<string, string>) {
     const up = upstream();
-    const dir = host(up.url, "v0.1.0");
+    const dir = taggedHost();
     const w = gitWrapper();
     const r = spawnSync(
       process.execPath,

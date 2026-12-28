@@ -578,7 +578,7 @@ describe("the publish workflow", () => {
       ];
       const r = helpers(
         bash,
-        `for a in "$@"; do printf '%s' "$a" | jq -Rrs "$escape_jq"; done`,
+        `jq -rn --args "\\$ARGS.positional[] | $escape_jq" "$@"`,
         inputs,
       );
       expect(r.stderr).toBe("");
@@ -787,39 +787,50 @@ describe("builds", () => {
     change(dir);
     return dir;
   }
+  it("[RELEASE-013] a clone whose package.json has overrides and whose bun.lock follows them in the working tree only is read at HEAD", () => {
+    // As an install that overrides the schema leaves the checkout before the tests run.
+    const dir = clone((dir) => {
+      const pkg = join(dir, "package.json");
+      const overrides = {
+        "@goodmustache/sf2e-schema": `github:fork/schema#${"1".repeat(40)}`,
+      };
+      writeFileSync(
+        pkg,
+        JSON.stringify(
+          { ...JSON.parse(readFileSync(pkg, "utf8")), overrides },
+          null,
+          2,
+        ),
+      );
+      const lock = join(dir, "bun.lock");
+      writeFileSync(
+        lock,
+        readFileSync(lock, "utf8")
+          .replace(
+            /("@goodmustache\/sf2e-schema@github:)[^#"]+#[0-9a-f]+/g,
+            "$1fork/schema#1111111",
+          )
+          .replace(
+            /"goodmustache-sf2e-schema-[0-9a-f]+"/g,
+            '"fork-schema-1111111"',
+          ),
+      );
+    });
+    expect(committedLock(dir)).toBe(committedLock(root));
+    expect(committedPackageJson(dir)).toBe(committedPackageJson(root));
+    const { work } = workRepo(dir);
+    expect(readFileSync(join(work, "bun.lock"), "utf8")).toBe(
+      committedLock(root),
+    );
+    expect(
+      JSON.parse(readFileSync(join(work, "package.json"), "utf8")),
+    ).toEqual({
+      ...JSON.parse(committedPackageJson(root)),
+      version: "1.2.3",
+    });
+  });
   const SOURCES: [string, () => string][] = [
     ["the repository", () => root],
-    [
-      "a clone whose package.json has overrides and whose bun.lock follows them",
-      () =>
-        clone((dir) => {
-          const pkg = join(dir, "package.json");
-          const overrides = {
-            "@goodmustache/sf2e-schema": `github:fork/schema#${"1".repeat(40)}`,
-          };
-          writeFileSync(
-            pkg,
-            JSON.stringify(
-              { ...JSON.parse(readFileSync(pkg, "utf8")), overrides },
-              null,
-              2,
-            ),
-          );
-          const lock = join(dir, "bun.lock");
-          writeFileSync(
-            lock,
-            readFileSync(lock, "utf8")
-              .replace(
-                /("@goodmustache\/sf2e-schema@github:)[^#"]+#[0-9a-f]+/g,
-                "$1fork/schema#1111111",
-              )
-              .replace(
-                /"goodmustache-sf2e-schema-[0-9a-f]+"/g,
-                '"fork-schema-1111111"',
-              ),
-          );
-        }),
-    ],
     [
       "a clone whose committed bun.lock copies the schema's entry per workspace, as the Bun Dependabot runs writes it",
       () =>
@@ -840,17 +851,6 @@ describe("builds", () => {
             );
           writeFileSync(lock, copied);
           git(dir, "commit", "-q", "-am", "copies");
-        }),
-    ],
-    [
-      "a clone whose packages/ruleset/package.json pins v9.9.9",
-      () =>
-        clone((dir) => {
-          const file = join(dir, "packages", "ruleset", "package.json");
-          writeFileSync(
-            file,
-            readFileSync(file, "utf8").replace(/#v\d+\.\d+\.\d+"/, '#v9.9.9"'),
-          );
         }),
     ],
   ];

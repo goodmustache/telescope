@@ -17,6 +17,7 @@ The repos are checked out side by side, with the books beside them:
 - A session that starts in `<workspace>` loads no repo's `.claude/` agents, skills, hooks or permission rules. Read the ones the work needs and follow them, or hand them to a subagent. To load the shared agents everywhere, link each file of `guard-git/agents/` into `~/.claude/agents/`.
 - Use one session per card or pull request. Before ending it, put its state in the plan, the issue or the pull request.
 - Knowledge the next person needs goes in these repos, not in one machine's notes.
+- `bun run wf <command>` in T, S and D (`bun wf.mjs <command>` in G) runs the shared workflow commands (GUARD-036 in `guard-git/docs/spec.md`); `<command> --help` prints its usage. `wf wt new <slug> [repos…]` creates the worktrees, on a new branch at `origin/main`; `wf wt status [slug] --prs` shows them; `wf wt rm <slug>` removes only merged, clean ones.
 
 ## Board and issues
 
@@ -96,7 +97,8 @@ Use a general-purpose agent only when none fits.
 - Set the model explicitly: the cheapest that can do the job, the most capable for design, plan and whole-branch reviews. The model given at dispatch overrides the one in the agent's file.
 - Tell subagents to commit unsigned and to follow the rules on docs under [Commits](#commits).
 - Pass inputs as file paths, give each agent one task, and ask for a short reply with the details in a file.
-- Run at most two test processes at once, and serialise full suites with a lock (`lockf -k <tmp>/test.lock bun run test` on macOS). telescope's `bun run test` is that whole allowance, so nothing else runs tests beside it. A fix agent runs the full suite before it commits.
+- `bun run wf show <ID…> --tests` prints a requirement or ruling and the tests citing it.
+- Run at most two test processes at once, through `bun run wf t [files…]` or `bun run wf gate`, which take a machine-wide lock. telescope's full suite is that whole allowance, so it holds both of the lock's slots. A fix agent runs the full suite before it commits.
 
 ## Reviews
 
@@ -107,12 +109,12 @@ Use a general-purpose agent only when none fits.
 - **Fix the class, not the instance.** State the cause at its broadest, list every instance in the repo, and fix them together. Recheck earlier rounds' classes too. If a cause recurs, find out why the earlier fix missed it.
 - Send fixes back to the reviewer that raised them. It checks its own findings and what the fix broke; unrelated new problems wait for the next cycle, unless they concern security, data loss or correctness.
 - To try the builder on a character, run `bun run probe <file>` instead of a file in `src/`. To time it, or compare it with another commit, run `bun run bench [--base <ref>]`.
-- Mutation-check new tests and call sites: delete the argument or the guard, and see a test fail.
+- Mutation-check new tests and call sites: delete the argument or the guard, and see a test fail. `bun run wf mutate <list.json>` does this in a scratch copy, with paths relative to the repository's top level; `--changed` builds a list from the branch's added lines.
 - Review guard-git for accidents, not attacks. In its command hook, fix only the everyday commands it wrongly blocks.
 
 ### Pre-PR review
 
-1. Run each repo's full checks; they must pass.
+1. Run `bun run wf gate` in each repo (the checks, the guard and the suite); it must pass.
 2. In parallel, one fresh `reviewer` per repo reviews the whole branch, plus one for the contracts between repos when several changed. They also check that each change implementing a rule carries a citation matching the book, and flag rules the design's rules review didn't cover.
 3. Group confirmed findings by cause and run one `fix-wave` agent per group, one at a time per repo.
 4. Rerun the checks, then resume each reviewer with its fix commits.
@@ -122,20 +124,20 @@ Repeat steps 3 and 4 **without stopping for approval**, until a round has no Cri
 ## Commits
 
 - One commit per theme: the spec, each feature area, the version.
-- Run `bun scripts/repo-guard.mjs` before every push.
-- Commit unsigned while working (`git -c commit.gpgsign=false commit …`) and sign the branch once, right before pushing.
-- A fix amends the branch commit it belongs to, pushed or not; leave no fixup commits: `git commit --fixup=<sha>`, then `GIT_SEQUENCE_EDITOR=: git -c commit.gpgsign=false rebase --autosquash <base>`. Amend only commits that exist on this branch alone (`origin/main..HEAD`), and never rebase across a subtree-pull merge.
-- After an amend, check that `git status` is clean and that the message still matches the diff. `git add` with one missing path stages nothing.
+- The guard runs before every push. `wf ship` runs it; before any other push, run `bun scripts/repo-guard.mjs`.
+- Commit unsigned while working, with `bun run wf commit -F <message file> <paths…>`, and sign the branch once, right before pushing (`wf ship` does).
+- A fix amends the branch commit it belongs to, pushed or not; leave no fixup commits: `bun run wf commit --fixup <sha> <paths…>`. Amend only commits that exist on this branch alone (`origin/main..HEAD`), and never rebase across a subtree-pull merge.
+- After an amend, check that `git status` is clean and that the message still matches the diff.
 - Docs, specs, comments, commits and pull requests state the current design and why, not how it was decided. Before a pull request, search the diff for process language such as review rounds and earlier attempts.
 
 ## Pull requests
 
-1. Show the user the description and get an OK before pushing or opening anything. It follows the template and ends with the **Extended merge description**: one code block, at most 200 words, with no hard line wrapping. Only an attribution line may follow it.
-2. Sign the branch: `git rebase --force-rebase --gpg-sign <base>`. On a branch holding a subtree pull, sign only the commits above the merge. `main` requires signed commits, so `git log --format='%G?' origin/main..HEAD` must print only `G`.
-3. Run `bun scripts/repo-guard.mjs --commits "$(git rev-parse origin/main)..$(git rev-parse HEAD)"` (it takes full SHAs only).
-4. Push. To update a pushed pull request branch, sign the amended commits and use `git push --force-with-lease`. Never use plain `--force`, and never force-push `main` or a branch that holds someone else's commits.
-5. Check the pull request's CI and CodeQL alerts. Reviews don't replace CodeQL. The branch must be up to date with `main` to merge: when `main` moves, rebase, sign and push again as in step 4. On a branch holding a subtree pull, merge `main` in instead, with `git merge -S origin/main`.
-6. Get the user's OK to merge: a merge to `main` publishes delta, and a release when the version changed. Use a merge commit, the only method the repos allow: `gh pr merge --merge --subject "<first line> (#N)" --body "<the rest>"`, both from the Extended merge description. The first line has no final period.
+1. Show the user the description and get an OK before pushing or opening anything. It follows the template and ends with the **Extended merge description**: one code block, at most 200 words, with no hard line wrapping. Only an attribution line may follow it. Its first line has no final period. The description names the full ID of every requirement the branch adds, removes or changes.
+2. Once the user approves the description, save it outside the repository and run `bun run wf ship <description.md> --title <title>` (`--dry-run` checks without signing, pushing or opening anything). It signs the branch, never below a subtree-pull merge, requires every signature `main` needs and a branch that contains `origin/main`, runs the guard, pushes without force and opens the pull request. When one is already open, it prints the `gh pr edit` command for its title and description.
+3. To update a pushed pull request branch, run `wf ship` again. When the pushed branch has commits `HEAD` doesn't contain, as after an amend, it stops and prints the `git push --force-with-lease` command. Never use plain `--force`, and never force-push `main` or a branch that holds someone else's commits.
+4. Check the pull request's CI and CodeQL alerts; `bun run wf ci-fail <pr>` shows the failing lines. Reviews don't replace CodeQL. The branch must be up to date with `main` to merge: when `main` moves, rebase, then ship again. On a branch holding a subtree pull, never rebase across the pull: run `wf ship`, which prints the commands that sign the commits above it and then merge `main` in.
+5. Run `bun run wf land <pr>`. It waits for CI, requires no open CodeQL alert and an up-to-date, signed branch, and prints the `gh pr merge` command with the subject and body from the Extended merge description. It never merges.
+6. Get the user's OK to merge: a merge to `main` publishes delta, and a release when the version changed. Then run the printed command, which makes a merge commit, the only method the repos allow.
 
 Pull a guard-git release into a host as [guard-git's README](https://github.com/goodmustache/guard-git/blob/main/README.md) says, in its own pull request.
 
@@ -143,7 +145,7 @@ Pull a guard-git release into a host as [guard-git's README](https://github.com/
 
 A Dependabot pull request needs no lockfile commit (REPO-013). It needs a commit by hand only when an action's major moves. Dependabot stops rebasing a pull request once someone else commits to it.
 
-If Dependabot ignores `@dependabot rebase`, don't use `gh pr update-branch --rebase`: the commit it writes is unsigned, so `main` refuses it. Cherry-pick the commit onto a new branch from `main`, sign it, open a pull request that says "Supersedes #N", and close the old one.
+If Dependabot ignores `@dependabot rebase`, don't use `gh pr update-branch --rebase`: the commit it writes is unsigned, so `main` refuses it. Cherry-pick the commit onto a new branch from `main`, ship it as [above](#pull-requests) with a description that says "Supersedes #N", and close the old one.
 
 ## Testing traps
 

@@ -20,7 +20,7 @@ Telescope is an unofficial fan project and is not affiliated with Paizo. See [LE
 
 ## Development
 
-**Prerequisites:** Bun 1.5.0+ (the version pinned in `package.json`). Set `DO_NOT_TRACK=1` in your shell: it turns off Bun's crash reports, and the repository's guards, Claude Code hooks, language-server wrapper, schema install and site build run Bun with an empty `--config`, so they skip the `telemetry = false` in `bunfig.toml`.
+**Prerequisites:** Bun 1.5.0+ (the version pinned in `package.json`). Set `DO_NOT_TRACK=1` in your shell: it turns off Bun's crash reports, and the repository's guards, Claude Code hook, language-server wrapper, schema install and site build run Bun with an empty `--config`, so they skip the `telemetry = false` in `bunfig.toml`.
 
 ```sh
 bun install
@@ -30,6 +30,7 @@ bun run typecheck                    # tsrs for the engines, svelte-check for th
 bun run test                         # unit and repo-level tests (vitest)
 bun run test:packages                # the unit tests of every package
 bun run test:repo                    # the repo-level tests in tests/
+bun run wf <command>                 # guard-git's workflow commands (guard-git/README.md)
 bun run board                        # work on the issues and fields of the project board
 bun run probe <file|->               # run a TypeScript snippet inside packages/builder
 bun run bench                        # time the builder, or compare it with --base <ref>

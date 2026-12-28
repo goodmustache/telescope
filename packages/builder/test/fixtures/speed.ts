@@ -26,6 +26,9 @@ const LIMIT = 20_000;
 /** How many times past `LIMIT` the smallest build may point: a slow machine isn't slow code. */
 const SLACK = 2.5;
 
+/** For this many ms, a smallest build that took too long is tried again: a slow moment of the machine isn't slow code. */
+const RETRY = 1000;
+
 /**
  * How many times as long a build of `4 * n` takes as one of `n`: the median of several rounds, after one warm-up each.
  * `small` is how long one build of `n` takes in the fastest round, in ms.
@@ -35,9 +38,9 @@ const SLACK = 2.5;
  * then near `BOUND`: more rounds, up to 15, tell a slow moment from slow code. No round starts after `LIMIT`.
  *
  * Throws before any large build when the small warm-up took so long that a large one of `BOUND` times as long would go
- * past `LIMIT`, and before any small one when the faster of two builds of an eighth of `n` took so long that growth by
- * `BOUND` for each four times the size would go `SLACK` times past it: slow code fails there instead of holding the run
- * up or filling the memory.
+ * past `LIMIT`, and before any small one when the fastest of two or more builds of an eighth of `n` took so long that
+ * growth by `BOUND` for each four times the size would go `SLACK` times past it: slow code fails there instead of
+ * holding the run up or filling the memory. A third build and later ones run only while all are too slow, until `RETRY`.
  */
 export function growth(
   make: Sized,
@@ -61,15 +64,15 @@ export function growth(
   };
   const eighth = Math.ceil(n / 8);
   let buildEighth = (): void => {};
-  const first = timed(() => {
+  let fastest = timed(() => {
     buildEighth = builder(eighth);
   });
   // The large one is 4 ** 2.5 times as large.
-  refuse(
-    eighth,
-    Math.min(first, timed(buildEighth)),
-    (SLACK * LIMIT) / BOUND ** 2.5,
-  );
+  const most = (SLACK * LIMIT) / BOUND ** 2.5;
+  const retryEnd = Date.now() + RETRY;
+  do fastest = Math.min(fastest, timed(buildEighth));
+  while (fastest > most && Date.now() < retryEnd);
+  refuse(eighth, fastest, most);
   let buildSmall = (): void => {};
   const warmUp = timed(() => {
     buildSmall = builder(n);

@@ -149,6 +149,18 @@ describe("CI [REPO-001]", () => {
     expect(job.if).toBeUndefined();
   });
 
+  it("[REPO-001] both PDF guards run on a push to main", () => {
+    // Kills a condition on either guard step, which would leave a push unchecked.
+    const guards = job.steps.filter(
+      (s) => s.run?.includes("repo-guard.mjs") || s.run === "bun run guard",
+    );
+    expect(guards.map((s) => s.name)).toEqual([
+      "Every commit adds no forbidden file",
+      "Repository guard (no PDFs, legal notices present)",
+    ]);
+    for (const step of guards) expect(step).not.toHaveProperty("if");
+  });
+
   it("[REPO-001] checks out the full history without keeping credentials", () => {
     const checkout = uses(job, "actions/checkout");
     expect(checkout).toHaveLength(1);
@@ -1510,14 +1522,15 @@ echo "$stub" >> "$GITHUB_PATH"
   });
 
   it.each(JOBS)(
-    "[RELEASE-007] gives %s a 20-minute timeout and nothing that skips it, delays it or ignores its failure",
+    "[RELEASE-007] gives %s a 20-minute timeout, skips it only off pull requests unless it is check, and nothing delays it or ignores its failure",
     (name) => {
-      // Kills an if, needs or continue-on-error on a job, and a job-level env or defaults.
+      // Kills an if on check, any other if, needs or continue-on-error on a job, and a job-level env or defaults.
       const { steps, ...rest } = ci.jobs[name]!;
       expect(steps.length).toBeGreaterThan(0);
       expect(rest).toEqual({
         "runs-on": "ubuntu-latest",
         "timeout-minutes": 20,
+        ...(name !== "check" && { if: "github.event_name == 'pull_request'" }),
       });
     },
   );

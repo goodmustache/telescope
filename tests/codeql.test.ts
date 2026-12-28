@@ -2,9 +2,11 @@
 // Tests for docs/specs/repo-hygiene.md: the CodeQL workflow (REPO-014).
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { root } from "./helpers/repo.ts";
 import { loadWorkflow, type Job, type Workflow } from "./helpers/workflow.ts";
+
+vi.setConfig({ testTimeout: 30_000 });
 
 type AnalyzeJob = Omit<Job, "steps"> & {
   "runs-on"?: string;

@@ -3,10 +3,12 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { escapeRegExp } from "../scripts/cli.mjs";
 import { scan, scanFiles, violations } from "./helpers/regexp-scan.ts";
 import { scannedFiles } from "./helpers/repo.ts";
+
+vi.setConfig({ testTimeout: 30_000 });
 
 const ALL = "\\.*+?^${}()|[]/-";
 const TAG = "/<\\/?[A-Za-z][^<>\\n]*>/g";

@@ -30,6 +30,9 @@ bun run typecheck                    # tsrs for the engines, svelte-check for th
 bun run test                         # unit and repo-level tests (vitest)
 bun run test:packages                # the unit tests of every package
 bun run test:repo                    # the repo-level tests in tests/
+bun run board                        # work on the issues and fields of the project board
+bun run probe <file|->               # run a TypeScript snippet inside packages/builder
+bun run bench                        # time the builder, or compare it with --base <ref>
 bun run spec:check                   # every implemented requirement has a test
 bun run guard                        # no source PDFs or raw/ output tracked; legal notices present
 bun run release:check                # version, tags and CHANGELOG.md agree

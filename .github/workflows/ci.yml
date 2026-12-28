@@ -22,6 +22,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A push to main runs only check, which holds the PDF guards: main takes only pull requests whose other
+  # jobs passed.
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -113,6 +115,7 @@ jobs:
         run: bun run checks
 
   test-packages:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -149,6 +152,7 @@ jobs:
         run: bun run test:packages
 
   test-repo:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -186,6 +190,7 @@ jobs:
 
   # The app built and tested under /telescope (ARCH-002).
   e2e:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -241,6 +246,7 @@ jobs:
   # e2e under the delta channel's base and channel, which the publish workflow builds the delta site with
   # (ARCH-002, RELEASE-011). Playwright's web server rebuilds, so the e2e step gets the channel too.
   e2e-delta:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -299,6 +305,7 @@ jobs:
 
   # e2e with an empty base, so the app is served at the root (ARCH-002).
   e2e-root:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

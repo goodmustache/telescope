@@ -343,6 +343,7 @@ describe("entry points [RELEASE-009]", () => {
 
   it("[RELEASE-009] the entry points are every executable script and hook", () => {
     expect(entryPoints).toEqual([
+      "scripts/board.mjs",
       "scripts/build-site.mjs",
       "scripts/delta.mjs",
       "scripts/guard-git-drift.mjs",
@@ -387,6 +388,7 @@ describe("entry points [RELEASE-009]", () => {
 
 describe("entry points that can't load scripts/cli.mjs [RELEASE-009]", () => {
   const ENTRY_POINTS = [
+    "scripts/board.mjs",
     "scripts/build-site.mjs",
     "scripts/delta.mjs",
     "scripts/guard-git-drift.mjs",
@@ -440,6 +442,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009]", () => {
 
   /** Each entry point, the input it reads, the status it fails with and the prefix of its error line. */
   const LOADS: [string, string, number, string][] = [
+    ["scripts/board.mjs", "", 1, "board: "],
     ["scripts/build-site.mjs", "", 1, "build-site: "],
     ["scripts/delta.mjs", "", 1, "delta: "],
     ["scripts/guard-git-drift.mjs", "", 1, "guard-git-drift: "],

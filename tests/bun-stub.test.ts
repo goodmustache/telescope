@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tests for the fake binaries of tests/helpers/bun-stub.ts (RELEASE-017).
+// Tests for the fake binaries of tests/helpers/bun-stub.ts (RELEASE-015).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

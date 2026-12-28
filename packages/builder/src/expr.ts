@@ -102,6 +102,7 @@ function evaluate(
         ? { error: "the expression is unset" }
         : evaluate(best.value, state, owner, counting, before, ctx);
     }
+    case undefined:
     default:
       return { error: "the expression is unset" };
   }
@@ -163,6 +164,7 @@ function evalRef(
     case RefKind.ITEM_LEVEL:
     case RefKind.CONDITION_VALUE:
       return SITUATIONAL;
+    case RefKind.UNSPECIFIED:
     default:
       return {
         error: `the expression has an unknown ref kind ${String(ref.kind)}`,
@@ -260,6 +262,7 @@ function applyOperator(
     case Operator.MAX:
       result = Math.max(...args);
       break;
+    case Operator.UNSPECIFIED:
     default:
       return {
         error: `the expression has an unknown operator ${String(operator)}`,

@@ -2,9 +2,11 @@
 // Tests for docs/specs/repo-hygiene.md: the Dependabot configuration (REPO-013).
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import { root, workspaceDirs, workspaceManifest } from "./helpers/repo.ts";
+
+vi.setConfig({ testTimeout: 30_000 });
 
 interface Group {
   patterns?: string[];

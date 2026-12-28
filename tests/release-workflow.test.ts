@@ -1796,7 +1796,9 @@ describe("CI [RELEASE-001]", () => {
     for (const [name, j] of Object.entries(ci.jobs)) {
       expect(j["timeout-minutes"], name).toBe(20);
       expect(j["continue-on-error"], name).toBeUndefined();
-      expect(j.if, name).toBeUndefined();
+      expect(j.if, name).toBe(
+        name === "check" ? undefined : "github.event_name == 'pull_request'",
+      );
     }
   });
 
@@ -1912,8 +1914,12 @@ describe("upstream steps [RELEASE-014]", () => {
       expect(step.if).toBeUndefined();
       expect(step["continue-on-error"]).toBeUndefined();
       expect(job["continue-on-error"]).toBeUndefined();
-      // A build job's only condition is its guard, tested with the triggers.
-      if (file === "ci.yml") expect(job.if).toBeUndefined();
+      // A build job's only condition is its guard, tested with the triggers. CI's jobs other than check run only
+      // for pull requests.
+      if (file === "ci.yml")
+        expect(job.if).toBe(
+          name === "check" ? undefined : "github.event_name == 'pull_request'",
+        );
     },
   );
 
@@ -2150,6 +2156,7 @@ describe("fork independence [RELEASE-006]", () => {
 
   it("[RELEASE-012] every script is checked", () => {
     expect([...scripts].sort()).toEqual([
+      "board.mjs",
       "build-site.mjs",
       "bun-child.mjs",
       "cli.mjs",

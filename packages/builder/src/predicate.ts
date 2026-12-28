@@ -101,6 +101,7 @@ export const evaluate = (
       if (!("value" in lhs) || !("value" in rhs)) return "situational";
       return compare(lhs.value, p.test.value.op, rhs.value);
     }
+    case undefined:
     default:
       return "situational";
   }
@@ -139,6 +140,7 @@ function compare(lhs: number, op: CompareOp, rhs: number): Truth {
       return lhs > rhs;
     case CompareOp.GE:
       return lhs >= rhs;
+    case CompareOp.UNSPECIFIED:
     default:
       return "situational";
   }
@@ -229,6 +231,12 @@ function evaluateTerm(
         ? "situational"
         : `WEAPON_CATEGORY_${WeaponCategory[ctx.attack.category]}` ===
             term.value;
+    case TermKind.UNSPECIFIED:
+    case TermKind.SELF_CONDITION:
+    case TermKind.EFFECT_TRAIT:
+    case TermKind.ACTION_TRAIT:
+    case TermKind.TARGET_TRAIT:
+    case TermKind.TOGGLE_ACTIVE:
     default:
       // SELF_CONDITION, TOGGLE_ACTIVE and the effect, action and target trait terms depend on the moment of play.
       return "situational";
@@ -350,6 +358,8 @@ export const isMonotone = (p: Predicate): boolean => {
       return MONOTONE_TERMS.has(p.test.value.kind);
     case "compare":
       return fixedByPhaseA(p.test.value.lhs) && fixedByPhaseA(p.test.value.rhs);
+    case undefined:
+    case "not":
     default:
       return false;
   }
@@ -370,6 +380,7 @@ function fixedByPhaseA(e: Expr | undefined): boolean {
       return e.value.value.args.every(fixedByPhaseA);
     case "levelTable":
       return e.value.value.entries.every((entry) => fixedByPhaseA(entry.value));
+    case undefined:
     default:
       return false;
   }

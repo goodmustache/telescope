@@ -184,6 +184,18 @@
         ]
       }
     },
+    {
+      "files": ["packages/builder/src/**"],
+      "rules": {
+        "typescript/switch-exhaustiveness-check": [
+          "error",
+          {
+            "considerDefaultExhaustiveForUnions": false,
+            "requireDefaultForNonUnion": false
+          }
+        ]
+      }
+    },
     // The workflow harness evaluates GitHub expressions with new Function on purpose.
     {
       "files": ["tests/helpers/workflow.ts"],

@@ -312,12 +312,13 @@ describe("child process environments in scripts, hooks, configs and tests [RELEA
       "apps/web/csp.ts",
       "apps/web/e2e/helpers.ts",
       "packages/ruleset/src/catalog.test.ts",
+      "packages/builder/tools/tools.test.ts",
     ]) {
       expect(files, file).toContain(file);
     }
     for (const file of files)
       expect(file, file).toMatch(
-        /^(?:scripts\/|tests\/|apps\/web\/e2e\/|apps\/web\/[^/]+\.ts$|packages\/[^/]+\/src\/.+\.test\.ts$)/,
+        /^(?:scripts\/|tests\/|apps\/web\/e2e\/|apps\/web\/[^/]+\.ts$|packages\/[^/]+\/(?:src|tools)\/.+\.test\.ts$)/,
       );
     expect(files.filter((f) => f.startsWith("apps/web/src/"))).toEqual([]);
     expect(

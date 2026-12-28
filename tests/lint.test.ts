@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tests for docs/specs/repo-hygiene.md: type-aware Oxlint with a trimmed ESLint (REPO-005) and the engine import ban (ARCH-001).
+// Tests for docs/specs/repo-hygiene.md: type-aware Oxlint with a trimmed ESLint (REPO-005) and the engine import ban (ARCH-001), and for the type check of the developer tools (BUILD-051, docs/specs/builder.md).
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -26,6 +26,7 @@ import {
   workspaceManifest,
 } from "./helpers/repo.ts";
 import { rootBunfig } from "./helpers/bunfig.ts";
+import { committedLock } from "./helpers/lock.ts";
 import { packageJsonWithOverride } from "../scripts/upstream.mjs";
 import { removeTempDirs, tempDir } from "./helpers/temp.ts";
 
@@ -138,7 +139,21 @@ const WITH_OPTIONS = [
   "no-irregular-whitespace",
   "no-restricted-imports",
   "no-unused-vars",
+  "typescript/switch-exhaustiveness-check",
 ];
+
+/** Why `spec` isn't an exact version that the lockfile text resolves `name` to, or `undefined`. */
+function pinProblem(
+  name: string,
+  spec: string | undefined,
+  lock: string,
+): string | undefined {
+  if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(spec ?? ""))
+    return `${name}: ${spec} is not an exact version`;
+  return lock.includes(`\n    "${name}": ["${name}@${spec}",`)
+    ? undefined
+    : `${name}: bun.lock does not resolve ${spec}`;
+}
 
 /** Oxlint through `bun run`, so the third-party `tsrs-lint` launcher (`#!/usr/bin/env node`) gets `bun run`'s node link. */
 function oxlint(cwd: string, args: string[]) {
@@ -283,16 +298,35 @@ describe("Oxlint", () => {
 
   it("[REPO-005] the lint dependencies are exact and the ESLint presets are gone", () => {
     const dev = pkg.devDependencies;
-    expect(dev["oxlint"]).toBe("1.98.0");
-    expect(dev["tsrs"]).toBe("7.1.0-rc.5");
+    const lock = committedLock(root);
+    for (const name of [
+      "oxlint",
+      "tsrs",
+      "@typescript-eslint/parser",
+      "@typescript-eslint/eslint-plugin",
+      "eslint",
+      "eslint-plugin-svelte",
+      "globals",
+    ])
+      expect(pinProblem(name, dev[name], lock)).toBeUndefined();
     expect(dev).not.toHaveProperty("oxlint-tsgolint");
-    expect(dev["@typescript-eslint/parser"]).toBe("8.76.0");
-    expect(dev["@typescript-eslint/eslint-plugin"]).toBe("8.76.0");
-    expect(dev["eslint"]).toBe("10.17.0");
-    expect(dev["eslint-plugin-svelte"]).toBe("3.24.1");
-    expect(dev["globals"]).toBe("17.15.0");
     expect(dev).not.toHaveProperty("@eslint/js");
     expect(dev).not.toHaveProperty("typescript-eslint");
+  });
+
+  it.each([["^1.2.3"], ["~1.2.3"], ["1.2"], ["latest"], [undefined]])(
+    "[REPO-005] %j is not an exact version",
+    (spec) => {
+      expect(pinProblem("a", spec, '\n    "a": ["a@1.2.3", ""],')).toContain(
+        "not an exact version",
+      );
+    },
+  );
+
+  it("[REPO-005] an exact version must be the one bun.lock resolves", () => {
+    const lock = '\n    "a": ["a@1.2.3", ""],';
+    expect(pinProblem("a", "1.2.3", lock)).toBeUndefined();
+    expect(pinProblem("a", "1.2.4", lock)).toContain("does not resolve");
   });
 
   it("[REPO-005] no tracked package.json outside guard-git/ names oxlint-tsgolint or typescript other than as an exact 6.x.y", () => {
@@ -351,7 +385,7 @@ describe("Oxlint", () => {
     ).toEqual([]);
   });
 
-  it("[REPO-005] every engine package pins tsrs at the root's exact version and type-checks with it", () => {
+  it("[REPO-005] [BUILD-051] every engine package pins tsrs at the root's exact version and type-checks with it", () => {
     const rootTsrs = pkg.devDependencies["tsrs"];
     expect(rootTsrs).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
     for (const dir of ["builder", "character", "ruleset", "society"]) {
@@ -360,8 +394,10 @@ describe("Oxlint", () => {
         devDependencies: Record<string, string>;
       };
       expect(m.devDependencies["tsrs"], dir).toBe(rootTsrs);
+      const tools =
+        dir === "builder" ? " && tsrs --noEmit -p tools/tsconfig.json" : "";
       expect(m.scripts["typecheck"], dir).toBe(
-        "tsrs --noEmit -p tsconfig.json",
+        `tsrs --noEmit -p tsconfig.json${tools}`,
       );
     }
     expect(pkg.scripts["typecheck"]).toBe(
@@ -691,6 +727,56 @@ describe("Oxlint", () => {
     );
     expect(res.status, res.stdout + res.stderr).toBe(1);
     expect(res.stdout).toContain("no-restricted-imports");
+  });
+
+  const BUILDER_SRC = join("packages", "builder", "src");
+  const lintSwitch = (body: string, dir = BUILDER_SRC, type = "K") => {
+    const root = oxlintDir();
+    mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(
+      join(root, dir, "x.ts"),
+      `export type K = "a" | "b" | "c";\nexport function f(k: ${type}): number {\n  switch (k) {\n${body}\n  }\n  return 0;\n}\n`,
+    );
+    return oxlint(root, ["--type-aware", join(dir, "x.ts")]);
+  };
+
+  it.each([
+    ["a missing case", '    case "a":\n    case "b":\n      return 1;'],
+    [
+      "a missing case behind a default",
+      '    case "a":\n    case "b":\n      return 1;\n    default:\n      return 2;',
+    ],
+  ])(
+    "[REPO-018] Oxlint fails a switch over a union in the builder's sources with %s",
+    (_, body) => {
+      const res = lintSwitch(body);
+      expect(res.status, res.stdout + res.stderr).toBe(1);
+      expect(res.stdout).toContain("switch-exhaustiveness-check");
+    },
+  );
+
+  it.each([
+    [
+      "every case of a union",
+      '    case "a":\n    case "b":\n    case "c":\n      return 1;',
+      BUILDER_SRC,
+      "K",
+    ],
+    [
+      "a string without a default",
+      '    case "a":\n      return 1;',
+      BUILDER_SRC,
+      "string",
+    ],
+    [
+      "a missing case outside the builder's sources",
+      '    case "a":\n      return 1;',
+      ENGINE_DIR,
+      "K",
+    ],
+  ])("[REPO-018] Oxlint accepts a switch with %s", (_, body, dir, type) => {
+    const res = lintSwitch(body, dir, type);
+    expect(res.status, res.stdout + res.stderr).toBe(0);
   });
 
   it("[ARCH-001] Oxlint accepts an engine file that imports another engine", () => {

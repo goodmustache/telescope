@@ -578,7 +578,7 @@ describe("the publish workflow", () => {
       ];
       const r = helpers(
         bash,
-        `for a in "$@"; do printf '%s' "$a" | jq -Rrs "$escape_jq"; done`,
+        `jq -rn --args "\\$ARGS.positional[] | $escape_jq" "$@"`,
         inputs,
       );
       expect(r.stderr).toBe("");

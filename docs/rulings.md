@@ -24,27 +24,33 @@ This log is the project's single record of rulings against the official rules, f
 - For RULING-028 to RULING-060, the Pathfinder Remaster rules, except on the Starfinder-only questions below: Archives of Nethys, accessed 2026-12-19, <https://2e.aonprd.com>, read through page summaries and not checked word for word; and Paizo's Pathfinder FAQ and errata page, accessed 2026-12-19, <https://paizo.com/pathfinder/faq>, searched for unarmored, explorer's clothing, Bulk, bulwark, familiarity, prerequisite, items made for Tiny or Large, and the reinforcing rune. Paizo's page settles none of these questions. An entry says what was found. Nothing that answers RULING-032, 041, 046, 047, 048 or 054 was found
 - No Pathfinder text was searched for the Starfinder-only questions: RULING-033 to 036, 038 to 040, 043, 052, 053 and 056. For RULING-056, that leaves out any general Pathfinder rule on the cost of granted items
 
+**Spellcasting sources**, for RULING-067 to RULING-079, searched on 2026-12-28:
+
+- For every entry: the Player Core errata and FAQ, the Galaxy Guide errata and the Winter 2025 errata post listed above, and Archives of Nethys for both games, <https://2e.aonsrd.com> and <https://2e.aonprd.com>. Paizo's FAQ page has Second Edition entries only for Player Core and Galaxy Guide.
+- Not read: the Paizo forums (search was unavailable, and threads were seen only as search excerpts), the Pathfinder Remaster FAQ page and the Society character options pages (refused), and Reddit (blocked). A developer's answer may exist there. None was found for any of these entries.
+- Pathfinder shares the rules engine, so its text counts as an analogy, never as the rule. Its errata were read in secondary copies. RULING-072 is the exception: Pathfinder Player Core (second printing, 2026) is a source for the entries that a Starfinder book names but doesn't print.
+
 ### RULING-001
 
 Redundant skill training is mandatory, and a redundant Lore is replaced by a Lore.
 
 - **Question:** When a character would become trained in a skill they are already trained in, must they pick another skill, and what may it be?
-- **Official text:** "Each time after the first that you'd become trained in a given skill, you instead allocate the trained proficiency to any other skill of your choice—though if the skill is a Lore skill, the new skill must also be a Lore skill." (Starfinder Player Core p. 183). "If your class would make you trained in a skill you're already trained in (typically due to your background), you can select another skill to become trained in." (Starfinder Player Core pp. 21, 100).
+- **Official text:** "Each time after the first that you'd become trained in a given skill, you instead allocate the trained proficiency to any other skill of your choice—though if the skill is a Lore skill, the new skill must also be a Lore skill." (Starfinder Player Core p. 183). "If your class would make you trained in a skill you're already trained in (typically due to your background), you can select another skill to become trained in." (Starfinder Player Core pp. 21, 100). For a skill, Lores included, that both the background and the class give, "you instead become trained in another skill of your choice" (Starfinder Player Core p. 92).
 - **Status:** sources-conflict
-- **Ruling:** The general rule on p. 183 governs over the softer "can select" of pp. 21 and 100: the replacement is mandatory, so the redundant-training choice is incomplete until filled. The replacement is any skill not already trained; when the redundant skill is a Lore, the replacement is a Lore.
+- **Ruling:** The general rule on p. 183 governs over the softer "can select" of pp. 21 and 100, and its Lore limit completes the shorter text of p. 92: the replacement is mandatory, so the redundant-training choice is incomplete until filled. The replacement is any skill not already trained; when the redundant skill is a Lore, the replacement is a Lore, unless the option prints its own replacement (RULING-078).
 - **Decided by:** user (2026-12-12)
-- **Evidence searched:** Standard sources: no errata, FAQ or developer answer reconciles the two wordings; the Pathfinder Remaster text has the same split.
+- **Evidence searched:** Standard sources: no errata, FAQ or developer answer reconciles the wordings; the Pathfinder Remaster text has the same split.
 - **Implemented in:** BUILD-014; sf2e-schema `ON_REDUNDANT_CHOOSE_SKILL` annotation.
-- **Revisit when:** errata or a FAQ changes Player Core p. 21, 100 or 183.
+- **Revisit when:** errata or a FAQ changes Player Core p. 21, 92, 100 or 183.
 
 ### RULING-002
 
-The redundant-training substitute applies only to grants that data marks `ON_REDUNDANT_CHOOSE_SKILL`.
+The redundant-training substitute applies only to grants that data marks `ON_REDUNDANT_CHOOSE_SKILL` or `ON_REDUNDANT_CHOOSE_ANY_SKILL`.
 
 - **Question:** Which skill-training grants open a redundant-training choice?
 - **Official text:** "Each time after the first that you'd become trained in a given skill, you instead allocate the trained proficiency to any other skill of your choice" (Starfinder Player Core p. 183).
 - **Status:** deviation
-- **Ruling:** The engine opens the substitute choice only for a grant whose `onRedundant` is `ON_REDUNDANT_CHOOSE_SKILL`, the meaning the schema already publishes; `ON_REDUNDANT_NONE` or unset gives no substitute (RULING-019). Data sets `ON_REDUNDANT_CHOOSE_SKILL` on every skill-training grant, and the builder reports a `data` warning for a level-1 skill-training grant without `onRedundant`, so the deviation shows only in faulty data.
+- **Ruling:** The engine opens the substitute choice only for a grant whose `onRedundant` is `ON_REDUNDANT_CHOOSE_SKILL` or `ON_REDUNDANT_CHOOSE_ANY_SKILL`, the meaning the schema publishes; `ON_REDUNDANT_NONE` or unset gives no substitute (RULING-019). Data sets `ON_REDUNDANT_CHOOSE_SKILL` on every skill-training grant, or `ON_REDUNDANT_CHOOSE_ANY_SKILL` where RULING-078 applies, and the builder reports a `data` warning for a level-1 skill-training grant without `onRedundant`, so the deviation shows only in faulty data.
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: no ruling (this is a choice of representation with a rules effect, not a reading of the text).
 - **Implemented in:** BUILD-014; MODEL-031 (unset means `ON_REDUNDANT_NONE`).
@@ -177,7 +183,7 @@ Access to uncommon options is not checked; such picks stand, flagged unverified.
 - **Ruling:** Access is not modelled: a legal-in-every-other-way uncommon pick stands and is flagged unverified, never rejected, since access depends on criteria and GM permission the file does not record. This covers buying gear. A filter that names a rarity still limits the picks, as with "Choose an uncommon simple or martial weapon" (Starfinder Galactic Ancestries p. 9).
 - **Decided by:** default, no official answer found (2026-12-12); buying gear: recorded default, no answer in the errata or FAQ (2026-12-19)
 - **Evidence searched:** Standard sources: access is criteria-based (Access entries, home world) or the GM's call. Gear sources, for buying gear: no entry on access.
-- **Implemented in:** BUILD-017, BUILD-026, BUILD-033; MODEL-057 (rarity filters).
+- **Implemented in:** BUILD-017, BUILD-026, BUILD-033, BUILD-056; MODEL-057 (rarity filters).
 - **Revisit when:** the character file records access (home world, GM permissions).
 
 ### RULING-013
@@ -930,3 +936,172 @@ A grant of a named feat is enough, also when the character doesn't meet its prer
 - **Evidence searched:** On 2026-12-26: the corpus's errata and FAQ for Player Core and Galaxy Guide and the Winter 2025 errata post, Paizo's Pathfinder and Starfinder FAQ pages and Archives of Nethys for both games: no answer, and the entries stand on Archives of Nethys with no waiver or note (it gives Getaway Driver and Maker a choice of trained skills where the book prints one; neither version supplies the prerequisite). Pathfinder's Player Core (pp. 15, 215), summarised here, not followed, has the same general texts and no rule either way for a granted feat. The Paizo forums and Reddit couldn't be searched, so a developer's answer may exist. The list of entries comes from comparing each level-1 entry that grants a named feat with the feat's printed prerequisite; it goes by wording, so an unusual entry can be missed.
 - **Implemented in:** BUILD-019, MODEL-039 and the data of each book.
 - **Revisit when:** errata, a FAQ or a developer says whether a granted feat needs its prerequisite.
+
+### RULING-067
+
+A spell that a feat adds above the ranks a character can cast joins the spell list at once, and the repertoire when they can cast its rank.
+
+- **Question:** Divine Bond and Xenodruid Bond list spells of ranks a low-level mystic can't cast. Are those in the repertoire at once?
+- **Official text:** "add the listed cleric spells (pages 35–39) to your spell list and spell repertoire as signature spells" (Starfinder Player Core p. 121, Divine Bond; Xenodruid Bond, pp. 121–122, has the same words for its own list). "The collection of spells you can cast is called your spell repertoire." (Starfinder Player Core pp. 117, 165).
+- **Status:** ambiguous
+- **Ruling:** Every listed spell joins the spell list when the feat is taken. Each joins the repertoire once the character has a spell slot of its rank or higher. Until then the sheet lists it, marked as not castable. The feats print no such limit, so the literal text could put them all in the repertoire at once. The spells the character can cast are the same either way; a spell in the repertoire is also recognized without a check when someone casts it (Starfinder Player Core p. 301).
+- **Decided by:** user (design approval, 2026-12-28)
+- **Evidence searched:** Spellcasting sources: no answer. Every comparable Pathfinder list found adds a spell to the repertoire only when its rank can be cast: the oracle's Divine Access and mysteries, sorcerer bloodlines, the psychic's conscious minds and the animist's apparitions. No feat was found that puts a spell in a repertoire before it can be cast.
+- **Implemented in:** BUILD-053; sf2e-schema MODEL-064.
+- **Revisit when:** errata, a FAQ or a developer says when these feats' spells join the repertoire.
+
+### RULING-068
+
+A pick can't repeat a spell the entry already has at that rank; a spell that a feat adds to that entry merges with the pick and gives no replacement.
+
+- **Question:** Can a player pick a spell their class, subclass or an earlier pick already gives at the same rank, and what happens when a later grant repeats a pick?
+- **Official text:** "You can add a spell to your spell repertoire at more than a single rank so that you have more options when casting it." (Starfinder Player Core p. 296). "Each time, you must select a different cantrip." (Starfinder Player Core p. 86, Death-Touched Caster). "If you do, you must select a different spell." (Starfinder Galactic Ancestries p. 7, Ancestral Cantrip).
+- **Status:** rules-silent
+- **Ruling:** A pick is refused when the entry's own fixed spells, the class, a class feature, the subclass, a preset or an earlier pick gives the same entry the same spell at the same rank. The same spell at another rank, or in another entry, is legal. When a feat adds a spell that the entry already has, the entry has it once, with every source and any mark that one of them has, and the player gets no other spell for it: the same feats give a replacement for a repeated skill and say nothing of a spell. Ancestral Cantrip and Death-Touched Caster each need different cantrips within themselves, not across the two.
+- **Decided by:** user (design approval, 2026-12-28)
+- **Evidence searched:** Spellcasting sources: no answer, and no text that forbids or allows a repeat at one rank. In Pathfinder, apparitions that share a spell merge with no replacement, and an option that means to give one says so (Time Mage Dedication).
+- **Implemented in:** BUILD-053, BUILD-056.
+- **Revisit when:** errata or a FAQ says what a repeated spell gives, or an option prints its own replacement.
+
+### RULING-069
+
+Adapted Cantrip replaces only a cantrip the player picked, and a cantrip that is on your own list as well as another's qualifies.
+
+- **Question:** Which cantrip can Adapted Cantrip replace, does a cantrip on both lists count as from "a magical tradition other than your own", and what does a prepared caster replace?
+- **Official text:** "Choose one cantrip from a magical tradition other than your own. If you prepare spells, you can choose this spell when you prepare your cantrips, in addition to your other options. If you have a spell repertoire, replace one of your cantrips known with the chosen spell." (Starfinder Player Core p. 52). "This spell can be a cantrip, but you can't swap out epiphany spells or connection spells." (Starfinder Player Core p. 117, of swaps when gaining a level; p. 165 says the same of a paradox's spells).
+- **Status:** ambiguous
+- **Ruling:** It replaces one of the cantrips the player picked, never one the connection or paradox gives, by analogy with the level-up swap. The literal text, "one of your cantrips known", is wider. A cantrip on your tradition's list and on another's qualifies. A cantrip that a preset fills in, or that itself replaced another, isn't one the player picked. A caster whose repertoire comes from no choice of theirs has nothing to replace. A prepared caster replaces nothing and can prepare the cantrip as well as their other options.
+- **Decided by:** user (design approval, 2026-12-28)
+- **Evidence searched:** Spellcasting sources: no official answer. Pathfinder prints the same feat. The one community answer found, on RPG Stack Exchange for the older rules, also says that a bloodline's cantrip can't be replaced. Nothing was found on a cantrip that is on both lists.
+- **Implemented in:** BUILD-053, BUILD-056; sf2e-schema MODEL-064, MODEL-066.
+- **Revisit when:** errata or a FAQ changes the feat or says which cantrips it can replace.
+
+### RULING-070
+
+The cantrips of Ancestral Cantrip are innate spells.
+
+- **Question:** Ancestral Cantrip never says that its cantrip is an innate spell. Which attribute and proficiency does it use?
+- **Official text:** "Choose one cantrip from your ancestry's magic entry. You can cast that cantrip at will." (Starfinder Galactic Ancestries p. 7). "Certain spells are natural to your character, typically coming from your ancestry or a magic item. They're called innate spells." (Starfinder Player Core p. 297). "Whenever you gain an innate spell from a bantrid ancestry feat" (Starfinder Galactic Ancestries p. 88).
+- **Status:** ambiguous
+- **Ruling:** Yes: an innate spell, with Charisma and trained proficiency. Without that, a character who isn't a spellcaster would have no attribute or proficiency for it. The bantrid and madrosarai heritages speak of innate spells from their ancestry feats (Starfinder Galactic Ancestries pp. 88, 140), and at level 1 this is the only such feat. Against: Ancestral Magic, two pages later, does say "innate" (p. 9).
+- **Decided by:** user (design approval, 2026-12-28)
+- **Evidence searched:** Spellcasting sources: no answer. Pathfinder defines innate spells the same way, and no ancestry feat was found there that gives a non-caster a cantrip that isn't innate.
+- **Implemented in:** BUILD-055; the data of each ancestry's feat.
+- **Revisit when:** errata or a FAQ covers Galactic Ancestries p. 7.
+
+### RULING-071
+
+An urog's Ancestral Cantrip is primal with an empirical approach and arcane otherwise.
+
+- **Question:** The urog's entry lists cantrips but no tradition. Which tradition do they have?
+- **Official text:** "This spell has the same tradition as listed in the feat entry." (Starfinder Galactic Ancestries p. 7). "You gain the Ancestral Cantrip standardized ancestry feat. If your epistemological approach is empirical, this is a primal spell; otherwise, it's an arcane spell." (Starfinder Galactic Ancestries p. 200, Magic Dabbler Urog).
+- **Status:** rules-silent
+- **Ruling:** The rule of Magic Dabbler Urog holds for every urog's Ancestral Cantrip, not only for the one that heritage grants. It is the only text that gives this feat a tradition for an urog. The entry's list (p. 201) then includes cantrips that aren't on the arcane list, as other ancestries' entries do.
+- **Decided by:** user (design approval, 2026-12-28)
+- **Evidence searched:** Spellcasting sources: Archives of Nethys lists the five cantrips with no tradition and no note. Pathfinder prints no default for a missing tradition; there, a choice made with one ancestry option settles the tradition of later spells (Bone Magic, Wellspring Gnome).
+- **Implemented in:** BUILD-052; the data of the urog and its feat.
+- **Revisit when:** errata or a FAQ gives the urog's entry a tradition.
+
+### RULING-072
+
+A spell that a list names but no source prints is recorded by name, without a reference.
+
+- **Question:** How is a listed spell recorded when no Starfinder book has its entry?
+- **Official text:** "Urgathoa's cleric spells (page 38) are as follows: 1st: goblin pox, 2nd: false vitality, 7th: mask of terror"; "Pharasma's cleric spells (page 37) are as follows: 1st: mindlink, 3rd: ghostly weapon, 4th: vision of death" (Starfinder Player Core Errata). "9th: unfathomable song" (Starfinder Player Core p. 120, the rhythm connection).
+- **Status:** rules-silent
+- **Ruling:** The names the errata and the book give stand. A spell that Pathfinder Player Core prints refers to that entry, as _goblin pox_, _ghostly weapon_ and _unfathomable song_ do; the book is a source only for what a Starfinder book names and doesn't print. For a spell that no source prints, the data leaves out the spell's reference and names the spell in a note with its rank, and the sheet shows the note among the entry's spells. _Ghostly weapon_ gives a rune's effects, and runes work only on archaic weapons (Starfinder GM Core p. 136; p. 244 warns of such spells); that limits what the spell does, not who can cast it. The spells printed before the errata, _grim tendrils_ for Urgathoa and _ghost killer weapon_ for Pharasma, do have entries but don't come back.
+- **Decided by:** user (2026-12-28)
+- **Evidence searched:** Spellcasting sources, and the corpus of every Starfinder book: no entry for _goblin pox_, _ghostly weapon_ or _unfathomable song_. Archives of Nethys links all three to its Pathfinder pages, and Pathfinder Player Core has them (pp. 333, 364). GM Core p. 241 calls the two games compatible.
+- **Implemented in:** BUILD-053; sf2e-schema MODEL-064 and MODEL-067; sf2e-data DATA-041.
+- **Revisit when:** a Starfinder book prints one of these spells, or errata changes the lists.
+
+### RULING-073
+
+A spell headed "Cantrip" is a cantrip, also when it lacks the cantrip trait.
+
+- **Question:** _Reorient_ and _cosmic cannon_ are headed "Cantrip" but don't have the trait. Are they cantrips?
+- **Official text:** "The title of a cantrip's stat block says "Cantrip" instead of "Spell", and the spell has the cantrip trait." (Starfinder Player Core p. 296).
+- **Status:** sources-conflict
+- **Ruling:** Yes. The heading decides. The divine and primal cantrip lists have _reorient_ (Starfinder Player Core pp. 305, 310), and so do the ancestral cantrips of the kasatha and the bantrid (Starfinder Galactic Ancestries pp. 27, 89).
+- **Decided by:** user (design approval, 2026-12-28)
+- **Evidence searched:** Spellcasting sources: no Starfinder answer. Pathfinder errata, seen in secondary copies, added the trait to two spells printed the same way (_disrupt undead_ and _gouging claw_).
+- **Implemented in:** sf2e-schema `SpellBody.cantrip` annotation and MODEL-067; BUILD-056.
+- **Revisit when:** errata adds the trait or changes the heading of either spell.
+
+### RULING-074
+
+Starship station spells aren't on the tradition lists, so no choice offers them.
+
+- **Question:** The starship spells print four traditions, but no tradition's list has them. Can a character pick one?
+- **Official text:** "The starship has a spell repository containing starship spells." and "You can only cast a starship spell from the repository if your spellcasting feature allows you to learn spells of the same tradition." (Starfinder Tech Core p. 180). "This entry lists the magical traditions the spell belongs to." (Starfinder Player Core p. 301, of a spell's Tradition entry).
+- **Status:** ambiguous
+- **Ruling:** No. These spells come from the ship's own repository, and their traditions say who can cast them there. They have the station trait, whose actions need a battle station (Starfinder Tech Core p. 179), and learning a spell needs one that is on your tradition's list (Starfinder Player Core p. 189). That a character can't learn them is inferred, not printed. Against: the Tradition entry, read by itself, says they belong to those traditions. The data gives them no traditions. This is about station spells only: another spell left off a list keeps its printed traditions.
+- **Decided by:** user (design approval, 2026-12-28)
+- **Evidence searched:** Spellcasting sources: no answer. Pathfinder has no such spells.
+- **Implemented in:** sf2e-schema `SpellBody.traditions` annotation and MODEL-067; BUILD-056.
+- **Revisit when:** errata or a FAQ covers Tech Core pp. 180–181, or a spell list names a starship spell.
+
+### RULING-075
+
+Stellar Sarcesian's "dark" and "vital" traits are the darkness and vitality traits.
+
+- **Question:** Which cantrips can a Stellar Sarcesian choose, when no spell has a trait named "dark" or "vital"?
+- **Official text:** "Choose one cantrip that has at least one of the following traits: dark, light, vital, or void." (Starfinder Galaxy Guide p. 163).
+- **Status:** ambiguous
+- **Ruling:** The cantrip has the darkness, light, vitality or void trait. The four words are two pairs of opposites, and these are the traits of those names that spells have.
+- **Decided by:** user (design approval, 2026-12-28)
+- **Evidence searched:** Spellcasting sources: the Galaxy Guide errata doesn't mention the heritage, and Archives of Nethys repeats the four words with no note. Neither game has a trait named "dark" or "vital".
+- **Implemented in:** BUILD-016; the data of the heritage.
+- **Revisit when:** errata corrects Galaxy Guide p. 163.
+
+### RULING-076
+
+Ancient Elebrian's "2nd-rank or lower spell" isn't a cantrip.
+
+- **Question:** Can the background's spell, cast once per day, be a cantrip?
+- **Official text:** "Choose one 2nd-rank or lower spell from that tradition. You can cast this spell once per day as an innate spell." (Starfinder Galaxy Guide p. 99). "Choose a cantrip or 1st-rank spell" (Starfinder Player Core p. 53, Adaptive Adept).
+- **Status:** ambiguous
+- **Ruling:** No. A cantrip is cast at will, and the background gives one casting a day; an option that means both says "a cantrip or 1st-rank spell". Against: innate cantrips are cast at will "unless otherwise specified" (Starfinder Player Core p. 297), and a cantrip is "a special type of spell" (p. 296).
+- **Decided by:** user (design approval, 2026-12-28)
+- **Evidence searched:** Spellcasting sources: no answer. Pathfinder has an option with the same wording (Core Attunement) and is as silent; its other options name cantrips apart from ranked spells.
+- **Implemented in:** BUILD-056; the data of the background.
+- **Revisit when:** errata or a FAQ covers Galaxy Guide p. 99.
+
+### RULING-077
+
+Ancient Elebrian's "2nd-rank or lower spell" can be a 1st-rank spell at 1st or 2nd rank.
+
+- **Question:** When the player picks a 1st-rank spell, is it cast at 1st rank only, or can they take it as a 2nd-rank spell?
+- **Official text:** "Choose one 2nd-rank or lower spell from that tradition. You can cast this spell once per day as an innate spell." (Starfinder Galaxy Guide p. 99). "You also can't heighten innate spells, but some abilities that grant innate spells might give you the spell at a higher rank than its base rank" (Starfinder Player Core p. 298).
+- **Status:** ambiguous
+- **Ruling:** The player chooses the rank with the spell: a 1st-rank spell is a 1st-rank or a 2nd-rank spell, as they pick it. The rank is part of the pick and doesn't rise with level. The background's own words, "2nd-rank or lower", are read as giving either rank, so the pick isn't the heightening that p. 298 rules out. Against: p. 298 needs the ability to give the higher rank, and similar options print it: "a 3rd-rank or lower ancestry spell as a 3rd-rank innate spell" (Starfinder Galactic Ancestries p. 9, Ancestral Magic; p. 11, Creature Ally, does the same).
+- **Decided by:** user (2026-12-28)
+- **Evidence searched:** Spellcasting sources: no errata or FAQ on it, and Archives of Nethys repeats the background with no note, <https://2e.aonsrd.com/backgrounds/72-ancient-elebrian>. Pathfinder's Virtue-Forged Tattoos allows "a lower-level spell heightened" in words, <https://2e.aonprd.com/Feats.aspx?ID=956>, which can be read as the general idea or as an exception that needs printing. A Paizo forum thread from 2020 has posters on both sides and no official answer, seen as a search excerpt, <https://paizo.com/threads/rzs43091>.
+- **Implemented in:** BUILD-056; the data of the background.
+- **Revisit when:** errata or a FAQ covers Galaxy Guide p. 99, or says how an innate spell is heightened when it is chosen.
+
+### RULING-078
+
+An option that prints a "skill of your choice" as the replacement for its Lore allows any skill.
+
+- **Question:** Xenodruid Bond trains a Lore and says what a character already trained in it gets. Does the general rule that a Lore is replaced by a Lore still limit that choice?
+- **Official text:** "If you were already trained in the listed skill, you instead become trained in another skill of your choice." (Starfinder Player Core p. 121, Xenodruid Bond, whose three skills on p. 122 are Lores). "though if the skill is a Lore skill, the new skill must also be a Lore skill" (Starfinder Player Core p. 183). "If two rules conflict, the more specific one takes precedence." (Starfinder Player Core p. 391).
+- **Status:** sources-conflict
+- **Ruling:** No. The option's own sentence is the more specific rule, so the replacement is any skill or Lore the character isn't trained in. It holds for each option that prints such a sentence for a Lore it trains. The others found are Soldier Formian, Izalraan Gatherer's Lore, Vali Maraquoi and Radioscout Talphi (Starfinder Galactic Ancestries pp. 116, 135, 146, 188), and Ancestral Skills (p. 7) for an ancestry whose skills entry has a Lore: fonqugon, osharu, urog and xenometric android (pp. 111, 170, 201, 217). An option that prints a Lore as the replacement keeps it: City Kin Copaxi, a more specific Lore (p. 100), and Starfinder Field Agent Dedication, a Lore of the player's choice (Starfinder Player Core p. 181). An option that prints no replacement for its Lore follows RULING-001. Against: the sentence can be read as a short form of the general rule, with its limit left unsaid.
+- **Decided by:** user (2026-12-28)
+- **Evidence searched:** Spellcasting sources: no answer. The list comes from searching every Starfinder book in the corpus for a printed replacement next to a Lore, so an unusual wording can be missed.
+- **Implemented in:** BUILD-014; sf2e-schema MODEL-038 (`ON_REDUNDANT_CHOOSE_ANY_SKILL`); the data of each option.
+- **Revisit when:** errata or a FAQ changes Player Core p. 121 or 183, or one of the Galactic Ancestries entries.
+
+### RULING-079
+
+Verdant Psychic's cantrips are heightened to half your level rounded up.
+
+- **Question:** The feat says "half your level" and nothing about rounding. At 1st level, is the cantrips' rank 1 or 0?
+- **Official text:** "These cantrips are heightened to half your level." (Starfinder Galactic Ancestries p. 31). "Innate cantrips are cast at will and automatically heightened as normal for cantrips (page 298) unless otherwise specified." (Starfinder Player Core p. 297). "A cantrip is always automatically heightened to half your level, rounded up." (Starfinder Player Core p. 296). "Always round down unless otherwise specified." (Starfinder Player Core p. 391).
+- **Status:** ambiguous
+- **Ruling:** Rounded up, so rank 1 at 1st level. Innate cantrips follow the rule for cantrips, which specifies the rounding, and rank 0 would be below a cantrip's lowest rank. The feat's sentence is that rule in short form.
+- **Decided by:** user (2026-12-28)
+- **Evidence searched:** Spellcasting sources: no answer. Every other feat found that heightens an innate cantrip with level prints "rounded up".
+- **Implemented in:** BUILD-053; the data of the feat.
+- **Revisit when:** errata or a FAQ covers Galactic Ancestries p. 31.

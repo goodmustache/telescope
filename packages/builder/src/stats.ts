@@ -1,4 +1,4 @@
-// The statistics and their base parts (BUILD-021, BUILD-024, BUILD-025), and which stats a selector reaches
+// The statistics and their base parts (BUILD-021, BUILD-024, BUILD-025, BUILD-055), and which stats a selector reaches
 // (BUILD-022).
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import {
@@ -15,7 +15,7 @@ import {
   rankWith,
   trainingsOf,
 } from "./training.ts";
-import type { Attribute, Part } from "./types.ts";
+import type { Attribute, Part, SpellcastingEntry } from "./types.ts";
 
 /** The attributes in the order the sheet lists their checks. */
 export const ATTRIBUTES: readonly Attribute[] = [
@@ -65,11 +65,16 @@ export function untrainedBonus(): number {
 }
 
 /** The proficiency part for the training key `key`: the highest rank, from a verified grant if there is one, then the first in order. */
-export function proficiencyPart(state: State, key: string): Part {
-  let best:
-    | { rank: number; source: string; order: number; unverified?: boolean }
-    | undefined;
-  for (const t of trainingsOf(state, key))
+export const proficiencyPart = (state: State, key: string): Part =>
+  bestPart(state, trainingsOf(state, key));
+
+/** What a proficiency part reads of a training. */
+type Ranked = Parameters<typeof isBetter>[0];
+
+/** The proficiency part of the training that counts among `trainings`. */
+function bestPart(state: State, trainings: readonly Ranked[]): Part {
+  let best: Ranked | undefined;
+  for (const t of trainings)
     if (t.rank > 0 && (best === undefined || isBetter(t, best))) best = t;
   return rankPart(state, best === undefined ? { rank: 0 } : rankWith(best));
 }
@@ -111,7 +116,65 @@ export interface StatIndex {
   readonly lores: readonly string[];
   readonly checks: readonly string[];
   readonly loreTemplates: ReadonlySet<string>;
+  /** The stats of each spellcasting entry. Entries can share them. */
+  readonly spells: readonly {
+    readonly attack: string;
+    readonly dc: string;
+    readonly entry: string;
+  }[];
 }
+
+/**
+ * The spell attack and spell DC of each entry that has its own; an entry with the class entry's names those instead.
+ *
+ * Rules: Starfinder Player Core › Playing the Game › Checks › Spell Attack Rolls
+ * Rules: Starfinder Player Core › Playing the Game › Checks › Spell DC
+ */
+function spellStats(
+  state: State,
+  entries: readonly SpellcastingEntry[],
+): StatBase[] {
+  return entries.flatMap((entry) => {
+    const parts = (target: string): Part[] => [
+      attributePart(state, entry.attribute),
+      bestPart(state, [
+        ...trainingsOf(state, target),
+        ...trainingsOf(state, `${target}.${entry.id}`),
+        ...innateTraining(entry),
+      ]),
+    ];
+    const attack: StatBase = {
+      id: `spell-attack.${entry.id}`,
+      base: parts("spell-attack"),
+      check: false,
+    };
+    const dc: StatBase = {
+      id: `spell-dc.${entry.id}`,
+      base: [TEN, ...parts("spell-dc")],
+      check: false,
+    };
+    return [attack, dc].filter(
+      ({ id }) => id === entry.attack || id === entry.dc,
+    );
+  });
+}
+
+/**
+ * The training that what grants an innate entry gives in its statistics. An equal one from elsewhere counts first, unless
+ * only that one is unverified.
+ * The rank stays trained at every level: the rise to expert at 12th level is missing, so from then on the sheet is too low.
+ *
+ * Rules: Starfinder Player Core › Spells › Innate Spells
+ */
+const innateTraining = (entry: SpellcastingEntry): Ranked[] =>
+  entry.kind === "innate"
+    ? entry.sources.map(({ source }) => ({
+        rank: 1,
+        source,
+        order: Number.POSITIVE_INFINITY,
+        ...(entry.unverified ? { unverified: true } : {}),
+      }))
+    : [];
 
 /**
  * Every stat but AC and the speeds, in sheet order, with its base parts.
@@ -129,6 +192,7 @@ export function baseStats(
   ancestry: Entity | undefined,
   klass: Entity | undefined,
   skills: readonly Entity[],
+  spellcasting: readonly SpellcastingEntry[] = [],
 ): { stats: StatBase[]; index: StatIndex } {
   const stats: StatBase[] = [];
   const hp: Part[] = [];
@@ -202,6 +266,7 @@ export function baseStats(
     stats.push({ id, base: [attributePart(state, attribute)], check: false });
     return id;
   });
+  stats.push(...spellStats(state, spellcasting));
 
   return {
     stats,
@@ -217,6 +282,11 @@ export function baseStats(
         ...attributeChecks,
       ],
       loreTemplates: new Set(templates.map((t) => t.id)),
+      spells: spellcasting.map(({ id, attack, dc }) => ({
+        attack,
+        dc,
+        entry: id,
+      })),
     },
   };
 }
@@ -226,6 +296,23 @@ export function derivedDcBase(check: readonly Part[]): Part[] {
   return [TEN, ...check];
 }
 
+/**
+ * The spell attacks or spell DCs of the entry `key` names, or of every entry without a key, each once. An entry that
+ * uses the class's statistics has the class entry's ids, so a modifier keyed to it changes the class's own spells too.
+ * That would be wrong for a feat or item that improves only such an entry; no published one does.
+ */
+const spellIds = (
+  index: StatIndex,
+  stat: "attack" | "dc",
+  key = "",
+): string[] => [
+  ...new Set(
+    index.spells
+      .filter(({ entry }) => key === "" || entry === key)
+      .map((spell) => spell[stat]),
+  ),
+];
+
 /** Whether a modifier's selector reaches AC. The ones that name unarmored defense do while no armor counts. */
 export const reachesAc = ({ target }: Selector): boolean =>
   target === SelectorTarget.AC ||
@@ -234,13 +321,15 @@ export const reachesAc = ({ target }: Selector): boolean =>
 
 /**
  * The stat ids a modifier's selector reaches; speeds are keyed by movement id. Targets with no stat here
- * reach nothing: AC is `armorClass`'s, Strikes are `strikes`', and spells and gear proficiency have none. `speeds` are the
+ * reach nothing: AC is `armorClass`'s, Strikes are `strikes`', and gear proficiency has none. `speeds` are the
  * speeds with an always-on value; `ownLores` the Lore stat ids the modifier's own `allowLoreTopic` choices picked,
  * which a `SKILL` selector keyed to the Lore template reaches (sf2e-schema model.md "Selector.key").
  *
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 10: Finishing Details › Class DC
  * Rules: Starfinder Player Core › Conditions Appendix › List of Conditions › Frightened
  * Rules: Starfinder Player Core › Playing the Game › Checks › Skill Checks › Flat Checks
+ * Rules: Starfinder Player Core › Playing the Game › Checks › Spell Attack Rolls
+ * Rules: Starfinder Player Core › Playing the Game › Checks › Spell DC
  */
 export function reach(
   selector: Selector | undefined,
@@ -268,9 +357,18 @@ export function reach(
     case SelectorTarget.ALL_SKILLS:
       return [...index.skills, ...index.lores];
     case SelectorTarget.ALL_CHECKS:
-      return [...index.checks];
+      return [...index.checks, ...spellIds(index, "attack")];
     case SelectorTarget.ALL_CHECKS_AND_DCS:
-      return [...index.checks, "class-dc"];
+      return [
+        ...index.checks,
+        "class-dc",
+        ...spellIds(index, "attack"),
+        ...spellIds(index, "dc"),
+      ];
+    case SelectorTarget.SPELL_ATTACK:
+      return spellIds(index, "attack", key);
+    case SelectorTarget.SPELL_DC:
+      return spellIds(index, "dc", key);
     case SelectorTarget.ATTRIBUTE_CHECK:
       return ATTRIBUTES.filter(
         (a) => key === "" || key === `ATTRIBUTE_${a.toUpperCase()}`,
@@ -281,8 +379,6 @@ export function reach(
     case SelectorTarget.AC:
     case SelectorTarget.STRIKE_ATTACK:
     case SelectorTarget.STRIKE_DAMAGE:
-    case SelectorTarget.SPELL_ATTACK:
-    case SelectorTarget.SPELL_DC:
     case SelectorTarget.INITIATIVE:
     case SelectorTarget.WEAPON_PROFICIENCY:
     case SelectorTarget.UNARMED:

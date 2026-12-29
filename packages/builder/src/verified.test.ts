@@ -23,7 +23,15 @@ import { entity } from "../test/fixtures/index.ts";
 import { entry } from "../test/fixtures/loadout.ts";
 import { change, gun, lines as shown } from "../test/fixtures/strikes.ts";
 import { item, upgrade, variant } from "./owned.testing.ts";
-import type { AreaAttack, Build, Stat, Strike } from "./types.ts";
+import type {
+  AreaAttack,
+  Build,
+  EntrySpell,
+  Sheet,
+  SpellcastingEntry,
+  Stat,
+  Strike,
+} from "./types.ts";
 import { markDifferences } from "./verified.ts";
 
 const UNCOMMON: JsonObject = { rarity: "RARITY_UNCOMMON" };
@@ -1078,5 +1086,256 @@ describe("every kind of number on the sheet", () => {
     });
     expect(lines(b, "skill.athletics")).toEqual([[1, "ath"]]);
     expect(flags(b)).toEqual([]);
+  });
+});
+
+describe("spellcasting against a sheet without what is unverified", () => {
+  const spell = (
+    id: string | undefined,
+    rank: number,
+    how: Partial<EntrySpell> = {},
+  ): EntrySpell => ({
+    ...(id === undefined ? {} : { spell: id }),
+    rank,
+    cantrip: false,
+    castable: true,
+    signature: false,
+    onSpellList: true,
+    cached: false,
+    removedTraits: [],
+    notes: [],
+    sources: [{ source: "class.made-up", picked: false }],
+    unverified: false,
+    ...how,
+  });
+  const slot = (rank: number, count: number) => ({
+    rank,
+    count,
+    unverified: false,
+  });
+  const caster = (
+    id: string,
+    how: Partial<SpellcastingEntry> = {},
+  ): SpellcastingEntry => ({
+    id,
+    kind: "spontaneous",
+    tradition: "tradition.ember",
+    attack: `spell-attack.${id}`,
+    dc: `spell-dc.${id}`,
+    slots: [slot(1, 2)],
+    recharge: "daily",
+    spells: [],
+    sources: [{ source: "class.made-up", picked: false }],
+    unverified: false,
+    ...how,
+  });
+  const by = (source: string, picked = false) => ({
+    sources: [{ source, picked }],
+  });
+  const plain = wear([], {}).sheet;
+  const sheet = (
+    spellcasting: readonly SpellcastingEntry[],
+    more: Partial<Sheet> = {},
+  ): Sheet => ({ ...plain, spellcasting, ...more });
+  const compared = (
+    now: readonly SpellcastingEntry[],
+    sure: readonly SpellcastingEntry[],
+  ) => markDifferences(sheet(now), sheet(sure)).spellcasting;
+  /** Each entry, slot and spell that is marked. */
+  const doubted = (entries: readonly SpellcastingEntry[]): string[] =>
+    entries.flatMap((e) => [
+      ...(e.unverified ? [e.id] : []),
+      ...e.slots.flatMap((s) =>
+        s.unverified ? [`${e.id} slot ${s.rank}`] : [],
+      ),
+      ...e.spells.flatMap((s) =>
+        s.unverified
+          ? [`${e.id} ${s.spell ?? s.sources[0]?.source}@${s.rank}`]
+          : [],
+      ),
+    ]);
+
+  it("[BUILD-049] an entry is paired by its id, whatever the order, and one that only unverified content gives is unverified", () => {
+    const a = caster("a", { spells: [spell("spell.one", 1)] });
+    const b = caster("b", { spells: [spell("spell.two", 1)] });
+    expect(doubted(compared([a, b], [b, a]))).toEqual([]);
+    expect(doubted(compared([a, b], [a]))).toEqual([
+      "b",
+      "b slot 1",
+      "b spell.two@1",
+    ]);
+    // The lines are not copies, so only the id says which is which.
+    expect(
+      doubted(
+        compared(
+          [caster("a"), caster("b")],
+          [
+            { ...caster("b", by("feat.other")), tradition: "tradition.tide" },
+            caster("a", by("feat.other")),
+          ],
+        ),
+      ),
+    ).toEqual(["b"]);
+  });
+
+  it("[BUILD-049] an entry that differs in what it states is unverified, but not its slots and spells", () => {
+    const of = (how: Partial<SpellcastingEntry>) =>
+      doubted(
+        compared(
+          [caster("a", { spells: [spell("spell.one", 1)], ...how })],
+          [caster("a", { spells: [spell("spell.one", 1)] })],
+        ),
+      );
+    expect(of({ tradition: "tradition.tide" })).toEqual(["a"]);
+    expect(of({ attribute: "wisdom" })).toEqual(["a"]);
+    expect(of({ kind: "prepared" })).toEqual(["a"]);
+    expect(of({ recharge: "hour" })).toEqual(["a"]);
+    expect(of({ dc: "spell-dc.b" })).toEqual(["a"]);
+    expect(of({ attack: "spell-attack.b" })).toEqual(["a"]);
+    expect(of({ sources: [] })).toEqual([]);
+  });
+
+  it("[BUILD-049] slots are paired by rank, and a rank that only unverified content takes away has an unverified 0", () => {
+    const [marked] = compared(
+      [caster("a", { slots: [slot(1, 2), slot(2, 2)] })],
+      [caster("a", { slots: [slot(2, 1), slot(1, 2), slot(0, 5)] })],
+    );
+    expect(marked?.slots).toEqual([
+      { rank: 0, count: 0, unverified: true },
+      { rank: 1, count: 2, unverified: false },
+      { rank: 2, count: 2, unverified: true },
+    ]);
+    expect(marked?.unverified).toBe(false);
+    // The first line left over in `sure` is of another rank and has the same count.
+    const [other] = compared(
+      [caster("a", { slots: [slot(1, 3), slot(2, 3)] })],
+      [caster("a", { slots: [slot(2, 3), slot(0, 3), slot(1, 2)] })],
+    );
+    expect(other?.slots).toEqual([
+      { rank: 0, count: 0, unverified: true },
+      { rank: 1, count: 3, unverified: true },
+      { rank: 2, count: 3, unverified: false },
+    ]);
+  });
+
+  it("[BUILD-049] spells are paired by spell and rank, one without an id by its source and rank", () => {
+    const now = [
+      spell("spell.one", 1),
+      spell("spell.one", 2),
+      spell(undefined, 1, by("deity.made-up")),
+      spell(undefined, 1, by("feat.made-up")),
+    ];
+    const sure = [now[2], now[0]].filter((s) => s !== undefined);
+    expect(
+      doubted(
+        compared(
+          [caster("a", { spells: now })],
+          [caster("a", { spells: sure })],
+        ),
+      ),
+    ).toEqual(["a spell.one@2", "a feat.made-up@1"]);
+  });
+
+  // No line of `sure` is a copy of one of `now`, and the second one differs in what it states.
+  it.each([
+    {
+      told: "its rank",
+      now: [spell("spell.one", 1), spell("spell.one", 2)],
+      sure: [
+        spell("spell.one", 2, { ...by("feat.other"), signature: true }),
+        spell("spell.one", 1, by("feat.other")),
+      ],
+      marked: "a spell.one@2",
+    },
+    {
+      told: "its id",
+      now: [spell("spell.one", 1), spell("spell.two", 1)],
+      sure: [
+        spell("spell.two", 1, { ...by("feat.other"), signature: true }),
+        spell("spell.one", 1, by("feat.other")),
+      ],
+      marked: "a spell.two@1",
+    },
+    {
+      told: "its source when it has no id",
+      now: [
+        spell(undefined, 1, by("deity.made-up")),
+        spell(undefined, 1, by("feat.made-up")),
+      ],
+      sure: [
+        spell(undefined, 1, {
+          ...by("feat.made-up", true),
+          signature: true,
+        }),
+        spell(undefined, 1, by("deity.made-up", true)),
+      ],
+      marked: "a feat.made-up@1",
+    },
+  ])("[BUILD-049] a spell is paired by $told", ({ now, sure, marked }) => {
+    expect(
+      doubted(
+        compared(
+          [caster("a", { spells: now })],
+          [caster("a", { spells: sure })],
+        ),
+      ),
+    ).toEqual([marked]);
+  });
+
+  it("[BUILD-049] a spell that differs in what it states is unverified", () => {
+    const of = (how: Partial<EntrySpell>) =>
+      doubted(
+        compared(
+          [caster("a", { spells: [spell("spell.one", 1, how)] })],
+          [caster("a", { spells: [spell("spell.one", 1)] })],
+        ),
+      );
+    for (const how of [
+      { cantrip: true },
+      { castable: false },
+      { signature: true },
+      { onSpellList: false },
+      { cached: true },
+      { removedTraits: ["made-up"] },
+      { notes: [{ markdown: "a made-up note" } as never] },
+    ])
+      expect(of(how)).toEqual(["a spell.one@1"]);
+  });
+
+  it("[BUILD-049] a spell that a verified source gives too is not marked, whatever its sources and their order", () => {
+    const fixed = { source: "class.made-up", picked: false };
+    const picked = { source: "feat.made-up", picked: true };
+    const of = (how: Partial<EntrySpell>, known: Partial<EntrySpell> = {}) =>
+      doubted(
+        compared(
+          [caster("a", { spells: [spell("spell.one", 1, how)] })],
+          [caster("a", { spells: [spell("spell.one", 1, known)] })],
+        ),
+      );
+    expect(of({ sources: [fixed, picked], unverified: true })).toEqual([]);
+    expect(
+      of({ removedTraits: ["b", "a"] }, { removedTraits: ["a", "b"] }),
+    ).toEqual([]);
+    const notes = (...texts: string[]) => ({
+      notes: texts.map((markdown) => ({ markdown }) as never),
+    });
+    expect(of(notes("b", "a"), notes("a", "b"))).toEqual([]);
+  });
+
+  it("[BUILD-049] a focus pool with another maximum, or one that only unverified content gives, is unverified", () => {
+    const pool = (max: number, unverified = false) => ({
+      focusPool: { max, spells: ["spell.one"], unverified },
+    });
+    const of = (now: Partial<Sheet>, sure: Partial<Sheet>) =>
+      markDifferences(sheet([], now), sheet([], sure)).focusPool?.unverified;
+    expect(of(pool(2), pool(1))).toBe(true);
+    expect(of(pool(1), {})).toBe(true);
+    expect(of(pool(1, true), pool(1))).toBe(false);
+  });
+
+  it("[BUILD-026] [BUILD-049] a character without spells has no entry and no focus pool", () => {
+    const marked = markDifferences(plain, plain);
+    expect(marked.spellcasting).toEqual([]);
+    expect(marked).not.toHaveProperty("focusPool");
   });
 });

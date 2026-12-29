@@ -68,6 +68,7 @@ describe("trainingKey", () => {
       undefined,
     ],
     [selector(SelectorTarget.WEAPON_PROFICIENCY), undefined, undefined],
+    [selector(SelectorTarget.SPELL_ATTACK), undefined, "spell-attack"],
     [selector(SelectorTarget.SPELL_DC, "entry"), undefined, "spell-dc.entry"],
     [selector(SelectorTarget.UNSPECIFIED), undefined, undefined],
     [selector(99 as SelectorTarget), undefined, undefined],

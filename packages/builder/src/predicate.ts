@@ -193,8 +193,8 @@ function evaluateTerm(
       );
     }
     case TermKind.CHOICE_EQUALS:
-      return picksAt(state, owner, term.choiceId).some(
-        (pick) => pick === term.value,
+      return picksAt(state, owner, term.choiceId).some((pick) =>
+        picksEntity(pick, term.value),
       );
     case TermKind.CHOICE_OPTION:
       return picksAt(state, owner, term.choiceId).some(
@@ -330,6 +330,11 @@ export function picksAt(
 ): readonly Pick[] {
   return state.choicePicks.get(ownerChoiceKey(owner, choiceId)) ?? [];
 }
+
+/** Whether `pick` names the entity `id`, a spell at any rank. */
+export const picksEntity = (pick: Pick, id: string): boolean =>
+  pick === id ||
+  (typeof pick === "object" && "spell" in pick && pick.spell === id);
 
 /** The terms whose truth can only be lost as feats and option picks drop out (BUILD-019). */
 const MONOTONE_TERMS: ReadonlySet<TermKind> = new Set([

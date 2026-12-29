@@ -474,6 +474,16 @@ describe("predicate terms [BUILD-020]", () => {
     ).toBe(false);
   });
 
+  it("[BUILD-020] CHOICE_EQUALS is true for a spell picked with a rank", () => {
+    const state = makeState({
+      choicePicks: [[OWNER_CHOICE, [{ spell: "spell.hum", rank: 1 }]]],
+    });
+    const equals = (value: string) =>
+      at(term("CHOICE_EQUALS", { choiceId: "style", value }), state);
+    expect(equals("spell.hum")).toBe(true);
+    expect(equals("spell.roar")).toBe(false);
+  });
+
   it("[BUILD-020] Compare evaluates both expressions; a situational ref makes it situational", () => {
     const state = makeState({ strength: 2 });
     const cmp = (lhs: JsonObject, op: string, rhs: JsonObject) =>

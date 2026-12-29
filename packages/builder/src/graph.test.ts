@@ -1188,6 +1188,94 @@ describe("legality across the walk", () => {
     expect(choice(b, "class.fixture/feat@1")?.picks).toEqual([]);
   });
 
+  describe("two non-repeatable feats that grant each other", () => {
+    const mutual = [
+      feat("feat.aa", "SKILL", {}, [
+        modifier("aa", "PERCEPTION", 1),
+        grantFixed("other", "feat.bb"),
+      ]),
+      feat("feat.bb", "SKILL", {}, [
+        modifier("bb", "PERCEPTION", 1),
+        grantFixed("other", "feat.aa"),
+      ]),
+    ];
+    const withHeritage = (...effects: JsonObject[]) => [
+      ...starterEntities().map((e) =>
+        e["id"] === "heritage.fixture"
+          ? { ...e, effects: [...((e["effects"] ?? []) as []), ...effects] }
+          : e,
+      ),
+      ...mutual,
+    ];
+    const sources = (b: Build) =>
+      stat(b, "perception")
+        .modifiers.map((m) => m.source)
+        .filter((s) => s === "feat.aa" || s === "feat.bb")
+        .toSorted();
+
+    it.each([
+      ["feat.aa", "feat.bb"],
+      ["feat.bb", "feat.aa"],
+    ])(
+      "[BUILD-017] picked in two choices of one entity, %s in the first stands and %s is duplicate-feat",
+      (first, second) => {
+        const b = run(
+          withHeritage(
+            choose("p1", "FEAT"),
+            choose("p2", "FEAT"),
+            grantPicks("g1", "p1"),
+            grantPicks("g2", "p2"),
+          ),
+          [
+            pickIn("heritage.fixture/p1", first),
+            pickIn("heritage.fixture/p2", second),
+          ],
+        );
+        expect(b.problems).toMatchObject([
+          // The first feat grants itself again through the other.
+          { kind: "data", entityId: first },
+          {
+            kind: "duplicate-feat",
+            key: "heritage.fixture/p2@1",
+            pick: 0,
+            entityId: second,
+          },
+        ]);
+        expect(choice(b, "heritage.fixture/p1@1")?.picks).toEqual([first]);
+        expect(choice(b, "heritage.fixture/p2@1")?.picks).toEqual([]);
+        expect(sources(b)).toEqual(["feat.aa", "feat.bb"]);
+      },
+    );
+
+    it("[BUILD-017] picked in one choice, both are duplicate-feat and neither applies", () => {
+      const b = run(
+        withHeritage(
+          {
+            id: "both",
+            activation: PASSIVE,
+            choiceSet: {
+              id: "both",
+              count: { constant: 2 },
+              filter: { kind: "ENTITY_KIND_FEAT" },
+            },
+          },
+          grantPicks("grant", "both"),
+        ),
+        [pickIn("heritage.fixture/both", "feat.aa", "feat.bb")],
+      );
+      const refused = {
+        kind: "duplicate-feat",
+        key: "heritage.fixture/both@1",
+      };
+      expect(b.problems).toMatchObject([
+        { ...refused, pick: 0, entityId: "feat.aa" },
+        { ...refused, pick: 1, entityId: "feat.bb" },
+      ]);
+      expect(choice(b, "heritage.fixture/both@1")?.picks).toEqual([]);
+      expect(sources(b)).toEqual([]);
+    });
+  });
+
   it("[BUILD-002] a feat granted with ignorePrerequisites skips its prerequisites", () => {
     const gated = feat(
       "feat.gated",
@@ -1495,6 +1583,26 @@ describe("per-instance context", () => {
       [loreOnly],
     );
     expect(choice(b, "character/deity@1")?.optional).toBe(false);
+  });
+
+  it("[BUILD-005] a grant of the deity's spells makes worship required, only while it applies", () => {
+    const optional = (grantSpells: JsonObject, when?: JsonObject) => {
+      const e = feat("feat.e", "GENERAL", {}, [
+        {
+          id: "spells",
+          activation: PASSIVE,
+          grantSpells: { entry: { classEntry: true }, ...grantSpells },
+          ...(when === undefined ? {} : { when }),
+        },
+      ]);
+      const entities = withGeneralSlot([...starterEntities(), e]);
+      const b = run(entities, [pickIn(GENERAL_FEAT, "feat.e")]);
+      return choice(b, "character/deity@1")?.optional;
+    };
+    expect(optional({ deitySpells: true })).toBe(false);
+    expect(optional({ deitySpells: true }, dimsight)).toBe(false);
+    expect(optional({ deitySpells: true }, { not: dimsight })).toBe(true);
+    expect(optional({ choiceIds: ["other"] })).toBe(true);
   });
 
   it("[BUILD-014] the second instance's redundant training opens its own replacement slot", () => {

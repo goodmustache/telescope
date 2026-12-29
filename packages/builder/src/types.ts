@@ -123,8 +123,9 @@ export interface ModifierLine {
 /**
  * A computed statistic (BUILD-021). Ids: `hp.max`, `perception`, `save.fortitude`, `save.reflex`, `save.will`,
  * a skill's entity id (`skill.<x>`), `lore.<topic>` (the topic as `loreTopicKey` gives it), `class-dc`, `ac`,
- * `attribute-check.<attribute>`, and the derived DCs `dc.perception`, `dc.save.<save>`, `dc.<skill entity id>`
- * and `dc.lore.<topic>`. Speeds are keyed by movement entity id.
+ * `attribute-check.<attribute>`, `spell-attack.<entry id>` and `spell-dc.<entry id>` of a spellcasting entry, and the
+ * derived DCs `dc.perception`, `dc.save.<save>`, `dc.<skill entity id>` and `dc.lore.<topic>`. Speeds are keyed by
+ * movement entity id.
  */
 export interface Stat {
   readonly id: string;
@@ -383,7 +384,72 @@ export interface AreaAttack {
   readonly notes: readonly string[];
 }
 
-/** The computed character, from legal picks only (BUILD-021 to BUILD-038). */
+export type SpellcastingKind = "prepared" | "spontaneous" | "innate" | "focus";
+
+/** When spent slots return. */
+export type Recharge =
+  "daily" | "ten-minutes" | "never" | "hour" | "minute" | "round" | "session";
+
+/** What gives a spell or an entry. */
+export interface SpellSource {
+  /** The entity it comes from. */
+  readonly source: string;
+  /** The key of the choice whose pick granted that entity, as on an `OpenChoice`. */
+  readonly via?: string;
+  /** The player picked the spell in a choice of `source`; a spell that a preset fills the choice with isn't picked. */
+  readonly picked: boolean;
+}
+
+/** One spell an entry has at one rank (BUILD-053). */
+export interface EntrySpell {
+  /** Unset for a spell no source has an entry for; `notes` name it (RULING-072). */
+  readonly spell?: string;
+  readonly rank: number;
+  readonly cantrip: boolean;
+  /** The character can cast it at this rank. On a spontaneous entry the castable spells are the repertoire (RULING-067). */
+  readonly castable: boolean;
+  readonly signature: boolean;
+  /** It is on the character's spell list, whatever its traditions. */
+  readonly onSpellList: boolean;
+  readonly cached: boolean;
+  /** Names of traits the spell loses. */
+  readonly removedTraits: readonly string[];
+  readonly notes: readonly TextBlock[];
+  readonly sources: readonly SpellSource[];
+  readonly unverified: boolean;
+}
+
+/** One way the character casts spells (BUILD-052). */
+export interface SpellcastingEntry {
+  readonly id: string;
+  readonly kind: SpellcastingKind;
+  /** Unset while nothing has decided it. */
+  readonly tradition?: string;
+  readonly attribute?: Attribute;
+  /** The ids of its spell attack and spell DC in `Sheet.stats` (BUILD-055). */
+  readonly attack: string;
+  readonly dc: string;
+  /** By rank. Rank 0 is the cantrips a prepared caster prepares. */
+  readonly slots: readonly {
+    readonly rank: number;
+    readonly count: number;
+    readonly unverified: boolean;
+  }[];
+  readonly recharge: Recharge;
+  readonly spells: readonly EntrySpell[];
+  readonly sources: readonly SpellSource[];
+  readonly unverified: boolean;
+}
+
+/** The focus pool, worked out from the focus spells (BUILD-054). */
+export interface FocusPool {
+  readonly max: number;
+  /** The ids of the focus spells that cost a Focus Point. */
+  readonly spells: readonly string[];
+  readonly unverified: boolean;
+}
+
+/** The computed character, from legal picks only (BUILD-021 to BUILD-055). */
 export interface Sheet {
   /** False when an active variant is not fully automated: show the numbers as unreliable. */
   readonly reliable: boolean;
@@ -402,7 +468,9 @@ export interface Sheet {
   /** The character's `Size` name (BUILD-032), lowercased without its prefix (`medium`). */
   readonly size?: string;
   readonly notes: readonly Granted[];
-  readonly spellcasting: readonly Granted[];
+  readonly spellcasting: readonly SpellcastingEntry[];
+  /** Unset without a focus spell that costs a point. */
+  readonly focusPool?: FocusPool;
   /** In worship order. */
   readonly worship: readonly Worshipped[];
   readonly wealth: Wealth;

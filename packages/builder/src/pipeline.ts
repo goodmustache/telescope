@@ -23,6 +23,7 @@ import type { EvalContext } from "./loadout.ts";
 import type { Truth } from "./predicate.ts";
 import { type Candidate, stack } from "./stacking.ts";
 import { instanceOrder, type Owner, type State } from "./state.ts";
+import type { Spellcasting } from "./spellcasting.ts";
 import { baseStats, derivedDcBase, reach } from "./stats.ts";
 import type {
   Attribute,
@@ -80,6 +81,8 @@ export interface SheetExtras {
   readonly ranks?: State;
   /** AC and what the armor's and shields' own statistics do to the other stats (BUILD-038). */
   readonly armor: ArmorSheet;
+  /** The resolved spellcasting entries (BUILD-052). */
+  readonly spellcasting: Spellcasting;
 }
 
 /** What the armor and shields give the sheet. */
@@ -129,6 +132,10 @@ const valueOf = (
 
 const isSituational = (s: ModifierSource): boolean =>
   s.truth === "situational" || s.effect.activation === Activation.TOGGLED;
+
+/** Whether a source always applies, so that what it grants is on the sheet (BUILD-026). */
+export const isAlwaysOn = (s: ModifierSource): boolean =>
+  s.truth === true && !isSituational(s);
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -245,7 +252,7 @@ export const computeSheet: (
   const value = (e: Expr | undefined, s: ModifierSource): Value =>
     valueOf(e, s, state);
   // Modelling choice: a sheet lists what always applies, so the other effects come only from always-on sources.
-  const alwaysOn = live.filter((s) => !isSituational(s));
+  const alwaysOn = live.filter(isAlwaysOn);
 
   const speedBases = collectSpeeds(alwaysOn, value);
   // The speeds with an always-on value: only they take `SPEED` modifiers.
@@ -255,6 +262,7 @@ export const computeSheet: (
     extras.ancestry,
     extras.class,
     extras.skills,
+    extras.spellcasting.entries,
   );
 
   const initiative = ["perception", ...index.skills, ...index.lores];
@@ -416,11 +424,10 @@ export const computeSheet: (
     traits: [...state.selfTraits].toSorted(compareStrings),
     ...sizeName(sizeAt(state)),
     notes: sheetNotes,
-    spellcasting: collect(alwaysOn, (s) =>
-      s.effect.kind.case === "grantSpellcasting"
-        ? [granted(s.effect.kind.value.id, s, undefined)]
-        : [],
-    ),
+    spellcasting: extras.spellcasting.entries,
+    ...(extras.spellcasting.focusPool === undefined
+      ? {}
+      : { focusPool: extras.spellcasting.focusPool }),
     worship: extras.worship.flatMap((e) => worshipped(e, extras.patronDeity)),
   };
 };

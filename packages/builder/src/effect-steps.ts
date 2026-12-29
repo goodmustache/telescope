@@ -52,6 +52,8 @@ const STEP_OF: {
   weakness: undefined,
   immunity: undefined,
   grantSpellcasting: undefined,
+  grantSpells: undefined,
+  modifySpellcasting: undefined,
   grantSlot: undefined,
   modifyItem: undefined,
   armorStrength: undefined,

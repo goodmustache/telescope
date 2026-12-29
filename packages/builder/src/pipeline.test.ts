@@ -18,7 +18,7 @@ import {
   src,
 } from "./pipeline.testing.ts";
 import type { State, Training } from "./state.ts";
-import type { Attribute, Stat } from "./types.ts";
+import type { Attribute, SpellcastingEntry, Stat } from "./types.ts";
 
 const ancestry = ent("ancestry.sample", {
   ancestry: { hp: 8, size: "SIZE_MEDIUM" },
@@ -82,7 +82,8 @@ function sampleState(
   });
 }
 
-type Extras = Omit<SheetExtras, "armor"> & Partial<SheetExtras>;
+type Extras = Omit<SheetExtras, "armor" | "spellcasting"> &
+  Partial<SheetExtras>;
 
 function extras(over: Partial<SheetExtras> = {}): Extras {
   return {
@@ -103,6 +104,7 @@ const sheetOf = (
 ): Sheet =>
   computeSheet(state, sources, {
     ...ex,
+    spellcasting: ex.spellcasting ?? { entries: [], problems: [] },
     armor:
       ex.armor ??
       armorClass({
@@ -935,23 +937,224 @@ describe("computeSheet", () => {
     ]);
   });
 
-  it("[BUILD-026] grantSpellcasting is collected untouched", () => {
-    const sheet = sheetOf([
-      src(
-        "class.sample",
-        eff({
-          id: "cast",
-          grantSpellcasting: {
-            id: "sample-casting",
-            traditionId: "tradition.sample",
-            kind: "SPELLCASTING_KIND_PREPARED",
-          },
-        }),
-      ),
-    ]);
-    expect(sheet.spellcasting).toEqual([
-      { id: "sample-casting", source: "class.sample", unverified: false },
-    ]);
+  it("[BUILD-052] the sheet holds the resolved entries and focus pool", () => {
+    const entry: SpellcastingEntry = {
+      id: "sample-casting",
+      kind: "prepared",
+      attack: "spell-attack.sample-casting",
+      dc: "spell-dc.sample-casting",
+      slots: [],
+      recharge: "daily",
+      spells: [],
+      sources: [{ source: "class.sample", picked: false }],
+      unverified: false,
+    };
+    const focusPool = { max: 1, spells: ["spell.sample"], unverified: false };
+    const sheet = sheetOf(
+      [],
+      makeState(),
+      extras({ spellcasting: { entries: [entry], focusPool, problems: [] } }),
+    );
+    expect(sheet.spellcasting).toEqual([entry]);
+    expect(sheet.focusPool).toEqual(focusPool);
+    expect(sheetOf([])).not.toHaveProperty("focusPool");
+  });
+
+  describe("spell statistics", () => {
+    const entry = (
+      id: string,
+      over: Partial<SpellcastingEntry> = {},
+    ): SpellcastingEntry => ({
+      id,
+      kind: "prepared",
+      attribute: "wisdom",
+      attack: `spell-attack.${id}`,
+      dc: `spell-dc.${id}`,
+      slots: [],
+      recharge: "daily",
+      spells: [],
+      sources: [{ source: `feat.${id}`, picked: false }],
+      unverified: false,
+      ...over,
+    });
+    const casting = entry("casting");
+    const gift = entry("gift", { kind: "innate", attribute: "intelligence" });
+    /** Entry `gift` with the statistics of the class entry `casting`. */
+    const shared = entry("gift", {
+      kind: "innate",
+      attack: casting.attack,
+      dc: casting.dc,
+    });
+    const TRAINED = [
+      train("spell-attack", 1, "class.sample"),
+      train("spell-dc", 1, "class.sample"),
+    ];
+    const spellSheet = (
+      entries: readonly SpellcastingEntry[],
+      sources: readonly ModifierSource[] = [],
+      trainings: readonly Training[] = TRAINED,
+    ): Sheet =>
+      sheetOf(
+        sources,
+        sampleState({ trainings }),
+        extras({ spellcasting: { entries, problems: [] } }),
+      );
+    const spellIds = (sheet: Sheet): string[] =>
+      [...sheet.stats.keys()].filter((id) => id.includes("spell"));
+    const spellTotals = (sheet: Sheet): Record<string, number> =>
+      Object.fromEntries(spellIds(sheet).map((id) => [id, total(sheet, id)]));
+
+    it("[BUILD-055] [BUILD-021] an entry has a spell attack and a spell DC, and no derived DC", () => {
+      const sheet = spellSheet([casting]);
+      expect(spellTotals(sheet)).toEqual({
+        "spell-attack.casting": 6,
+        "spell-dc.casting": 16,
+      });
+      const parts = [
+        { label: "wisdom", value: 3 },
+        { label: "trained", value: 3, source: "class.sample" },
+      ];
+      expect(stat(sheet, "spell-attack.casting").base).toEqual(parts);
+      expect(stat(sheet, "spell-dc.casting").base).toEqual([
+        { label: "base", value: 10 },
+        ...parts,
+      ]);
+      expect(spellIds(spellSheet([]))).toEqual([]);
+    });
+
+    it("[BUILD-055] an entry without an attribute or proficiency has neither in its numbers", () => {
+      const { attribute, ...bare } = casting;
+      expect(attribute).toBe("wisdom");
+      const sheet = spellSheet([bare], [], []);
+      expect(stat(sheet, "spell-attack.casting").base).toEqual([
+        { label: "no attribute", value: 0 },
+        { label: "untrained", value: 0 },
+      ]);
+      expect(total(sheet, "spell-dc.casting")).toBe(10);
+    });
+
+    it("[BUILD-055] proficiency is the best of the unkeyed rank and the rank keyed to the entry", () => {
+      const other = entry("other");
+      const keyed = [
+        train("spell-attack.casting", 2, "feat.keyed", 1),
+        train("spell-dc.other", 2, "feat.keyed", 1),
+      ];
+      expect(
+        spellTotals(spellSheet([casting, other], [], [...TRAINED, ...keyed])),
+      ).toEqual({
+        "spell-attack.casting": 8,
+        "spell-dc.casting": 16,
+        "spell-attack.other": 6,
+        "spell-dc.other": 18,
+      });
+      const expert = [
+        train("spell-attack", 2, "class.sample"),
+        train("spell-attack.casting", 1, "feat.keyed", 1),
+      ];
+      expect(
+        total(spellSheet([casting], [], expert), "spell-attack.casting"),
+      ).toBe(8);
+    });
+
+    it("[BUILD-055] an innate entry is trained, or better when a rank is", () => {
+      const alone = spellSheet([casting, gift], [], []);
+      expect(spellTotals(alone)).toEqual({
+        "spell-attack.casting": 3,
+        "spell-dc.casting": 13,
+        "spell-attack.gift": 4,
+        "spell-dc.gift": 14,
+      });
+      const trained = { label: "trained", value: 3 };
+      expect(stat(alone, "spell-attack.gift").base[1]).toEqual({
+        ...trained,
+        source: "feat.gift",
+      });
+      expect(stat(spellSheet([gift]), "spell-attack.gift").base[1]).toEqual({
+        ...trained,
+        source: "class.sample",
+      });
+      const expert = spellSheet(
+        [gift],
+        [],
+        [train("spell-attack", 2, "class.sample")],
+      );
+      expect(total(expert, "spell-attack.gift")).toBe(6);
+    });
+
+    it("[BUILD-049] an unverified innate entry marks the proficiency it gives", () => {
+      const doubted = { ...gift, unverified: true };
+      expect(
+        stat(spellSheet([doubted], [], []), "spell-dc.gift").base[2],
+      ).toEqual({
+        label: "trained",
+        value: 3,
+        source: "feat.gift",
+        unverified: true,
+      });
+      expect(
+        stat(spellSheet([doubted]), "spell-dc.gift").base[2],
+      ).not.toHaveProperty("unverified");
+    });
+
+    it.each([
+      ["SPELL_ATTACK", "", [7, 16, 5, 14]],
+      ["SPELL_ATTACK", "gift", [6, 16, 5, 14]],
+      ["SPELL_DC", "", [6, 17, 4, 15]],
+      ["SPELL_DC", "casting", [6, 17, 4, 14]],
+      ["SPELL_DC", "absent", [6, 16, 4, 14]],
+    ])(
+      "[BUILD-022] a +1 to %s with key %j reaches the entry it names, or every entry",
+      (target, key, totals) => {
+        const sheet = spellSheet(
+          [casting, gift],
+          [src("feat.a", modifier("m", target, 1, "STATUS", key))],
+        );
+        expect(Object.values(spellTotals(sheet))).toEqual(totals);
+      },
+    );
+
+    it.each([
+      ["ALL_CHECKS", [5, 16, 3, 14]],
+      ["ALL_CHECKS_AND_DCS", [5, 15, 3, 13]],
+      ["ALL_SKILLS", [6, 16, 4, 14]],
+      ["CLASS_DC", [6, 16, 4, 14]],
+    ])("[BUILD-022] what a −1 to %s does to spells", (target, totals) => {
+      const sheet = spellSheet(
+        [casting, gift],
+        [src("condition.sample", modifier("m", target, -1))],
+      );
+      expect(Object.values(spellTotals(sheet))).toEqual(totals);
+    });
+
+    it.each([
+      ["after", [casting, shared]],
+      ["before", [shared, casting]],
+    ])(
+      "[BUILD-055] an entry %s the class entry with its statistics adds none, and a penalty reaches them once",
+      (_, entries) => {
+        // Untyped penalties add up, so a second line would show in the totals.
+        const sheet = spellSheet(entries, [
+          src(
+            "condition.sample",
+            modifier("m", "ALL_CHECKS_AND_DCS", -1, "UNTYPED"),
+          ),
+          src("condition.other", modifier("a", "SPELL_ATTACK", -1, "UNTYPED")),
+          src("condition.other", modifier("d", "SPELL_DC", -1, "UNTYPED")),
+        ]);
+        expect(spellTotals(sheet)).toEqual({
+          "spell-attack.casting": 4,
+          "spell-dc.casting": 14,
+        });
+        expect(stat(sheet, "spell-attack.casting").modifiers).toHaveLength(2);
+        expect(stat(sheet, "spell-dc.casting").modifiers).toHaveLength(2);
+      },
+    );
+
+    it("[BUILD-055] the class entry's statistics keep its own proficiency beside an innate entry that shares them", () => {
+      expect(
+        total(spellSheet([shared, casting], [], []), "spell-attack.casting"),
+      ).toBe(3);
+    });
   });
 
   it("[BUILD-049] an unverified source marks its grants, lines and parts, and no total", () => {

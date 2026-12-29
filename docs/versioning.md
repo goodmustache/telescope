@@ -27,7 +27,7 @@ A failed release isn't retried, and a later push that keeps the version prints a
 Each channel's site is built for its own base path: the Pages base for semver, the Pages base plus `/delta` for delta. The Pages base comes from `actions/configure-pages` (`/telescope` for goodmustache's site).
 
 - Delta is built with the schema's `delta`; a change to it makes the next scheduled run rebuild delta. Semver is built with the schema pinned in `packages/ruleset/package.json`. `packages/character/package.json` carries the same pin, and RELEASE-014 rejects a lockfile where the two differ.
-- A semver build first fetches the data site's `version.json` and fails unless the data is on its semver channel, so a semver site never loads delta data (RELEASE-008). Telescope's first semver release therefore follows sf2e-data's first semver release.
+- A semver build first fetches the data site's `version.json` and fails unless the data is on its semver channel and was built with a supported schema line, so a semver site never loads delta data (RELEASE-008) or data it can't read (RELEASE-018). Telescope's first semver release therefore follows sf2e-data's first semver release.
 - Every scheduled run also redeploys Pages, so a failed deploy is retried. Within a run, a failed deploy is retried once after a short wait, so a green run whose `Retry the deploy` step ran is normal; look into it only if the retry fails too. Publishing from a fork and overlapping publish runs haven't been exercised yet, so check the first of each.
 - Until a first semver release with a site exists, the root redirects to `delta/`.
 - Because `delta` moves, `git fetch --tags` refuses to update an existing local `delta` unless you pass `--force`.
@@ -36,9 +36,34 @@ To run a channel by hand, start `publish.yml` with `channel` set to `delta` or `
 
 A fork inherits a released `version`, and its pushes don't change it, so no push publishes its semver site. Once telescope has a semver release, start a manual semver run on the fork: it releases the version if the fork has no `vX.Y.Z` tag for it, and otherwise rebuilds the highest tag, creating that tag's release if the fork has none. Until then the fork's root redirects to `delta/`.
 
+## Schema and data versions
+
+A schema **line** is a `MAJOR.MINOR` of sf2e-schema, with all its patches.
+
+**Semver.** A telescope release supports exactly two lines: the one it pins, which is the newest released unless telescope is catching up, and the one released immediately before it. It supports the sf2e-data semver releases built with those lines, and no others. The catalog rejects bundles from other lines (RULESET-001), and the semver build fails when the data site's schema is on another line (RELEASE-018). There is no deprecation period.
+
+**Delta.** Delta always uses the latest delta of all three repositories, with no compatibility promise.
+
+**Upgrade order.** Each new line is released in this order:
+
+1. sf2e-schema releases it.
+2. Telescope releases support for it. Its semver build checks that no line is skipped (RELEASE-019), so telescope releases on each line before its pin moves to the next. Only while it catches up is its pin not the newest line.
+3. Once telescope's site is deployed, sf2e-data releases data built with it. Its semver build checks that telescope's live release supports the line ([D RELEASE-017](https://github.com/goodmustache/sf2e-data/blob/main/docs/specs/release.md)). sf2e-data also releases on each line before its pin moves to the next, or the two repositories could wait for each other. Nothing checks this.
+
+The order applies from telescope's first semver release. sf2e-data's first comes before it, because a semver site needs semver data, and until then sf2e-data may release on any line.
+
+To move the pin to a new line:
+
+1. Once telescope has a semver release, check that its last one is on the current line, and that sf2e-data's is too. If not, release first.
+2. Change the pin in the `package.json` of `packages/ruleset`, `packages/builder` and `packages/character`, and set `PREVIOUS_LINE` in `packages/ruleset/src/schema-lines.ts` to the line you are leaving. A test fails until they agree.
+3. In the same change, delete the code, fixtures and tests that only the oldest line needed.
+4. Release soon. Telescope's delta fails to build from when sf2e-schema's `main` declares a new line until the pin reaches that line, and the last published delta stays up.
+
+A new schema patch needs only the new pin.
+
 ## Choosing the schema and the data origin
 
-`SF2E_SCHEMA_REPO`, `SF2E_SCHEMA_VERSION` and `SF2E_DATA_URL` are repository variables; an empty one is unset. `SF2E_SCHEMA_REPO` defaults to the repository in the `packages/ruleset/package.json` pin, and `SF2E_SCHEMA_VERSION` (semver only) to its tag. Only the schema install steps and the delta plan read the schema variables, and a fork's own variables never apply to the pull requests it opens here. While a variable asks for a schema other than the pin's, CI installs with `--no-frozen-lockfile`, so that run doesn't prove the committed lockfile is consistent.
+`SF2E_SCHEMA_REPO`, `SF2E_SCHEMA_VERSION` and `SF2E_DATA_URL` are repository variables; an empty one is unset. `SF2E_SCHEMA_REPO` defaults to the repository in the `packages/ruleset/package.json` pin, and `SF2E_SCHEMA_VERSION` (semver only) to its tag. Only the schema install steps and the delta plan read the schema variables, and a fork's own variables never apply to the pull requests it opens here. `SF2E_SCHEMA_VERSION` must be on the pin's line, or the tests fail (RULESET-001). While a variable asks for a schema other than the pin's, CI installs with `--no-frozen-lockfile`, so that run doesn't prove the committed lockfile is consistent.
 
 `SF2E_DATA_URL` (default `https://goodmustache.github.io/sf2e-data`) sets the game data origin, the only origin besides the app's own that the Content Security Policy's `connect-src` allows. A path is allowed: the Content Security Policy uses only the origin, and the app loads data from the URL with its path, plus `/delta` on the delta channel and in local builds (RELEASE-011). Only the publish build steps read it; CI builds and tests with the default. The issues link in the footer follows the repository the workflow runs in (`GITHUB_REPOSITORY`), with no variable.
 
@@ -53,6 +78,7 @@ Changing the Pages URL (a custom domain or a repository rename) leaves both publ
 - `bun scripts/release.mjs plan ...`: which version to release.
 - `bun scripts/delta.mjs plan ...`: whether delta rebuilds.
 - `bun scripts/upstream.mjs install --channel <delta|semver> --out <file>`: installs the schema. A delta install, or a semver one other than the pin, needs `GITHUB_ACTIONS=true`.
+- `bun scripts/schema-order.mjs check --upstreams <file> --rebuild <true|false>`: whether a semver release is on the right schema line (RELEASE-019); needs `GH_TOKEN`.
 - `bun scripts/build-site.mjs ...`: a channel's site (RELEASE-008).
 - `bun scripts/pages.mjs --out <dir>`: assembles Pages from release assets; needs `GH_REPO` and `GH_TOKEN`.
 

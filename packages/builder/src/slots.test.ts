@@ -787,6 +787,11 @@ describe("skill slots", () => {
         'Pick "skill.brawn" is not legal in slot "background.trainer/train": it is already trained.',
       ],
     ]);
+    expect(
+      checkPicks(slot, [{ lore: "Mining" }], s).problems.map((p) => p.message),
+    ).toEqual([
+      'Pick {"lore":"Mining"} is not legal in slot "background.trainer/train": the slot takes a skill.',
+    ]);
     const later = trained(trainer("ON_REDUNDANT_CHOOSE_SKILL"), {}, [
       { selector: "skill.brawn", rank: 1, source: "class.fixture", order: 7 },
     ]);

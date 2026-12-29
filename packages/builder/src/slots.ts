@@ -610,7 +610,8 @@ export const choosesReplacement = ({
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 7: Record Class Details
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Initial Proficiencies
  * Rules: Starfinder Player Core › Classes › Mystic › Mystic Feats › 1st Level › Xenodruid Bond
- * Modelling choice: the replacement is mandatory and a Lore is replaced only by a Lore (RULING-001).
+ * Modelling choice: the replacement is mandatory; a Lore is replaced only by a Lore, and any other skill never by one
+ * (RULING-001).
  * Modelling choice: an option that trains a Lore and prints its own any-skill replacement takes any skill or Lore the
  * character isn't trained in (RULING-078).
  */

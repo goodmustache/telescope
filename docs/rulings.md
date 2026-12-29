@@ -24,7 +24,7 @@ This log is the project's single record of rulings against the official rules, f
 - For RULING-028 to RULING-060, the Pathfinder Remaster rules, except on the Starfinder-only questions below: Archives of Nethys, accessed 2026-12-19, <https://2e.aonprd.com>, read through page summaries and not checked word for word; and Paizo's Pathfinder FAQ and errata page, accessed 2026-12-19, <https://paizo.com/pathfinder/faq>, searched for unarmored, explorer's clothing, Bulk, bulwark, familiarity, prerequisite, items made for Tiny or Large, and the reinforcing rune. Paizo's page settles none of these questions. An entry says what was found. Nothing that answers RULING-032, 041, 046, 047, 048 or 054 was found
 - No Pathfinder text was searched for the Starfinder-only questions: RULING-033 to 036, 038 to 040, 043, 052, 053 and 056. For RULING-056, that leaves out any general Pathfinder rule on the cost of granted items
 
-**Spellcasting sources**, for RULING-067 to RULING-079, searched on 2026-12-28, and for RULING-001 (a Lore for another skill) on 2026-12-29:
+**Spellcasting sources**, for RULING-067 to RULING-080, searched on 2026-12-28, and for RULING-001 (a Lore for another skill) and RULING-080 on 2026-12-29:
 
 - For every entry: the Player Core errata and FAQ, the Galaxy Guide errata and the Winter 2025 errata post listed above, and Archives of Nethys for both games, <https://2e.aonsrd.com> and <https://2e.aonprd.com>. Paizo's FAQ page has Second Edition entries only for Player Core and Galaxy Guide.
 - Not read: the Paizo forums (search was unavailable, and threads were seen only as search excerpts), the Pathfinder Remaster FAQ page and the Society character options pages (refused), and Reddit (blocked). A developer's answer may exist there. None was found for any of these entries.
@@ -1100,8 +1100,21 @@ Verdant Psychic's cantrips are heightened to half your level rounded up.
 - **Question:** The feat says "half your level" and nothing about rounding. At 1st level, is the cantrips' rank 1 or 0?
 - **Official text:** "These cantrips are heightened to half your level." (Starfinder Galactic Ancestries p. 31). "Innate cantrips are cast at will and automatically heightened as normal for cantrips (page 298) unless otherwise specified." (Starfinder Player Core p. 297). "A cantrip is always automatically heightened to half your level, rounded up." (Starfinder Player Core p. 296). "Always round down unless otherwise specified." (Starfinder Player Core p. 391).
 - **Status:** ambiguous
-- **Ruling:** Rounded up, so rank 1 at 1st level. Innate cantrips follow the rule for cantrips, which specifies the rounding, and rank 0 would be below a cantrip's lowest rank. The feat's sentence is that rule in short form.
+- **Ruling:** Rounded up, so rank 1 at 1st level. Innate cantrips follow the rule for cantrips, which specifies the rounding, and rank 0 would be below a cantrip's lowest rank. The feat's sentence is that rule in short form. A spell that isn't a cantrip follows RULING-080.
 - **Decided by:** user (2026-12-28)
 - **Evidence searched:** Spellcasting sources: no answer. Every other feat found that heightens an innate cantrip with level prints "rounded up".
 - **Implemented in:** BUILD-053; the data of the feat.
 - **Revisit when:** errata or a FAQ covers Galactic Ancestries p. 31.
+
+### RULING-080
+
+A spell rank of "half your level" with no printed rounding is rounded down, except a cantrip's or a focus spell's.
+
+- **Question:** Some options give a spell, or the effect of one, at "a spell rank equal to half your level" and say nothing about rounding. What is the rank at an odd level?
+- **Official text:** "heightened to a spell rank equal to half your level" (Press-Gang the Soul, Starfinder Galaxy Guide p. 111; Decorated Peacekeeper, Starfinder Absalom Station p. 139). "This acts as a darkness spell with a spell rank equal to half your level." (Corona, graviton-attuned, Starfinder Player Core p. 146). "Always round down unless otherwise specified." (Starfinder Player Core p. 391). Cantrips and focus spells are heightened to half your level, rounded up (Starfinder Player Core p. 296).
+- **Status:** ambiguous
+- **Ruling:** Rounded down, so rank 4 at 9th level: nothing in the three options or in the rules for innate spells specifies another rounding, and none of the spells is a cantrip or a focus spell. For Press-Gang the Soul that decides how many wisps appear. Against: Animal Skins and Supernatural Soothing (Starfinder Galaxy Guide pp. 132, 173–174), Repository of Divinity and Mascot Power! (Starfinder Galactic Ancestries pp. 124–125, 155) print "rounded up" for the same kind of benefit, and a typical spellcaster's highest rank rounds up too (Starfinder Player Core p. 296), so the missing words may be an oversight. A counteract rank taken from a level and not from a spell's rank has its own rule (Starfinder Player Core p. 423).
+- **Decided by:** user (2026-12-29)
+- **Evidence searched:** Spellcasting sources: no answer. The Galaxy Guide errata change another sentence of Press-Gang the Soul. A search of every Starfinder book in the corpus found no fourth option of this kind, but an unusual wording can be missed.
+- **Implemented in:** the data of each option; no code, because all three are above 1st level.
+- **Revisit when:** errata or a FAQ covers one of the three options, or another option leaves the rounding out.

@@ -34,7 +34,7 @@
     "eslint": "10.17.0",
     "eslint-plugin-svelte": "3.24.1",
     "globals": "17.15.1",
-    "oxlint": "1.98.0",
+    "oxlint": "1.99.0",
     "svelte": "5.63.0",
     "tsrs": "7.1.0",
     "typescript": "6.0.3",

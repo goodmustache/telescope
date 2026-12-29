@@ -602,6 +602,10 @@ describe("environment reads outside tests [RELEASE-016]", () => {
       ],
       ["^scripts\\/pages\\.mjs$", ["GH_REPO", "GH_TOKEN", "HOME", "PATH"]],
       [
+        "^scripts\\/schema-order\\.mjs$",
+        ["GH_TOKEN", "GITHUB_REPOSITORY", "HOME", "PATH"],
+      ],
+      [
         "^scripts\\/build-site\\.mjs$",
         [
           "BUN_INSTALL",
@@ -830,6 +834,16 @@ describe("environment reads outside tests [RELEASE-016]", () => {
       "const r = process.env.SF2E_SCHEMA_REPO;",
     ],
     [
+      "the schema repository in the release order script",
+      "scripts/schema-order.mjs",
+      "const r = process.env.SF2E_SCHEMA_REPO;",
+    ],
+    [
+      "gh's repository in the release order script",
+      "scripts/schema-order.mjs",
+      "const r = process.env.GH_REPO;",
+    ],
+    [
       "a $NAME outside the web server's names in a shell string",
       "apps/web/playwright.config.ts",
       `const c = 'env -i PATH="$PATH" GH_TOKEN="$GH_TOKEN"';`,
@@ -884,6 +898,10 @@ describe("environment reads outside tests [RELEASE-016]", () => {
       "const repository = process.env.GITHUB_REPOSITORY;",
     ],
     ["scripts/delta.mjs", "const token = process.env.GH_TOKEN;"],
+    [
+      "scripts/schema-order.mjs",
+      "const env = { GH_TOKEN: process.env.GH_TOKEN, r: process.env.GITHUB_REPOSITORY };",
+    ],
     ["scripts/upstream.mjs", "const store = process.env.BUN_INSTALL;"],
     ["scripts/build-site.mjs", "const origin = process.env.SF2E_DATA_URL;"],
     [

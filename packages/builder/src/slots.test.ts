@@ -1009,6 +1009,7 @@ describe("skill slots", () => {
           choiceSet: {
             id: "topic",
             count: { constant: 1 },
+            explicit: { ids: ["skill.lore"] },
             allowLoreTopic: true,
           },
         },
@@ -1120,6 +1121,7 @@ describe("skill slots", () => {
           choiceSet: {
             id: "topic",
             count: { constant: 1 },
+            explicit: { ids: ["skill.lore"] },
             allowLoreTopic: true,
           },
         },
@@ -2939,7 +2941,7 @@ describe("choice sets", () => {
           choiceSet: {
             id: "pick",
             budget: own("pick"),
-            filter: { kind: "ENTITY_KIND_SKILL" },
+            optionList: { options: [{ id: "reach", label: "Reach" }] },
           },
         },
         "pick",

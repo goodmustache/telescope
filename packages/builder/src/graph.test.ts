@@ -1427,6 +1427,7 @@ describe("legality across the walk", () => {
         choiceSet: {
           id: "topic",
           count: { constant: 1 },
+          explicit: { ids: ["skill.lore"] },
           allowLoreTopic: true,
         },
       },
@@ -1565,7 +1566,9 @@ describe("legality across the walk", () => {
                     },
                     rank: `PROFICIENCY_RANK_${rank}`,
                     onRedundant,
-                    redundantGrant: { entityId: "feat.keen" },
+                    ...(onRedundant === "ON_REDUNDANT_GRANT_ENTITY"
+                      ? { redundantGrant: { entityId: "feat.keen" } }
+                      : {}),
                   },
                 },
               ],
@@ -1820,7 +1823,7 @@ describe("per-instance context", () => {
             onRedundant: "ON_REDUNDANT_NONE",
           },
         },
-        loreChoice("topic", {}),
+        loreChoice("topic", { explicit: { ids: ["skill.lore"] } }),
         trainSkill("lore", "skill.lore"),
       ],
     });
@@ -2066,7 +2069,7 @@ describe("a held pick of a replacement slot, judged as if its slot were empty", 
     when,
   });
   const mirror = (from: JsonObject, to: string): JsonObject => ({
-    id: `to-${to}`,
+    id: `to-${to.replace(".", "-")}`,
     activation: PASSIVE,
     mirrorProficiency: { from, to: { ...SKILL, key: to } },
   });
@@ -2083,7 +2086,12 @@ describe("a held pick of a replacement slot, judged as if its slot were empty", 
   const topic = (id: string): JsonObject => ({
     id,
     activation: PASSIVE,
-    choiceSet: { id, count: { constant: 1 }, allowLoreTopic: true },
+    choiceSet: {
+      id,
+      count: { constant: 1 },
+      explicit: { ids: ["skill.lore"] },
+      allowLoreTopic: true,
+    },
   });
   const NAMES = ["one", "two", "three", "four", "five", "six"];
 

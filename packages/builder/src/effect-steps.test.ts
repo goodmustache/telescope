@@ -265,7 +265,11 @@ describe("the order of an entity's effects across steps", () => {
     ],
     [
       "a Speed",
-      [passive({ setSpeed: { movementId: "movement.sample" } })],
+      [
+        passive({
+          setSpeed: { movementId: "movement.sample", value: { constant: 20 } },
+        }),
+      ],
       hasId("movement.sample"),
     ],
   ])(
@@ -866,6 +870,7 @@ describe("what a slot of untrained skills offers and accepts", () => {
         choiceSet: {
           id: "topic",
           count: { constant: 1 },
+          explicit: { ids: ["skill.lore"] },
           loreTopics: ["Mining"],
           allowLoreTopic: true,
         },

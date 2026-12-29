@@ -1339,7 +1339,7 @@ describe("problems of the items and the sheet", () => {
               id: "gives",
               activation: PASSIVE,
               grantSlot: {
-                slot: slot("", "STORAGE", { capacityBulk: bulk(room) }),
+                slot: slot("room", "STORAGE", { capacityBulk: bulk(room) }),
                 body: true,
               },
             },

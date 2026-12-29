@@ -36,7 +36,12 @@ const note = (
   extra: JsonObject = {},
 ): JsonObject =>
   effect(id, {
-    note: { text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown }, ...extra },
+    note: {
+      // No statistic of the sheet, so no statistic's notes gain it.
+      selector: { target: "SELECTOR_TARGET_STRIKE_ATTACK" },
+      text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown },
+      ...extra,
+    },
   });
 
 /** The entities `oldDocument` uses. */

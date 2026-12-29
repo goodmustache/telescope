@@ -101,7 +101,7 @@ describe("WeaponMatch [BUILD-031]", () => {
   it("[BUILD-031] range is the Strike's own, so a thrown Strike of a melee weapon is ranged", () => {
     const ranged = { range: "WEAPON_RANGE_RANGED" };
     const melee = { range: "WEAPON_RANGE_MELEE" };
-    const blade = itemView({ weapon: {} });
+    const blade = itemView({ weapon: { category: "WEAPON_CATEGORY_SIMPLE" } });
     expect(weapon(ranged, { item: blade, range: "ranged" })).toBe(true);
     expect(weapon(ranged, { item: blade, range: "melee" })).toBe(false);
     expect(weapon(melee, { range: "melee" })).toBe(true);
@@ -183,7 +183,9 @@ describe("ArmorMatch [BUILD-031]", () => {
   it("[BUILD-031] no category means every armor, a flight suit too, and only armor", () => {
     expect(armor({}, armorView("HEAVY"))).toBe(true);
     expect(armor({}, armorView("UNARMORED"))).toBe(true);
-    expect(armor({}, itemView({ weapon: {} }))).toBe(false);
+    expect(
+      armor({}, itemView({ weapon: { category: "WEAPON_CATEGORY_SIMPLE" } })),
+    ).toBe(false);
   });
 
   it("[BUILD-031] categories, traits and item ids narrow an armor match, as for weapons", () => {
@@ -221,8 +223,16 @@ describe("ArmorMatch [BUILD-031]", () => {
 
 describe("item kinds [BUILD-031]", () => {
   it.each<[string, JsonObject, ItemKind[]]>([
-    ["weapon statistics", { weapon: {} }, [ItemKind.WEAPON]],
-    ["armor statistics", { armor: {} }, [ItemKind.ARMOR]],
+    [
+      "weapon statistics",
+      { weapon: { category: "WEAPON_CATEGORY_SIMPLE" } },
+      [ItemKind.WEAPON],
+    ],
+    [
+      "armor statistics",
+      { armor: { category: "ARMOR_CATEGORY_LIGHT" } },
+      [ItemKind.ARMOR],
+    ],
     ["shield statistics", { shield: {} }, [ItemKind.SHIELD]],
     ["the augmentation flag", { augmentation: true }, [ItemKind.AUGMENTATION]],
     [
@@ -255,7 +265,11 @@ describe("item kinds [BUILD-031]", () => {
     ["nothing", {}, [ItemKind.OTHER]],
     [
       "several",
-      { weapon: {}, shield: {}, installsInto: ["SLOT_KIND_UPGRADE"] },
+      {
+        weapon: { category: "WEAPON_CATEGORY_SIMPLE" },
+        shield: {},
+        installsInto: ["SLOT_KIND_UPGRADE"],
+      },
       [ItemKind.WEAPON, ItemKind.SHIELD, ItemKind.UPGRADE],
     ],
   ])("[BUILD-031] an item with %s", (_, body, kinds) => {
@@ -269,6 +283,7 @@ describe("strikeViews [BUILD-031]", () => {
       strikeViews(
         itemView({
           weapon: {
+            category: "WEAPON_CATEGORY_SIMPLE",
             range,
             modes: [
               { id: "same", label: "Same" },
@@ -352,13 +367,26 @@ describe("ItemMatch [BUILD-031]", () => {
     const ranged = { weapon: [{ range: "WEAPON_RANGE_RANGED" }] };
     const melee = { weapon: [{ range: "WEAPON_RANGE_MELEE" }] };
     const thrown = itemView(
-      { weapon: { modes: [{ id: "shot", label: "Shot", range: 20 }] } },
+      {
+        weapon: {
+          category: "WEAPON_CATEGORY_SIMPLE",
+          modes: [{ id: "shot", label: "Shot", range: 20 }],
+        },
+      },
       { traits: traits("thrown:10") },
     );
     expect([item(ranged, thrown), item(melee, thrown)]).toEqual([false, true]);
-    expect(item(ranged, itemView({ weapon: { range: 30 } }))).toBe(true);
+    expect(
+      item(
+        ranged,
+        itemView({ weapon: { category: "WEAPON_CATEGORY_SIMPLE", range: 30 } }),
+      ),
+    ).toBe(true);
     const cone = itemView({
-      weapon: { area: { shape: "AREA_SHAPE_CONE", size: 15 } },
+      weapon: {
+        category: "WEAPON_CATEGORY_SIMPLE",
+        area: { shape: "AREA_SHAPE_CONE", size: 15 },
+      },
     });
     expect([item(ranged, cone), item(melee, cone)]).toEqual([true, false]);
   });
@@ -367,6 +395,7 @@ describe("ItemMatch [BUILD-031]", () => {
     const dual = itemView(
       {
         weapon: {
+          category: "WEAPON_CATEGORY_SIMPLE",
           groupId: "weapon-group.sniper",
           damage: { dice: 1, die: 8, damageTypeId: "damage-type.piercing" },
           modes: [

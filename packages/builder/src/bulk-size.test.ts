@@ -120,10 +120,17 @@ describe("Bulk and size", () => {
     [{ augmentation: true }, { in: "body" }, true],
     [{ augmentation: true }, { state: "carried" }, false],
     [{ augmentation: true }, { in: "body", effectiveState: "carried" }, false],
-    [{ armor: { exclusive: true } }, {}, true],
-    [{ armor: {} }, {}, false],
     [
-      { armor: { exclusive: true }, bulk: { kind: "BULK_KIND_LIGHT" } },
+      { armor: { category: "ARMOR_CATEGORY_LIGHT", exclusive: true } },
+      {},
+      true,
+    ],
+    [{ armor: { category: "ARMOR_CATEGORY_LIGHT" } }, {}, false],
+    [
+      {
+        armor: { category: "ARMOR_CATEGORY_LIGHT", exclusive: true },
+        bulk: { kind: "BULK_KIND_LIGHT" },
+      },
       {},
       false,
     ],
@@ -136,13 +143,17 @@ describe("Bulk and size", () => {
 
   it("[BUILD-034] counts armor that isn't worn as 1 Bulk more, before its size", () => {
     const armor = (bulk: JsonObject, size = Size.MEDIUM) =>
-      stowedBulk(owned({ armor: {}, bulk }, { size }));
+      stowedBulk(
+        owned({ armor: { category: "ARMOR_CATEGORY_LIGHT" }, bulk }, { size }),
+      );
     expect(armor({ kind: "BULK_KIND_VALUE", value: 2 })).toEqual(value(3));
     expect(armor({ kind: "BULK_KIND_VALUE", value: 2 }, Size.LARGE)).toEqual(
       value(6),
     );
     expect(armor({ kind: "BULK_KIND_LIGHT" })).toEqual(value(1));
-    expect(stowedBulk(owned({ armor: {} }))).toEqual(N);
+    expect(
+      stowedBulk(owned({ armor: { category: "ARMOR_CATEGORY_LIGHT" } })),
+    ).toEqual(N);
   });
 
   it("[BUILD-034] counts a worn container as light once it isn't worn", () => {

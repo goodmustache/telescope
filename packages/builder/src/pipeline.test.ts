@@ -277,6 +277,7 @@ describe("computeSheet", () => {
           id: "topic",
           count: { constant: 1 },
           allowLoreTopic: true,
+          filter: { kind: "ENTITY_KIND_SKILL" },
         },
       },
     ],
@@ -824,6 +825,7 @@ describe("computeSheet", () => {
             id: "n2",
             note: {
               text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Sometimes." },
+              selector: { target: "SELECTOR_TARGET_AC" },
             },
           }),
           {
@@ -836,6 +838,7 @@ describe("computeSheet", () => {
             id: "n3",
             note: {
               text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Never." },
+              selector: { target: "SELECTOR_TARGET_AC" },
             },
           }),
           { truth: false },

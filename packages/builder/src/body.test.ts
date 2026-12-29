@@ -525,10 +525,13 @@ describe("values that read unverified hands", () => {
     passive("weak", {
       weakness: { damageTypeId: "damage-type.sample", value: HANDS },
     }),
-    passive("pool", { resource: { id: "pool", max: HANDS } }),
+    passive("pool", {
+      resource: { id: "pool", max: HANDS, recharge: "RECHARGE_DAILY" },
+    }),
     passive("level", {
       resource: {
         id: "level",
+        recharge: "RECHARGE_DAILY",
         max: {
           levelTable: {
             entries: [
@@ -542,6 +545,7 @@ describe("values that read unverified hands", () => {
     passive("half", {
       resource: {
         id: "half",
+        recharge: "RECHARGE_DAILY",
         max: {
           op: {
             operator: "OPERATOR_DIV_FLOOR",

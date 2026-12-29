@@ -310,7 +310,7 @@ describe("the results of skill picks", () => {
       results.filter((b) => b.problems.some((p) => p.kind === "illegal-pick"))
         .length,
     ).toBeGreaterThan(100);
-    expect(hash(results.map(textOf))).toBe("111d8d964280ea");
+    expect(hash(results.map(textOf))).toBe("8e430403c818f");
   });
 
   it("[BUILD-014] characters with gear keep all of their results", () => {

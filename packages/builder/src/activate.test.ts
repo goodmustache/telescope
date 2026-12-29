@@ -877,6 +877,7 @@ describe("a training from gear", () => {
               id: "topic",
               count: { constant: 1 },
               allowLoreTopic: true,
+              filter: { kind: "ENTITY_KIND_SKILL" },
             },
           },
           { ...trainSkill("t", "skill.lore"), ...during("WHILE_EQUIPPED") },
@@ -1134,7 +1135,12 @@ describe("what can't work on an item", () => {
           armor: [{ categories: ["ARMOR_CATEGORY_LIGHT"] }],
         },
       },
-      { mirrorProficiency: {} },
+      {
+        mirrorProficiency: {
+          from: { target: "SELECTOR_TARGET_PERCEPTION" },
+          to: { target: "SELECTOR_TARGET_CLASS_DC" },
+        },
+      },
       { attributeBoosts: { fixed: ["ATTRIBUTE_STRENGTH"] } },
       { setSize: { size: "SIZE_LARGE" } },
       {
@@ -1585,6 +1591,7 @@ describe("what each step hands to the next", () => {
         id: "topic",
         count: { constant: 1 },
         allowLoreTopic: true,
+        filter: { kind: "ENTITY_KIND_SKILL" },
       },
     };
     const bonus: JsonObject = {

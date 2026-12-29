@@ -51,6 +51,8 @@ const bulk = (value: number): JsonObject => ({
   value,
 });
 const LIGHT: JsonObject = { kind: "BULK_KIND_LIGHT" };
+const WEAPON: JsonObject = { category: "WEAPON_CATEGORY_SIMPLE" };
+const ARMOR: JsonObject = { category: "ARMOR_CATEGORY_LIGHT" };
 const slot = (
   id: string,
   kind: string,
@@ -333,7 +335,7 @@ describe("placement: capacity", () => {
     expect(r(2).brief).toEqual([]);
     refused(r(3), "box-1");
     const suit = (capacity: number) =>
-      place([pack(capacity), item("suit", { armor: {}, bulk: bulk(2) })], {
+      place([pack(capacity), item("suit", { armor: ARMOR, bulk: bulk(2) })], {
         inventory: [entry("pack-1"), entry("suit-1", { in: "pack-1" })],
       });
     expect(suit(3).brief).toEqual([]);
@@ -542,14 +544,17 @@ describe("placement: what fits", () => {
     expect(r.get("gun-1").slots).toMatchObject([
       { slot: { id: "", count: 1 }, occupants: ["chip-1"] },
     ]);
-    const suit = place([chip(), item("suit", { armor: { upgradeSlots: 2 } })], {
-      inventory: [
-        entry("suit-1", { state: "worn" }),
-        entry("chip-1", { in: "suit-1" }),
-        entry("chip-2", { in: "suit-1" }),
-        entry("chip-3", { in: "suit-1" }),
-      ],
-    });
+    const suit = place(
+      [chip(), item("suit", { armor: { ...ARMOR, upgradeSlots: 2 } })],
+      {
+        inventory: [
+          entry("suit-1", { state: "worn" }),
+          entry("chip-1", { in: "suit-1" }),
+          entry("chip-2", { in: "suit-1" }),
+          entry("chip-3", { in: "suit-1" }),
+        ],
+      },
+    );
     refused(suit, "chip-3");
   });
 
@@ -612,7 +617,7 @@ describe("placement: what fits", () => {
 
   it("[BUILD-034] a match reads the base item of another one", () => {
     const copy = item("copy", {
-      weapon: { upgradeSlots: 1 },
+      weapon: { ...WEAPON, upgradeSlots: 1 },
       baseItemId: "item.base",
     });
     const r = (wanted: string) =>
@@ -628,7 +633,7 @@ describe("placement: what fits", () => {
       [
         chip(),
         chip({ installHost: [{ hasInstalledIds: ["item.chip"] }] }, "boost"),
-        gun({ weapon: { upgradeSlots: 2 } }),
+        gun({ weapon: { ...WEAPON, upgradeSlots: 2 } }),
       ],
       {
         inventory: [
@@ -736,7 +741,7 @@ describe("placement: what fits", () => {
 
   describe("an upgrade for a host whose grade or material has statistics of its own", () => {
     const plain = (extra: JsonObject = {}, weapon: JsonObject = {}) =>
-      item("gun", { weapon, ...extra });
+      item("gun", { weapon: { ...WEAPON, ...weapon }, ...extra });
     const r = (
       jsons: readonly JsonObject[],
       rest: Entry = {},
@@ -759,7 +764,7 @@ describe("placement: what fits", () => {
         r([chip(), plain()], {}, { material: { id: "x", grade: "low" } }),
         "chip-1",
       );
-      uncomputed(r([chip(), item("gun", { armor: {} })]), "chip-1");
+      uncomputed(r([chip(), item("gun", { armor: ARMOR })]), "chip-1");
       uncomputed(r([chip(), plain()], { quantity: 2 }), "chip-1");
       // The listed slot takes others only.
       const rail = slot("rail", "UPGRADE", {
@@ -1040,7 +1045,7 @@ describe("placement: what fits", () => {
   it("[BUILD-034] a shield has no upgrade slot, counted, listed or granted", () => {
     const shield = item("shield", {
       shield: {},
-      weapon: { upgradeSlots: 2 },
+      weapon: { ...WEAPON, upgradeSlots: 2 },
       slots: [slot("a", "UPGRADE"), slot("stone", "STONE")],
     });
     const r = place(
@@ -1093,7 +1098,7 @@ describe("placement: what fits", () => {
   });
 
   it("[BUILD-034] a shield with statistics for its bash is no weapon in a mount", () => {
-    const wall = item("wall", { shield: {}, weapon: {} });
+    const wall = item("wall", { shield: {}, weapon: WEAPON });
     const r = (kind: string) =>
       place([item("rig", { slots: [slot("m", kind)] }), wall], {
         inventory: [entry("rig-1"), entry("wall-1", { in: "rig-1" })],
@@ -1146,7 +1151,7 @@ describe("placement: what fits", () => {
         chip(sharp),
         item(
           "gun",
-          { weapon: { upgradeSlots: 1 } },
+          { weapon: { ...WEAPON, upgradeSlots: 1 } },
           { traits: [{ name: "sharp" }] },
         ),
       ],
@@ -1228,7 +1233,7 @@ describe("placement: what fits", () => {
             { weapon: [{ damageTypeIds: [`damage-type.${type}`] }] },
           ],
         },
-        { weapon: { upgradeSlots: 1, modes } },
+        { weapon: { ...WEAPON, upgradeSlots: 1, modes } },
       );
     expect(r("fire").brief).toEqual([]);
     expect(r("cold").brief).toEqual([]);
@@ -1401,6 +1406,7 @@ describe("placement: what fits", () => {
             ),
             gun({
               weapon: {
+                ...WEAPON,
                 modes: [
                   { id: "x", label: "X", groupId: "weapon-group.beam" },
                   { id: "y", label: "Y", groupId: "weapon-group.arc" },
@@ -1449,7 +1455,7 @@ describe("placement: what fits", () => {
           progression({ unarmedAttackIds: ["item.fist"] }),
           fist(),
           item("gauntlet", {
-            armor: { upgradeSlots: 1 },
+            armor: { ...ARMOR, upgradeSlots: 1 },
             upgradesApplyTo: [{ categories: ["WEAPON_CATEGORY_UNARMED"] }],
           }),
           chip({ installHost: [{ weapon: [{}] }] }),
@@ -1747,7 +1753,10 @@ describe("placement: rounds", () => {
     const r = place(
       [
         chip(),
-        gun({ weapon: { upgradeSlots: 2 }, slots: [slot("extra", "UPGRADE")] }),
+        gun({
+          weapon: { ...WEAPON, upgradeSlots: 2 },
+          slots: [slot("extra", "UPGRADE")],
+        }),
       ],
       {
         inventory: [
@@ -2004,7 +2013,7 @@ describe("placement: rounds", () => {
     );
     const jsons = [
       item("blade", {
-        weapon: {},
+        weapon: WEAPON,
         slots: [slot("core", "POTENCY_CRYSTAL"), storage()],
       }),
       item(
@@ -2368,7 +2377,7 @@ describe("placement: grants of slots and hands", () => {
 
   describe("for worn armor", () => {
     const suit = (extra: JsonObject = {}, name = "suit") =>
-      item(name, { armor: {}, ...extra });
+      item(name, { armor: ARMOR, ...extra });
     const forArmor = givesSlot(slot("eye", "STONE"), { wornArmor: true });
 
     it("[BUILD-034] goes to the armor that counts, from the graph or an item", () => {
@@ -2432,6 +2441,7 @@ describe("placement: grants of slots and hands", () => {
         });
       const strap = item("strap", {}, { effects: [forArmor] });
       const beside = {
+        exclusive: true,
         allowedBeside: { categories: ["ARMOR_CATEGORY_LIGHT"] },
       };
       for (const [early, late, problems] of [
@@ -3194,7 +3204,7 @@ describe("placement: grants of slots and hands", () => {
         "the worn armor",
         [
           rack(open("s")),
-          item("suit", { armor: {} }),
+          item("suit", { armor: ARMOR }),
           item(
             "hook",
             {},
@@ -4180,7 +4190,7 @@ describe("placement: grants of slots and hands", () => {
       level: 1,
       picks: [pick],
     });
-    const other = item("other", { weapon: {} });
+    const other = item("other", { weapon: WEAPON });
     const r = (pick: string) =>
       place([origin(choose("one", "ITEM"), mount("m", "one")), gun(), other], {
         inventory: [entry("gun-1", { in: "body" })],
@@ -4266,7 +4276,7 @@ describe("placement: the picks of a granted item", () => {
         rig("rig"),
         rig("frame"),
         gun(),
-        item("other", { weapon: {} }),
+        item("other", { weapon: WEAPON }),
       ],
       { inventory: [entry("gun-1", { in: "body" })], ...more },
     ).brief;
@@ -4422,7 +4432,7 @@ describe("placement: states", () => {
           builtIn: [{ id: "blade", itemId: "item.blade" }],
           slots: [],
         }),
-        item("blade", { weapon: { upgradeSlots: 1 } }),
+        item("blade", { weapon: { ...WEAPON, upgradeSlots: 1 } }),
         chip(),
       ],
       {
@@ -4479,7 +4489,7 @@ describe("placement: states", () => {
             grantFixed("d", "item.pin"),
           ),
           item("coat", {
-            armor: {},
+            armor: ARMOR,
             slots: [slot("holster", "WEAPON_MOUNT"), slot("lapel", "STONE")],
           }),
           gun(),
@@ -4604,18 +4614,21 @@ describe("placement: bad states", () => {
           inventory: [entry("thing-1", { state: own, size })],
         }).brief;
       const problem = (is: boolean) => (is ? [["bad-state", "thing-1"]] : []);
-      expect(r({ armor: {} }, "worn")).toEqual(problem(armor));
-      expect(r({ weapon: {} }, "wielded")).toEqual(problem(weapon));
+      expect(r({ armor: ARMOR }, "worn")).toEqual(problem(armor));
+      expect(r({ weapon: WEAPON }, "wielded")).toEqual(problem(weapon));
       expect(r({}, "worn")).toEqual(problem(other));
-      expect(r({ weapon: {} }, "held")).toEqual([]);
+      expect(r({ weapon: WEAPON }, "held")).toEqual([]);
     },
   );
 
   it("[BUILD-034] a shield with statistics for its bash is judged as a shield", () => {
     const r = (character: string) =>
-      place([ancestry(character), item("wall", { shield: {}, weapon: {} })], {
-        inventory: [entry("wall-1", { state: "wielded", size: "huge" })],
-      }).brief;
+      place(
+        [ancestry(character), item("wall", { shield: {}, weapon: WEAPON })],
+        {
+          inventory: [entry("wall-1", { state: "wielded", size: "huge" })],
+        },
+      ).brief;
     expect(r("MEDIUM")).toEqual([]);
     expect(r("TINY")).toEqual([["bad-state", "wall-1"]]);
   });
@@ -4628,7 +4641,7 @@ describe("placement: bad states", () => {
     expect(
       r({ weapon: { category: "WEAPON_CATEGORY_UNARMED" } }, "wielded"),
     ).toEqual([]);
-    expect(r({ armor: { exclusive: true } }, "worn")).toEqual([]);
+    expect(r({ armor: { ...ARMOR, exclusive: true } }, "worn")).toEqual([]);
   });
 
   it("[BUILD-034] gear in a host of its own size adds no problem to the host's", () => {
@@ -4636,7 +4649,7 @@ describe("placement: bad states", () => {
       place(
         [
           ancestry("TINY"),
-          item("suit", { armor: { upgradeSlots: 1 } }),
+          item("suit", { armor: { ...ARMOR, upgradeSlots: 1 } }),
           chip(),
         ],
         {
@@ -4718,7 +4731,7 @@ describe("placement: bad states", () => {
     const r = place(
       [
         ancestry("TINY"),
-        item("suit", { armor: {}, slots: [slot("m", "WEAPON_MOUNT")] }),
+        item("suit", { armor: ARMOR, slots: [slot("m", "WEAPON_MOUNT")] }),
         gun(),
         chip(),
       ],

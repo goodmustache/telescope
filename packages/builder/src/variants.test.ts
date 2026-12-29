@@ -237,8 +237,9 @@ describe("a variant that removes item bonuses", () => {
       const b = spend(
         [
           plain("variant.plain"),
-          gun("gun", { groupId: "", damage: { dice: 1, die: 6 } }),
+          gun("gun", { damage: { dice: 1, die: 6 } }),
           item("suit", suit, { effects }),
+          entity("weapon-group.beam", { weaponGroup: {} }),
         ],
         {
           inventory: [

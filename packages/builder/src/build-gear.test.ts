@@ -651,13 +651,20 @@ describe("language choices of items", () => {
       const spare = entity("skill.spare", {
         skill: { attribute: "ATTRIBUTE_WISDOM" },
       });
-      const trainer = (name: string, onRedundant: string) =>
-        item(
-          name,
-          {},
-          { effects: [trainSkill("t", "skill.spare", onRedundant)] },
-        );
       const GRANT = "ON_REDUNDANT_GRANT_ENTITY";
+      const training = (onRedundant: string): JsonObject => {
+        const effect = trainSkill("t", "skill.spare", onRedundant);
+        if (onRedundant !== GRANT) return effect;
+        return {
+          ...effect,
+          grantProficiency: {
+            ...(effect["grantProficiency"] as JsonObject),
+            redundantGrant: { entityId: "skill.spare" },
+          },
+        };
+      };
+      const trainer = (name: string, onRedundant: string) =>
+        item(name, {}, { effects: [training(onRedundant)] });
       const two = [spare, trainer("one", CHOOSE), trainer("two", GRANT)];
       // Nothing has trained the skill, so only the second of two is redundant.
       expect(

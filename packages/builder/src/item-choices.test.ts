@@ -127,7 +127,11 @@ describe("item choices", () => {
     const among = (id: string, matchesChoice: string) =>
       set(id, { filter: { kind: ITEM, matchesChoice } });
     const r = gadgetWith(
-      [among("third", "second"), among("second", "first"), among("first", "")],
+      [
+        among("third", "second"),
+        among("second", "first"),
+        set("first", { filter: { kind: ITEM } }),
+      ],
       { first: ["item.club"], second: ["item.club"], third: ["item.club"] },
       weapons(),
     );

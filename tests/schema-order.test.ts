@@ -717,7 +717,7 @@ describe("schema-order.mjs check", () => {
     writeBunStub(
       dir,
       "gh",
-      `const names = Object.keys(process.env).filter((k) => !${JSON.stringify(UNRECORDED_ENV)}.includes(k)).sort();
+      `const names = Object.keys(process.env).sort();
 require("node:fs").appendFileSync(__dirname + "/envs.log", JSON.stringify(names) + "\\n");
 process.stdout.write('[[{"ref":"refs/tags/v0.12.0","draft":true}]]');`,
     );
@@ -737,7 +737,10 @@ process.stdout.write('[[{"ref":"refs/tags/v0.12.0","draft":true}]]');`,
         }),
       },
     );
-    return { ...r, dir };
+    const envs = ghEnvs(dir).map((names) =>
+      names.filter((k) => !UNRECORDED_ENV.includes(k)),
+    );
+    return { ...r, envs };
   };
 
   it.each<[string, string[], string]>([
@@ -764,7 +767,7 @@ process.stdout.write('[[{"ref":"refs/tags/v0.12.0","draft":true}]]');`,
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
     expect(r.stderr).toContain(message);
-    expect(ghEnvs(r.dir)).toEqual([]);
+    expect(r.envs).toEqual([]);
   });
 
   it("[RELEASE-017] [RELEASE-019] gives gh only PATH, HOME, GH_TOKEN and the network variables, and defaults to goodmustache/telescope", () => {
@@ -779,6 +782,6 @@ process.stdout.write('[[{"ref":"refs/tags/v0.12.0","draft":true}]]');`,
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     const names = ["GH_TOKEN", "HOME", "PATH", ...networkNames("gh")].sort();
-    expect(ghEnvs(r.dir)).toEqual([names, names]);
+    expect(r.envs).toEqual([names, names]);
   });
 });

@@ -12,7 +12,7 @@ import type { RelationProblem, SourceFacts } from "./types.ts";
 type BundleOptions = Parameters<typeof bundle>[0];
 
 const parsed = (opts: BundleOptions): ReleaseBundle =>
-  fromJson(ReleaseBundleSchema, bundle({ schemaVersion: "0.9.0", ...opts }));
+  fromJson(ReleaseBundleSchema, bundle(opts));
 
 const ERRATA = "SOURCE_KIND_ERRATA";
 

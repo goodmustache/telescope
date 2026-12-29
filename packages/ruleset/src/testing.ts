@@ -1,6 +1,7 @@
 // Builders for test data: ReleaseBundle JSON with invented content.
 import type { JsonObject, JsonValue } from "@bufbuild/protobuf";
 import { EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import schemaPackage from "@goodmustache/sf2e-schema/package.json" with { type: "json" };
 
 /** `Entity.body` members by JSON name, with the id prefix of each. */
 const BODY_PREFIXES: ReadonlyMap<string, string> = new Map(
@@ -78,8 +79,8 @@ export function remove(id: string): JsonObject {
 
 /**
  * A release bundle. `kind` is a `SourceKind` JSON name (default
- * `SOURCE_KIND_RULEBOOK`), `schemaVersion` defaults to `0.10.0`, and
- * `supersedes` lists `sourceId@releaseDate`. The source's relation fields
+ * `SOURCE_KIND_RULEBOOK`), `schemaVersion` defaults to the installed schema's
+ * version, and `supersedes` lists `sourceId@releaseDate`. The source's relation fields
  * (`core`, `requires`, `amends`, `revises`) are set only when given.
  * Entities and REPLACE overrides get this release's provenance, under any
  * provenance fields they set themselves.
@@ -101,7 +102,7 @@ export function bundle(opts: {
     source,
     date,
     kind = "SOURCE_KIND_RULEBOOK",
-    schemaVersion = "0.10.0",
+    schemaVersion = schemaPackage.version,
   } = opts;
   const relations: JsonObject = {};
   for (const field of ["core", "requires", "amends", "revises"] as const) {

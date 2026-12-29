@@ -3,6 +3,7 @@ import { ReleaseBundleSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/bundle
 import { EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { OverrideOp } from "@goodmustache/sf2e-schema/ts/sf2e/v1/override_pb.js";
 import { SourceKind } from "@goodmustache/sf2e-schema/ts/sf2e/v1/source_pb.js";
+import schemaPackage from "@goodmustache/sf2e-schema/package.json" with { type: "json" };
 import { describe, expect, it } from "vitest";
 import { bundle, entity, patch, remove, replace } from "./testing.ts";
 
@@ -65,7 +66,7 @@ describe("bundle", () => {
         supersedes: ["core@2029-01-01"],
       }),
     );
-    expect(parsed.schemaVersion).toBe("0.10.0");
+    expect(parsed.schemaVersion).toBe(schemaPackage.version);
     expect(parsed.source).toMatchObject({
       id: "fixes",
       kind: SourceKind.ERRATA,

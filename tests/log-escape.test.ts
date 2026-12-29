@@ -350,6 +350,7 @@ describe("entry points [RELEASE-009]", () => {
       "scripts/pages.mjs",
       "scripts/release.mjs",
       "scripts/repo-guard.mjs",
+      "scripts/schema-order.mjs",
       "scripts/upstream.mjs",
     ]);
   });
@@ -395,6 +396,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009]", () => {
     "scripts/pages.mjs",
     "scripts/release.mjs",
     "scripts/repo-guard.mjs",
+    "scripts/schema-order.mjs",
     "scripts/upstream.mjs",
   ];
   /** The name of the copy's directory: it ends up in a missing module's message. */
@@ -449,6 +451,7 @@ describe("entry points that can't load scripts/cli.mjs [RELEASE-009]", () => {
     ["scripts/pages.mjs", "", 1, "pages: "],
     ["scripts/release.mjs", "", 1, "release: "],
     ["scripts/repo-guard.mjs", "", 1, "repo-guard: "],
+    ["scripts/schema-order.mjs", "", 1, "schema-order: "],
     ["scripts/upstream.mjs", "", 1, "upstream: "],
   ];
 

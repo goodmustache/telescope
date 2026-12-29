@@ -2,6 +2,7 @@
 // The stub `curl` that answers build-site.mjs's data check (RELEASE-008) in place of the network.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { PREVIOUS_LINE } from "../../packages/ruleset/src/schema-lines.ts";
 import { BUN_RUNTIME_VARIABLES, writeBunStub } from "./bun-stub.ts";
 import { UNRECORDED_ENV } from "./gh.ts";
 
@@ -43,10 +44,14 @@ export interface CurlCall {
   runtime: string[];
 }
 
-/** The data's `version.json` on its semver channel, which the stub `curl` serves by default. */
+/**
+ * The data's `version.json` on its semver channel, which the stub `curl` serves by default. Its schema is on
+ * `PREVIOUS_LINE`, which is supported whatever schema the build under test installs.
+ */
 export const SEMVER_DATA = JSON.stringify({
   channel: "semver",
   version: "0.1.0",
+  upstreams: { "sf2e-schema": { ref: `v${PREVIOUS_LINE.join(".")}.0` } },
 });
 
 /** The arguments build-site.mjs gives `curl` before the URL. */

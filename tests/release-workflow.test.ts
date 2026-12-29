@@ -76,6 +76,7 @@ const UPSTREAM_ENV = {
   SF2E_SCHEMA_VERSION: "${{ vars.SF2E_SCHEMA_VERSION }}",
 };
 const REPO_GUARD = "bun run guard";
+const ORDER_CHECK = `bun scripts/schema-order.mjs check --upstreams ${UPSTREAMS} --rebuild "$REBUILD"`;
 const CHECKS = [
   "bun run typecheck",
   "bun run test:packages",
@@ -636,14 +637,14 @@ describe("builds", () => {
       const job = jobs[`build-${channel}`]!;
       expect(job["timeout-minutes"]).toBe(15);
       const runs = job.steps.flatMap((s) => (s.run ? [s.run.trim()] : []));
-      expect(runs.slice(0, 6)).toEqual([
+      expect(runs.slice(0, -1)).toEqual([
         NO_NODE.trim(),
         REPO_GUARD,
         upstreamRun(channel),
+        ...(channel === "semver" ? [ORDER_CHECK] : []),
         ...CHECKS,
       ]);
-      expect(runs).toHaveLength(7);
-      expect(runs[6]).toContain(
+      expect(runs.at(-1)).toContain(
         `bun scripts/build-site.mjs --channel ${channel} --commit "${channel === "delta" ? "$GITHUB_SHA" : "$commit"}" --upstreams ${UPSTREAMS} --base-path "$BASE_PATH_INPUT" --out _site`,
       );
       const at = (f: (s: Step) => boolean) => job.steps.findIndex(f);
@@ -742,7 +743,7 @@ describe("builds", () => {
   });
 
   /**
-   * A repository with the real scripts, the web app's build-setting modules, the schema pin and the root package.json at
+   * A repository with the real scripts, the web app's build-setting modules, the schema lines, the schema pin and the root package.json at
    * version 1.2.3, whose HEAD isn't the run's commit. Its lockfile and root package.json are `source`'s at HEAD, because an
    * install that overrides the schema rewrites both in the working tree before `bun run test` runs these tests.
    */
@@ -760,6 +761,7 @@ describe("builds", () => {
       join(dir, "packages", "ruleset", "package.json"),
       JSON.stringify(ruleset, null, 2),
     );
+    cpSync(join(root, SCHEMA_LINES), join(dir, SCHEMA_LINES));
     writeFileSync(join(dir, "bun.lock"), committedLock(source));
     const pkg = JSON.parse(committedPackageJson(source));
     writeFileSync(
@@ -777,6 +779,7 @@ describe("builds", () => {
       runSha: git(dir, "rev-parse", "HEAD~1"),
     };
   }
+  const SCHEMA_LINES = "packages/ruleset/src/schema-lines.ts";
   const APP_FILES = ["base-path.ts", "csp.ts", "repository.ts"];
 
   /** A clone of the repository at HEAD, with `change` made to its working tree. */
@@ -855,7 +858,7 @@ describe("builds", () => {
     ],
   ];
 
-  it("[RELEASE-008] the work repository holds the scripts, the build-setting modules, the pin, HEAD's lockfile, and HEAD's root package at 1.2.3", () => {
+  it("[RELEASE-008] the work repository holds the scripts, the build-setting modules, the schema lines, the pin, HEAD's lockfile, and HEAD's root package at 1.2.3", () => {
     const { work } = workRepo();
     const scripts = readdirSync(join(root, "scripts")).map(
       (f) => `scripts/${f}`,
@@ -868,6 +871,7 @@ describe("builds", () => {
       "bun.lock",
       "package.json",
       "packages/ruleset/package.json",
+      SCHEMA_LINES,
     ];
     expect(git(work, "ls-files").split("\n")).toEqual(files.sort());
     expect(readdirSync(work).sort()).toEqual([
@@ -963,7 +967,7 @@ describe("builds", () => {
    */
   const withCurl = (channel: string) => {
     const dir = tempDir("curl-");
-    writeCurlStub(dir);
+    writeCurlStub(dir, { body: DATA, status: "200" });
     return {
       steps: [
         { name: "Stub curl", run: `echo '${dir}' >> "$GITHUB_PATH"\n` },
@@ -976,6 +980,15 @@ describe("builds", () => {
         })),
     };
   };
+  /** The semver data's version.json, built with the schema the tests install. */
+  const DATA = JSON.stringify({
+    channel: "semver",
+    version: "0.1.0",
+    commit: "d".repeat(40),
+    upstreams: {
+      "sf2e-schema": { repo: SCHEMA, ref: `v${INSTALLED}`, commit: PIN_COMMIT },
+    },
+  });
   /** What the stub `curl` logs for a build: a semver build checks the default data site's version.json once, with only PATH and HOME. */
   const expectedCurl = (channel: string) =>
     channel === "semver"
@@ -1123,6 +1136,62 @@ describe("builds", () => {
       ).toEqual([base]);
     },
   );
+
+  /** Runs build-semver in `repository`, which only the release order check sees, with the schema tag `newer` released too. */
+  const orderedBuild = async (repository: string, newer?: string) => {
+    const { work, runSha } = workRepo();
+    const { steps } = withCurl("semver");
+    const schema = schemaRepo();
+    if (newer !== undefined)
+      schema.refs![`tags/${newer}`] = commitObject(LIGHT_COMMIT);
+    return runJob({
+      job: "build-semver",
+      shell: shells[0]!,
+      work,
+      sha: runSha,
+      needs: buildNeeds("semver"),
+      pagesBase: "",
+      steps: steps.map((s) =>
+        s.name === "Check the release order"
+          ? { ...s, env: { ...s.env, GITHUB_REPOSITORY: repository } }
+          : s,
+      ),
+      state: { repos: { [SCHEMA]: schema, [repository]: { releases: [] } } },
+    });
+  };
+  const [MAJOR, MINOR] = INSTALLED.split(".").map(Number) as [number, number];
+  const LINE = `${MAJOR}.${MINOR}`;
+
+  it("[RELEASE-019] build-semver builds a version on the newest schema line", async () => {
+    const r = await orderedBuild("goodmustache/telescope");
+    expect(r.failed, r.output).toBeUndefined();
+    expect(r.output).toContain(
+      `schema ${LINE} is the line the next telescope release must be built with\n`,
+    );
+    expect(r.uploads).toEqual({ semver: ["site.tar.gz", "version.json"] });
+  });
+
+  it("[RELEASE-019] build-semver stops before the checks on a wrong schema line", async () => {
+    const r = await orderedBuild(
+      "goodmustache/telescope",
+      `v${MAJOR}.${MINOR + 1}.0`,
+    );
+    expect(r.ok).toBe(false);
+    expect(r.failed).toBe("Check the release order");
+    expect(r.output).toContain(
+      `schema-order: this version is built with schema ${LINE}, but the next telescope release must be built with ${MAJOR}.${MINOR + 1}\n`,
+    );
+    expect(calls(r.bun)).toHaveLength(2);
+    expect(r.uploads).toEqual({});
+  });
+
+  it("[RELEASE-019] a fork's build-semver isn't checked", async () => {
+    const r = await orderedBuild("o/r", `v${MAJOR}.${MINOR + 1}.0`);
+    expect(r.failed, r.output).toBeUndefined();
+    expect(r.output).toContain(
+      '::notice::the release order isn\'t checked: "o/r" is a fork\n',
+    );
+  });
 
   it.each(["delta", "semver"])(
     "[RELEASE-014] build-%s stops before bun install when the schema can't be resolved",
@@ -1923,16 +1992,37 @@ describe("upstream steps [RELEASE-014]", () => {
     },
   );
 
-  it.each(["build-delta", "build-semver"])(
-    "[RELEASE-014] each build job passes --upstreams $RUNNER_TEMP/upstreams.json once %j",
-    (name) => {
+  it.each([
+    ["build-delta", ["Build the site"]],
+    ["build-semver", ["Check the release order", "Build the site"]],
+  ])(
+    "[RELEASE-014] %s passes --upstreams $RUNNER_TEMP/upstreams.json only to %j",
+    (name, steps) => {
       expect(
         jobs[name]!.steps.filter((s) =>
           s.run?.includes(`--upstreams ${UPSTREAMS}`),
-        ),
-      ).toHaveLength(1);
+        ).map((s) => s.name),
+      ).toEqual(steps);
     },
   );
+
+  it("[RELEASE-019] build-semver checks the release order right after the schema install, with plan-semver's rebuild output, and no other job does", () => {
+    const { steps } = jobs["build-semver"]!;
+    const at = steps.findIndex((s) => s.name === "Install the schema");
+    // No `if` and no `continue-on-error`.
+    expect(steps[at + 1]).toEqual({
+      name: "Check the release order",
+      env: {
+        GH_TOKEN: "${{ github.token }}",
+        REBUILD: "${{ needs.plan-semver.outputs.rebuild == 'true' }}",
+      },
+      run: ORDER_CHECK,
+    });
+    for (const [file] of WORKFLOWS)
+      expect(
+        read(join(".github/workflows", file)).split("schema-order.mjs"),
+      ).toHaveLength(file === "publish.yml" ? 2 : 1);
+  });
 
   it("[RELEASE-014] every upstreams.json the workflows name is $RUNNER_TEMP/upstreams.json", () => {
     for (const [file] of WORKFLOWS) {
@@ -2097,6 +2187,11 @@ describe("fork independence [RELEASE-006]", () => {
         env: TOKEN,
         outside: false,
       },
+      {
+        at: "publish.yml build-semver: Check the release order",
+        env: TOKEN,
+        outside: false,
+      },
       { at: "publish.yml publish-semver", env: TOKEN, outside: false },
       {
         at: "publish.yml deploy: Assemble the site",
@@ -2166,6 +2261,7 @@ describe("fork independence [RELEASE-006]", () => {
       "pages.mjs",
       "release.mjs",
       "repo-guard.mjs",
+      "schema-order.mjs",
       "upstream-request.mjs",
       "upstream.mjs",
     ]);

@@ -1,3 +1,4 @@
+import schemaPackage from "@goodmustache/sf2e-schema/package.json" with { type: "json" };
 import type * as character from "@telescope/character";
 import type * as ruleset from "@telescope/ruleset";
 import { describe, expect, expectTypeOf, it } from "vitest";
@@ -108,10 +109,12 @@ describe("@telescope/builder", () => {
 });
 
 describe("test fixtures", () => {
-  it("[BUILD-001] resolve a v0.9 ruleset without gaps, and a character pinned to it", () => {
+  it("[BUILD-001] resolve a ruleset without gaps, and a character pinned to it", () => {
     const resolved = fixtureRuleset();
     expect(resolved.gaps).toEqual([]);
-    expect(resolved.releases.map((r) => r.schemaVersion)).toEqual(["0.9.0"]);
+    expect(resolved.releases.map((r) => r.schemaVersion)).toEqual([
+      schemaPackage.version,
+    ]);
     expect(resolved.entities.has("progression.fixture")).toBe(true);
     const file = fixtureCharacter(resolved, {
       choices: [

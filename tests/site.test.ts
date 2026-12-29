@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-// Tests for docs/specs/release.md: build-site.mjs checks the data channel and builds one channel's site
-// (RELEASE-008, RELEASE-017) and prints a module it can't load as one escaped line (RELEASE-009).
+// Tests for docs/specs/release.md: build-site.mjs checks the data's channel and schema, builds one channel's
+// site (RELEASE-008, RELEASE-017, RELEASE-018) and prints a module it can't load as one escaped line (RELEASE-009).
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { delimiter, dirname, join, sep } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { PREVIOUS_LINE } from "../packages/ruleset/src/schema-lines.ts";
 import { buildSite } from "../scripts/build-site.mjs";
 import { escapeForLog } from "../scripts/cli.mjs";
 import {
@@ -47,10 +48,17 @@ const TOO_BIG =
   "curl: (56) Exceeded the maximum allowed file size (65536) with 65536 bytes\n";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const SCHEMA_SHA = "89abcdef0123456789abcdef0123456789abcdef";
+/** The line before the installed one, the installed one, and their neighbours on either side. */
+const [MAJOR, MINOR] = PREVIOUS_LINE;
+const OLDER = `${MAJOR}.${MINOR}`;
+const INSTALLED = `${MAJOR}.${MINOR + 1}`;
+const BELOW = `${MAJOR}.${MINOR - 1}`;
+const ABOVE = `${MAJOR}.${MINOR + 2}`;
+const LINES = `\`${OLDER}.x\` or \`${INSTALLED}.x\``;
 const SEMVER_UPSTREAMS = {
   "sf2e-schema": {
     repo: "goodmustache/sf2e-schema",
-    ref: "v0.2.0",
+    ref: `v${INSTALLED}.0`,
     commit: SCHEMA_SHA,
   },
 };
@@ -239,7 +247,7 @@ describe("buildSite [RELEASE-008]", () => {
   "upstreams": {
     "sf2e-schema": {
       "repo": "goodmustache/sf2e-schema",
-      "ref": "v0.2.0",
+      "ref": "v${INSTALLED}.0",
       "commit": "${SCHEMA_SHA}"
     }
   }
@@ -474,9 +482,10 @@ describe("buildSite [RELEASE-008]", () => {
   );
 
   it("[RELEASE-008] on semver, accepts a body of exactly the 65,536 bytes curl allows", () => {
-    const body = JSON.stringify({ channel: "semver", pad: "" });
+    const data = JSON.parse(SEMVER_DATA) as object;
+    const body = JSON.stringify({ ...data, pad: "" });
     const exact = JSON.stringify({
-      channel: "semver",
+      ...data,
       pad: "x".repeat(65536 - body.length),
     });
     expect(Buffer.byteLength(exact)).toBe(65536);
@@ -582,7 +591,7 @@ describe("buildSite [RELEASE-008]", () => {
     [
       "tag ref on delta",
       (o) => void (o.channel = "delta"),
-      'upstreams sf2e-schema.ref must be delta on delta, got "v0.2.0"',
+      `upstreams sf2e-schema.ref must be delta on delta, got "v${INSTALLED}.0"`,
     ],
     [
       "package.json not JSON",
@@ -865,6 +874,122 @@ describe("buildSite [RELEASE-008]", () => {
       expect(existsSync(call?.config as string)).toBe(false);
       expect(existsSync(dirname(call?.config as string))).toBe(false);
       expect(bunCalls(bin)).toHaveLength(1);
+    },
+  );
+});
+
+/** The data's `version.json` on semver with `upstreams`, left out when undefined. */
+const semverData = (upstreams?: unknown) =>
+  JSON.stringify({ channel: "semver", version: "0.1.0", upstreams });
+
+/** The data's `version.json` on semver built with the schema ref `ref`. */
+const builtWith = (ref: unknown) => semverData({ "sf2e-schema": { ref } });
+
+describe("buildSite on the data's schema [RELEASE-018]", () => {
+  const message = (got: string) =>
+    `${escapeForLog(DEFAULT_DATA)} must have a sf2e-schema ref on ${LINES}, got ${got}`;
+
+  /** Runs a semver build against `body` and expects it to fail with `text` before bun runs, writing nothing. */
+  function expectRefused(body: string, text: string, change = {}) {
+    const bin = stub("ok", { body, status: "200" });
+    const o = { ...options(bin), ...change };
+    expect(() => buildSite(o)).toThrow(new Error(text));
+    expect(curlCalls(bin)).toHaveLength(1);
+    expect(bunCalls(bin)).toEqual([]);
+    expect(existsSync(o.out)).toBe(false);
+    expect(existsSync(join(o.root as string, "apps"))).toBe(false);
+  }
+
+  it.each([
+    `v${OLDER}.0`,
+    `v${OLDER}.7`,
+    `v${INSTALLED}.0`,
+    `v${INSTALLED}.12`,
+  ])("[RELEASE-018] builds against data with the schema %s", (ref) => {
+    const bin = stub("ok", { body: builtWith(ref), status: "200" });
+    const o = options(bin);
+    buildSite(o);
+    expect(bunCalls(bin)).toHaveLength(1);
+    expect(existsSync(join(o.out, "version.json"))).toBe(true);
+  });
+
+  it.each([
+    ["one line below", `v${BELOW}.9`],
+    ["one line above", `v${ABOVE}.0`],
+    ["delta", "delta"],
+    ["a patch with a leading zero", `v${INSTALLED}.01`],
+    ["a minor with a leading zero", `v${MAJOR}.0${MINOR}.0`],
+    ["no v", `${INSTALLED}.0`],
+    ["a hostile text", `v${INSTALLED}.0\n::error::x##[error]y`],
+    ["empty", ""],
+  ])("[RELEASE-018] refuses data whose schema ref is %s", (_name, ref) => {
+    expectRefused(builtWith(ref), message(escapeForLog(ref)));
+  });
+
+  it.each([
+    ["no upstreams", semverData()],
+    ["upstreams that is null", semverData(null)],
+    ["upstreams that is text", semverData("x")],
+    ["upstreams that is a list", semverData([])],
+    ["no sf2e-schema entry", semverData({})],
+    ["a null entry", semverData({ "sf2e-schema": null })],
+    ["an entry that is text", semverData({ "sf2e-schema": `v${INSTALLED}.0` })],
+    ["no ref", semverData({ "sf2e-schema": {} })],
+    ["a null ref", builtWith(null)],
+    ["a number as ref", builtWith(1)],
+    ["a list as ref", builtWith([`v${INSTALLED}.0`])],
+    ["an object that has no text as ref", builtWith({ toString: 1 })],
+  ])("[RELEASE-018] refuses data with %s", (_name, body) => {
+    expectRefused(body, message("none"));
+  });
+
+  it("[RELEASE-018] takes the installed line from the ref of --upstreams", () => {
+    const upstreams = {
+      "sf2e-schema": { ...SEMVER_UPSTREAMS["sf2e-schema"], ref: "v7.3.1" },
+    };
+    const bin = stub("ok", { body: builtWith("v7.3.0"), status: "200" });
+    buildSite({ ...options(bin), upstreams });
+    expect(bunCalls(bin)).toHaveLength(1);
+    expectRefused(
+      builtWith(`v${INSTALLED}.0`),
+      `${escapeForLog(DEFAULT_DATA)} must have a sf2e-schema ref on \`${OLDER}.x\` or \`7.3.x\`, got "v${INSTALLED}.0"`,
+      { upstreams },
+    );
+  });
+
+  it.each([
+    ["a rebuild", { REBUILD: "true" }, "goodmustache"],
+    [
+      "a fork",
+      {
+        GITHUB_REPOSITORY: "acme/telescope",
+        SF2E_SCHEMA_REPO: "acme/sf2e-schema",
+      },
+      "acme",
+    ],
+  ])(
+    "[RELEASE-018] on %s, prints the failure and builds nothing",
+    (_name, vars, owner) => {
+      const bin = stub("ok", { body: builtWith(`v${BELOW}.0`), status: "200" });
+      const out = join(tempDir("site-out-"), "site");
+      const root = fakeRoot();
+      const file = upstreamsFile({
+        "sf2e-schema": {
+          ...SEMVER_UPSTREAMS["sf2e-schema"],
+          repo: `${owner}/sf2e-schema`,
+        },
+      });
+      const args = ["--channel", "semver", "--commit", SHA];
+      args.push("--upstreams", file, "--base-path", "", "--out", out);
+      const r = run(SCRIPT, args, root, bin, vars);
+      expect(r).toMatchObject({
+        status: 1,
+        stdout: "",
+        stderr: `build-site: ${message(`"v${BELOW}.0"`)}\n`,
+      });
+      expect(bunCalls(bin)).toEqual([]);
+      expect(existsSync(out)).toBe(false);
+      expect(existsSync(join(root, "apps"))).toBe(false);
     },
   );
 });
@@ -1170,10 +1295,11 @@ const SCRIPTS = [
   "release.mjs",
   "upstream-request.mjs",
 ];
-const APP_MODULES = [
+const LOADED_MODULES = [
   "apps/web/base-path.ts",
   "apps/web/csp.ts",
   "apps/web/repository.ts",
+  "packages/ruleset/src/schema-lines.ts",
 ];
 
 /** A copy of `files` (paths relative to the repository) in a directory named NAME, with a root package.json. */
@@ -1229,8 +1355,8 @@ describe("build-site.mjs modules [RELEASE-008] [RELEASE-009]", () => {
     join(dir, "_site"),
   ];
 
-  it("[RELEASE-008] imports apps/web/base-path.ts, csp.ts and repository.ts under Bun", () => {
-    const dir = copy([...scriptFiles, ...APP_MODULES]);
+  it("[RELEASE-008] imports base-path.ts, csp.ts, repository.ts and schema-lines.ts under Bun", () => {
+    const dir = copy([...scriptFiles, ...LOADED_MODULES]);
     const bin = stub();
     const r = run(
       join(dir, "scripts", "build-site.mjs"),
@@ -1253,12 +1379,12 @@ describe("build-site.mjs modules [RELEASE-008] [RELEASE-009]", () => {
     ]);
   });
 
-  it.each(APP_MODULES)(
+  it.each(LOADED_MODULES)(
     "[RELEASE-008] without %s, prints the missing module as one escaped line and fails",
     (missing) => {
       const dir = copy([
         ...scriptFiles,
-        ...APP_MODULES.filter((f) => f !== missing),
+        ...LOADED_MODULES.filter((f) => f !== missing),
       ]);
       const bin = stub();
       const message = oneEscapedLine(

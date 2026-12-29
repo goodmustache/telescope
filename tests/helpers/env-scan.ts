@@ -531,6 +531,10 @@ export const ALLOWED_ENV: ReadonlyArray<readonly [RegExp, readonly string[]]> =
     ],
     [/^scripts\/pages\.mjs$/, ["GH_REPO", "GH_TOKEN", "HOME", "PATH"]],
     [
+      /^scripts\/schema-order\.mjs$/,
+      ["GH_TOKEN", "GITHUB_REPOSITORY", "HOME", "PATH"],
+    ],
+    [
       /^scripts\/build-site\.mjs$/,
       [
         "BUN_INSTALL",

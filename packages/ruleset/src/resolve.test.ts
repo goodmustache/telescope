@@ -456,19 +456,15 @@ describe("source relation gaps", () => {
   it("[RULESET-006] resolveRuleset on bundles without relation fields and without overrides doesn't throw and reports only relation gaps", () => {
     const bundles = [
       release("core@2031-01-01", {
-        schemaVersion: "0.9.0",
         entities: [entity("feat.a")],
       }),
       release("core@2032-01-01", {
-        schemaVersion: "0.9.0",
         entities: [entity("feat.a", { name: "Reprinted" })],
       }),
       release("book@2032-06-01", {
-        schemaVersion: "0.9.0",
         entities: [entity("feat.b")],
       }),
       release("errata@2033-01-01", {
-        schemaVersion: "0.9.0",
         kind: "SOURCE_KIND_ERRATA",
       }),
     ];
@@ -488,11 +484,9 @@ describe("source relation gaps", () => {
   it("[RULESET-006] an errata without relation fields has no override scope beyond its own source", () => {
     const bundles = [
       release("core@2031-01-01", {
-        schemaVersion: "0.9.0",
         entities: [entity("feat.a")],
       }),
       release("errata@2033-01-01", {
-        schemaVersion: "0.9.0",
         kind: "SOURCE_KIND_ERRATA",
         overrides: [replace("feat.a", { name: "Corrected" })],
       }),

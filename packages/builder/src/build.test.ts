@@ -31,7 +31,6 @@ import {
   baseEntities,
   entity,
   FIXTURE_DATE,
-  FIXTURE_SCHEMA,
   FIXTURE_SOURCE,
   fixtureBundle,
   fixtureCharacter,
@@ -920,11 +919,10 @@ describe("build: source policy problems", () => {
       bundle({
         source: FIXTURE_SOURCE,
         date: FIXTURE_DATE,
-        schemaVersion: "0.9.0",
         core: true,
         entities: starterEntities(),
       }),
-      bundle({ source: BOOK, date: BOOK_DATE, schemaVersion: "0.9.0" }),
+      bundle({ source: BOOK, date: BOOK_DATE }),
     ]);
     const ruleset = resolveRuleset(catalog, [
       { sourceId: BOOK, releaseDate: BOOK_DATE },
@@ -952,7 +950,6 @@ describe("build: source policy problems", () => {
       bundle({
         source: BOOK,
         date: BOOK_DATE,
-        schemaVersion: FIXTURE_SCHEMA,
         entities: [entity("feat.observant")],
       }),
     ]);

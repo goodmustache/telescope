@@ -1,13 +1,14 @@
 #!/usr/bin/env bun
 // SPDX-License-Identifier: Apache-2.0
-// Builds one channel's site (docs/specs/release.md, RELEASE-008), run from the repository root.
+// Builds one channel's site (docs/specs/release.md, RELEASE-008, RELEASE-018), run from the repository root.
 //
 //   build-site.mjs --channel <delta|semver> --commit <sha> --upstreams <file> --base-path <pages base> --out <dir>
 //
 // `--upstreams` names the JSON file `upstream.mjs install` wrote, and `--base-path` is the Pages
 // base (empty for a user or organization site). Every input is checked before bun runs or a file
 // is written. On semver, `curl` then fetches the data's version.json, and the build stops unless
-// the data is on its semver channel, so a semver site never loads delta data. Bun builds the app
+// the data is on its semver channel, so a semver site never loads delta data, and built with a schema
+// on a line the site reads, the installed one being that of the upstreams ref. Bun builds the app
 // with BASE_PATH set to the pages base on semver and to the pages base plus `/delta` on delta, and
 // TELESCOPE_CHANNEL set to the channel. `apps/web/build` is then copied into the output directory,
 // which must be absent or empty, with version.json beside it. Nothing is deleted.
@@ -46,7 +47,9 @@ let escapeForLog,
   dataBaseUrl,
   issuesUrl,
   curlEnv,
-  processNetworkEnv;
+  processNetworkEnv,
+  isSupported,
+  linesText;
 
 const SHA = /^[0-9a-f]{40}$/;
 const SEMVER_TAG = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
@@ -121,10 +124,11 @@ function checkUpstreams(channel, upstreams) {
 }
 
 /**
- * Fetches `<dataBase>/version.json` with `curl` and checks that the data is on its semver channel. curl gets `PATH`,
- * `HOME` and its network variables from `env`, nothing else.
+ * Fetches `<dataBase>/version.json` with `curl` and checks that the data is on its semver channel and that its schema
+ * is on a line that a build with the schema release `schemaRef` reads. curl gets `PATH`, `HOME` and its network
+ * variables from `env`, nothing else.
  */
-function checkSemverData(dataBase, env) {
+function checkSemverData(dataBase, schemaRef, env) {
   const url = `${dataBase}/version.json`;
   const shown = escapeForLog(url);
   const r = spawnSync("curl", [...CURL_OPTIONS, url], {
@@ -153,10 +157,8 @@ function checkSemverData(dataBase, env) {
       `${shown} answered with HTTP status ${escapeForLog(status)}, not 200`,
     );
   }
-  const channel = parseJson(
-    end < 0 ? "" : r.stdout.slice(0, end),
-    shown,
-  )?.channel;
+  const data = parseJson(end < 0 ? "" : r.stdout.slice(0, end), shown);
+  const channel = data?.channel;
   if (channel !== "semver") {
     const got =
       typeof channel === "string"
@@ -171,6 +173,18 @@ function checkSemverData(dataBase, env) {
                 ? "an object"
                 : `a ${typeof channel}`;
     throw new Error(`${shown} must have channel "semver", got ${got}`);
+  }
+  const ref = data.upstreams?.[SCHEMA]?.ref;
+  const installed = schemaRef.slice(1);
+  if (
+    typeof ref !== "string" ||
+    !SEMVER_TAG.test(ref) ||
+    !isSupported(ref.slice(1), installed)
+  ) {
+    const got = typeof ref === "string" ? escapeForLog(ref) : "none";
+    throw new Error(
+      `${shown} must have a ${SCHEMA} ref on ${linesText(installed)}, got ${got}`,
+    );
   }
 }
 
@@ -252,11 +266,13 @@ function checkBuild(buildDir) {
  * Builds one channel's site into `out`, which must be absent or an empty directory. `root` (the
  * working directory by default) holds `package.json` and `apps/web/build`, and `out` resolves
  * against it. On semver, `curl` first checks that the data at `dataBaseUrl(SF2E_DATA_URL, "semver")`
- * is on its semver channel, getting `PATH`, `HOME` and its network variables from `env`. Bun gets
+ * is on its semver channel with a schema on a supported line, getting `PATH`, `HOME` and its network
+ * variables from `env`. Bun gets
  * `PATH`, `HOME`, `BASE_PATH` and `TELESCOPE_CHANNEL`, plus `BUN_INSTALL`, `SF2E_DATA_URL`,
  * `GITHUB_REPOSITORY` and `DO_NOT_TRACK` from `env`, and an empty external config in place of any
  * `bunfig.toml` in the tree; no `.env` file is loaded, and no `BUN_OPTIONS` or `BUN_INSPECT` variable
- * reaches it. Throws before running bun or writing on invalid input or data on another channel.
+ * reaches it. Throws before running bun or writing on invalid input, or on data on another channel or an
+ * unsupported schema.
  */
 export function buildSite({
   channel,
@@ -287,7 +303,7 @@ export function buildSite({
   const buildDir = join(rootDir, BUILD);
   checkOut(out, outDir, buildDir);
   if (channel === "semver")
-    checkSemverData(dataBaseUrl(env.SF2E_DATA_URL, channel), env);
+    checkSemverData(dataBaseUrl(env.SF2E_DATA_URL, channel), schema.ref, env);
 
   // Bun's report goes to stderr, so stdout stays empty. The tree's own tsconfig applies: the build needs it.
   const r = withEmptyBunConfig((configFlag) =>
@@ -374,6 +390,8 @@ try {
   ({ parseDataUrl, parseChannel, dataBaseUrl } =
     await import("../apps/web/csp.ts"));
   ({ issuesUrl } = await import("../apps/web/repository.ts"));
+  ({ isSupported, linesText } =
+    await import("../packages/ruleset/src/schema-lines.ts"));
   if (import.meta.main) main(process.argv.slice(2));
 } catch (e) {
   if (!import.meta.main) throw e;

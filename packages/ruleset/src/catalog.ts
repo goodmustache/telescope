@@ -24,6 +24,7 @@ import schemaPackage from "@goodmustache/sf2e-schema/package.json" with { type: 
 import { orderReleases, supersedesCycles, uncheckedPinKey } from "./order.ts";
 import { stringPattern } from "./refs.ts";
 import { sourceFacts } from "./relations.ts";
+import { isSupported, linesText } from "./schema-lines.ts";
 import { compareStrings } from "./strings.ts";
 import {
   type Catalog,
@@ -33,40 +34,8 @@ import {
   type ReleasePin,
 } from "./types.ts";
 
-/** A `schemaVersion`: `MAJOR.MINOR.PATCH`, numbers without leading zeros except the patch. */
-const SCHEMA_VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.\d+$/;
-/** The oldest schema whose bundles this build reads: the first whose `TextBlock` fields the builder reads. */
-const OLDEST_SCHEMA = [0, 9] as const;
-/** The installed schema's major and minor: the newest whose bundles this build reads. */
-const NEWEST_SCHEMA = installedSchema();
-const SCHEMA_RANGE = `\`${OLDEST_SCHEMA.join(".")}.0\` to \`${NEWEST_SCHEMA.join(".")}.x\``;
-
-function installedSchema(): readonly [number, number] {
-  const installed = majorMinor(schemaPackage.version);
-  if (installed === undefined)
-    throw new Error(
-      "@goodmustache/sf2e-schema has no MAJOR.MINOR.PATCH version",
-    );
-  return installed;
-}
-
-function majorMinor(version: string): readonly [number, number] | undefined {
-  const match = SCHEMA_VERSION.exec(version);
-  return match === null ? undefined : [Number(match[1]), Number(match[2])];
-}
-
-/** Whether `[major, minor]` `a` comes before `b`. */
-const before = (
-  a: readonly [number, number],
-  b: readonly [number, number],
-): boolean => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
-
-/** Whether this build reads bundles that declare `version`. */
-function isSupportedSchema(version: string): boolean {
-  const given = majorMinor(version);
-  if (given === undefined) return false;
-  return !before(given, OLDEST_SCHEMA) && !before(NEWEST_SCHEMA, given);
-}
+/** The supported schema lines. Reading them at load makes an installed schema without a version fail there. */
+const SCHEMA_LINES = linesText(schemaPackage.version);
 
 const RELEASE_DATE = releaseDatePattern();
 
@@ -136,8 +105,8 @@ function bodyProblem(entity: Entity, id: string): string | undefined {
 function sourceProblems(bundle: ReleaseBundle): string[] {
   const { schemaVersion, source, release } = bundle;
   const problems: string[] = [];
-  if (!isSupportedSchema(schemaVersion)) {
-    problems.push(`schemaVersion \`${schemaVersion}\` is not ${SCHEMA_RANGE}`);
+  if (!isSupported(schemaVersion, schemaPackage.version)) {
+    problems.push(`schemaVersion \`${schemaVersion}\` is not ${SCHEMA_LINES}`);
   }
   if (source === undefined) {
     problems.push("no source");

@@ -1,7 +1,7 @@
 import type { JsonObject, JsonValue } from "@bufbuild/protobuf";
 import schemaPackage from "@goodmustache/sf2e-schema/package.json" with { type: "json" };
 import { SourceKind } from "@goodmustache/sf2e-schema/ts/sf2e/v1/source_pb.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { bodyMemberOf, createCatalog } from "./catalog.ts";
 import { bundle, entity, patch, remove, replace } from "./testing.ts";
 import { CatalogError } from "./types.ts";
@@ -212,11 +212,11 @@ describe("createCatalog bundle checks", () => {
     expect(schemaPackage.version).toMatch(/^0\.12\.\d+$/);
   });
 
-  it.each(["1.0.0", "0.8.0", "0.8.12", "0.2.0", "0.1.9", "0.13.0"])(
-    "[RULESET-001] rejects schemaVersion %j outside 0.9.0 to the installed minor",
+  it.each(["0.10.1", "0.9.0", "0.13.0", "1.0.0"])(
+    "[RULESET-001] rejects schemaVersion %j on an unsupported line",
     (schemaVersion) => {
       expect(problemsOf([{ ...core(), schemaVersion }])).toEqual([
-        `${KEY}: schemaVersion \`${schemaVersion}\` is not \`0.9.0\` to \`0.12.x\``,
+        `${KEY}: schemaVersion \`${schemaVersion}\` is not \`0.11.x\` or \`0.12.x\``,
       ]);
     },
   );
@@ -246,12 +246,27 @@ describe("createCatalog bundle checks", () => {
     expectProblem([rest], "schemaVersion");
   });
 
-  it.each(["0.9.0", "0.9.7", "0.10.0", "0.10.3", "0.11.0", "0.12.0"])(
+  it.each(["0.11.0", "0.11.7", "0.12.0", "0.12.9"])(
     "[RULESET-001] accepts schemaVersion %j",
     (schemaVersion) => {
       expect(problemsOf([{ ...core(), schemaVersion }])).toEqual([]);
     },
   );
+
+  it("[RULESET-001] fails to load with an installed schema that has no version", async () => {
+    vi.resetModules();
+    vi.doMock("@goodmustache/sf2e-schema/package.json", () => ({
+      default: { version: "next" },
+    }));
+    try {
+      await expect(import("./catalog.ts")).rejects.toThrow(
+        "@goodmustache/sf2e-schema has no MAJOR.MINOR.PATCH version",
+      );
+    } finally {
+      vi.doUnmock("@goodmustache/sf2e-schema/package.json");
+      vi.resetModules();
+    }
+  });
 
   it("[RULESET-001] rejects a missing source", () => {
     expectProblem([{ ...core(), source: null }], "no source");

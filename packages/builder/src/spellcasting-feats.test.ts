@@ -144,10 +144,11 @@ const PATRON_BOND = feat(
   ofSinger,
 );
 
-/** Trains the Lore of the one topic `topic`, or another Lore if it is already trained. */
+/** Trains the Lore of the one topic `topic`; `onRedundant` says what replaces it if it is already trained. */
 const trainLore = (
   id: string,
   topic: string,
+  onRedundant = "ON_REDUNDANT_CHOOSE_SKILL",
   more: JsonObject = {},
 ): JsonObject[] => [
   {
@@ -168,7 +169,7 @@ const trainLore = (
         selector: { target: "SELECTOR_TARGET_SKILL" },
         rank: "PROFICIENCY_RANK_TRAINED",
         choiceId: `${id}-topic`,
-        onRedundant: "ON_REDUNDANT_CHOOSE_SKILL",
+        onRedundant,
       },
     }),
     ...more,
@@ -213,7 +214,9 @@ const GROVE_BOND = feat(
         },
       };
       return [
-        ...trainLore(`${order}-lore`, lore, { when }),
+        ...trainLore(`${order}-lore`, lore, "ON_REDUNDANT_CHOOSE_ANY_SKILL", {
+          when,
+        }),
         {
           ...passive(`${order}-spells`, {
             grantSpells: {
@@ -740,7 +743,7 @@ describe("a singer whose bond adds the spells of an order", () => {
     },
   );
 
-  it("[BUILD-014] an order whose Lore is already trained trains another Lore", () => {
+  it("[BUILD-014] an order whose Lore is already trained trains another skill or Lore", () => {
     const choices = [
       ...inOrderOf("blight", "Plagues", "heritage.plagued"),
       pick("heritage.plagued/lore-topic", [{ lore: "Plagues" }]),
@@ -749,16 +752,30 @@ describe("a singer whose bond adds the spells of an order", () => {
     const unpicked = builtFrom(choices);
     expect(unpicked.problems).toEqual([]);
     expect(incomplete(unpicked)).toEqual([replacement]);
-    const b = builtFrom([
-      ...choices,
-      pick("feat.grove-bond/blight-lore", [{ lore: "Mining" }], CLASS_FEAT),
-    ]);
-    expect(b.problems).toEqual([]);
-    expect(incomplete(b)).toEqual([]);
-    expect(byText(lores(b))).toEqual([
+    const replacedBy = (by: Pick) =>
+      builtFrom([
+        ...choices,
+        pick("feat.grove-bond/blight-lore", [by], CLASS_FEAT),
+      ]);
+    const lore = replacedBy({ lore: "Mining" });
+    expect(lore.problems).toEqual([]);
+    expect(incomplete(lore)).toEqual([]);
+    expect(byText(lores(lore))).toEqual([
       ["lore.mining", 4],
       ["lore.plagues", 4],
     ]);
+    const options = unpicked.choices.find(
+      (c) => c.key === replacement,
+    )?.options;
+    const other = options?.[0];
+    if (typeof other !== "string") throw new Error("no skill is offered");
+    const skill = replacedBy(other);
+    expect(skill.problems).toEqual([]);
+    expect(incomplete(skill)).toEqual([]);
+    expect(lores(skill)).toEqual([["lore.plagues", 4]]);
+    expect(skill.sheet.stats.get(other)?.base.map((p) => p.source)).toContain(
+      "feat.grove-bond",
+    );
   });
 });
 

@@ -1165,6 +1165,120 @@ describe("skill slots", () => {
     ]);
   });
 
+  describe("a replacement of any skill", () => {
+    const ANY = "ON_REDUNDANT_CHOOSE_ANY_SKILL";
+    /** What the grant trains, as its picks, all of it trained by the ancestry already. */
+    const redundant = (...trains: Pick[]) =>
+      testState({
+        entities: [
+          ...common(),
+          entity("background.any", {
+            background: {},
+            effects: [
+              {
+                id: "pair",
+                activation: PASSIVE,
+                choiceSet: {
+                  id: "pair",
+                  count: { constant: trains.length },
+                  allowLoreTopic: true,
+                  filter: { kind: "ENTITY_KIND_SKILL" },
+                },
+              },
+              {
+                id: "train",
+                activation: PASSIVE,
+                grantProficiency: {
+                  selector: { target: "SELECTOR_TARGET_SKILL" },
+                  rank: "PROFICIENCY_RANK_TRAINED",
+                  onRedundant: ANY,
+                  choiceId: "pair",
+                },
+              },
+            ],
+          }),
+        ],
+        granted: { "background.any": { order: 3 } },
+        picks: { "background.any/pair@1": trains },
+        trainings: ["skill.brawn", "lore.mining"].map((selector) => ({
+          selector,
+          rank: 1,
+          source: "ancestry.fixture",
+          order: 1,
+        })),
+      });
+    const slotOf = (s: State) =>
+      must(byKey(openSlotsFor("background.any", s), "background.any/train@1"));
+
+    it.each<[string, Pick]>([
+      ["skill", "skill.brawn"],
+      ["Lore", { lore: "Mining" }],
+    ])(
+      "[BUILD-014] a redundant %s is replaced by an untrained skill or Lore topic, and by nothing trained",
+      (_, trains) => {
+        const s = redundant(trains);
+        const slot = slotOf(s);
+        expect(slot).toEqual({
+          key: "background.any/train@1",
+          slot: "background.any/train",
+          level: 1,
+          grantor: "background.any",
+          kind: "skill",
+          count: 1,
+          optional: false,
+          options: ["skill.finesse", "skill.insight"],
+          freeLore: true,
+          loreTopics: [],
+          picks: [],
+          complete: false,
+        });
+        for (const pick of [...slot.options, { lore: "Piloting" }])
+          expect(checkPicks(slot, [pick], s)).toEqual({
+            legal: [pick],
+            problems: [],
+          });
+        for (const pick of ["skill.brawn", { lore: "mining" }]) {
+          const { legal, problems } = checkPicks(slot, [pick], s);
+          expect(legal).toEqual([]);
+          expect(problems.map((p) => [p.kind, p.message])).toEqual([
+            [
+              "illegal-pick",
+              `Pick ${JSON.stringify(pick)} is not legal in slot "background.any/train": it is already trained.`,
+            ],
+          ]);
+        }
+      },
+    );
+
+    it("[BUILD-014] two redundant trainings take two picks, each a skill or a Lore topic in any order", () => {
+      const s = redundant("skill.brawn", { lore: "Mining" });
+      const slot = slotOf(s);
+      expect(slot).toMatchObject({
+        kind: "skill",
+        count: 2,
+        freeLore: true,
+        complete: false,
+      });
+      const picks: Pick[][] = [
+        ["skill.finesse", { lore: "Piloting" }],
+        [{ lore: "Piloting" }, "skill.finesse"],
+        ["skill.finesse", "skill.insight"],
+        [{ lore: "Piloting" }, { lore: "Docking" }],
+      ];
+      for (const pair of picks)
+        expect(checkPicks(slot, pair, s)).toEqual({
+          legal: pair,
+          problems: [],
+        });
+    });
+
+    it("[BUILD-014] opens nothing while the skill is not trained earlier, and says what redundancy does", () => {
+      const s = trained(trainer(ANY), {}, []);
+      expect(openSlotsFor("background.trainer", s)).toEqual([]);
+      expect(entityDataProblems("background.trainer", s)).toEqual([]);
+    });
+  });
+
   it("[BUILD-014] NONE opens no slot and gives no problem; unset opens no slot and gives one data warning", () => {
     const none = trained(trainer("ON_REDUNDANT_NONE"));
     expect(openSlotsFor("background.trainer", none)).toEqual([]);

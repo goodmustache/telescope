@@ -1413,6 +1413,135 @@ describe("legality across the walk", () => {
     }
   });
 
+  describe("replacements for a Lore trained already", () => {
+    const LORE = "ON_REDUNDANT_CHOOSE_SKILL";
+    const ANY = "ON_REDUNDANT_CHOOSE_ANY_SKILL";
+    const FEAT = `${GENERAL_FEAT}@1`;
+    const BOND = `${FEAT}>feat.bond/train@1`;
+    const BACKGROUND = "background.fixture/train@1";
+    /** Trains the topic that the entity's choice `topic` picks. */
+    const trainTopic = (onRedundant: string): JsonObject[] => [
+      {
+        id: "topic",
+        activation: PASSIVE,
+        choiceSet: {
+          id: "topic",
+          count: { constant: 1 },
+          allowLoreTopic: true,
+        },
+      },
+      {
+        id: "train",
+        activation: PASSIVE,
+        grantProficiency: {
+          selector: { target: "SELECTOR_TARGET_SKILL" },
+          rank: "PROFICIENCY_RANK_TRAINED",
+          choiceId: "topic",
+          onRedundant,
+        },
+      },
+    ];
+    /**
+     * The heritage, the background and then the general feat train a topic each, all of them Tides unless `bond` is
+     * the feat's. The slots of the background and the feat hold `picks`.
+     */
+    const tides = (
+      picks: { background?: Choice["picks"]; bond?: Choice["picks"] },
+      onRedundant = ANY,
+      bond = "Tides",
+    ): Build =>
+      run(
+        [
+          ...withGeneralSlot(starterEntities()).map((e) =>
+            e["id"] === "heritage.fixture" || e["id"] === "background.fixture"
+              ? {
+                  ...e,
+                  effects: [
+                    ...(e["effects"] as JsonObject[]),
+                    ...trainTopic(LORE),
+                  ],
+                }
+              : e,
+          ),
+          feat("feat.bond", "GENERAL", {}, trainTopic(onRedundant)),
+        ],
+        [
+          pickIn("heritage.fixture/topic", { lore: "Tides" }),
+          pickIn("background.fixture/topic", { lore: "Tides" }),
+          pickIn("background.fixture/train", ...(picks.background ?? [])),
+          pickIn(GENERAL_FEAT, "feat.bond"),
+          { ...pickIn("feat.bond/topic", { lore: bond }), via: FEAT },
+          { ...pickIn("feat.bond/train", ...(picks.bond ?? [])), via: FEAT },
+        ].filter((c) => c.picks.length > 0),
+        [
+          pickIn(
+            "character/additional-skills",
+            { lore: "Docking" },
+            { lore: "Knots" },
+          ),
+        ],
+      );
+    const trained = (b: Build, id: string): boolean =>
+      b.sheet.stats.get(id)?.base.some((p) => p.label === "trained") === true;
+
+    it("[BUILD-014] a background's takes a Lore while a feat's of any skill takes either, both open at once", () => {
+      const open = tides({});
+      expect(open.problems).toEqual([]);
+      expect(choice(open, BACKGROUND)).toMatchObject({
+        kind: "lore",
+        count: 1,
+        options: [],
+        freeLore: true,
+        complete: false,
+      });
+      expect(choice(open, BOND)).toMatchObject({
+        kind: "skill",
+        count: 1,
+        options: ["skill.finesse"],
+        freeLore: true,
+        complete: false,
+      });
+
+      const ports = { lore: "Ports" };
+      const filled = tides({ background: [ports], bond: ["skill.finesse"] });
+      expect(filled.problems).toEqual([]);
+      expect(choice(filled, BACKGROUND)?.complete).toBe(true);
+      expect(choice(filled, BOND)?.complete).toBe(true);
+      expect(trained(filled, "lore.ports")).toBe(true);
+      expect(trained(filled, "skill.finesse")).toBe(true);
+
+      const lores = tides({ background: [ports], bond: [{ lore: "Reefs" }] });
+      expect(lores.problems).toEqual([]);
+      expect(trained(lores, "lore.reefs")).toBe(true);
+
+      expect(
+        kinds(tides({ background: ["skill.finesse"], bond: [ports] })),
+      ).toEqual([["illegal-pick", BACKGROUND]]);
+      // One topic in both: the later slot has the problem.
+      expect(kinds(tides({ background: [ports], bond: [ports] }))).toEqual([
+        ["illegal-pick", BOND],
+      ]);
+    });
+
+    it.each([LORE, ANY])(
+      "[BUILD-014] with %s, the pick is orphaned once the training is no longer redundant",
+      (onRedundant) => {
+        const picks = {
+          background: [{ lore: "Ports" }],
+          bond: [{ lore: "Reefs" }],
+        };
+        const before = tides(picks, onRedundant);
+        expect(before.problems).toEqual([]);
+        expect(trained(before, "lore.reefs")).toBe(true);
+        const after = tides(picks, onRedundant, "Mining");
+        expect(kinds(after)).toEqual([["orphaned-pick", BOND]]);
+        expect(choice(after, BOND)).toBeUndefined();
+        expect(trained(after, "lore.mining")).toBe(true);
+        expect(trained(after, "lore.reefs")).toBe(false);
+      },
+    );
+  });
+
   it.each([
     ["a higher rank than the skill's training", "EXPERT", "expert"],
     ["untrained rank", "UNTRAINED", "trained"],

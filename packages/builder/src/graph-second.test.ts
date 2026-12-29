@@ -1,5 +1,5 @@
 import type { JsonObject } from "@bufbuild/protobuf";
-import type { CharacterFile } from "@telescope/character";
+import type { CharacterFile, Pick } from "@telescope/character";
 import { Rarity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { Ruleset } from "@telescope/ruleset";
 import { describe, expect, it, vi } from "vitest";
@@ -412,59 +412,70 @@ describe("the second walk", () => {
     expect(second.state.choicePicks.has("feat.sure/t@1")).toBe(false);
   });
 
-  it("[BUILD-045] with fewer places left, the first applying picks in stored order stand, skills and Lore apart", () => {
-    const names = ["alpha", "beta", "gamma", "delta"];
-    const w = run(
-      [
-        ...names.map((n) => skill(n, "ATTRIBUTE_WISDOM")),
-        doubt([trainSkill("t", "skill.beta")]),
-        sure([
-          trainSkill("own", "skill.alpha"),
-          topic,
-          trainPicked("l", "topic", "ON_REDUNDANT_NONE"),
-          grantFixed("both", "feat.both"),
-        ]),
-        feat("feat.both", "GENERAL", {}, [
-          {
-            id: "t",
-            activation: "ACTIVATION_PASSIVE",
-            choiceSet: {
+  it.each<[string, string, Pick[]]>([
+    [
+      "skills and Lore apart",
+      "ON_REDUNDANT_CHOOSE_SKILL",
+      ["skill.gamma", { lore: "Ports" }],
+    ],
+    [
+      "whatever they are where a place takes either",
+      "ON_REDUNDANT_CHOOSE_ANY_SKILL",
+      ["skill.gamma", "skill.delta"],
+    ],
+  ])(
+    "[BUILD-045] with fewer places left, the first applying picks in stored order stand, %s",
+    (_, onRedundant, left) => {
+      const names = ["alpha", "beta", "gamma", "delta"];
+      const w = run(
+        [
+          ...names.map((n) => skill(n, "ATTRIBUTE_WISDOM")),
+          doubt([trainSkill("t", "skill.beta")]),
+          sure([
+            trainSkill("own", "skill.alpha"),
+            topic,
+            trainPicked("l", "topic", "ON_REDUNDANT_NONE"),
+            grantFixed("both", "feat.both"),
+          ]),
+          feat("feat.both", "GENERAL", {}, [
+            {
               id: "t",
-              count: { constant: 3 },
-              filter: { kind: "ENTITY_KIND_SKILL" },
-              allowLoreTopic: true,
+              activation: "ACTIVATION_PASSIVE",
+              choiceSet: {
+                id: "t",
+                count: { constant: 3 },
+                filter: { kind: "ENTITY_KIND_SKILL" },
+                allowLoreTopic: true,
+              },
             },
-          },
-          trainPicked("r", "t", "ON_REDUNDANT_CHOOSE_SKILL"),
-        ]),
-      ],
-      {
-        background: [DOUBT, SURE],
-        choices: [
-          {
-            slot: "feat.both/t",
-            level: 1,
-            picks: ["skill.alpha", "skill.beta", { lore: "Tides" }],
-          },
-          {
-            slot: "feat.both/r",
-            level: 1,
-            picks: ["skill.gamma", "skill.delta", { lore: "Ports" }],
-          },
-          { slot: "feat.sure/topic", level: 1, picks: [{ lore: "Tides" }] },
+            trainPicked("r", "t", onRedundant),
+          ]),
         ],
-      },
-    );
-    expect(w.first.state.choicePicks.get("feat.both/r@1")).toEqual([
-      "skill.gamma",
-      "skill.delta",
-      { lore: "Ports" },
-    ]);
-    expect(secondOf(w).state.choicePicks.get("feat.both/r@1")).toEqual([
-      "skill.gamma",
-      { lore: "Ports" },
-    ]);
-  });
+        {
+          background: [DOUBT, SURE],
+          choices: [
+            {
+              slot: "feat.both/t",
+              level: 1,
+              picks: ["skill.alpha", "skill.beta", { lore: "Tides" }],
+            },
+            {
+              slot: "feat.both/r",
+              level: 1,
+              picks: ["skill.gamma", "skill.delta", { lore: "Ports" }],
+            },
+            { slot: "feat.sure/topic", level: 1, picks: [{ lore: "Tides" }] },
+          ],
+        },
+      );
+      expect(w.first.state.choicePicks.get("feat.both/r@1")).toEqual([
+        "skill.gamma",
+        "skill.delta",
+        { lore: "Ports" },
+      ]);
+      expect(secondOf(w).state.choicePicks.get("feat.both/r@1")).toEqual(left);
+    },
+  );
 
   it("[BUILD-045] a copy that only the second walk makes gets an address of its own", () => {
     const orb = grantFixed("orb", "item.orb", { separate: true });

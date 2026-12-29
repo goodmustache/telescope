@@ -594,14 +594,25 @@ function redundantAmong(
   );
 }
 
+/** Whether the player picks what replaces a redundant training of the grant. */
+export const choosesReplacement = ({
+  onRedundant,
+}: GrantProficiency): boolean =>
+  onRedundant === OnRedundant.CHOOSE_SKILL ||
+  onRedundant === OnRedundant.CHOOSE_ANY_SKILL;
+
 /**
- * The redundant-training slot of a skill grant (BUILD-014): one replacement per redundant training, the redundant
- * skills' first and the redundant Lore topics' after them.
+ * The redundant-training slot of a skill grant (BUILD-014): one replacement per redundant training. With
+ * `CHOOSE_SKILL` the redundant skills' come first and the redundant Lore topics' after them; with
+ * `CHOOSE_ANY_SKILL` each may be a skill or a Lore topic.
  *
  * Rules: Starfinder Player Core › Skills
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 7: Record Class Details
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Initial Proficiencies
+ * Rules: Starfinder Player Core › Classes › Mystic › Mystic Feats › 1st Level › Xenodruid Bond
  * Modelling choice: the replacement is mandatory and a Lore is replaced only by a Lore (RULING-001).
+ * Modelling choice: an option that trains a Lore and prints its own any-skill replacement takes any skill or Lore the
+ * character isn't trained in (RULING-078).
  */
 function redundantDef(
   effect: Effect,
@@ -624,7 +635,9 @@ function redundantDef(
       ...(owner.via === undefined ? {} : { via: owner.via }),
       grantor: entity.id,
     },
-    { skills: redundant.length - lore, lore },
+    gp.onRedundant === OnRedundant.CHOOSE_ANY_SKILL
+      ? { either: redundant.length }
+      : { skills: redundant.length - lore, lore },
   );
 }
 
@@ -838,7 +851,7 @@ function candidatesFor(
     } else if (
       k.case === "grantProficiency" &&
       k.value.selector?.target === SelectorTarget.SKILL &&
-      k.value.onRedundant === OnRedundant.CHOOSE_SKILL
+      choosesReplacement(k.value)
     ) {
       const gp = k.value;
       out.push({

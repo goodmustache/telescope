@@ -645,50 +645,52 @@ describe("language choices of items", () => {
     expect(b.items[0]?.choices).toEqual([]);
   });
 
-  it("[BUILD-037] a skill grant that gives something else when redundant is one warning per item entity, in any file order", () => {
-    const spare = entity("skill.spare", {
-      skill: { attribute: "ATTRIBUTE_WISDOM" },
-    });
-    const trainer = (name: string, onRedundant: string) =>
-      item(
-        name,
-        {},
-        { effects: [trainSkill("t", "skill.spare", onRedundant)] },
-      );
-    const CHOOSE = "ON_REDUNDANT_CHOOSE_SKILL";
-    const GRANT = "ON_REDUNDANT_GRANT_ENTITY";
-    const two = [spare, trainer("one", CHOOSE), trainer("two", GRANT)];
-    // Nothing has trained the skill, so only the second of two is redundant.
-    expect(play([spare, trainer("one", CHOOSE)], worn("one")).problems).toEqual(
-      [],
-    );
-    for (const names of [
-      ["one", "two"],
-      ["two", "one"],
-    ])
-      expect(brief(play(two, worn(...names)))).toEqual([
+  it.each(["ON_REDUNDANT_CHOOSE_SKILL", "ON_REDUNDANT_CHOOSE_ANY_SKILL"])(
+    "[BUILD-037] a skill grant that gives something else when redundant is one warning per item entity, in any file order: %s",
+    (CHOOSE) => {
+      const spare = entity("skill.spare", {
+        skill: { attribute: "ATTRIBUTE_WISDOM" },
+      });
+      const trainer = (name: string, onRedundant: string) =>
+        item(
+          name,
+          {},
+          { effects: [trainSkill("t", "skill.spare", onRedundant)] },
+        );
+      const GRANT = "ON_REDUNDANT_GRANT_ENTITY";
+      const two = [spare, trainer("one", CHOOSE), trainer("two", GRANT)];
+      // Nothing has trained the skill, so only the second of two is redundant.
+      expect(
+        play([spare, trainer("one", CHOOSE)], worn("one")).problems,
+      ).toEqual([]);
+      for (const names of [
+        ["one", "two"],
+        ["two", "one"],
+      ])
+        expect(brief(play(two, worn(...names)))).toEqual([
+          ["data", "warning", "item.two"],
+        ]);
+      expect(
+        brief(
+          play(two, {
+            background: [trainSkill("first", "skill.spare")],
+            inventory: ["one-1", "one-2", "two-1"].map((id) =>
+              entry(id, { state: "worn" }),
+            ),
+          }),
+        ),
+      ).toEqual([
+        ["data", "warning", "item.one"],
         ["data", "warning", "item.two"],
       ]);
-    expect(
-      brief(
-        play(two, {
-          background: [trainSkill("first", "skill.spare")],
-          inventory: ["one-1", "one-2", "two-1"].map((id) =>
-            entry(id, { state: "worn" }),
-          ),
-        }),
-      ),
-    ).toEqual([
-      ["data", "warning", "item.one"],
-      ["data", "warning", "item.two"],
-    ]);
-    // One that gives nothing in exchange loses nothing.
-    const plain = trainer("one", "ON_REDUNDANT_NONE");
-    const background = [trainSkill("first", "skill.spare")];
-    expect(
-      play([spare, plain], { background, ...worn("one") }).problems,
-    ).toEqual([]);
-  });
+      // One that gives nothing in exchange loses nothing.
+      const plain = trainer("one", "ON_REDUNDANT_NONE");
+      const background = [trainSkill("first", "skill.spare")];
+      expect(
+        play([spare, plain], { background, ...worn("one") }).problems,
+      ).toEqual([]);
+    },
+  );
 
   it("[BUILD-037] a grant without a replacement, of an item or of a feat that waits for gear, trains before it", () => {
     const spare = entity("skill.spare", {

@@ -40,6 +40,7 @@ import {
 import {
   CHARACTER,
   characterSlots,
+  choosesReplacement,
   dataProblem,
   effectApplies,
   entitySlots,
@@ -1346,8 +1347,8 @@ class Walk {
    *
    * Rules: Starfinder Player Core › Skills
    * Rules: Starfinder Player Core › Ancestries & Backgrounds › Pahtra › Pahtra Ancestry Feats › 1st Level › Harmonic Sensitivity
-   * Modelling choice: a redundant `CHOOSE_SKILL` training is replaced by the slot's picks (RULING-001); `NONE` or
-   * unset gives nothing in its place (RULING-019).
+   * Modelling choice: a redundant `CHOOSE_SKILL` or `CHOOSE_ANY_SKILL` training is replaced by the slot's picks
+   * (RULING-001, RULING-078); `NONE` or unset gives nothing in its place (RULING-019).
    */
   private train(
     inst: Instance,
@@ -1390,7 +1391,7 @@ class Walk {
     for (const k of grantedSkills(gp, inst.entity, this.state, inst.owner))
       push(k);
     if (redundant.length === 0) return;
-    if (gp.onRedundant === OnRedundant.CHOOSE_SKILL) {
+    if (choosesReplacement(gp)) {
       // The instance's slots opened before its effects applied, so a training that one of them gives already is
       // redundant only now: the slot opens, or takes its count, here.
       const def = entitySlots(

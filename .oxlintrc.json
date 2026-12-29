@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript"],
+  "jsPlugins": ["./guard-git/oxlint-scanner.mjs"],
   "categories": {
     "correctness": "error"
   },
@@ -17,6 +18,7 @@
     "**/node_modules/"
   ],
   "rules": {
+    "guard-git/scanner-agrees": "error",
     "constructor-super": "error",
     "for-direction": "error",
     "getter-return": "error",

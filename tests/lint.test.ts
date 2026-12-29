@@ -168,7 +168,7 @@ function oxlint(cwd: string, args: string[]) {
   );
 }
 
-/** A directory holding the repository's `.oxlintrc.json`, its `node_modules` and a strict `tsconfig.json`. */
+/** A directory holding the repository's `.oxlintrc.json`, its `node_modules`, the `guard-git/` that the config loads a plugin from, and a strict `tsconfig.json`. */
 function oxlintDir(): string {
   const dir = tempDir("oxlint-");
   copyFileSync(join(root, ".oxlintrc.json"), join(dir, ".oxlintrc.json"));
@@ -177,6 +177,7 @@ function oxlintDir(): string {
     '{"compilerOptions":{"strict":true,"module":"nodenext","target":"es2023","noEmit":true},"include":["**/*.ts"]}',
   );
   symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
+  symlinkSync(join(root, "guard-git"), join(dir, "guard-git"));
   return dir;
 }
 
@@ -410,7 +411,8 @@ describe("Oxlint", () => {
     expect(config.plugins).toContain("typescript");
     for (const name of TYPE_AWARE)
       expect(config.rules[`typescript/${name}`], name).toBe("error");
-    expect(config.jsPlugins ?? []).toEqual([]);
+    expect(config.jsPlugins).toEqual(["./guard-git/oxlint-scanner.mjs"]);
+    expect(config.rules["guard-git/scanner-agrees"]).toBe("error");
   });
 
   it("[REPO-005] the config ignores generated and build output", () => {
@@ -486,6 +488,38 @@ describe("Oxlint", () => {
     expect(
       others.some((o) => o.files.length === 1 && o.files[0] === HARNESS),
     ).toBe(true);
+  });
+
+  it("[REPO-005] the installed Oxlint reports code that guard-git's source scanner misreads, in JS and TS files and not in Svelte", () => {
+    const dir = oxlintDir();
+    // The scanner takes `< b, c >` for type arguments, so the inner arrow function's body ends too late.
+    const js = "export const f = (b, c, d) => [(a) => a < b, c > [d]];\n";
+    const ts =
+      "export const f = (b: number, c: number, d: number) => [(a: number) => a < b, c > [d]];\n";
+    writeFileSync(join(dir, "misread.mjs"), js);
+    writeFileSync(join(dir, "misread.ts"), ts);
+    writeFileSync(
+      join(dir, "Misread.svelte"),
+      `<script lang="ts">\n${ts}</script>\n`,
+    );
+    const res = oxlint(dir, [
+      "--type-aware",
+      "--disable-nested-config",
+      "--format=json",
+      "misread.mjs",
+      "misread.ts",
+      "Misread.svelte",
+    ]);
+    expect(res.status, res.stdout + res.stderr).toBe(1);
+    const { diagnostics } = JSON.parse(res.stdout) as {
+      diagnostics: { code?: string; filename: string }[];
+    };
+    expect(
+      diagnostics
+        .filter((d) => d.code === "guard-git(scanner-agrees)")
+        .map((d) => d.filename)
+        .sort(),
+    ).toEqual(["misread.mjs", "misread.ts"]);
   });
 
   it("[REPO-005] a rule has options only when a test pins what they do", () => {
@@ -603,7 +637,7 @@ describe("Oxlint", () => {
     });
   });
 
-  it("[REPO-005] the enforced rules are the recommended core and TypeScript rules minus a named list Oxlint lacks, plus the type-aware rules", () => {
+  it("[REPO-005] the enforced rules are the recommended core and TypeScript rules minus a named list Oxlint lacks, plus the type-aware rules and guard-git's scanner rule", () => {
     const OXLINT_LACKS: Record<string, string> = {
       "no-dupe-args": "Oxlint has no such rule",
       "no-octal": "Oxlint has no such rule",
@@ -627,9 +661,12 @@ describe("Oxlint", () => {
       ),
     ).map((name) => name.replace("@typescript-eslint/", "typescript/"));
     const typeAware = TYPE_AWARE.map((name) => `typescript/${name}`);
-    const expected = [...core, ...ts, ...typeAware].filter(
-      (name) => !(name in OXLINT_LACKS),
-    );
+    const expected = [
+      ...[...core, ...ts, ...typeAware].filter(
+        (name) => !(name in OXLINT_LACKS),
+      ),
+      "guard-git/scanner-agrees",
+    ];
     const enforced = Object.keys(config.rules).filter(
       (n) => !offRules(config.rules).includes(n),
     );

@@ -70,6 +70,8 @@ export function deityReads(state: State): {
       if (!effectApplies(effect, state, owner)) continue;
       const k = effect.kind;
       if (k.case === "grantSanctification") deity = true;
+      // Rules: Starfinder Player Core › Classes › Mystic › Mystic Feats › 1st Level › Divine Bond
+      if (k.case === "grantSpells" && k.value.deitySpells) deity = true;
       if (
         k.case === "attributeBoosts" &&
         k.value.chooseOneOf.some((c) => c.fromDeity)

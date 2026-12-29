@@ -3,20 +3,25 @@ import type {
   ChoiceFilter,
   ChoicePreset,
   ChoiceSet,
+  SpellcastingRef,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
-import { TraitsMatch } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
+import {
+  SpellFilterSchema,
+  TraitsMatch,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import {
   EntityKind,
   ProficiencyRank,
   Rarity,
   WeaponCategory,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+import { isFieldSet } from "@bufbuild/protobuf";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
 import { isPicked, type ItemView, itemMatches } from "./match.ts";
 import { listedView } from "./owned.ts";
 import { traitName, traitNames } from "./pools.ts";
-import { evaluate, trainingRank } from "./predicate.ts";
+import { evaluate, picksAt, picksEntity, trainingRank } from "./predicate.ts";
 import {
   dataProblem,
   entitiesOfKind,
@@ -25,7 +30,13 @@ import {
   kindOf,
   type SlotDef,
   show,
+  type Waits,
 } from "./slots.ts";
+import {
+  entryTradition,
+  repeatsBefore,
+  repertoireChoices,
+} from "./spell-reads.ts";
 import { instanceKey, type Owner, type State } from "./state.ts";
 import { gearRank, withoutChoice } from "./training.ts";
 import type { BuildProblem, ChoiceKind, Pick } from "./types.ts";
@@ -199,8 +210,164 @@ function reachesRank(
 /** Whether `candidate` is one of the picks of the choice `matchesChoice` names. */
 const isMatched = ({ entity, item }: Candidate, picks: readonly Pick[]) =>
   item?.address === undefined
-    ? picks.includes(entity.id)
+    ? picks.some((pick) => picksEntity(pick, entity.id))
     : isPicked(picks, item);
+
+/** The traditions picked in the choice `choiceId` of `owner`, or undefined while it has no pick. */
+function pickedTraditions(
+  choiceId: string,
+  state: State,
+  owner: Owner,
+): readonly Pick[] | undefined {
+  const picks = picksAt(state, owner, choiceId);
+  return picks.length === 0 ? undefined : picks;
+}
+
+/** What a choice reads of the character's entries, each at most once; for one look at the state, which may change. */
+interface EntryReads {
+  /** The entry's tradition; undefined while it is not known, or when the character lacks the entry. */
+  readonly tradition: (ref: SpellcastingRef) => string | undefined;
+  /** The other choices whose picks the player can have in the entry; undefined when it isn't spontaneous or none joins it. */
+  readonly choices: (ref: SpellcastingRef) => readonly string[] | undefined;
+  /** Whether a spell, at a rank if the pick names one, repeats what an entry that takes the choice has before it. */
+  readonly repeats: (id: string, rank: number | undefined) => boolean;
+}
+
+function entryReads(choiceId: string, state: State, owner: Owner): EntryReads {
+  const key = ownerChoiceKey(owner, choiceId);
+  const traditions = new Map<SpellcastingRef, string | undefined>();
+  const choices = new Map<SpellcastingRef, readonly string[] | undefined>();
+  let repeats: EntryReads["repeats"] | undefined;
+  return {
+    tradition: (ref) => {
+      if (!traditions.has(ref))
+        traditions.set(ref, entryTradition(ref, state)?.tradition);
+      return traditions.get(ref);
+    },
+    choices: (ref) => {
+      if (!choices.has(ref)) {
+        const others = repertoireChoices(ref, state).filter((k) => k !== key);
+        choices.set(ref, others.length === 0 ? undefined : others);
+      }
+      return choices.get(ref);
+    },
+    repeats: (id, rank) => (repeats ??= repeatsBefore(key, state))(id, rank),
+  };
+}
+
+/** Every filter in `filter`: itself and its alternatives. */
+const allFilters = (filter: ChoiceFilter): readonly ChoiceFilter[] => [
+  filter,
+  ...filter.anyOf,
+];
+
+/** Whether `filter`, or one of its alternatives, reads a tradition that is not known yet (BUILD-056). */
+const awaitsTradition = (
+  filter: ChoiceFilter,
+  state: State,
+  owner: Owner,
+  reads: EntryReads,
+): boolean =>
+  allFilters(filter).some(
+    ({ spell, notTraditionOf }) =>
+      (spell !== undefined &&
+        spell.traditionChoice !== "" &&
+        pickedTraditions(spell.traditionChoice, state, owner) === undefined) ||
+      [spell?.traditionOf, notTraditionOf].some(
+        (ref) => ref !== undefined && reads.tradition(ref) === undefined,
+      ),
+  );
+
+/**
+ * What `filter` waits for (BUILD-056): each tradition it reads, and the choices of the entries whose picks it offers.
+ *
+ * Known limit: it names every choice of the entry, also one whose spells the rest of `filter` refuses. So a choice of
+ * cantrips stays open when the entry's only choices with options take ranked spells. That would matter for a spontaneous
+ * entry that choices join, none of which lets the player pick a cantrip.
+ */
+function waitsOf(
+  filter: ChoiceFilter,
+  state: State,
+  owner: Owner,
+  reads: EntryReads,
+): Waits {
+  const groups: (readonly string[])[] = [];
+  let unnamed = false;
+  for (const { spell, notTraditionOf } of allFilters(filter)) {
+    const choiceId = spell?.traditionChoice ?? "";
+    if (
+      choiceId !== "" &&
+      pickedTraditions(choiceId, state, owner) === undefined
+    )
+      groups.push([ownerChoiceKey(owner, choiceId)]);
+    for (const ref of [spell?.traditionOf, notTraditionOf])
+      unnamed ||= ref !== undefined && reads.tradition(ref) === undefined;
+  }
+  const pickedIn = filter.spell?.pickedIn;
+  const picks = pickedIn === undefined ? undefined : reads.choices(pickedIn);
+  if (picks !== undefined) groups.push(picks);
+  return { groups, unnamed };
+}
+
+/**
+ * Whether `filter` asks for a pick of an entry that keeps none, as it is prepared, the character lacks it or no choice
+ * joins it.
+ *
+ * Rules: Starfinder Player Core › Ancestries & Backgrounds › Human › Human Ancestry Feats › 1st Level › Adapted Cantrip
+ * Modelling choice: there is nothing to replace then, so the choice needs no pick (RULING-069).
+ */
+const needsNoPick = ({ spell }: ChoiceFilter, reads: EntryReads): boolean =>
+  spell?.pickedIn !== undefined && reads.choices(spell.pickedIn) === undefined;
+
+/**
+ * Why `filter.spell` refuses `entity` (BUILD-056). A tradition that is not known yet refuses nothing, and neither does
+ * what is read of the entries while the graph still grants, which can still change it.
+ *
+ * Rules: Starfinder Player Core › Spells › Cantrips
+ * Rules: Starfinder Player Core › Spells › Focus Spells › Spellcasters with Focus Spells › Magical Traditions
+ * Modelling choice: a cantrip is what the data marks as one (RULING-073).
+ */
+function spellReason(
+  { spell: wanted }: ChoiceFilter,
+  { id: spellId, body }: Entity,
+  state: State,
+  owner: Owner,
+  reads: EntryReads,
+): string | undefined {
+  if (wanted === undefined || body.case !== "spell") return undefined;
+  const { cantrip, traditions } = body.value;
+  if (
+    isFieldSet(wanted, SpellFilterSchema.field.cantrip) &&
+    cantrip !== wanted.cantrip
+  )
+    return cantrip ? "it is a cantrip" : "it is not a cantrip";
+  if (state.ranksPending === true) return undefined;
+  const picked =
+    wanted.traditionChoice === ""
+      ? undefined
+      : pickedTraditions(wanted.traditionChoice, state, owner);
+  if (
+    picked !== undefined &&
+    !traditions.some((id) => picked.some((pick) => picksEntity(pick, id)))
+  )
+    return "it is not of the slot's tradition";
+  const own =
+    wanted.traditionOf === undefined
+      ? undefined
+      : reads.tradition(wanted.traditionOf);
+  if (own !== undefined && !traditions.includes(own))
+    return "it is not of the slot's tradition";
+  const choices =
+    wanted.pickedIn === undefined ? undefined : reads.choices(wanted.pickedIn);
+  if (
+    choices !== undefined &&
+    !choices.some((key) =>
+      state.choicePicks.get(key)?.some((pick) => picksEntity(pick, spellId)),
+    )
+  )
+    return "it is not one of the entry's picked spells";
+  return undefined;
+}
 
 function filterAccepts(
   filter: ChoiceFilter,
@@ -210,6 +377,7 @@ function filterAccepts(
   matched: readonly Pick[] | undefined,
   owner: Owner,
   choiceId: string,
+  reads: EntryReads,
 ): string | undefined {
   const { entity: e, item } = candidate;
   if (filter.kind !== EntityKind.UNSPECIFIED && kindOf(e) !== filter.kind)
@@ -245,6 +413,15 @@ function filterAccepts(
   ) {
     return "it is not of the slot's tradition";
   }
+  const unfit = spellReason(filter, e, state, owner, reads);
+  if (unfit !== undefined) return unfit;
+  // Modelling choice: a tradition is another than the entry's when it isn't the same one (RULING-069).
+  if (
+    filter.notTraditionOf !== undefined &&
+    state.ranksPending !== true &&
+    reads.tradition(filter.notTraditionOf) === e.id
+  )
+    return "it is the entry's own tradition";
   if (matched !== undefined && !isMatched(candidate, matched))
     return "it is not a pick of the matched choice";
   if (item !== undefined) {
@@ -256,6 +433,20 @@ function filterAccepts(
     if (!reachesRank(filter, item, state, owner, choiceId))
       return "the character lacks the proficiency rank it needs";
   }
+  // Rules: Starfinder Galactic Ancestries › New Ancestries › Entu Colony › Entu Ancestry Feats › 1st Level › Psychic Fungus
+  const fitsOne = (f: ChoiceFilter): boolean =>
+    filterAccepts(
+      f,
+      candidate,
+      state,
+      undefined,
+      undefined,
+      owner,
+      choiceId,
+      reads,
+    ) === undefined;
+  if (filter.anyOf.length > 0 && !filter.anyOf.some(fitsOne))
+    return "it matches none of the slot's alternatives";
   return undefined;
 }
 
@@ -315,8 +506,28 @@ export function choiceSetDef(
     opts.case === "filter" && opts.value.kind === EntityKind.ITEM
       ? opts.value
       : undefined;
-  const judge = (filter: ChoiceFilter, candidate: Candidate) =>
-    filterAccepts(filter, candidate, state, maxLevel, matched, owner, cs.id);
+  const offersPicks =
+    opts.case === "filter" && opts.value.spell?.pickedIn !== undefined;
+  const ranked = opts.case === "filter" && opts.value.spell?.pickRank === true;
+  // Read when asked: what decides a tradition can come after the choice opens.
+  const look = () => entryReads(cs.id, state, owner);
+  const waits = (reads: EntryReads): boolean =>
+    opts.case === "filter" && awaitsTradition(opts.value, state, owner, reads);
+  const judge = (
+    filter: ChoiceFilter,
+    candidate: Candidate,
+    reads: EntryReads,
+  ) =>
+    filterAccepts(
+      filter,
+      candidate,
+      state,
+      maxLevel,
+      matched,
+      owner,
+      cs.id,
+      reads,
+    );
 
   /**
    * Why the slot refuses the inventory entry `id`.
@@ -324,7 +535,7 @@ export function choiceSetDef(
    * Rules: Starfinder Galaxy Guide › Ancestries › Kalo › Kalo Ancestry Feats › 1st Level › Check It Out!
    * Modelling choice: a custom item has no data a filter can judge, so it is never offered.
    */
-  const acceptOwned = (id: string): string | undefined => {
+  const acceptOwned = (id: string, reads: EntryReads): string | undefined => {
     if (itemFilter?.owned !== true)
       return "the slot does not take an owned item";
     const item = state.owned?.get(id);
@@ -333,10 +544,10 @@ export function choiceSetDef(
       typeof item === "object" ? state.entities.get(item.itemId) : undefined;
     return typeof item !== "object" || entity === undefined
       ? "it is not in the ruleset"
-      : judge(itemFilter, { entity, item });
+      : judge(itemFilter, { entity, item }, reads);
   };
 
-  const acceptEntity = (id: string): string | undefined => {
+  const acceptEntity = (id: string, reads: EntryReads): string | undefined => {
     const e = state.entities.get(id);
     if (opts.case === "explicit") {
       if (!opts.value.ids.includes(id) || e === undefined)
@@ -348,9 +559,54 @@ export function choiceSetDef(
         return "the slot takes an item the character owns";
       return e === undefined
         ? "it is not in the ruleset"
-        : judge(opts.value, { entity: e, item: listedView(e) });
+        : judge(opts.value, { entity: e, item: listedView(e) }, reads);
     }
     return "the slot does not take an entity";
+  };
+  /**
+   * Why the slot refuses the spell `id` at `rank`.
+   *
+   * Rules: Starfinder Player Core › Spells › Spell Slots › Heightened Spells
+   */
+  const acceptRanked = (
+    id: string,
+    rank: number,
+    reads: EntryReads,
+  ): string | undefined => {
+    const reason = acceptEntity(id, reads);
+    if (reason !== undefined) return reason;
+    const own = ownRank(id);
+    if (rank < own) return "its rank is below the spell's own";
+    return rank > (maxLevel ?? own)
+      ? "its rank is above the slot's"
+      : undefined;
+  };
+  /**
+   * Why the slot refuses the spell `id`, at `rank` if it names one, as a repeat of what its entry has (BUILD-056). The
+   * slot offers the spell all the same.
+   *
+   * Modelling choice: a pick may not give what the entry has at that rank (RULING-068).
+   */
+  const repeats = (
+    id: string,
+    rank: number | undefined,
+    reads: EntryReads,
+  ): string | undefined =>
+    state.ranksPending !== true && reads.repeats(id, rank)
+      ? "the entry already has it"
+      : undefined;
+  const ownRank = (id: string): number => {
+    const body = state.entities.get(id)?.body;
+    return body?.case === "spell" ? body.value.rank : 0;
+  };
+  /** The picks that the slot offers of the entity `id`: with `pickRank`, one for each rank it can have. */
+  const picksOf = (id: string): Pick[] => {
+    if (!ranked) return [id];
+    const own = ownRank(id);
+    return Array.from(
+      { length: Math.max(0, (maxLevel ?? own) - own + 1) },
+      (_, i) => ({ spell: id, rank: own + i }),
+    );
   };
   const option = (id: string) =>
     opts.case === "optionList"
@@ -395,12 +651,37 @@ export function choiceSetDef(
           },
         }
       : {}),
+    // So does a choice from an entry's picks when no choice of the entry can take one.
     // Rules: Starfinder Player Core › Ancestries & Backgrounds › Shirren › Shirren Ancestry Feats › 1st Level › Unconventional Weaponry
     // Modelling choice: the rules offer items the data may not have, so a choice that can offer none holds nothing open.
     mayLackOptions:
-      itemFilter !== undefined && preset === undefined && !cs.allowLoreTopic,
-    ...(opts.case === "filter" && matched?.length === 0
-      ? { waitsFor: ownerChoiceKey(owner, opts.value.matchesChoice) }
+      (itemFilter !== undefined || offersPicks) &&
+      preset === undefined &&
+      !cs.allowLoreTopic,
+    ...(opts.case === "filter"
+      ? {
+          waitsFor: () => {
+            const waited = waitsOf(opts.value, state, owner, look());
+            return matched?.length === 0
+              ? {
+                  ...waited,
+                  groups: [
+                    [ownerChoiceKey(owner, opts.value.matchesChoice)],
+                    ...waited.groups,
+                  ],
+                }
+              : waited;
+          },
+        }
+      : {}),
+    ...(opts.case === "filter" && preset === undefined
+      ? {
+          needsNoPick: () => needsNoPick(opts.value, look()),
+          complete: () => {
+            const reads = look();
+            return needsNoPick(opts.value, reads) || !waits(reads);
+          },
+        }
       : {}),
     // Modelling choice: an option with no cost (0, the proto default) costs 1, so every pick spends the budget.
     cost: (pick) => {
@@ -411,7 +692,16 @@ export function choiceSetDef(
       return o === undefined || o.cost === 0 ? 1 : o.cost;
     },
     accept: (pick) => {
-      if (typeof pick === "string") return acceptEntity(pick);
+      const reads = look();
+      if (typeof pick === "string")
+        return ranked
+          ? "the slot takes a spell with a rank"
+          : (acceptEntity(pick, reads) ?? repeats(pick, undefined, reads));
+      if ("spell" in pick && ranked)
+        return (
+          acceptRanked(pick.spell, pick.rank, reads) ??
+          repeats(pick.spell, pick.rank, reads)
+        );
       if ("lore" in pick) {
         if (!cs.allowLoreTopic) return "the slot does not take a Lore topic";
         return topics.size === 0 || topics.has(loreTopicKey(pick.lore))
@@ -425,22 +715,25 @@ export function choiceSetDef(
           ? "the option is not offered"
           : undefined;
       }
-      if ("owned" in pick) return acceptOwned(pick.owned);
+      if ("owned" in pick) return acceptOwned(pick.owned, reads);
       return "the slot does not take this kind of pick";
     },
     options: () => {
       const out: Pick[] = [];
+      const reads = look();
       if (opts.case === "explicit")
         out.push(
-          ...opts.value.ids.filter((id) => acceptEntity(id) === undefined),
+          ...opts.value.ids.filter(
+            (id) => acceptEntity(id, reads) === undefined,
+          ),
         );
       if (itemFilter?.owned === true)
         out.push(
           ...[...(state.owned?.keys() ?? [])]
-            .filter((id) => acceptOwned(id) === undefined)
+            .filter((id) => acceptOwned(id, reads) === undefined)
             .map((owned) => ({ owned })),
         );
-      else if (opts.case === "filter") {
+      else if (opts.case === "filter" && !waits(reads)) {
         const pool =
           opts.value.kind === EntityKind.UNSPECIFIED
             ? [...state.entities.values()].toSorted((a, b) =>
@@ -449,8 +742,8 @@ export function choiceSetDef(
             : entitiesOfKind(state, opts.value.kind);
         out.push(
           ...pool
-            .filter((e) => acceptEntity(e.id) === undefined)
-            .map((e) => e.id),
+            .filter((e) => acceptEntity(e.id, reads) === undefined)
+            .flatMap((e) => picksOf(e.id)),
         );
       }
       if (opts.case === "optionList") {

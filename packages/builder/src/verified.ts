@@ -8,6 +8,8 @@ import type {
   BulkLine,
   BulkSheet,
   DamagePart,
+  EntrySpell,
+  FocusPool,
   Granted,
   HandsSheet,
   InitiativeLine,
@@ -15,6 +17,7 @@ import type {
   ModifierLine,
   Part,
   Sheet,
+  SpellcastingEntry,
   Stat,
   Strike,
   Wealth,
@@ -443,6 +446,67 @@ const areaAttacks = (
     );
   });
 
+type Slot = SpellcastingEntry["slots"][number];
+
+/** A rank that only `sure` has slots of has 0 of them. */
+function slots(now: readonly Slot[], sure: readonly Slot[]): Slot[] {
+  const { pairs, lost } = paired(now, sure, (s) => s.rank);
+  return [
+    ...pairs.map(([n, s]) => judged(n, s?.count !== n.count)),
+    ...lost.map((s) => ({ rank: s.rank, count: 0, unverified: true })),
+  ].toSorted((a, b) => a.rank - b.rank);
+}
+
+/** What a spell states, in which the order of the sources says nothing. What gives it doesn't count. */
+const spellSays = (s: EntrySpell): unknown => [
+  s.cantrip,
+  s.castable,
+  s.signature,
+  s.onSpellList,
+  s.cached,
+  s.removedTraits.toSorted(compareStrings),
+  s.notes.map(exact).toSorted(compareStrings),
+];
+
+const entrySpells = (
+  now: readonly EntrySpell[],
+  sure: readonly EntrySpell[],
+): EntrySpell[] =>
+  paired(now, sure, (s) => [
+    s.spell ?? s.sources.map((from) => from.source),
+    s.rank,
+  ]).pairs.map(([n, s]) =>
+    judged(n, s === undefined || differ(n, s, spellSays)),
+  );
+
+const spellcasting = (
+  now: readonly SpellcastingEntry[],
+  sure: readonly SpellcastingEntry[],
+): SpellcastingEntry[] =>
+  paired(now, sure, (e) => e.id).pairs.map(([n, s]) =>
+    judged(
+      {
+        ...n,
+        slots: slots(n.slots, s?.slots ?? []),
+        spells: entrySpells(n.spells, s?.spells ?? []),
+      },
+      s === undefined ||
+        differ(
+          n,
+          s,
+          (e) => e.kind,
+          (e) => e.tradition,
+          (e) => e.attribute,
+          (e) => e.attack,
+          (e) => e.dc,
+          (e) => e.recharge,
+        ),
+    ),
+  );
+
+const focusPool = (now: FocusPool, sure: FocusPool | undefined): FocusPool =>
+  judged(now, now.max !== sure?.max);
+
 /**
  * `now` with each number marked unverified that `sure`, the sheet without what is unverified, has another of or lacks. A line
  * keeps the mark of its source too. What counts only in `sure` shows as an unverified line of 0.
@@ -479,12 +543,16 @@ export function markDifferences(now: Sheet, sure: Sheet): Sheet {
     immunities: granted(now.immunities, sure.immunities),
     resources: granted(now.resources, sure.resources),
     notes: granted(now.notes, sure.notes),
-    spellcasting: granted(now.spellcasting, sure.spellcasting),
+
     wealth: wealth(now.wealth, sure.wealth),
     bulk: bulk(now.bulk, sure.bulk),
     hands: hands(now.hands, sure.hands),
     limits: limits(now.limits, sure.limits),
     strikes: strikes(now.strikes, sure.strikes),
     areaAttacks: areaAttacks(now.areaAttacks, sure.areaAttacks),
+    spellcasting: spellcasting(now.spellcasting, sure.spellcasting),
+    ...(now.focusPool === undefined
+      ? {}
+      : { focusPool: focusPool(now.focusPool, sure.focusPool) }),
   };
 }

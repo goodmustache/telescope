@@ -4,12 +4,17 @@ import { entity, progression, skill } from "../test/fixtures/index.ts";
 import { checkPicks } from "./legality.ts";
 import {
   entityDataProblems,
+  entitySlots,
   entitySlotProblems,
   openCharacterSlots,
   openSlotsFor,
+  type SlotDef,
+  toChoices,
 } from "./slots.ts";
 import { mirror } from "../test/fixtures/training.ts";
 import { type StateInput, testState } from "./slots.testing.ts";
+import { casterJson } from "./spellcasting.testing.ts";
+import type { State } from "./state.ts";
 import type { OpenChoice, Pick } from "./types.ts";
 import { worship } from "./worship.ts";
 
@@ -1160,6 +1165,120 @@ describe("skill slots", () => {
     ]);
   });
 
+  describe("a replacement of any skill", () => {
+    const ANY = "ON_REDUNDANT_CHOOSE_ANY_SKILL";
+    /** What the grant trains, as its picks, all of it trained by the ancestry already. */
+    const redundant = (...trains: Pick[]) =>
+      testState({
+        entities: [
+          ...common(),
+          entity("background.any", {
+            background: {},
+            effects: [
+              {
+                id: "pair",
+                activation: PASSIVE,
+                choiceSet: {
+                  id: "pair",
+                  count: { constant: trains.length },
+                  allowLoreTopic: true,
+                  filter: { kind: "ENTITY_KIND_SKILL" },
+                },
+              },
+              {
+                id: "train",
+                activation: PASSIVE,
+                grantProficiency: {
+                  selector: { target: "SELECTOR_TARGET_SKILL" },
+                  rank: "PROFICIENCY_RANK_TRAINED",
+                  onRedundant: ANY,
+                  choiceId: "pair",
+                },
+              },
+            ],
+          }),
+        ],
+        granted: { "background.any": { order: 3 } },
+        picks: { "background.any/pair@1": trains },
+        trainings: ["skill.brawn", "lore.mining"].map((selector) => ({
+          selector,
+          rank: 1,
+          source: "ancestry.fixture",
+          order: 1,
+        })),
+      });
+    const slotOf = (s: State) =>
+      must(byKey(openSlotsFor("background.any", s), "background.any/train@1"));
+
+    it.each<[string, Pick]>([
+      ["skill", "skill.brawn"],
+      ["Lore", { lore: "Mining" }],
+    ])(
+      "[BUILD-014] a redundant %s is replaced by an untrained skill or Lore topic, and by nothing trained",
+      (_, trains) => {
+        const s = redundant(trains);
+        const slot = slotOf(s);
+        expect(slot).toEqual({
+          key: "background.any/train@1",
+          slot: "background.any/train",
+          level: 1,
+          grantor: "background.any",
+          kind: "skill",
+          count: 1,
+          optional: false,
+          options: ["skill.finesse", "skill.insight"],
+          freeLore: true,
+          loreTopics: [],
+          picks: [],
+          complete: false,
+        });
+        for (const pick of [...slot.options, { lore: "Piloting" }])
+          expect(checkPicks(slot, [pick], s)).toEqual({
+            legal: [pick],
+            problems: [],
+          });
+        for (const pick of ["skill.brawn", { lore: "mining" }]) {
+          const { legal, problems } = checkPicks(slot, [pick], s);
+          expect(legal).toEqual([]);
+          expect(problems.map((p) => [p.kind, p.message])).toEqual([
+            [
+              "illegal-pick",
+              `Pick ${JSON.stringify(pick)} is not legal in slot "background.any/train": it is already trained.`,
+            ],
+          ]);
+        }
+      },
+    );
+
+    it("[BUILD-014] two redundant trainings take two picks, each a skill or a Lore topic in any order", () => {
+      const s = redundant("skill.brawn", { lore: "Mining" });
+      const slot = slotOf(s);
+      expect(slot).toMatchObject({
+        kind: "skill",
+        count: 2,
+        freeLore: true,
+        complete: false,
+      });
+      const picks: Pick[][] = [
+        ["skill.finesse", { lore: "Piloting" }],
+        [{ lore: "Piloting" }, "skill.finesse"],
+        ["skill.finesse", "skill.insight"],
+        [{ lore: "Piloting" }, { lore: "Docking" }],
+      ];
+      for (const pair of picks)
+        expect(checkPicks(slot, pair, s)).toEqual({
+          legal: pair,
+          problems: [],
+        });
+    });
+
+    it("[BUILD-014] opens nothing while the skill is not trained earlier, and says what redundancy does", () => {
+      const s = trained(trainer(ANY), {}, []);
+      expect(openSlotsFor("background.trainer", s)).toEqual([]);
+      expect(entityDataProblems("background.trainer", s)).toEqual([]);
+    });
+  });
+
   it("[BUILD-014] NONE opens no slot and gives no problem; unset opens no slot and gives one data warning", () => {
     const none = trained(trainer("ON_REDUNDANT_NONE"));
     expect(openSlotsFor("background.trainer", none)).toEqual([]);
@@ -1682,6 +1801,13 @@ describe("choice sets", () => {
     expect(
       openSlotsFor("class-feature.weapon", state({ extra: [weapon(true)] }))[0],
     ).toMatchObject({ optional: true, complete: true });
+    const full = state({
+      extra: [weapon(true)],
+      picks: { "class-feature.weapon/traits@1": [{ option: "reach" }] },
+    });
+    expect(openSlotsFor("class-feature.weapon", full)[0]).toMatchObject({
+      complete: true,
+    });
   });
 
   it("[BUILD-017] an option's when hides it until a feat later in the order is held, and checkPicks leaves when to the fixed point", () => {
@@ -1837,6 +1963,895 @@ describe("choice sets", () => {
       ["background.filters/match@1", 2, ["feat.xonly"]],
       ["background.filters/listed@1", 1, ["feat.zed", "feat.both"]],
     ]);
+  });
+
+  describe("spell filters", () => {
+    const PICKER = "background.spell-picker";
+    const SPELL = { kind: "ENTITY_KIND_SPELL" };
+    /** A state with a background that has these choices, by id, and the choice `id` on it. */
+    const spells = (
+      sets: Readonly<Record<string, JsonObject>>,
+      input: Partial<StateInput> = {},
+      more: { effects?: JsonObject[]; state?: Partial<State> } = {},
+    ) => {
+      const judged = state({
+        ...input,
+        entities: [
+          ...casterJson(),
+          ...(input.entities ?? []),
+          entity(PICKER, {
+            background: {},
+            effects: [
+              ...Object.entries(sets).map(([id, options]) => ({
+                id,
+                activation: PASSIVE,
+                choiceSet: { id, count: { constant: 1 }, ...options },
+              })),
+              ...(more.effects ?? []),
+            ],
+          }),
+        ],
+      });
+      const s: State = { ...judged, ...more.state };
+      const choice = (id: string) =>
+        must(byKey(openSlotsFor(PICKER, s), `${PICKER}/${id}@1`));
+      return {
+        options: (id: string) => choice(id).options,
+        complete: (id: string) => choice(id).complete,
+        /** Why the choice refuses `pick`; undefined when it takes it. */
+        refusal: (id: string, pick: Pick) =>
+          checkPicks(choice(id), [pick], s).problems[0]?.message,
+      };
+    };
+    const refused = (id: string, pick: Pick, reason: string) =>
+      `Pick ${JSON.stringify(pick)} is not legal in slot "${PICKER}/${id}": ${reason}.`;
+    const CANTRIPS = ["cinder", "drip", "mist", "spark", "steam", "warmth"];
+    const RANKED = [
+      "beacon",
+      "eddy",
+      "flare",
+      "kindle",
+      "scald",
+      "smolder",
+      "undertow",
+      "wave",
+    ];
+    const ids = (names: readonly string[]) => names.map((n) => `spell.${n}`);
+
+    it("[BUILD-056] cantrip takes only cantrips when true, only other spells when false, and both when unset", () => {
+      const r = spells({
+        only: { filter: { ...SPELL, spell: { cantrip: true } } },
+        others: { filter: { ...SPELL, spell: { cantrip: false } } },
+        both: { filter: { ...SPELL, spell: {} } },
+      });
+      expect(r.options("only")).toEqual(ids(CANTRIPS));
+      expect(r.options("others")).toEqual(ids(RANKED));
+      expect(r.options("both")).toEqual(
+        ids([...CANTRIPS, ...RANKED].toSorted()),
+      );
+      expect(r.refusal("only", "spell.flare")).toBe(
+        refused("only", "spell.flare", "it is not a cantrip"),
+      );
+      expect(r.refusal("others", "spell.spark")).toBe(
+        refused("others", "spell.spark", "it is a cantrip"),
+      );
+    });
+
+    describe("traditionChoice", () => {
+      const sets = {
+        tradition: { filter: { kind: "ENTITY_KIND_TRADITION" } },
+        cantrip: {
+          filter: {
+            ...SPELL,
+            spell: { cantrip: true, traditionChoice: "tradition" },
+          },
+        },
+      };
+
+      it("[BUILD-056] offers the list of the tradition picked there, with a spell that is also on another", () => {
+        const r = spells(sets, {
+          picks: { [`${PICKER}/tradition@1`]: ["tradition.tide"] },
+        });
+        expect(r.options("cantrip")).toEqual(ids(["drip", "mist", "steam"]));
+        expect(r.refusal("cantrip", "spell.steam")).toBeUndefined();
+        expect(r.refusal("cantrip", "spell.spark")).toBe(
+          refused(
+            "cantrip",
+            "spell.spark",
+            "it is not of the slot's tradition",
+          ),
+        );
+      });
+
+      it("[BUILD-056] before that pick the choice offers nothing, keeps a stored pick and stays incomplete", () => {
+        const r = spells(sets, {
+          picks: { [`${PICKER}/cantrip@1`]: ["spell.spark"] },
+        });
+        expect(r.options("cantrip")).toEqual([]);
+        expect(r.refusal("cantrip", "spell.spark")).toBeUndefined();
+        expect(r.complete("cantrip")).toBe(false);
+        const known = spells(sets, {
+          picks: {
+            [`${PICKER}/tradition@1`]: ["tradition.ember"],
+            [`${PICKER}/cantrip@1`]: ["spell.spark"],
+          },
+        });
+        expect(known.complete("cantrip")).toBe(true);
+      });
+    });
+
+    it("[BUILD-056][BUILD-017] pickRank offers each spell at each rank from its own through maxLevel, and takes no id", () => {
+      const ranked = (max: number) => ({
+        filter: {
+          ...SPELL,
+          maxLevel: { constant: max },
+          traditionId: "tradition.ember",
+          spell: { cantrip: false, pickRank: true },
+        },
+      });
+      const r = spells({ one: ranked(1), two: ranked(2) });
+      expect(r.options("one")).toEqual([
+        { spell: "spell.flare", rank: 1 },
+        { spell: "spell.scald", rank: 1 },
+        { spell: "spell.smolder", rank: 1 },
+      ]);
+      expect(r.options("two")).toEqual([
+        { spell: "spell.beacon", rank: 2 },
+        { spell: "spell.flare", rank: 1 },
+        { spell: "spell.flare", rank: 2 },
+        { spell: "spell.scald", rank: 1 },
+        { spell: "spell.scald", rank: 2 },
+        { spell: "spell.smolder", rank: 1 },
+        { spell: "spell.smolder", rank: 2 },
+      ]);
+      const cases: [string, Pick, string | undefined][] = [
+        ["one", { spell: "spell.flare", rank: 1 }, undefined],
+        ["two", { spell: "spell.flare", rank: 2 }, undefined],
+        ["one", "spell.flare", "the slot takes a spell with a rank"],
+        [
+          "one",
+          { spell: "spell.flare", rank: 2 },
+          "its rank is above the slot's",
+        ],
+        [
+          "two",
+          { spell: "spell.beacon", rank: 1 },
+          "its rank is below the spell's own",
+        ],
+        [
+          "one",
+          { spell: "spell.wave", rank: 1 },
+          "it is not of the slot's tradition",
+        ],
+        ["one", { spell: "spell.gone", rank: 1 }, "it is not in the ruleset"],
+      ];
+      for (const [id, pick, reason] of cases)
+        expect(r.refusal(id, pick)).toBe(
+          reason === undefined ? undefined : refused(id, pick, reason),
+        );
+    });
+
+    it("[BUILD-017] without pickRank a spell is picked by its id only", () => {
+      const r = spells({ plain: { filter: SPELL } });
+      const pick = { spell: "spell.flare", rank: 1 };
+      expect(r.refusal("plain", pick)).toBe(
+        refused("plain", pick, "the slot does not take this kind of pick"),
+      );
+      expect(r.refusal("plain", "spell.flare")).toBeUndefined();
+    });
+
+    it("[BUILD-016] matchesChoice offers the spell that a choice with pickRank picked", () => {
+      const r = spells(
+        {
+          first: {
+            filter: {
+              ...SPELL,
+              maxLevel: { constant: 1 },
+              spell: { pickRank: true },
+            },
+          },
+          again: { filter: { ...SPELL, matchesChoice: "first" } },
+        },
+        {
+          picks: {
+            [`${PICKER}/first@1`]: [{ spell: "spell.flare", rank: 1 }],
+          },
+        },
+      );
+      expect(r.options("again")).toEqual(["spell.flare"]);
+    });
+
+    it("[BUILD-016] anyOf takes what one of its filters takes, and the outer filter still applies", () => {
+      const marked = (name: string, cantrip: boolean) =>
+        entity(`spell.${name}`, {
+          traits: [{ name: "mental" }],
+          spell: { rank: 1, cantrip },
+        });
+      const r = spells(
+        {
+          either: {
+            filter: {
+              ...SPELL,
+              spell: { cantrip: true },
+              anyOf: [
+                { traits: ["mental"] },
+                { traditionId: "tradition.tide" },
+              ],
+            },
+          },
+        },
+        { entities: [marked("hum", true), marked("roar", false)] },
+      );
+      expect(r.options("either")).toEqual(
+        ids(["drip", "hum", "mist", "steam"]),
+      );
+      expect(r.refusal("either", "spell.spark")).toBe(
+        refused(
+          "either",
+          "spell.spark",
+          "it matches none of the slot's alternatives",
+        ),
+      );
+      expect(r.refusal("either", "spell.roar")).toBe(
+        refused("either", "spell.roar", "it is not a cantrip"),
+      );
+    });
+
+    it("[BUILD-056] a filter in anyOf that reads an unknown tradition keeps the whole choice waiting", () => {
+      const r = spells(
+        {
+          tradition: { filter: { kind: "ENTITY_KIND_TRADITION" } },
+          either: {
+            filter: {
+              ...SPELL,
+              anyOf: [
+                { traits: ["mental"] },
+                { ...SPELL, spell: { traditionChoice: "tradition" } },
+              ],
+            },
+          },
+        },
+        { picks: { [`${PICKER}/either@1`]: ["spell.spark"] } },
+      );
+      expect(r.options("either")).toEqual([]);
+      expect(r.refusal("either", "spell.spark")).toBeUndefined();
+      expect(r.complete("either")).toBe(false);
+    });
+
+    /** The granted entities of a singer, without a connection and so without a tradition. */
+    const SINGER = {
+      "class.singer": { order: 1 },
+      "class-feature.singing": { order: 2 },
+    };
+    const TIDE = { ...SINGER, "subclass.tide-choir": { order: 3 } };
+    const ENGRAVER = {
+      "class.engraver": { order: 1 },
+      "class-feature.engraving": { order: 2 },
+    };
+    const CLASS_ENTRY = { classEntry: true };
+    const SUNG = "class-feature.singing/cantrips@1";
+
+    describe("traditionOf", () => {
+      const sets = {
+        cantrip: {
+          filter: {
+            ...SPELL,
+            spell: { cantrip: true, traditionOf: CLASS_ENTRY },
+          },
+        },
+      };
+
+      it("[BUILD-056] offers only the list of the entry's tradition", () => {
+        const r = spells(sets, { granted: TIDE });
+        expect(r.options("cantrip")).toEqual(ids(["drip", "mist", "steam"]));
+        expect(r.refusal("cantrip", "spell.spark")).toBe(
+          refused(
+            "cantrip",
+            "spell.spark",
+            "it is not of the slot's tradition",
+          ),
+        );
+      });
+
+      it("[BUILD-056][BUILD-017] takes a spell at a rank only from the list of the entry's tradition", () => {
+        const r = spells(
+          {
+            ranked: {
+              filter: {
+                ...SPELL,
+                maxLevel: { constant: 1 },
+                spell: {
+                  cantrip: false,
+                  pickRank: true,
+                  traditionOf: CLASS_ENTRY,
+                },
+              },
+            },
+          },
+          { granted: TIDE },
+        );
+        const flare = { spell: "spell.flare", rank: 1 };
+        expect(
+          r.refusal("ranked", { spell: "spell.wave", rank: 1 }),
+        ).toBeUndefined();
+        expect(r.refusal("ranked", flare)).toBe(
+          refused("ranked", flare, "it is not of the slot's tradition"),
+        );
+      });
+
+      it.each([
+        ["without a tradition", SINGER],
+        ["that the character lacks", {}],
+      ])(
+        "[BUILD-056] with an entry %s it offers nothing, keeps a stored pick and stays incomplete",
+        (_, granted) => {
+          const r = spells(sets, {
+            granted,
+            picks: { [`${PICKER}/cantrip@1`]: ["spell.spark"] },
+          });
+          expect(r.options("cantrip")).toEqual([]);
+          expect(r.refusal("cantrip", "spell.spark")).toBeUndefined();
+          expect(r.refusal("cantrip", "spell.flare")).toBe(
+            refused("cantrip", "spell.flare", "it is not a cantrip"),
+          );
+          expect(r.complete("cantrip")).toBe(false);
+        },
+      );
+    });
+
+    describe("notTraditionOf", () => {
+      const sets = {
+        other: {
+          filter: {
+            kind: "ENTITY_KIND_TRADITION",
+            notTraditionOf: CLASS_ENTRY,
+          },
+        },
+      };
+
+      it("[BUILD-056] offers every tradition but the entry's", () => {
+        const r = spells(sets, { granted: TIDE });
+        expect(r.options("other")).toEqual(["tradition.ember"]);
+        expect(r.refusal("other", "tradition.tide")).toBe(
+          refused("other", "tradition.tide", "it is the entry's own tradition"),
+        );
+      });
+
+      it.each([
+        ["without a tradition", SINGER],
+        ["that the character lacks", {}],
+      ])(
+        "[BUILD-056] with an entry %s it offers nothing, keeps a stored pick and stays incomplete",
+        (_, granted) => {
+          const r = spells(sets, {
+            granted,
+            picks: { [`${PICKER}/other@1`]: ["tradition.tide"] },
+          });
+          expect(r.options("other")).toEqual([]);
+          expect(r.refusal("other", "tradition.tide")).toBeUndefined();
+          expect(r.complete("other")).toBe(false);
+        },
+      );
+    });
+
+    describe("pickedIn", () => {
+      const sets = {
+        old: {
+          filter: { ...SPELL, spell: { cantrip: true, pickedIn: CLASS_ENTRY } },
+        },
+      };
+
+      it("[BUILD-056] offers only what the player picked for a spontaneous entry, not its fixed spells", () => {
+        const r = spells(sets, {
+          granted: TIDE,
+          picks: {
+            [SUNG]: ["spell.mist", "spell.steam"],
+            "class-feature.singing/rank-1@1": ["spell.eddy"],
+          },
+        });
+        expect(r.options("old")).toEqual(ids(["mist", "steam"]));
+        expect(r.refusal("old", "spell.drip")).toBe(
+          refused(
+            "old",
+            "spell.drip",
+            "it is not one of the entry's picked spells",
+          ),
+        );
+        expect(r.complete("old")).toBe(false);
+      });
+
+      it("[BUILD-056] waits for the choices of a spontaneous entry", () => {
+        const r = spells(sets, { granted: TIDE });
+        expect(r.options("old")).toEqual([]);
+        expect(r.complete("old")).toBe(false);
+      });
+
+      it.each([
+        ["prepared", ENGRAVER],
+        ["absent", {}],
+      ])(
+        "[BUILD-056] adds no limit when the entry is %s, and is complete without a pick",
+        (_, granted) => {
+          const r = spells(sets, { granted });
+          expect(r.options("old")).toEqual(ids(CANTRIPS));
+          expect(r.complete("old")).toBe(true);
+        },
+      );
+
+      it.each<[string, JsonObject]>([
+        ["no choice", {}],
+        ["only the choice itself", { choiceIds: ["old"] }],
+      ])(
+        "[BUILD-056] adds no limit when %s joins the spontaneous entry, and is complete without a pick",
+        (_, joined) => {
+          const r = spells(
+            {
+              old: {
+                filter: {
+                  ...SPELL,
+                  spell: { cantrip: true, pickedIn: { entryId: "fixed" } },
+                },
+              },
+            },
+            { granted: { [PICKER]: { order: 1 } } },
+            {
+              effects: [
+                {
+                  id: "fixed",
+                  activation: PASSIVE,
+                  grantSpellcasting: {
+                    id: "fixed",
+                    kind: "SPELLCASTING_KIND_SPONTANEOUS",
+                    spellIds: ["spell.mist"],
+                    ...joined,
+                  },
+                },
+              ],
+            },
+          );
+          expect(r.options("old")).toEqual(ids(CANTRIPS));
+          expect(r.refusal("old", "spell.spark")).toBeUndefined();
+          expect(r.complete("old")).toBe(true);
+        },
+      );
+
+      it.each<[string, JsonObject, Record<string, { order: number }>, boolean]>(
+        [
+          ["a prepared entry", CLASS_ENTRY, ENGRAVER, true],
+          ["an absent entry", CLASS_ENTRY, {}, true],
+          [
+            "an entry that no choice joins",
+            { entryId: "fixed" },
+            { [PICKER]: { order: 1 } },
+            true,
+          ],
+          ["a spontaneous entry that choices join", CLASS_ENTRY, TIDE, false],
+        ],
+      )(
+        "[BUILD-056] with a tradition that isn't known, it offers nothing for %s, and is complete only when it needs no pick",
+        (_, pickedIn, granted, complete) => {
+          const r = spells(
+            {
+              old: {
+                filter: {
+                  ...SPELL,
+                  spell: {
+                    cantrip: true,
+                    pickedIn,
+                    traditionOf: { entryId: "lacking" },
+                  },
+                },
+              },
+            },
+            { granted, picks: { [SUNG]: ["spell.mist"] } },
+            {
+              effects: [
+                {
+                  id: "fixed",
+                  activation: PASSIVE,
+                  grantSpellcasting: {
+                    id: "fixed",
+                    kind: "SPELLCASTING_KIND_SPONTANEOUS",
+                    spellIds: ["spell.mist"],
+                  },
+                },
+              ],
+            },
+          );
+          expect(r.options("old")).toEqual([]);
+          expect(r.complete("old")).toBe(complete);
+        },
+      );
+
+      it("[BUILD-056] a pick that a preset made is not the player's", () => {
+        const r = spells(
+          sets,
+          { granted: TIDE, picks: { [SUNG]: ["spell.mist"] } },
+          {
+            state: {
+              openDefs: new Map([
+                [
+                  SUNG,
+                  {
+                    key: SUNG,
+                    preset: { picks: ["spell.mist"], complete: true },
+                  } as unknown as SlotDef,
+                ],
+              ]),
+            },
+          },
+        );
+        expect(r.options("old")).toEqual([]);
+      });
+
+      it("[BUILD-056] the spell that replaces the pick is not offered for it", () => {
+        const r = spells(
+          { ...sets, new: { filter: { ...SPELL, spell: { cantrip: true } } } },
+          {
+            granted: { ...TIDE, [PICKER]: { order: 4 } },
+            picks: {
+              [SUNG]: ["spell.mist"],
+              [`${PICKER}/new@1`]: ["spell.spark"],
+            },
+          },
+          {
+            effects: [
+              {
+                id: "swap",
+                activation: PASSIVE,
+                grantSpells: {
+                  entry: CLASS_ENTRY,
+                  choiceIds: ["new"],
+                  replacesChoice: "old",
+                },
+              },
+            ],
+          },
+        );
+        expect(r.options("old")).toEqual(["spell.mist"]);
+      });
+    });
+
+    describe("a spell the entry has", () => {
+      const LAST = {
+        id: "last",
+        activation: PASSIVE,
+        grantSpells: {
+          entry: CLASS_ENTRY,
+          choiceIds: ["pick", "listed", "ranked"],
+        },
+      };
+      const sets = {
+        pick: { filter: { ...SPELL, spell: { cantrip: true } } },
+        listed: { explicit: { ids: ids(["drip", "mist"]) } },
+        ranked: {
+          filter: {
+            ...SPELL,
+            maxLevel: { constant: 2 },
+            traditionId: "tradition.tide",
+            spell: { cantrip: false, pickRank: true },
+          },
+        },
+      };
+      const granted = { ...TIDE, [PICKER]: { order: 4 } };
+      const HAS = "the entry already has it";
+
+      it("[BUILD-056] refuses what the subclass grants, at that rank only", () => {
+        const r = spells(sets, { granted }, { effects: [LAST] });
+        expect(r.refusal("pick", "spell.drip")).toBe(
+          refused("pick", "spell.drip", HAS),
+        );
+        expect(r.refusal("listed", "spell.drip")).toBe(
+          refused("listed", "spell.drip", HAS),
+        );
+        const wave = (rank: number) => ({ spell: "spell.wave", rank });
+        expect(r.refusal("ranked", wave(1))).toBe(
+          refused("ranked", wave(1), HAS),
+        );
+        expect(r.refusal("ranked", wave(2))).toBeUndefined();
+      });
+
+      it("[BUILD-056] still offers a spell that it refuses as a repeat", () => {
+        const r = spells(sets, { granted }, { effects: [LAST] });
+        const wave = { spell: "spell.wave", rank: 1 };
+        expect(r.options("pick")).toEqual(ids(CANTRIPS));
+        expect(r.options("listed")).toEqual(ids(["drip", "mist"]));
+        expect(r.options("ranked")).toContainEqual(wave);
+        expect([
+          r.refusal("pick", "spell.drip"),
+          r.refusal("listed", "spell.drip"),
+          r.refusal("ranked", wave),
+        ]).toEqual([
+          refused("pick", "spell.drip", HAS),
+          refused("listed", "spell.drip", HAS),
+          refused("ranked", wave, HAS),
+        ]);
+      });
+
+      it("[BUILD-056] refuses the pick of an earlier choice, and not the earlier pick", () => {
+        const r = spells(
+          sets,
+          {
+            granted,
+            picks: {
+              [`${PICKER}/listed@1`]: ["spell.mist"],
+              [`${PICKER}/pick@1`]: ["spell.mist"],
+            },
+          },
+          { effects: [LAST] },
+        );
+        expect(r.refusal("listed", "spell.mist")).toBeUndefined();
+        expect(r.refusal("pick", "spell.mist")).toBe(
+          refused("pick", "spell.mist", HAS),
+        );
+      });
+
+      it("[BUILD-056] refuses a repeat also while the tradition is not known", () => {
+        const r = spells(
+          {
+            pick: {
+              filter: { ...SPELL, spell: { traditionChoice: "tradition" } },
+            },
+          },
+          { granted },
+          { effects: [LAST] },
+        );
+        expect(r.refusal("pick", "spell.drip")).toBe(
+          refused("pick", "spell.drip", HAS),
+        );
+      });
+
+      it("[BUILD-053] refuses a focus entry's spell at the rank the level gives it", () => {
+        const leveled = { filter: { ...SPELL, spell: { cantrip: false } } };
+        const r = spells(
+          { a: leveled, b: leveled },
+          {
+            granted: { [PICKER]: { order: 1 } },
+            picks: { [`${PICKER}/a@1`]: ["spell.wave"] },
+          },
+          {
+            effects: [
+              {
+                id: "focus",
+                activation: PASSIVE,
+                grantSpellcasting: {
+                  id: "focus",
+                  kind: "SPELLCASTING_KIND_FOCUS",
+                  choiceIds: ["a", "b"],
+                },
+              },
+            ],
+            state: { level: 5 as 1 },
+          },
+        );
+        expect(r.refusal("b", "spell.wave")).toBe(
+          refused("b", "spell.wave", HAS),
+        );
+      });
+
+      it("[BUILD-056] a choice for another entry may repeat it", () => {
+        const r = spells(sets, { granted });
+        expect(r.refusal("pick", "spell.drip")).toBeUndefined();
+      });
+    });
+
+    describe("a choice that nothing can be picked for yet", () => {
+      const CHILD = "feat.child/child@1";
+      const wanted = (spell: JsonObject, rest: JsonObject = {}) => ({
+        filter: { ...SPELL, spell, ...rest },
+      });
+      const TRADITION = { filter: { kind: "ENTITY_KIND_TRADITION" } };
+      /**
+       * Whether each choice is complete on a state that knows its open choices. `feat.child`, a grant of the background,
+       * has a choice that a preset fills from the choice `read`.
+       */
+      const settled = (
+        sets: Readonly<Record<string, JsonObject>>,
+        granted: NonNullable<StateInput["granted"]>,
+        more: { closed?: readonly string[]; faulty?: readonly string[] } = {},
+      ) => {
+        const owners = {
+          ...granted,
+          [PICKER]: { order: 8 },
+          "feat.child": { grantor: PICKER, order: 9 },
+        };
+        const s = state({
+          entities: [
+            ...casterJson(),
+            entity("feat.child", {
+              feat: { level: 1, category: "FEAT_CATEGORY_GENERAL" },
+              effects: [
+                {
+                  id: "child",
+                  activation: PASSIVE,
+                  choiceSet: {
+                    id: "child",
+                    count: { constant: 1 },
+                    filter: SPELL,
+                  },
+                },
+              ],
+            }),
+            entity(PICKER, {
+              background: {},
+              effects: [
+                ...Object.entries(sets).map(([id, options]) => ({
+                  id,
+                  activation: PASSIVE,
+                  choiceSet: { id, count: { constant: 1 }, ...options },
+                })),
+                {
+                  id: "gift",
+                  activation: PASSIVE,
+                  grantEntity: {
+                    entityId: "feat.child",
+                    presets: [{ choiceId: "child", fromChoice: "read" }],
+                  },
+                },
+              ],
+            }),
+          ],
+          granted: owners,
+        });
+        const defs = Object.keys(owners)
+          .flatMap((id) => entitySlots(id, s).defs)
+          .filter(({ key }) => more.closed?.includes(key) !== true);
+        const choices = toChoices(defs, {
+          ...s,
+          openDefs: new Map(defs.map((def) => [def.key, def])),
+          faultyChoices: new Set(more.faulty),
+        });
+        return (key: string) => must(byKey(choices, key)).complete;
+      };
+      const READ = `${PICKER}/read@1`;
+      const PICKED = {
+        read: wanted({ cantrip: true, pickedIn: CLASS_ENTRY }),
+      };
+      const SUNG_ALL = [SUNG, "class-feature.singing/rank-1@1"];
+
+      it.each<
+        [
+          string,
+          Readonly<Record<string, JsonObject>>,
+          NonNullable<StateInput["granted"]>,
+        ]
+      >([
+        [
+          "the tradition of a choice",
+          { trad: TRADITION, read: wanted({ traditionChoice: "trad" }) },
+          {},
+        ],
+        [
+          "the tradition of a choice in anyOf",
+          {
+            trad: TRADITION,
+            read: wanted(
+              {},
+              {
+                anyOf: [
+                  { traits: ["mental"] },
+                  { ...SPELL, spell: { traditionChoice: "trad" } },
+                ],
+              },
+            ),
+          },
+          {},
+        ],
+        [
+          "the tradition of an entry",
+          { read: wanted({ traditionOf: CLASS_ENTRY }) },
+          SINGER,
+        ],
+        [
+          "the tradition of an entry the character lacks",
+          { read: wanted({ traditionOf: CLASS_ENTRY }) },
+          {},
+        ],
+        [
+          "the tradition that isn't an entry's",
+          {
+            read: {
+              filter: {
+                kind: "ENTITY_KIND_TRADITION",
+                notTraditionOf: CLASS_ENTRY,
+              },
+            },
+          },
+          SINGER,
+        ],
+        ["the picks of an entry", PICKED, TIDE],
+      ])(
+        "[BUILD-056][BUILD-016] a choice waiting for %s is incomplete, and so is a preset that reads it",
+        (_, sets, granted) => {
+          const complete = settled(sets, granted);
+          expect(complete(READ)).toBe(false);
+          expect(complete(CHILD)).toBe(false);
+        },
+      );
+
+      it("[BUILD-016] a preset is complete when the tradition it waits for comes from a choice that is not open", () => {
+        const complete = settled(
+          { read: wanted({ traditionChoice: "gone" }) },
+          {},
+        );
+        expect(complete(CHILD)).toBe(true);
+      });
+
+      it("[BUILD-016] two choices that wait for each other's tradition never get a pick", () => {
+        const complete = settled(
+          {
+            read: wanted({ traditionChoice: "back" }),
+            back: wanted({ traditionChoice: "read" }),
+          },
+          {},
+        );
+        expect(complete(CHILD)).toBe(true);
+      });
+
+      it("[BUILD-056] a choice from the picks of an entry is complete when none of its choices is open", () => {
+        const complete = settled(PICKED, TIDE, { closed: SUNG_ALL });
+        expect(complete(READ)).toBe(true);
+        expect(complete(CHILD)).toBe(true);
+      });
+
+      it("[BUILD-056] a choice of the entry that a data problem keeps shut is not settled", () => {
+        const complete = settled(PICKED, TIDE, {
+          closed: SUNG_ALL,
+          faulty: [SUNG],
+        });
+        expect(complete(READ)).toBe(false);
+        expect(complete(CHILD)).toBe(false);
+      });
+    });
+
+    it("[BUILD-056] while the graph still grants, no pick is refused for a tradition, the entry's picks or a repeat", () => {
+      const cantrip = (spell: JsonObject) => ({
+        filter: { ...SPELL, spell: { cantrip: true, ...spell } },
+      });
+      const sets = {
+        "by-choice": cantrip({ traditionChoice: "tradition" }),
+        "by-entry": cantrip({ traditionOf: CLASS_ENTRY }),
+        old: cantrip({ pickedIn: CLASS_ENTRY }),
+        again: cantrip({}),
+        other: {
+          filter: {
+            kind: "ENTITY_KIND_TRADITION",
+            notTraditionOf: CLASS_ENTRY,
+          },
+        },
+      };
+      const picks: [string, string][] = [
+        ["by-choice", "spell.spark"],
+        ["by-entry", "spell.spark"],
+        ["old", "spell.spark"],
+        ["again", "spell.drip"],
+        ["other", "tradition.tide"],
+      ];
+      const refusals = (ranksPending: boolean) => {
+        const r = spells(
+          sets,
+          {
+            granted: { ...TIDE, [PICKER]: { order: 4 } },
+            picks: { [`${PICKER}/tradition@1`]: ["tradition.tide"] },
+          },
+          {
+            effects: [
+              {
+                id: "add",
+                activation: PASSIVE,
+                grantSpells: { entry: CLASS_ENTRY, choiceIds: ["again"] },
+              },
+            ],
+            state: { ranksPending },
+          },
+        );
+        return picks
+          .filter(([id, pick]) => r.refusal(id, pick) !== undefined)
+          .map(([id]) => id);
+      };
+      expect(refusals(false)).toEqual(picks.map(([id]) => id));
+      expect(refusals(true)).toEqual([]);
+    });
   });
 
   it("[BUILD-016] a count that cannot be computed opens no slot; its data problem escapes the error", () => {

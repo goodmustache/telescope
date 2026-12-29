@@ -40,6 +40,14 @@ export { characterSlots };
 /** The grantor of every slot the engine opens. */
 export const CHARACTER = "character";
 
+/** What a choice without options waits for. */
+export interface Waits {
+  /** Groups of choice keys: a pick in one choice of every group can give the options. */
+  readonly groups: readonly (readonly string[])[];
+  /** It also waits for something that no choice key names, such as the tradition of an entry. */
+  readonly unnamed: boolean;
+}
+
 /** One slot: the open choice without its picks, plus how it judges a pick. */
 export interface SlotDef {
   readonly key: string;
@@ -74,8 +82,10 @@ export interface SlotDef {
   readonly absent?: (pick: Pick) => "orphaned" | "reported" | undefined;
   /** With no option to pick, and none to come from the choice it waits for, the choice is complete. */
   readonly mayLackOptions?: boolean;
-  /** The key of the choice whose picks would be the options, while that one has no picks. */
-  readonly waitsFor?: string;
+  /** What must be known before the choice has the options it lacks. */
+  readonly waitsFor?: () => Waits;
+  /** Whether the choice is complete without reaching its count or budget. */
+  readonly needsNoPick?: () => boolean;
   /** A completeness rule beyond the count or budget. */
   readonly complete?: (picks: readonly Pick[]) => boolean;
 }
@@ -584,14 +594,25 @@ function redundantAmong(
   );
 }
 
+/** Whether the player picks what replaces a redundant training of the grant. */
+export const choosesReplacement = ({
+  onRedundant,
+}: GrantProficiency): boolean =>
+  onRedundant === OnRedundant.CHOOSE_SKILL ||
+  onRedundant === OnRedundant.CHOOSE_ANY_SKILL;
+
 /**
- * The redundant-training slot of a skill grant (BUILD-014): one replacement per redundant training, the redundant
- * skills' first and the redundant Lore topics' after them.
+ * The redundant-training slot of a skill grant (BUILD-014): one replacement per redundant training. With
+ * `CHOOSE_SKILL` the redundant skills' come first and the redundant Lore topics' after them; with
+ * `CHOOSE_ANY_SKILL` each may be a skill or a Lore topic.
  *
  * Rules: Starfinder Player Core › Skills
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 7: Record Class Details
  * Rules: Starfinder Player Core › Classes › Reading Class Entries › Initial Proficiencies
+ * Rules: Starfinder Player Core › Classes › Mystic › Mystic Feats › 1st Level › Xenodruid Bond
  * Modelling choice: the replacement is mandatory and a Lore is replaced only by a Lore (RULING-001).
+ * Modelling choice: an option that trains a Lore and prints its own any-skill replacement takes any skill or Lore the
+ * character isn't trained in (RULING-078).
  */
 function redundantDef(
   effect: Effect,
@@ -614,7 +635,9 @@ function redundantDef(
       ...(owner.via === undefined ? {} : { via: owner.via }),
       grantor: entity.id,
     },
-    { skills: redundant.length - lore, lore },
+    gp.onRedundant === OnRedundant.CHOOSE_ANY_SKILL
+      ? { either: redundant.length }
+      : { skills: redundant.length - lore, lore },
   );
 }
 
@@ -828,7 +851,7 @@ function candidatesFor(
     } else if (
       k.case === "grantProficiency" &&
       k.value.selector?.target === SelectorTarget.SKILL &&
-      k.value.onRedundant === OnRedundant.CHOOSE_SKILL
+      choosesReplacement(k.value)
     ) {
       const gp = k.value;
       out.push({
@@ -975,6 +998,8 @@ export function entitySlots(
   return { defs, problems };
 }
 
+const NO_WAITS: Waits = { groups: [], unnamed: false };
+
 // ---- Open choices ----------------------------------------------------------------------------------------------
 
 /**
@@ -1003,30 +1028,60 @@ export function toChoices(
       optionsOf(def).some((pick) => def.cost(pick) <= budget)
     );
   };
+  /** Whether a choice can take a pick, or the groups of choices of which it needs one each to be able to. */
+  const needs = (def: SlotDef): boolean | Waits["groups"] => {
+    if (def.preset !== undefined) {
+      const { complete, reads } = def.preset;
+      if (reads === undefined) return !complete;
+      return [[reads]];
+    }
+    if (def.freeLore || optionsOf(def).length > 0) return takesPick(def);
+    const { groups, unnamed } = def.waitsFor?.() ?? NO_WAITS;
+    return groups.length === 0 ? unnamed : groups;
+  };
+  /** Whether a choice that is not among the open ones may yet take a pick, as far as the state says. */
+  const isUnsettled = (key: string): boolean =>
+    state.openDefs === undefined || state.faultyChoices?.has(key) === true;
+  const settled = new Map<string, boolean>();
   /**
-   * Whether `def`, which has no pick, can take none later. One that waits for a choice, or whose preset reads one, can
-   * take a pick if that choice can.
+   * Whether `def`, which has no pick, can take none later. One that waits for choices, or whose preset reads one, can
+   * take a pick if they can.
    *
    * Modelling choice: no pick can end a wait for a choice that is not open, or for one that waits for this one in turn.
    * Only the data can open a choice that has a data problem, so what waits for it is not settled.
    */
   const neverAnswered = (def: SlotDef): boolean => {
-    const seen = new Set<string>();
-    let at: SlotDef | undefined = def;
-    while (at !== undefined && !seen.has(at.key)) {
-      seen.add(at.key);
-      let next = at.waitsFor;
-      if (at.preset !== undefined) {
-        const { complete, reads } = at.preset;
-        if (reads === undefined) return complete;
-        if (state.openDefs === undefined) return false;
-        next = reads;
-      } else if (at.freeLore || optionsOf(at).length > 0) return !takesPick(at);
-      if (next === undefined) return true;
-      at = openDef(next);
-      if (at === undefined) return state.faultyChoices?.has(next) !== true;
+    const waiting = new Map<string, Waits["groups"]>();
+    const reached = new Map<string, SlotDef | undefined>([[def.key, def]]);
+    for (const [key, at] of reached) {
+      if (settled.has(key)) continue;
+      const need = at === undefined ? isUnsettled(key) : needs(at);
+      if (typeof need === "boolean") {
+        settled.set(key, need);
+        continue;
+      }
+      waiting.set(key, need);
+      for (const next of need.flat())
+        if (!reached.has(next)) reached.set(next, openDef(next));
     }
-    return true;
+    // The last ones reached come first, so that a chain takes one round.
+    const order = [...waiting].reverse();
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const [key, groups] of order) {
+        if (
+          settled.has(key) ||
+          !groups.every((group) => group.some((k) => settled.get(k) === true))
+        )
+          continue;
+        settled.set(key, true);
+        changed = true;
+      }
+    }
+    // What is left waits for a choice that never takes a pick, or for itself.
+    for (const key of waiting.keys())
+      if (!settled.has(key)) settled.set(key, false);
+    return settled.get(def.key) !== true;
   };
   return defs.map((def) =>
     toChoice(
@@ -1046,13 +1101,14 @@ function toChoice(
   neverAnswered: boolean,
 ): OpenChoice {
   const picks = def.preset?.picks ?? state.choicePicks.get(def.key) ?? [];
+  const optional = def.optional || def.needsNoPick?.() === true;
   let complete: boolean;
   if (def.preset !== undefined) complete = def.preset.complete;
   else if (def.budget !== undefined) {
     const spent = picks.reduce((sum, p) => sum + def.cost(p), 0);
-    complete = def.optional ? spent <= def.budget : spent === def.budget;
+    complete = optional ? spent <= def.budget : spent === def.budget;
   } else if (def.count !== undefined)
-    complete = def.optional || picks.length >= def.count;
+    complete = optional || picks.length >= def.count;
   else complete = true;
   if (def.complete !== undefined) complete = complete && def.complete(picks);
   if (neverAnswered) complete = true;

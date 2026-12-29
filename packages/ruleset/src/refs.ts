@@ -18,6 +18,8 @@ import {
   GrantFeatPoolSchema,
   GrantSanctificationSchema,
   ImmunitySchema,
+  SpellGrantSchema,
+  SpellcastingMatchSchema,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import {
   type Entity,
@@ -130,6 +132,10 @@ function conventionRefs({ message }: ReflectMessage): readonly string[] {
   if (isMessage(message, HeritageBodySchema))
     return message.featTraits.map(trait);
   if (isMessage(message, GrantFeatPoolSchema)) return message.traits.map(trait);
+  if (isMessage(message, SpellGrantSchema))
+    return message.removeTraits.map(trait);
+  if (isMessage(message, SpellcastingMatchSchema))
+    return message.featTraits.map(trait);
   if (isMessage(message, ClassBodySchema)) return [trait(message.classTrait)];
   if (isMessage(message, ProgressionBodySchema))
     return [trait(message.lineageTrait)];

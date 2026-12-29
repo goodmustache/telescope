@@ -23,7 +23,7 @@ import {
   type Owned,
   ownerOf,
 } from "./owned.ts";
-import { computeSheet, type ModifierSource } from "./pipeline.ts";
+import { computeSheet, isAlwaysOn, type ModifierSource } from "./pipeline.ts";
 import {
   type FirstChoices,
   gearProblem,
@@ -33,6 +33,7 @@ import {
 } from "./place.ts";
 import { evaluate, picksAt } from "./predicate.ts";
 import { isSkillEntity, isUncommon, show } from "./slots.ts";
+import { resolveSpellcasting } from "./spellcasting.ts";
 import { instanceKey, type State } from "./state.ts";
 import type {
   Attribute,
@@ -257,6 +258,10 @@ export function sheetOf(
     limits: limits(gear),
     attacks: attacks(gear),
   };
+  const spellcasting = resolveSpellcasting(
+    sheetSources.filter(isAlwaysOn),
+    itemState,
+  );
   const character = computeSheet(itemState, sheetSources, {
     attributes: how.attributes,
     reliable: how.reliable,
@@ -272,6 +277,7 @@ export function sheetOf(
     unverifiedEntities,
     ranks: gear.ranks,
     armor: armor.value,
+    spellcasting,
   });
   const computed: Sheet = {
     ...character,
@@ -313,6 +319,7 @@ export function sheetOf(
     fromItems,
     armor,
     ...Object.values(pieces),
+    spellcasting,
     removed,
     { problems: customProblems(placed.items) },
     { problems: misgraded },

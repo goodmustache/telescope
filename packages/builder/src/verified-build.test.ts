@@ -34,6 +34,7 @@ import * as assemble from "./assemble.ts";
 import { build } from "./build.ts";
 import * as graph from "./graph.ts";
 import { item, upgrade, variant } from "./owned.testing.ts";
+import * as spells from "./spellcasting.ts";
 import type { Build, BuildProblem, ModifierLine, Part } from "./types.ts";
 import { markDifferences } from "./verified.ts";
 
@@ -957,6 +958,35 @@ describe("the second build", () => {
     expect(sheets.mock.calls).toHaveLength(2);
     vi.restoreAllMocks();
     expect(b.sheet.languages.filter((l) => l.unverified)).toHaveLength(1);
+  });
+
+  it("[BUILD-030] [BUILD-049] lists each problem of spellcasting once, and marks one that only unverified content has", () => {
+    const problem = (entityId: string): BuildProblem => ({
+      kind: "data",
+      severity: "error",
+      entityId,
+      message: `A made-up problem of ${entityId}.`,
+    });
+    // The first build's, then the second's.
+    const resolved = vi
+      .spyOn(spells, "resolveSpellcasting")
+      .mockReturnValueOnce({
+        entries: [],
+        problems: [problem("item.known"), problem("item.odd")],
+      })
+      .mockReturnValueOnce({
+        entries: [],
+        problems: [problem("item.known"), problem("item.gone")],
+      });
+    const b = play([item("odd", {}, UNCOMMON)], {
+      inventory: [wornItem("odd")],
+    });
+    expect(resolved.mock.calls).toHaveLength(2);
+    vi.restoreAllMocks();
+    expect(b.problems).toEqual([
+      problem("item.known"),
+      { ...problem("item.odd"), unverified: true },
+    ]);
   });
 
   it("[BUILD-045] [BUILD-049] has no ancestry or class when every root is uncommon, and the sheet keeps its numbers", () => {

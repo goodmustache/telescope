@@ -75,9 +75,8 @@ const comesBefore = (a: string, b: string, state: State): boolean =>
  * pick; the order is total and needs no application order.
  *
  * Known limit: two feats that grant each other, directly or through other feats, refuse each other when both are picked
- * before either is granted: each pick is a duplicate of the other's grant. Neither applies, whatever their
- * prerequisites. It takes two such feats that aren't repeatable, picked in one choice, in choices of one
- * entity, or in feat slots that entities grant.
+ * in one choice: each pick is a duplicate of the other's grant. Neither applies, whatever their prerequisites. It takes
+ * two such feats that aren't repeatable.
  */
 function heldBefore(featId: string, key: string, state: State): boolean {
   if (state.fixedFeats?.has(featId) === true) return true;
@@ -177,14 +176,22 @@ export function judgePicks(
     return false;
   };
   // Other instances of the same slot (the same entity granted again), which a distinct-across-instances choice
-  // must not repeat; the first in the order of choices keeps a shared pick.
+  // must not repeat; one that a preset fills keeps a shared pick, else the first in the order of choices.
+  // Modelling choice: the choices of owned items are settled one item at a time, so only their order counts.
+  const isItems = (key: string) => state.itemAddresses?.has(key) === true;
+  const goesFirst = (key: string): boolean =>
+    comesBefore(key, def.key, state) ||
+    (key !== def.key &&
+      !isItems(key) &&
+      !isItems(def.key) &&
+      state.openDefs?.get(key)?.preset !== undefined);
   const otherInstances = def.distinctAcrossInstances
     ? new Set(
         [...state.choicePicks]
           .filter(
             ([k]) =>
               (k === `${def.slot}@1` || k.endsWith(`>${def.slot}@1`)) &&
-              comesBefore(k, def.key, state),
+              goesFirst(k),
           )
           .flatMap(([, ps]) => ps.map(pickKey)),
       )

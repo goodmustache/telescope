@@ -220,9 +220,11 @@ function valueExpr(effect: Effect): Expr | undefined {
     case "grantSense":
     case "grantSlot":
     case "grantSpellcasting":
+    case "grantSpells":
     case "immunity":
     case "mirrorProficiency":
     case "modifyItem":
+    case "modifySpellcasting":
     case "note":
     case "setSize":
     case "weaponFamiliarity":

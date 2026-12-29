@@ -13,6 +13,7 @@ import {
 import { entity } from "../test/fixtures/index.ts";
 import { entry } from "../test/fixtures/loadout.ts";
 import { item } from "./owned.testing.ts";
+import { casterJson } from "./spellcasting.testing.ts";
 import type { Build } from "./types.ts";
 
 const PASSIVE = "ACTIVATION_PASSIVE";
@@ -644,50 +645,52 @@ describe("language choices of items", () => {
     expect(b.items[0]?.choices).toEqual([]);
   });
 
-  it("[BUILD-037] a skill grant that gives something else when redundant is one warning per item entity, in any file order", () => {
-    const spare = entity("skill.spare", {
-      skill: { attribute: "ATTRIBUTE_WISDOM" },
-    });
-    const trainer = (name: string, onRedundant: string) =>
-      item(
-        name,
-        {},
-        { effects: [trainSkill("t", "skill.spare", onRedundant)] },
-      );
-    const CHOOSE = "ON_REDUNDANT_CHOOSE_SKILL";
-    const GRANT = "ON_REDUNDANT_GRANT_ENTITY";
-    const two = [spare, trainer("one", CHOOSE), trainer("two", GRANT)];
-    // Nothing has trained the skill, so only the second of two is redundant.
-    expect(play([spare, trainer("one", CHOOSE)], worn("one")).problems).toEqual(
-      [],
-    );
-    for (const names of [
-      ["one", "two"],
-      ["two", "one"],
-    ])
-      expect(brief(play(two, worn(...names)))).toEqual([
+  it.each(["ON_REDUNDANT_CHOOSE_SKILL", "ON_REDUNDANT_CHOOSE_ANY_SKILL"])(
+    "[BUILD-037] a skill grant that gives something else when redundant is one warning per item entity, in any file order: %s",
+    (CHOOSE) => {
+      const spare = entity("skill.spare", {
+        skill: { attribute: "ATTRIBUTE_WISDOM" },
+      });
+      const trainer = (name: string, onRedundant: string) =>
+        item(
+          name,
+          {},
+          { effects: [trainSkill("t", "skill.spare", onRedundant)] },
+        );
+      const GRANT = "ON_REDUNDANT_GRANT_ENTITY";
+      const two = [spare, trainer("one", CHOOSE), trainer("two", GRANT)];
+      // Nothing has trained the skill, so only the second of two is redundant.
+      expect(
+        play([spare, trainer("one", CHOOSE)], worn("one")).problems,
+      ).toEqual([]);
+      for (const names of [
+        ["one", "two"],
+        ["two", "one"],
+      ])
+        expect(brief(play(two, worn(...names)))).toEqual([
+          ["data", "warning", "item.two"],
+        ]);
+      expect(
+        brief(
+          play(two, {
+            background: [trainSkill("first", "skill.spare")],
+            inventory: ["one-1", "one-2", "two-1"].map((id) =>
+              entry(id, { state: "worn" }),
+            ),
+          }),
+        ),
+      ).toEqual([
+        ["data", "warning", "item.one"],
         ["data", "warning", "item.two"],
       ]);
-    expect(
-      brief(
-        play(two, {
-          background: [trainSkill("first", "skill.spare")],
-          inventory: ["one-1", "one-2", "two-1"].map((id) =>
-            entry(id, { state: "worn" }),
-          ),
-        }),
-      ),
-    ).toEqual([
-      ["data", "warning", "item.one"],
-      ["data", "warning", "item.two"],
-    ]);
-    // One that gives nothing in exchange loses nothing.
-    const plain = trainer("one", "ON_REDUNDANT_NONE");
-    const background = [trainSkill("first", "skill.spare")];
-    expect(
-      play([spare, plain], { background, ...worn("one") }).problems,
-    ).toEqual([]);
-  });
+      // One that gives nothing in exchange loses nothing.
+      const plain = trainer("one", "ON_REDUNDANT_NONE");
+      const background = [trainSkill("first", "skill.spare")];
+      expect(
+        play([spare, plain], { background, ...worn("one") }).problems,
+      ).toEqual([]);
+    },
+  );
 
   it("[BUILD-037] a grant without a replacement, of an item or of a feat that waits for gear, trains before it", () => {
     const spare = entity("skill.spare", {
@@ -899,6 +902,166 @@ describe("boosts that gear decides", () => {
       ...worn("charm"),
     });
     expect(brief(b)).toEqual([["data", "error", "item.charm"]]);
+  });
+});
+
+describe("spellcasting entries of items", () => {
+  const EMBER = "tradition.ember";
+  const casting = (id: string, kind: string, more: JsonObject): JsonObject => ({
+    id,
+    ...WORN,
+    grantSpellcasting: {
+      id,
+      kind: `SPELLCASTING_KIND_${kind}`,
+      traditionId: EMBER,
+      ...more,
+    },
+  });
+  const cantrip = (id: string, more: JsonObject = {}): JsonObject =>
+    choose(id, "SPELL", { spell: { cantrip: true, ...more } });
+  // A choice joins the spontaneous entry, so `pickedIn` would read its pick if the entry were granted.
+  const gifts = (activation: JsonObject): JsonObject[] => [
+    { ...casting("gift", "INNATE", {}), ...activation },
+    {
+      id: "gift-spells",
+      ...activation,
+      grantSpells: {
+        entry: { entryId: "gift" },
+        spells: [{ spellId: "spell.spark" }],
+      },
+    },
+    {
+      ...casting("song", "SPONTANEOUS", {
+        spellIds: ["spell.warmth"],
+        choiceIds: ["known"],
+      }),
+      ...activation,
+    },
+    cantrip("known"),
+  ];
+  const readers = [
+    cantrip("by-tradition", { traditionOf: { entryId: "gift" } }),
+    cantrip("by-pick", { pickedIn: { entryId: "gift" } }),
+    cantrip("by-song", { pickedIn: { entryId: "song" } }),
+  ];
+  // A choice of the background for the spontaneous entry.
+  const joining = [
+    {
+      id: "more-spells",
+      activation: PASSIVE,
+      grantSpells: { entry: { entryId: "song" }, choiceIds: ["more"] },
+    },
+    cantrip("more"),
+  ];
+  const stored = (id: string, pick: string) => ({
+    slot: `background.fixture/${id}`,
+    level: 1 as const,
+    picks: [pick],
+  });
+  const choiceAt = (b: Build, id: string) =>
+    b.choices.find((c) => c.slot === `background.fixture/${id}`);
+  const everyCantrip = [
+    "spell.cinder",
+    "spell.drip",
+    "spell.mist",
+    "spell.spark",
+    "spell.steam",
+    "spell.warmth",
+  ];
+  const wearing = (...choices: ReturnType<typeof stored>[]) =>
+    play([...casterJson(), charm(gifts(WORN))], {
+      background: [...readers, ...joining],
+      inventory: [
+        entry("charm-1", {
+          state: "worn",
+          choices: [
+            { slot: "item.charm/known", level: 0, picks: ["spell.cinder"] },
+          ],
+        }),
+      ],
+      choices,
+    });
+
+  it("[BUILD-052] a worn item's innate entry is on the sheet with its statistics and its fixed spell", () => {
+    const b = wearing();
+    expect(b.problems).toEqual([]);
+    expect(b.sheet.spellcasting.find((e) => e.id === "gift")).toMatchObject({
+      tradition: EMBER,
+      attribute: "charisma",
+      attack: "spell-attack.gift",
+      dc: "spell-dc.gift",
+      spells: [{ spell: "spell.spark" }],
+    });
+    // Trained at level 1, with the ancestry's flaw to Charisma.
+    expect(statOf(b, "spell-attack.gift").total).toBe(2);
+    expect(statOf(b, "spell-dc.gift").total).toBe(12);
+  });
+
+  it("[BUILD-056] a choice that names it by `traditionOf` or `pickedIn` reads it as absent", () => {
+    const b = wearing(stored("by-tradition", "spell.drip"));
+    expect(b.problems).toEqual([]);
+    expect(choiceAt(b, "by-tradition")).toMatchObject({
+      options: [],
+      complete: false,
+    });
+    for (const id of ["by-pick", "by-song"])
+      expect(choiceAt(b, id)).toMatchObject({
+        options: everyCantrip,
+        picks: [],
+        complete: true,
+      });
+  });
+
+  it("[BUILD-056] a pick for an item's entry is no repeat of what the entry has", () => {
+    // The first is the entry's fixed spell, the second the pick of the item's own choice.
+    for (const spell of ["spell.warmth", "spell.cinder"]) {
+      const b = wearing(stored("more", spell));
+      expect(b.problems).toEqual([]);
+      expect(choiceAt(b, "more")).toMatchObject({
+        picks: [spell],
+        complete: true,
+      });
+      const song = b.sheet.spellcasting.find((e) => e.id === "song");
+      expect(song?.spells.find((s) => s.spell === spell)?.sources).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ source: "item.charm" }),
+          expect.objectContaining({
+            source: "background.fixture",
+            picked: true,
+          }),
+        ]),
+      );
+    }
+  });
+
+  it("[BUILD-056] such a pick is a repeat when the background grants the entry", () => {
+    for (const spell of ["spell.warmth", "spell.cinder"]) {
+      const b = play(casterJson(), {
+        background: [...gifts({ activation: PASSIVE }), ...joining],
+        choices: [stored("known", "spell.cinder"), stored("more", spell)],
+      });
+      expect(b.problems.map((p) => [p.kind, p.key])).toEqual([
+        ["illegal-pick", "background.fixture/more@1"],
+      ]);
+      expect(choiceAt(b, "more")).toMatchObject({ picks: [], complete: false });
+    }
+  });
+
+  it("[BUILD-056] the same choices read the entries when the background grants them", () => {
+    const b = play(casterJson(), {
+      background: [...gifts({ activation: PASSIVE }), ...readers],
+      choices: [stored("known", "spell.cinder")],
+    });
+    expect(choiceAt(b, "by-tradition")?.options).toEqual([
+      "spell.cinder",
+      "spell.spark",
+      "spell.steam",
+      "spell.warmth",
+    ]);
+    expect(choiceAt(b, "by-song")).toMatchObject({
+      options: ["spell.cinder"],
+      complete: false,
+    });
   });
 });
 

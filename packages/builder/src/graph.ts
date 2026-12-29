@@ -40,6 +40,7 @@ import {
 import {
   CHARACTER,
   characterSlots,
+  choosesReplacement,
   dataProblem,
   effectApplies,
   entitySlots,
@@ -248,15 +249,75 @@ function withExclusions(a: Exclusions, b: Exclusions): Exclusions {
   return all;
 }
 
+/** `a` without the picks of `b`. */
+function withoutPicks(a: Exclusions, b: Exclusions): Exclusions {
+  const left = [...a].map(
+    ([key, picks]) =>
+      [
+        key,
+        new Map([...picks].filter(([i]) => b.get(key)?.has(i) !== true)),
+      ] as const,
+  );
+  return new Map(left.filter(([, picks]) => picks.size > 0));
+}
+
+/** Those of `picks` that belong to the first choice. */
+function ofFirstChoice(picks: Exclusions): Exclusions {
+  const [first] = [...picks].toSorted(([a], [b]) => compareStrings(a, b));
+  return first === undefined ? picks : new Map([first]);
+}
+
+/**
+ * The walk without the skill picks `ofSkills`, whose final state refuses no other applying pick, and the skill pick it
+ * refuses.
+ *
+ * A pick is judged by other picks: those its filter reads, those it may not repeat, and those that decide an entry's
+ * tradition or spells (BUILD-016, BUILD-056). They can be excluded later than it, and then nothing refuses it any more.
+ * So a state that refuses no applying pick judges the excluded ones again, and those it accepts come back, one choice at
+ * a time, since those of two choices can refuse each other. Each comes back at most once, so that picks refusing each
+ * other in a circle come to an end.
+ *
+ * Known limit: a pick that would have to come back a second time stays out, though the final state accepts it. That takes
+ * content with a row of choices that are each judged by the next one, such as five entries whose traditions must each
+ * differ from the next entry's: the first comes back, goes out for the second, and the second goes out for the third.
+ */
+function settledPicks(
+  input: GraphInput,
+  dropped: ReadonlySet<Placement>,
+  ofSkills: Exclusions,
+): { readonly walk: Walk; readonly ofSkill: Exclusions } {
+  let excluded: Exclusions = new Map();
+  let back: Exclusions = new Map();
+  for (;;) {
+    const walk = settledWalk(
+      input,
+      dropped,
+      withExclusions(ofSkills, excluded),
+    );
+    const { others, ofSkill } = walk.recheck();
+    if (others.size > 0) {
+      excluded = withExclusions(excluded, others);
+      continue;
+    }
+    const accepted = ofFirstChoice(
+      withoutPicks(walk.acceptedOf(excluded), back),
+    );
+    if (accepted.size === 0) return { walk, ofSkill };
+    excluded = withoutPicks(excluded, accepted);
+    back = withExclusions(back, accepted);
+  }
+}
+
 /**
  * Runs phase B with `dropped` placements left out. A choice is judged when the walk opens it, against the state so
  * far; a pick that the final state then refuses (a duplicate or lineage feat held by a choice whose key sorts first,
- * a repeat across instances, a skill something later trains) is excluded and the walk reruns, until the final state
- * refuses no applying pick.
+ * a repeat, a skill something later trains, a spell off the list of a connection picked later) is excluded and the walk
+ * reruns, until the final state refuses no applying pick.
  *
  * What a refused skill pick trained or made the graph grant can be why another pick was refused. So once a skill pick is
- * refused, only the refused skill picks stay out, and every other pick is judged again. Skill picks left out only grow,
- * and between two of them so do the others, so this ends within (stored picks + 1)² walks.
+ * refused, only the refused skill picks stay out, and every other pick is judged again. Skill picks left out only grow.
+ * Between two of them, each other pick is excluded at most twice and comes back at most once, so with n stored picks this
+ * ends within (n + 1)(3n + 1) walks.
  *
  * Modelling choice: legality is judged on the final level-1 state, as prerequisites are (RULING-007).
  */
@@ -265,20 +326,10 @@ export function runGraph(
   dropped: ReadonlySet<Placement>,
 ): GraphRun {
   let ofSkills: Exclusions = new Map();
-  let excluded = ofSkills;
-  const stored = [...input.stored.values()].reduce(
-    (n, picks) => n + picks.length,
-    0,
-  );
-  const limit = (stored + 1) ** 2;
-  for (let i = 1; ; i++) {
-    const walk = settledWalk(input, dropped, excluded);
-    const { refused, ofSkill } = walk.recheck();
-    if (refused.size === 0 || i >= limit) return walk.result();
-    if (ofSkill) {
-      ofSkills = withExclusions(ofSkills, refused);
-      excluded = ofSkills;
-    } else excluded = withExclusions(excluded, refused);
+  for (;;) {
+    const { walk, ofSkill } = settledPicks(input, dropped, ofSkills);
+    if (ofSkill.size === 0) return walk.result();
+    ofSkills = withExclusions(ofSkills, ofSkill);
   }
 }
 
@@ -1272,9 +1323,11 @@ class Walk {
       case "choiceSet":
       case "grantSlot":
       case "grantSpellcasting":
+      case "grantSpells":
       case "immunity":
       case "modifier":
       case "modifyItem":
+      case "modifySpellcasting":
       case "note":
       case "resistance":
       case "resource":
@@ -1294,8 +1347,8 @@ class Walk {
    *
    * Rules: Starfinder Player Core › Skills
    * Rules: Starfinder Player Core › Ancestries & Backgrounds › Pahtra › Pahtra Ancestry Feats › 1st Level › Harmonic Sensitivity
-   * Modelling choice: a redundant `CHOOSE_SKILL` training is replaced by the slot's picks (RULING-001); `NONE` or
-   * unset gives nothing in its place (RULING-019).
+   * Modelling choice: a redundant `CHOOSE_SKILL` or `CHOOSE_ANY_SKILL` training is replaced by the slot's picks
+   * (RULING-001, RULING-078); `NONE` or unset gives nothing in its place (RULING-019).
    */
   private train(
     inst: Instance,
@@ -1338,7 +1391,7 @@ class Walk {
     for (const k of grantedSkills(gp, inst.entity, this.state, inst.owner))
       push(k);
     if (redundant.length === 0) return;
-    if (gp.onRedundant === OnRedundant.CHOOSE_SKILL) {
+    if (choosesReplacement(gp)) {
       // The instance's slots opened before its effects applied, so a training that one of them gives already is
       // redundant only now: the slot opens, or takes its count, here.
       const def = entitySlots(
@@ -1611,11 +1664,10 @@ class Walk {
   }
 
   /**
-   * The applying picks the final state refuses, by key and stored index, with the problem it gives. Picks of skill
-   * slots come last and one at a time, the latest in application order first: leaving one out can make the others
-   * legal (BUILD-014). `ofSkill` says that it is such a pick.
+   * The applying picks the final state refuses, by key and stored index, with the problem it gives. Of the picks of skill
+   * slots it is only the latest in application order: leaving one out can make the others legal (BUILD-014).
    */
-  recheck(): { readonly refused: Exclusions; readonly ofSkill: boolean } {
+  recheck(): { readonly others: Exclusions; readonly ofSkill: Exclusions } {
     const refused = this.refusedPicks();
     const given = this.trainings.flatMap(({ choice, selector }) =>
       choice === undefined ? [] : [{ key: choice, selector }],
@@ -1624,18 +1676,46 @@ class Walk {
     const others = new Map(
       [...refused].filter(([key]) => !skillSlots.has(key)),
     );
-    if (others.size > 0) return { refused: others, ofSkill: false };
     for (const { key, selector } of given.toReversed()) {
       const index = this.skillPickIndex(key, selector);
       const problem =
         index === undefined ? undefined : refused.get(key)?.get(index);
       if (index !== undefined && problem !== undefined)
         return {
-          refused: new Map([[key, new Map([[index, problem]])]]),
-          ofSkill: true,
+          others,
+          ofSkill: new Map([[key, new Map([[index, problem]])]]),
         };
     }
-    return { refused: new Map(), ofSkill: false };
+    return { others, ofSkill: new Map() };
+  }
+
+  /**
+   * Those of the `excluded` picks that the final state accepts, each judged on its own: how many picks its choice takes
+   * is for the next walk to say. A pick that stays refused gets the reason that holds now.
+   */
+  acceptedOf(excluded: Exclusions): Exclusions {
+    const found = new Map<string, Map<number, BuildProblem>>();
+    for (const [key, picks] of excluded) {
+      const def = this.defs.get(key);
+      if (def === undefined) continue;
+      for (const [index, problem] of picks) {
+        const pick = this.input.stored.get(key)?.[index];
+        if (pick === undefined) continue;
+        const [now] = checkPicks(choiceOf(def), [pick], this.state, [
+          index,
+        ]).problems;
+        if (now === undefined)
+          found.set(key, (found.get(key) ?? new Map()).set(index, problem));
+        else
+          this.keyProblems.set(
+            key,
+            (this.keyProblems.get(key) ?? []).map((p) =>
+              p === problem ? { ...now, pick: index } : p,
+            ),
+          );
+      }
+    }
+    return found;
   }
 
   private refusedPicks(): Map<string, Map<number, BuildProblem>> {

@@ -21,6 +21,7 @@ import { isActive, isWhile } from "./place.ts";
 import { evaluate, readsLoadout, trainingRank } from "./predicate.ts";
 import { expressionProblems } from "./problems.ts";
 import {
+  choosesReplacement,
   dataProblem,
   grantedSkills,
   ofEffect,
@@ -160,7 +161,7 @@ class Collector {
     this.itemTrainings.push(...trained);
     if (
       selector.target === SelectorTarget.SKILL &&
-      (grant.onRedundant === OnRedundant.CHOOSE_SKILL ||
+      (choosesReplacement(grant) ||
         grant.onRedundant === OnRedundant.GRANT_ENTITY)
     )
       this.replaced.push({ effect, grant, entity, owner, order, trained });

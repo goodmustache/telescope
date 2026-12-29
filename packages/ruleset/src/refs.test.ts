@@ -82,11 +82,13 @@ describe("referenceFields", () => {
     "ItemMatch.itemIds": "itemIds",
     "ModifyItem.damageTypeId": "damageTypeId",
     "ModifyItem.groupId": "groupId",
+    "ModifySpellcasting.traditionId": "traditionId",
     "PresetPick.entityId": "entityId",
     "ProgressionBody.unarmedAttackIds": "unarmedAttackIds",
     "Ref.entityId": "entityId",
     "SetSpeed.movementId": "movementId",
     "SpellBody.traditions": "traditions",
+    "SpellGrant.spellId": "spellId",
     "SubclassBody.classId": "classId",
     "WeaponDamage.damageTypeId": "damageTypeId",
     "WeaponMatch.damageTypeIds": "damageTypeIds",
@@ -115,6 +117,7 @@ describe("referenceFields", () => {
     "movementId",
     "overrides",
     "senseId",
+    "spellId",
     "spellIds",
     "traditionId",
     "traditions",
@@ -155,12 +158,19 @@ describe("referenceFields", () => {
       "GrantProficiency.choiceId",
       "GrantSpellcasting.choiceIds",
       "GrantSpellcasting.id",
+      "GrantSpellcasting.traditionChoice",
+      "GrantSpells.choiceIds",
+      "GrantSpells.replacesChoice",
       "ItemBody.exclusiveGroups",
       "ModifyItem.traitsChoice",
+      "ModifySpellcasting.traditionChoice",
       "Provenance.sourceId",
       "Ref.choiceId",
       "Resource.id",
       "Slot.id",
+      "SpellFilter.traditionChoice",
+      "SpellcastingMatch.entryIds",
+      "SpellcastingRef.entryId",
       "SubclassSlot.id",
       "Term.choiceId",
       "WeaponConfig.damageTypeChoice",
@@ -193,6 +203,8 @@ describe("referenceFields", () => {
       "ModifyItem.removeTraits",
       "ProgressionBody.lineageTrait",
       "Slot.occupantTraits",
+      "SpellGrant.removeTraits",
+      "SpellcastingMatch.featTraits",
       "WeaponMatch.traits",
       "WeaponMode.traits",
     ];
@@ -357,8 +369,12 @@ describe("entityRefs of a body", () => {
         sanctification: "SANCTIFICATION_CAN_EITHER",
         edicts: [{ origin: "TEXT_ORIGIN_ORIGINAL", markdown: "feat.a" }],
         anathema: [{ origin: "TEXT_ORIGIN_ORIGINAL", markdown: "feat.b" }],
+        spells: [
+          { spellId: "spell.a", rank: 1, removeTraits: ["a"] },
+          { rank: 2, note: tb("spell.b") },
+        ],
       },
-      ["skill.a", "skill.b"],
+      ["skill.a", "skill.b", "spell.a", "trait.a"],
     ],
     // Edicts and anathema are text only, so a philosophy names nothing.
     philosophy: [
@@ -529,6 +545,31 @@ describe("entityRefs of an effect", () => {
     grantHands: [{ add: 2 }, []],
     setSize: [{ size: "SIZE_SMALL" }, []],
     armorStrength: [{ penaltyAlternatives: ["ATTRIBUTE_CONSTITUTION"] }, []],
+    grantSpells: [
+      {
+        entry: { entryId: "entry" },
+        spells: [
+          { spellId: "spell.a", removeTraits: ["a", "b"] },
+          { spellId: "spell.b", note: tb("feat.a") },
+        ],
+        choiceIds: ["pick"],
+        deitySpells: true,
+        slots: [{ rank: 1, count: reads("a") }],
+        replacesChoice: "other",
+      },
+      ["condition.a", "spell.a", "spell.b", "trait.a", "trait.b"],
+    ],
+    modifySpellcasting: [
+      {
+        match: {
+          kind: "SPELLCASTING_KIND_PREPARED",
+          featCategory: "FEAT_CATEGORY_CLASS",
+          featTraits: ["a"],
+        },
+        traditionId: "tradition.a",
+      },
+      ["tradition.a", "trait.a"],
+    ],
   };
 
   it("[RULESET-009] has a case per effect kind", () => {

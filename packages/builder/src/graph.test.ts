@@ -1188,6 +1188,94 @@ describe("legality across the walk", () => {
     expect(choice(b, "class.fixture/feat@1")?.picks).toEqual([]);
   });
 
+  describe("two non-repeatable feats that grant each other", () => {
+    const mutual = [
+      feat("feat.aa", "SKILL", {}, [
+        modifier("aa", "PERCEPTION", 1),
+        grantFixed("other", "feat.bb"),
+      ]),
+      feat("feat.bb", "SKILL", {}, [
+        modifier("bb", "PERCEPTION", 1),
+        grantFixed("other", "feat.aa"),
+      ]),
+    ];
+    const withHeritage = (...effects: JsonObject[]) => [
+      ...starterEntities().map((e) =>
+        e["id"] === "heritage.fixture"
+          ? { ...e, effects: [...((e["effects"] ?? []) as []), ...effects] }
+          : e,
+      ),
+      ...mutual,
+    ];
+    const sources = (b: Build) =>
+      stat(b, "perception")
+        .modifiers.map((m) => m.source)
+        .filter((s) => s === "feat.aa" || s === "feat.bb")
+        .toSorted();
+
+    it.each([
+      ["feat.aa", "feat.bb"],
+      ["feat.bb", "feat.aa"],
+    ])(
+      "[BUILD-017] picked in two choices of one entity, %s in the first stands and %s is duplicate-feat",
+      (first, second) => {
+        const b = run(
+          withHeritage(
+            choose("p1", "FEAT"),
+            choose("p2", "FEAT"),
+            grantPicks("g1", "p1"),
+            grantPicks("g2", "p2"),
+          ),
+          [
+            pickIn("heritage.fixture/p1", first),
+            pickIn("heritage.fixture/p2", second),
+          ],
+        );
+        expect(b.problems).toMatchObject([
+          // The first feat grants itself again through the other.
+          { kind: "data", entityId: first },
+          {
+            kind: "duplicate-feat",
+            key: "heritage.fixture/p2@1",
+            pick: 0,
+            entityId: second,
+          },
+        ]);
+        expect(choice(b, "heritage.fixture/p1@1")?.picks).toEqual([first]);
+        expect(choice(b, "heritage.fixture/p2@1")?.picks).toEqual([]);
+        expect(sources(b)).toEqual(["feat.aa", "feat.bb"]);
+      },
+    );
+
+    it("[BUILD-017] picked in one choice, both are duplicate-feat and neither applies", () => {
+      const b = run(
+        withHeritage(
+          {
+            id: "both",
+            activation: PASSIVE,
+            choiceSet: {
+              id: "both",
+              count: { constant: 2 },
+              filter: { kind: "ENTITY_KIND_FEAT" },
+            },
+          },
+          grantPicks("grant", "both"),
+        ),
+        [pickIn("heritage.fixture/both", "feat.aa", "feat.bb")],
+      );
+      const refused = {
+        kind: "duplicate-feat",
+        key: "heritage.fixture/both@1",
+      };
+      expect(b.problems).toMatchObject([
+        { ...refused, pick: 0, entityId: "feat.aa" },
+        { ...refused, pick: 1, entityId: "feat.bb" },
+      ]);
+      expect(choice(b, "heritage.fixture/both@1")?.picks).toEqual([]);
+      expect(sources(b)).toEqual([]);
+    });
+  });
+
   it("[BUILD-002] a feat granted with ignorePrerequisites skips its prerequisites", () => {
     const gated = feat(
       "feat.gated",
@@ -1323,6 +1411,135 @@ describe("legality across the walk", () => {
         "trained",
       );
     }
+  });
+
+  describe("replacements for a Lore trained already", () => {
+    const LORE = "ON_REDUNDANT_CHOOSE_SKILL";
+    const ANY = "ON_REDUNDANT_CHOOSE_ANY_SKILL";
+    const FEAT = `${GENERAL_FEAT}@1`;
+    const BOND = `${FEAT}>feat.bond/train@1`;
+    const BACKGROUND = "background.fixture/train@1";
+    /** Trains the topic that the entity's choice `topic` picks. */
+    const trainTopic = (onRedundant: string): JsonObject[] => [
+      {
+        id: "topic",
+        activation: PASSIVE,
+        choiceSet: {
+          id: "topic",
+          count: { constant: 1 },
+          allowLoreTopic: true,
+        },
+      },
+      {
+        id: "train",
+        activation: PASSIVE,
+        grantProficiency: {
+          selector: { target: "SELECTOR_TARGET_SKILL" },
+          rank: "PROFICIENCY_RANK_TRAINED",
+          choiceId: "topic",
+          onRedundant,
+        },
+      },
+    ];
+    /**
+     * The heritage, the background and then the general feat train a topic each, all of them Tides unless `bond` is
+     * the feat's. The slots of the background and the feat hold `picks`.
+     */
+    const tides = (
+      picks: { background?: Choice["picks"]; bond?: Choice["picks"] },
+      onRedundant = ANY,
+      bond = "Tides",
+    ): Build =>
+      run(
+        [
+          ...withGeneralSlot(starterEntities()).map((e) =>
+            e["id"] === "heritage.fixture" || e["id"] === "background.fixture"
+              ? {
+                  ...e,
+                  effects: [
+                    ...(e["effects"] as JsonObject[]),
+                    ...trainTopic(LORE),
+                  ],
+                }
+              : e,
+          ),
+          feat("feat.bond", "GENERAL", {}, trainTopic(onRedundant)),
+        ],
+        [
+          pickIn("heritage.fixture/topic", { lore: "Tides" }),
+          pickIn("background.fixture/topic", { lore: "Tides" }),
+          pickIn("background.fixture/train", ...(picks.background ?? [])),
+          pickIn(GENERAL_FEAT, "feat.bond"),
+          { ...pickIn("feat.bond/topic", { lore: bond }), via: FEAT },
+          { ...pickIn("feat.bond/train", ...(picks.bond ?? [])), via: FEAT },
+        ].filter((c) => c.picks.length > 0),
+        [
+          pickIn(
+            "character/additional-skills",
+            { lore: "Docking" },
+            { lore: "Knots" },
+          ),
+        ],
+      );
+    const trained = (b: Build, id: string): boolean =>
+      b.sheet.stats.get(id)?.base.some((p) => p.label === "trained") === true;
+
+    it("[BUILD-014] a background's takes a Lore while a feat's of any skill takes either, both open at once", () => {
+      const open = tides({});
+      expect(open.problems).toEqual([]);
+      expect(choice(open, BACKGROUND)).toMatchObject({
+        kind: "lore",
+        count: 1,
+        options: [],
+        freeLore: true,
+        complete: false,
+      });
+      expect(choice(open, BOND)).toMatchObject({
+        kind: "skill",
+        count: 1,
+        options: ["skill.finesse"],
+        freeLore: true,
+        complete: false,
+      });
+
+      const ports = { lore: "Ports" };
+      const filled = tides({ background: [ports], bond: ["skill.finesse"] });
+      expect(filled.problems).toEqual([]);
+      expect(choice(filled, BACKGROUND)?.complete).toBe(true);
+      expect(choice(filled, BOND)?.complete).toBe(true);
+      expect(trained(filled, "lore.ports")).toBe(true);
+      expect(trained(filled, "skill.finesse")).toBe(true);
+
+      const lores = tides({ background: [ports], bond: [{ lore: "Reefs" }] });
+      expect(lores.problems).toEqual([]);
+      expect(trained(lores, "lore.reefs")).toBe(true);
+
+      expect(
+        kinds(tides({ background: ["skill.finesse"], bond: [ports] })),
+      ).toEqual([["illegal-pick", BACKGROUND]]);
+      // One topic in both: the later slot has the problem.
+      expect(kinds(tides({ background: [ports], bond: [ports] }))).toEqual([
+        ["illegal-pick", BOND],
+      ]);
+    });
+
+    it.each([LORE, ANY])(
+      "[BUILD-014] with %s, the pick is orphaned once the training is no longer redundant",
+      (onRedundant) => {
+        const picks = {
+          background: [{ lore: "Ports" }],
+          bond: [{ lore: "Reefs" }],
+        };
+        const before = tides(picks, onRedundant);
+        expect(before.problems).toEqual([]);
+        expect(trained(before, "lore.reefs")).toBe(true);
+        const after = tides(picks, onRedundant, "Mining");
+        expect(kinds(after)).toEqual([["orphaned-pick", BOND]]);
+        expect(choice(after, BOND)).toBeUndefined();
+        expect(trained(after, "lore.mining")).toBe(true);
+        expect(trained(after, "lore.reefs")).toBe(false);
+      },
+    );
   });
 
   it.each([
@@ -1495,6 +1712,26 @@ describe("per-instance context", () => {
       [loreOnly],
     );
     expect(choice(b, "character/deity@1")?.optional).toBe(false);
+  });
+
+  it("[BUILD-005] a grant of the deity's spells makes worship required, only while it applies", () => {
+    const optional = (grantSpells: JsonObject, when?: JsonObject) => {
+      const e = feat("feat.e", "GENERAL", {}, [
+        {
+          id: "spells",
+          activation: PASSIVE,
+          grantSpells: { entry: { classEntry: true }, ...grantSpells },
+          ...(when === undefined ? {} : { when }),
+        },
+      ]);
+      const entities = withGeneralSlot([...starterEntities(), e]);
+      const b = run(entities, [pickIn(GENERAL_FEAT, "feat.e")]);
+      return choice(b, "character/deity@1")?.optional;
+    };
+    expect(optional({ deitySpells: true })).toBe(false);
+    expect(optional({ deitySpells: true }, dimsight)).toBe(false);
+    expect(optional({ deitySpells: true }, { not: dimsight })).toBe(true);
+    expect(optional({ choiceIds: ["other"] })).toBe(true);
   });
 
   it("[BUILD-014] the second instance's redundant training opens its own replacement slot", () => {

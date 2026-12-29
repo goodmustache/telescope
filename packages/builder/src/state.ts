@@ -137,7 +137,10 @@ export interface State {
   readonly owned?: ReadonlyMap<string, OwnedEntry>;
   /** No worshipped deity is the patron, whatever the picks say (BUILD-045). */
   readonly noPatron?: boolean;
-  /** The graph is still granting: a choice's `minRank` waits for the final state (BUILD-016). */
+  /**
+   * The graph is still granting: a choice's `minRank` waits for the final state (BUILD-016), and so do the tradition
+   * its filter reads and what repeats a spell the entry has (BUILD-056).
+   */
   readonly ranksPending?: boolean;
   /**
    * The state without the pick of skill slot `key` that gives the training `training`, and without what the graph

@@ -1,10 +1,16 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { entity, progression, skill } from "../test/fixtures/index.ts";
-import { checkPicks } from "./legality.ts";
+import { checkPicks, judgePicks } from "./legality.ts";
 import { inFeatPool } from "./pools.ts";
-import { openCharacterSlots, openSlotsFor } from "./slots.ts";
+import {
+  entitySlots,
+  openCharacterSlots,
+  openSlotsFor,
+  type SlotDef,
+} from "./slots.ts";
 import { type StateInput, testState } from "./slots.testing.ts";
+import type { State } from "./state.ts";
 import type { OpenChoice } from "./types.ts";
 
 const PASSIVE = "ACTIVATION_PASSIVE";
@@ -357,6 +363,66 @@ describe("pick legality", () => {
       },
     ]);
     expect(checkPicks(b, [{ option: "ranged" }], s).problems).toEqual([]);
+  });
+
+  describe("a distinct_across_instances pick shared with a preset", () => {
+    const first = "character/general-feat-1@1>feat.strike/attack@1";
+    const second = "character/general-feat-2@1>feat.strike/attack@1";
+    const melee = { option: "melee" };
+    const base = state({ picks: { [first]: [melee], [second]: [melee] } });
+    const open = (via: string) =>
+      entitySlots("feat.strike", base, via).defs.find(
+        (d) => d.slot === "feat.strike/attack",
+      ) as SlotDef;
+    const filled = (via: string): SlotDef => ({
+      ...open(via),
+      preset: { picks: [melee], complete: true },
+    });
+    const kinds = (def: SlotDef, s: State) =>
+      judgePicks(def, [melee], s).problems.map((p) => p.kind);
+
+    it("[BUILD-016] stays with the choice the preset fills, whatever the keys", () => {
+      for (const [preset, picked] of [
+        [GENERAL_1, GENERAL_2],
+        [GENERAL_2, GENERAL_1],
+      ] as const) {
+        const def = open(picked);
+        const other = filled(preset);
+        const s = {
+          ...base,
+          openDefs: new Map([def, other].map((d) => [d.key, d])),
+        };
+        expect(kinds(def, s)).toEqual(["illegal-pick"]);
+        expect(judgePicks(other, [], s)).toEqual({
+          legal: [melee],
+          problems: [],
+        });
+      }
+    });
+
+    it("[BUILD-016] stays with both choices when presets fill the two", () => {
+      const defs = [filled(GENERAL_1), filled(GENERAL_2)];
+      const s = { ...base, openDefs: new Map(defs.map((d) => [d.key, d])) };
+      for (const def of defs)
+        expect(judgePicks(def, [], s)).toEqual({
+          legal: [melee],
+          problems: [],
+        });
+    });
+
+    it("[BUILD-016] follows the order of choices alone when they are owned items'", () => {
+      const def = open(GENERAL_1);
+      const other = filled(GENERAL_2);
+      const s = {
+        ...base,
+        openDefs: new Map([def, other].map((d) => [d.key, d])),
+        itemAddresses: new Map([
+          [first, "a"],
+          [second, "b"],
+        ]),
+      };
+      expect(kinds(def, s)).toEqual([]);
+    });
   });
 
   it("[BUILD-017] excess picks apply in pick order up to the count, the rest too-many-picks; illegal picks use no count", () => {

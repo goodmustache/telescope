@@ -24,7 +24,7 @@ This log is the project's single record of rulings against the official rules, f
 - For RULING-028 to RULING-060, the Pathfinder Remaster rules, except on the Starfinder-only questions below: Archives of Nethys, accessed 2026-12-19, <https://2e.aonprd.com>, read through page summaries and not checked word for word; and Paizo's Pathfinder FAQ and errata page, accessed 2026-12-19, <https://paizo.com/pathfinder/faq>, searched for unarmored, explorer's clothing, Bulk, bulwark, familiarity, prerequisite, items made for Tiny or Large, and the reinforcing rune. Paizo's page settles none of these questions. An entry says what was found. Nothing that answers RULING-032, 041, 046, 047, 048 or 054 was found
 - No Pathfinder text was searched for the Starfinder-only questions: RULING-033 to 036, 038 to 040, 043, 052, 053 and 056. For RULING-056, that leaves out any general Pathfinder rule on the cost of granted items
 
-**Spellcasting sources**, for RULING-067 to RULING-079, searched on 2026-12-28:
+**Spellcasting sources**, for RULING-067 to RULING-079, searched on 2026-12-28, and for RULING-001 (a Lore for another skill) on 2026-12-29:
 
 - For every entry: the Player Core errata and FAQ, the Galaxy Guide errata and the Winter 2025 errata post listed above, and Archives of Nethys for both games, <https://2e.aonsrd.com> and <https://2e.aonprd.com>. Paizo's FAQ page has Second Edition entries only for Player Core and Galaxy Guide.
 - Not read: the Paizo forums (search was unavailable, and threads were seen only as search excerpts), the Pathfinder Remaster FAQ page and the Society character options pages (refused), and Reddit (blocked). A developer's answer may exist there. None was found for any of these entries.
@@ -32,16 +32,16 @@ This log is the project's single record of rulings against the official rules, f
 
 ### RULING-001
 
-Redundant skill training is mandatory, and a redundant Lore is replaced by a Lore.
+Redundant skill training is mandatory; a Lore replaces a redundant Lore, and nothing else.
 
 - **Question:** When a character would become trained in a skill they are already trained in, must they pick another skill, and what may it be?
-- **Official text:** "Each time after the first that you'd become trained in a given skill, you instead allocate the trained proficiency to any other skill of your choice—though if the skill is a Lore skill, the new skill must also be a Lore skill." (Starfinder Player Core p. 183). "If your class would make you trained in a skill you're already trained in (typically due to your background), you can select another skill to become trained in." (Starfinder Player Core pp. 21, 100). For a skill, Lores included, that both the background and the class give, "you instead become trained in another skill of your choice" (Starfinder Player Core p. 92).
+- **Official text:** "Each time after the first that you'd become trained in a given skill, you instead allocate the trained proficiency to any other skill of your choice—though if the skill is a Lore skill, the new skill must also be a Lore skill." (Starfinder Player Core p. 183). "If your class would make you trained in a skill you're already trained in (typically due to your background), you can select another skill to become trained in." (Starfinder Player Core pp. 21, 100). For a skill, Lores included, that both the background and the class give, "you instead become trained in another skill of your choice" (Starfinder Player Core p. 92). On Lore: "Each subcategory counts as its own skill" (Starfinder Player Core p. 200). "If two rules conflict, the more specific one takes precedence." (Starfinder Player Core p. 391).
 - **Status:** sources-conflict
-- **Ruling:** The general rule on p. 183 governs over the softer "can select" of pp. 21 and 100, and its Lore limit completes the shorter text of p. 92: the replacement is mandatory, so the redundant-training choice is incomplete until filled. The replacement is any skill not already trained; when the redundant skill is a Lore, the replacement is a Lore, unless the option prints its own replacement (RULING-078).
-- **Decided by:** user (2026-12-12)
-- **Evidence searched:** Standard sources: no errata, FAQ or developer answer reconciles the wordings; the Pathfinder Remaster text has the same split.
-- **Implemented in:** BUILD-014; sf2e-schema `ON_REDUNDANT_CHOOSE_SKILL` annotation.
-- **Revisit when:** errata or a FAQ changes Player Core p. 21, 92, 100 or 183.
+- **Ruling:** The general rule on p. 183 governs over the softer "can select" of pp. 21 and 100, and its Lore limit completes the shorter text of p. 92: the replacement is mandatory, so the redundant-training choice is incomplete until filled. The replacement for a Lore is a Lore the character isn't trained in, and for any other skill an untrained skill that isn't a Lore. Against the second half: p. 183 limits only a redundant Lore, and p. 200 counts each Lore as a skill, so the text can be read to let a Lore replace any skill. An option that prints its own replacement keeps it, as the more specific rule. Natural Born Speedster and Retrotech train other skills and name a Lore in their place, and Magic Collate Ball names a list of skills (all Starfinder Galactic Ancestries p. 89); how the data records them is left to their authoring. RULING-078 lists the options that allow any skill or Lore, also in place of a skill trained beside the Lore, such as Nature in Izalraan Gatherer's Lore (p. 135). A bare "a skill of your choice" or "another skill" for a skill that isn't a Lore names no Lore, so this ruling applies.
+- **Decided by:** user (2026-12-12; no Lore for another skill, 2026-12-29)
+- **Evidence searched:** Standard sources, and for a Lore in place of another skill the Spellcasting sources: no errata, FAQ or developer answer reconciles the wordings; the Pathfinder Remaster text has the same split.
+- **Implemented in:** BUILD-014; sf2e-schema MODEL-038 (`ON_REDUNDANT_CHOOSE_SKILL`).
+- **Revisit when:** errata or a FAQ changes Player Core p. 21, 92, 100, 183 or 200.
 
 ### RULING-002
 

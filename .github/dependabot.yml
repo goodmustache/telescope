@@ -24,7 +24,7 @@ updates:
           ["@typescript-eslint/eslint-plugin", "@typescript-eslint/parser"]
         update-types: [major, minor, patch]
       protobuf-es:
-        patterns: ["@bufbuild/protobuf"]
+        patterns: ["@bufbuild/protobuf", "@bufbuild/protovalidate"]
         update-types: [minor, patch]
       bun-minor-and-patch:
         update-types: [minor, patch]

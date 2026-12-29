@@ -7,6 +7,7 @@ import {
 import { SlotKind } from "@goodmustache/sf2e-schema/ts/sf2e/v1/match_pb.js";
 import type { CharacterFile, InventoryEntry } from "@telescope/character";
 import { describe, expect, it, vi } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import { play, statOf } from "../test/fixtures/activate.ts";
 import {
   choose,
@@ -1043,6 +1044,7 @@ describe("placement: what fits", () => {
   });
 
   it("[BUILD-034] a shield has no upgrade slot, counted, listed or granted", () => {
+    breaksRule("item_body.shield_upgrade_slot");
     const shield = item("shield", {
       shield: {},
       weapon: { ...WEAPON, upgradeSlots: 2 },
@@ -1504,6 +1506,7 @@ describe("placement: what fits", () => {
     });
 
     it("[BUILD-034] refuses one that asks for more, or for another kind", () => {
+      breaksRule("enum.not_in");
       for (const wanted of [
         [{ weapon: [{}] }],
         [{ kinds: ["ITEM_KIND_WEAPON"] }],

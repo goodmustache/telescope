@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import { character } from "../test/fixtures/activate.ts";
 import { armorTraining } from "../test/fixtures/training.ts";
 import { armorClass } from "./armor.ts";
@@ -194,6 +195,7 @@ describe("computeSheet", () => {
   });
 
   it("[BUILD-021] a trained Lore is a stat on the Lore template's attribute", () => {
+    breaksRule("enum.not_in");
     expect(stat(sheetOf(), "lore.spacefaring").base).toEqual([
       { label: "intelligence", value: 1 },
       { label: "trained", value: 3, source: "background.sample" },
@@ -565,6 +567,7 @@ describe("computeSheet", () => {
   });
 
   it("[BUILD-022] [BUILD-023] UNARMORED reaches AC; a modifier with no bonus type is untyped and adds", () => {
+    breaksRule("required");
     const noType = eff({
       id: "bare",
       modifier: {
@@ -876,6 +879,7 @@ describe("computeSheet", () => {
   });
 
   it("[BUILD-026] a note without text is collected as an empty note", () => {
+    breaksRule("required");
     const sheet = sheetOf(
       [
         src(
@@ -1315,6 +1319,8 @@ describe("computeSheet", () => {
       });
 
     it("[BUILD-038] each Speed penalty stops at 5 feet, after the other modifiers, and its line says what it takes off", () => {
+      // The ids the builder gives an item's own lines.
+      breaksRule("string.pattern");
       const lines = (sheet: Sheet) =>
         stat(sheet, "movement.land").modifiers.map((m) => [
           m.effectId,
@@ -1349,6 +1355,8 @@ describe("computeSheet", () => {
     });
 
     it("[BUILD-023] [BUILD-049] a Speed penalty from an item that stands unverified is a marked line, and one that holds only sometimes isn't counted", () => {
+      // The ids the builder gives an item's own lines.
+      breaksRule("string.pattern");
       const doubted = wearing([land(25)], [heavy(-5, { unverified: true })]);
       expect(stat(doubted, "movement.land")).toMatchObject({
         total: 20,
@@ -1366,6 +1374,8 @@ describe("computeSheet", () => {
     });
 
     it("[BUILD-038] its modifiers of other stats reach them through their selectors", () => {
+      // The ids the builder gives an item's own lines.
+      breaksRule("string.pattern");
       const sheet = wearing(
         [],
         [

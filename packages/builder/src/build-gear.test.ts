@@ -1,6 +1,7 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import type { InventoryEntry } from "@telescope/character";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import { linesOf, play, statOf } from "../test/fixtures/activate.ts";
 import {
   choose,
@@ -321,6 +322,7 @@ describe("expressions that read the loadout", () => {
   });
 
   it("[BUILD-027] a fault in an effect without an activation is reported", () => {
+    breaksRule("enum.not_in");
     const effect = worth(
       "m",
       {

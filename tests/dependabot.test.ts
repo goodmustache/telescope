@@ -108,7 +108,7 @@ describe("Dependabot configuration", () => {
         "update-types": ALL,
       },
       "protobuf-es": {
-        patterns: ["@bufbuild/protobuf"],
+        patterns: ["@bufbuild/protobuf", "@bufbuild/protovalidate"],
         "update-types": ["minor", "patch"],
       },
       "bun-minor-and-patch": { "update-types": ["minor", "patch"] },

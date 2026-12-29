@@ -2,6 +2,7 @@ import { fromJson, type JsonObject } from "@bufbuild/protobuf";
 import { BulkKind } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import { PredicateSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import {
   choose,
   grantFixed,
@@ -1816,6 +1817,7 @@ describe("effectiveItems: order and conditions", () => {
   });
 
   it("[BUILD-050] extra damage that can't be computed is one problem an effect, however many copies have it", () => {
+    breaksRule("required");
     const broken = (name: string, ...ids: string[]) =>
       item(
         name,
@@ -1926,6 +1928,7 @@ describe("effectiveItems: order and conditions", () => {
   });
 
   it("[BUILD-036] a change without `items` changes nothing", () => {
+    breaksRule("required");
     const light = { kind: "BULK_KIND_LIGHT" };
     const bulk = (modifyItem: JsonObject) =>
       changedGun([{ id: "x", activation: PASSIVE, modifyItem }]).body.bulk

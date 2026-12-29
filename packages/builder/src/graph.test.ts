@@ -1,6 +1,7 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import type { Choice } from "@telescope/character";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import {
   choose,
   feat,
@@ -1327,6 +1328,7 @@ describe("legality across the walk", () => {
   });
 
   it("[BUILD-014] ON_REDUNDANT_GRANT_ENTITY grants its redundantGrant in place of a redundant training", () => {
+    breaksRule("grant_proficiency.redundant_grant_matches"); // Without that value, a `redundantGrant` gives nothing.
     const keen = feat("feat.keen", "GENERAL", {}, [
       modifier("keen", "PERCEPTION", 1),
     ]);
@@ -1636,6 +1638,7 @@ describe("unverified", () => {
   });
 
   it("[BUILD-019] a prerequisitesText with empty markdown is no prerequisite, its modifiers verified", () => {
+    breaksRule("string.min_len");
     const blank = feat(
       "feat.blank",
       "ANCESTRY",

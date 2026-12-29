@@ -12,6 +12,7 @@ import {
   validateV3,
 } from "@telescope/character";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import { type Play, play } from "../test/fixtures/activate.ts";
 import {
   choose,
@@ -358,6 +359,7 @@ describe("owned items", () => {
   });
 
   it("[BUILD-033] two parts of one item with the same id are one data problem, and the first stands", () => {
+    breaksRule("item_body.built_in_ids_unique");
     const r = own(
       [
         item("rack", {
@@ -377,6 +379,7 @@ describe("owned items", () => {
   });
 
   it("[BUILD-030] a built-in part that repeats an id and one that isn't an item have problems of different parts", () => {
+    breaksRule("item_body.built_in_ids_unique");
     const r = own(
       [
         item("rack", {
@@ -2176,6 +2179,7 @@ describe("build with granted items the graph skips", () => {
   });
 
   it("[BUILD-002] a fault in the data of a granted item the file replaces is not a problem", () => {
+    breaksRule("string.pattern");
     const problems = (grantedGear: CharacterFile["grantedGear"]) =>
       brief(
         played(

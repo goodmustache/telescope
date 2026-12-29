@@ -2,6 +2,7 @@ import type { JsonObject } from "@bufbuild/protobuf";
 import type { Choice } from "@telescope/character";
 import { Size } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import {
   feat,
   grantFixed,
@@ -220,6 +221,7 @@ describe("size in the graph", () => {
   });
 
   it("[BUILD-032] 0 steps give the ancestry's size back, whatever the limit", () => {
+    breaksRule("set_size.steps_need_limit");
     const size = (effect: JsonObject) =>
       run({
         ancestry: { size: "SIZE_SMALL" },

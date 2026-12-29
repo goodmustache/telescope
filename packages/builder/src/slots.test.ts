@@ -1,5 +1,6 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import { entity, progression, skill } from "../test/fixtures/index.ts";
 import { checkPicks } from "./legality.ts";
 import {
@@ -1009,6 +1010,7 @@ describe("skill slots", () => {
           choiceSet: {
             id: "topic",
             count: { constant: 1 },
+            explicit: { ids: ["skill.lore"] },
             allowLoreTopic: true,
           },
         },
@@ -1120,6 +1122,7 @@ describe("skill slots", () => {
           choiceSet: {
             id: "topic",
             count: { constant: 1 },
+            explicit: { ids: ["skill.lore"] },
             allowLoreTopic: true,
           },
         },
@@ -1313,6 +1316,7 @@ describe("skill slots", () => {
   });
 
   it("[BUILD-003] [BUILD-014] an entity's data problems are a slot with no id and an unset-onRedundant skill grant", () => {
+    breaksRule("string.pattern");
     const both = entity("background.both", {
       background: {},
       effects: [
@@ -1687,6 +1691,7 @@ describe("feat slots", () => {
   });
 
   it("[BUILD-015] a class with no classTrait admits no class feat", () => {
+    breaksRule("string.pattern");
     const cls = entity("class.old", {
       name: "Old",
       class: { classTrait: "" },
@@ -1842,6 +1847,7 @@ describe("choice sets", () => {
   });
 
   it("[BUILD-016] count choices, lore topics and a filter: options and picks", () => {
+    breaksRule("required"); // A choice of only Lore topics has no `options`.
     const chooser = entity("background.chooser", {
       background: {},
       effects: [
@@ -2939,7 +2945,7 @@ describe("choice sets", () => {
           choiceSet: {
             id: "pick",
             budget: own("pick"),
-            filter: { kind: "ENTITY_KIND_SKILL" },
+            optionList: { options: [{ id: "reach", label: "Reach" }] },
           },
         },
         "pick",

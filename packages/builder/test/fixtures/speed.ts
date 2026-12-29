@@ -210,7 +210,7 @@ export const makersInTheirHosts =
       [
         item("stone", { bulk: bulk(1) }),
         item("rack", {
-          weapon: {},
+          weapon: { category: "WEAPON_CATEGORY_SIMPLE" },
           slots: [main(2), slot("side", "STORAGE")],
         }),
         item(
@@ -640,7 +640,12 @@ export const replacements: Sized = (n) => {
             choiceSet: {
               id: "color",
               count: { constant: 1 },
-              optionList: { options: [{ id: "red" }, { id: "blue" }] },
+              optionList: {
+                options: [
+                  { id: "red", label: "Red" },
+                  { id: "blue", label: "Blue" },
+                ],
+              },
             },
           },
         ]),
@@ -651,6 +656,7 @@ export const replacements: Sized = (n) => {
             choiceSet: {
               id: "topic",
               count: { constant: 1 },
+              explicit: { ids: ["skill.lore"] },
               allowLoreTopic: true,
             },
           },
@@ -734,9 +740,9 @@ export function randomSkills(seed: number): ReturnType<typeof character> {
   const choices: Choice[] = [];
   const effects = (from: string, size: number, via?: string): JsonObject[] =>
     Array.from({ length: size }, (_, i) => {
-      const id = `${i}`;
+      const id = `a${i}`;
       const kind = next();
-      const another = `${Math.floor(next() * size)}`;
+      const another = `a${Math.floor(next() * size)}`;
       const replaces = chance(0.8);
       const training = trainSkill(
         id,

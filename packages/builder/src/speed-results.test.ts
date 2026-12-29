@@ -1,6 +1,7 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { character, type Play } from "../test/fixtures/activate.ts";
+import { breaksRule } from "../test/breaks-rule.ts";
 import {
   maker,
   randomChangers,
@@ -14,6 +15,9 @@ import { entry } from "../test/fixtures/loadout.ts";
 import { build } from "./build.ts";
 import { item } from "./owned.testing.ts";
 import type { Build } from "./types.ts";
+
+// An item of `randomChangers` has two built-in parts with one id, and the tests share the builds.
+breaksRule("item_variant.built_in_ids_unique");
 
 const SEEDS = Array.from({ length: 200 }, (_, i) => i + 1);
 
@@ -310,7 +314,7 @@ describe("the results of skill picks", () => {
       results.filter((b) => b.problems.some((p) => p.kind === "illegal-pick"))
         .length,
     ).toBeGreaterThan(100);
-    expect(hash(results.map(textOf))).toBe("111d8d964280ea");
+    expect(hash(results.map(textOf))).toBe("8e430403c818f");
   });
 
   it("[BUILD-014] characters with gear keep all of their results", () => {

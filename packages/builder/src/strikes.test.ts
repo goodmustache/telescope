@@ -398,8 +398,9 @@ describe("the attack and the damage", () => {
     const under = (traits: string[], rest: JsonObject) => {
       const b = spend(
         [
-          gun("gun", { groupId: "", damage: { dice: 1, die: 6 } }, { traits }),
+          gun("gun", { damage: { dice: 1, die: 6 } }, { traits }),
           trait,
+          entity("weapon-group.beam", { weaponGroup: {} }),
           variant,
         ],
         {
@@ -1943,7 +1944,7 @@ describe("what the effects on a Strike read", () => {
         gun(),
         {
           background: [
-            ...ids.map((id) => grantFixed(`g-${id}`, id)),
+            ...ids.map((id) => grantFixed(`g-${id.slice(5)}`, id)),
             grantFixed("g-last", "feat.arms"),
           ],
         },
@@ -2579,7 +2580,7 @@ describe("an effect whose condition only an attack makes fail", () => {
       // The thrown Strike of a mode with an area is there only by `allowAreaStrike`.
       const weapon = blade(
         "one",
-        { modes: [{ id: "a", range: 0, area: AREA }] },
+        { modes: [{ id: "a", label: "A", range: 0, area: AREA }] },
         { traits: ["thrown:20"] },
       );
       const allow = { allowAreaStrike: true };
@@ -2749,6 +2750,7 @@ describe("an effect whose condition only an attack makes fail", () => {
             ...modifier("c", "STRIKE_ATTACK", 1, { when: bad }),
             modifier: {
               selector: { target: "SELECTOR_TARGET_STRIKE_ATTACK" },
+              bonusType: "BONUS_TYPE_UNTYPED",
               value: ERROR,
             },
           },

@@ -1503,7 +1503,7 @@ describe("unverified", () => {
     const steps = (n: number): JsonObject => ({
       id: "grows",
       activation: PASSIVE,
-      setSize: { steps: n },
+      setSize: { steps: n, limit: "SIZE_GARGANTUAN" },
     });
     expect(of(giant("SIZE_LARGE"))).toEqual(["ancestry.giant", false]);
     expect(of(giant("SIZE_LARGE", UNCOMMON))).toEqual(["ancestry.giant", true]);

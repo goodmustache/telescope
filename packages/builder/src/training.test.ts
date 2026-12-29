@@ -1,6 +1,7 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { WeaponCategory } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import {
   armorView,
   attackView,
@@ -566,6 +567,7 @@ describe("covers [BUILD-031]", () => {
   });
 
   it("[BUILD-031] a field that restricts nothing counts as unset", () => {
+    breaksRule("string.pattern", "enum.not_in");
     const agile = { traits: [{ name: "agile" }] };
     for (const nothing of [
       { hands: 0 },

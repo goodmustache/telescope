@@ -2,6 +2,7 @@ import type { JsonObject } from "@bufbuild/protobuf";
 import { ItemGrade } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { Choice } from "@telescope/character";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import {
   choose,
   feat,
@@ -127,7 +128,11 @@ describe("item choices", () => {
     const among = (id: string, matchesChoice: string) =>
       set(id, { filter: { kind: ITEM, matchesChoice } });
     const r = gadgetWith(
-      [among("third", "second"), among("second", "first"), among("first", "")],
+      [
+        among("third", "second"),
+        among("second", "first"),
+        set("first", { filter: { kind: ITEM } }),
+      ],
       { first: ["item.club"], second: ["item.club"], third: ["item.club"] },
       weapons(),
     );
@@ -257,6 +262,7 @@ describe("item choices", () => {
   });
 
   it("[BUILD-035] a choice without an id, or with another's, does not open: one data problem", () => {
+    breaksRule("string.pattern");
     const nameless = gadgetWith([set("", options("x"))]);
     expect(nameless.choices).toEqual([]);
     expect(brief(nameless.problems)).toEqual([["data", undefined, undefined]]);
@@ -678,6 +684,7 @@ describe("item choices", () => {
     });
 
     it("[BUILD-035][BUILD-016] a choice that waits for a preset is complete once the preset is settled", () => {
+      breaksRule("repeated.min_items");
       const waits = (value: JsonObject) =>
         choicesOf(
           [

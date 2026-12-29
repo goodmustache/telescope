@@ -1518,7 +1518,14 @@ describe("what is unverified", () => {
     "[BUILD-036] what a granted upgrade adds is unverified when an unverified grade %s its slot",
     (_, commercial, tactical, worth) => {
       const at = (grade: string, upgradeSlots: number, acBonus: number) =>
-        variant(grade, { armor: { ...HEAVY_SUIT, acBonus, upgradeSlots } });
+        variant(grade, {
+          armor: {
+            category: "ARMOR_CATEGORY_HEAVY",
+            ...HEAVY_SUIT,
+            acBonus,
+            upgradeSlots,
+          },
+        });
       const armor = suit("HEAVY", HEAVY_SUIT, [], {
         item: {
           armor: { category: "ARMOR_CATEGORY_HEAVY", ...HEAVY_SUIT },
@@ -1740,7 +1747,7 @@ describe("the whole character", () => {
       armor: { category: "ARMOR_CATEGORY_UNARMORED" },
     });
     const when = (value: string): JsonObject => ({
-      ...modifier(`as-${value}`, "AC", 1, category(value)),
+      ...modifier(`as-${value.toLowerCase()}`, "AC", 1, category(value)),
     });
     const applied = (b: Build): string[] =>
       statOf(b, "ac")
@@ -1752,7 +1759,7 @@ describe("the whole character", () => {
       const b = wears([suit("LIGHT", PLUS)], {
         effects: [turned, when("UNARMORED"), when("LIGHT")],
       });
-      expect(applied(b)).toEqual(["as-UNARMORED"]);
+      expect(applied(b)).toEqual(["as-unarmored"]);
     });
 
     it("sees the printed category while statistics are worked out, whatever the order", () => {

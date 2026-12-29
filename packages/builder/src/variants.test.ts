@@ -1,5 +1,6 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import {
   feat,
   modifier,
@@ -88,6 +89,7 @@ describe("variants", () => {
   });
 
   it("[BUILD-028] a variant whose automation is partial or unset is one variant-not-automated problem and an unreliable sheet", () => {
+    breaksRule("enum.not_in");
     for (const automation of [
       "AUTOMATION_PARTIAL",
       "AUTOMATION_NONE",
@@ -237,8 +239,9 @@ describe("a variant that removes item bonuses", () => {
       const b = spend(
         [
           plain("variant.plain"),
-          gun("gun", { groupId: "", damage: { dice: 1, die: 6 } }),
+          gun("gun", { damage: { dice: 1, die: 6 } }),
           item("suit", suit, { effects }),
+          entity("weapon-group.beam", { weaponGroup: {} }),
         ],
         {
           inventory: [

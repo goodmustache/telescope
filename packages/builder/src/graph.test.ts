@@ -1,6 +1,7 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import type { Choice } from "@telescope/character";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import {
   choose,
   feat,
@@ -1327,6 +1328,7 @@ describe("legality across the walk", () => {
   });
 
   it("[BUILD-014] ON_REDUNDANT_GRANT_ENTITY grants its redundantGrant in place of a redundant training", () => {
+    breaksRule("grant_proficiency.redundant_grant_matches"); // Without that value, a `redundantGrant` gives nothing.
     const keen = feat("feat.keen", "GENERAL", {}, [
       modifier("keen", "PERCEPTION", 1),
     ]);
@@ -1427,6 +1429,7 @@ describe("legality across the walk", () => {
         choiceSet: {
           id: "topic",
           count: { constant: 1 },
+          explicit: { ids: ["skill.lore"] },
           allowLoreTopic: true,
         },
       },
@@ -1565,7 +1568,9 @@ describe("legality across the walk", () => {
                     },
                     rank: `PROFICIENCY_RANK_${rank}`,
                     onRedundant,
-                    redundantGrant: { entityId: "feat.keen" },
+                    ...(onRedundant === "ON_REDUNDANT_GRANT_ENTITY"
+                      ? { redundantGrant: { entityId: "feat.keen" } }
+                      : {}),
                   },
                 },
               ],
@@ -1633,6 +1638,7 @@ describe("unverified", () => {
   });
 
   it("[BUILD-019] a prerequisitesText with empty markdown is no prerequisite, its modifiers verified", () => {
+    breaksRule("string.min_len");
     const blank = feat(
       "feat.blank",
       "ANCESTRY",
@@ -1820,7 +1826,7 @@ describe("per-instance context", () => {
             onRedundant: "ON_REDUNDANT_NONE",
           },
         },
-        loreChoice("topic", {}),
+        loreChoice("topic", { explicit: { ids: ["skill.lore"] } }),
         trainSkill("lore", "skill.lore"),
       ],
     });
@@ -2066,7 +2072,7 @@ describe("a held pick of a replacement slot, judged as if its slot were empty", 
     when,
   });
   const mirror = (from: JsonObject, to: string): JsonObject => ({
-    id: `to-${to}`,
+    id: `to-${to.replace(".", "-")}`,
     activation: PASSIVE,
     mirrorProficiency: { from, to: { ...SKILL, key: to } },
   });
@@ -2083,7 +2089,12 @@ describe("a held pick of a replacement slot, judged as if its slot were empty", 
   const topic = (id: string): JsonObject => ({
     id,
     activation: PASSIVE,
-    choiceSet: { id, count: { constant: 1 }, allowLoreTopic: true },
+    choiceSet: {
+      id,
+      count: { constant: 1 },
+      explicit: { ids: ["skill.lore"] },
+      allowLoreTopic: true,
+    },
   });
   const NAMES = ["one", "two", "three", "four", "five", "six"];
 

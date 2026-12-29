@@ -12,6 +12,7 @@ import {
   validateV3,
 } from "@telescope/character";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import { type Play, play } from "../test/fixtures/activate.ts";
 import {
   choose,
@@ -47,6 +48,9 @@ const brief = (problems: readonly BuildProblem[]) =>
   problems.map((p) => [p.kind, p.item ?? p.entityId]);
 
 const effectIds = (i: OwnedItem) => i.effects.map((e) => e.id);
+
+const WEAPON: JsonObject = { category: "WEAPON_CATEGORY_SIMPLE" };
+const ARMOR: JsonObject = { category: "ARMOR_CATEGORY_LIGHT" };
 
 describe("owned items", () => {
   it("[BUILD-002][BUILD-033] the progression's fist is owned, wielded and takes its effects through the graph", () => {
@@ -100,13 +104,13 @@ describe("owned items", () => {
     const r = own(
       [
         item("listed", {
-          weapon: {},
+          weapon: WEAPON,
           baseGrade: "ITEM_GRADE_COMMERCIAL",
           variants: [variant("ADVANCED"), variant("TACTICAL", { level: 3 })],
         }),
-        item("based", { weapon: {}, baseGrade: "ITEM_GRADE_TACTICAL" }),
-        item("weapon", { weapon: {} }),
-        item("armor", { armor: {} }),
+        item("based", { weapon: WEAPON, baseGrade: "ITEM_GRADE_TACTICAL" }),
+        item("weapon", { weapon: WEAPON }),
+        item("armor", { armor: ARMOR }),
         item("shield", { shield: {} }),
         item("rope", {}),
       ],
@@ -193,7 +197,12 @@ describe("owned items", () => {
       choiceSet: {
         id,
         count: { constant: 1 },
-        optionList: { options: [{ id: "hot" }, { id: "cold" }] },
+        optionList: {
+          options: [
+            { id: "hot", label: "Hot" },
+            { id: "cold", label: "Cold" },
+          ],
+        },
       },
     });
     const grants = [
@@ -253,7 +262,7 @@ describe("owned items", () => {
     const r = own(
       [
         item("suit", {
-          armor: {},
+          armor: ARMOR,
           builtIn: [
             {
               id: "arm",
@@ -269,7 +278,7 @@ describe("owned items", () => {
           ],
         }),
         item("arm", {
-          weapon: {},
+          weapon: WEAPON,
           variants: [variant("COMMERCIAL"), variant("TACTICAL")],
           builtIn: [{ id: "lamp", itemId: "item.lamp" }],
         }),
@@ -350,6 +359,7 @@ describe("owned items", () => {
   });
 
   it("[BUILD-033] two parts of one item with the same id are one data problem, and the first stands", () => {
+    breaksRule("item_body.built_in_ids_unique");
     const r = own(
       [
         item("rack", {
@@ -369,6 +379,7 @@ describe("owned items", () => {
   });
 
   it("[BUILD-030] a built-in part that repeats an id and one that isn't an item have problems of different parts", () => {
+    breaksRule("item_body.built_in_ids_unique");
     const r = own(
       [
         item("rack", {
@@ -388,7 +399,7 @@ describe("owned items", () => {
   });
 
   it("[BUILD-030][BUILD-033] a grantedGear entry that names an inventory entry changes nothing and is an orphaned pick", () => {
-    const r = own([item("rope", { weapon: {} })], {
+    const r = own([item("rope", { weapon: WEAPON })], {
       inventory: [{ id: "rope-1", item: "item.rope", state: "carried" }],
       grantedGear: [{ of: "rope-1", state: "held", grade: "tactical" }],
     });
@@ -561,14 +572,14 @@ describe("owned items", () => {
     item(
       "blade",
       {
-        weapon: { upgradeSlots: 0 },
+        weapon: { ...WEAPON, upgradeSlots: 0 },
         slots: [{ id: "old", kind: "SLOT_KIND_STORAGE" }],
         builtIn: [{ id: "old", itemId: "item.lamp" }],
         variants: [
           variant("COMMERCIAL"),
           variant("TACTICAL", {
             level: 4,
-            weapon: { upgradeSlots: 2 },
+            weapon: { ...WEAPON, upgradeSlots: 2 },
             effects: [modifier("keen", "AC", 2)],
             slots: [{ id: "new", kind: "SLOT_KIND_STORAGE" }],
             builtIn: [{ id: "new", itemId: "item.lamp" }],
@@ -733,9 +744,9 @@ describe("owned items", () => {
           }),
         ),
         item("rope"),
-        item("coat", { armor: {} }),
+        item("coat", { armor: ARMOR }),
         item("eye", { augmentation: true }),
-        item("gun", { weapon: {} }),
+        item("gun", { weapon: WEAPON }),
         item("chip", {}),
       ],
       {
@@ -784,7 +795,7 @@ describe("owned items", () => {
       [
         origin(grantFixed("a", "item.eye"), grantFixed("b", "item.coat")),
         item("eye", { augmentation: true }),
-        item("coat", { armor: {} }),
+        item("coat", { armor: ARMOR }),
       ],
       {
         grantedGear: [
@@ -1003,7 +1014,7 @@ describe("owned items", () => {
   });
 
   it("[BUILD-033] a missing grade and a material are one not-computed each, with the base numbers", () => {
-    const r = own([item("blade", { level: 2, weapon: {} })], {
+    const r = own([item("blade", { level: 2, weapon: WEAPON })], {
       inventory: [
         {
           id: "blade-1",
@@ -1024,11 +1035,14 @@ describe("owned items", () => {
 
   it("[BUILD-033] an item says when its numbers are the base ones, for its grade or its material", () => {
     const base = (more: Partial<InventoryEntry>) =>
-      own([item("blade", { weapon: {}, variants: [variant("COMMERCIAL")] })], {
-        inventory: [
-          { id: "blade-1", item: "item.blade", state: "held", ...more },
-        ],
-      }).get("blade-1").baseNumbers;
+      own(
+        [item("blade", { weapon: WEAPON, variants: [variant("COMMERCIAL")] })],
+        {
+          inventory: [
+            { id: "blade-1", item: "item.blade", state: "held", ...more },
+          ],
+        },
+      ).get("blade-1").baseNumbers;
     expect(base({ grade: "elite" })).toBe(true);
     expect(base({ material: { id: "material.shiny", grade: "low" } })).toBe(
       true,
@@ -1041,7 +1055,7 @@ describe("owned items", () => {
     const r = own(
       [
         item("blade", {
-          weapon: {},
+          weapon: WEAPON,
           baseGrade: "ITEM_GRADE_TACTICAL",
           variants: [variant("ADVANCED")],
         }),
@@ -1065,7 +1079,7 @@ describe("owned items", () => {
     const r = own(
       [
         entity("ancestry.large", { ancestry: { size: "SIZE_LARGE" } }),
-        item("blade", { weapon: {} }),
+        item("blade", { weapon: WEAPON }),
       ],
       {
         inventory: [
@@ -1092,7 +1106,7 @@ describe("owned items", () => {
   it("[BUILD-020][BUILD-033] a bad proficiency condition of a bought item is one data problem for all its copies", () => {
     const bad = item(
       "blade",
-      { weapon: {} },
+      { weapon: WEAPON },
       {
         effects: [
           {
@@ -1252,7 +1266,11 @@ describe("owned items", () => {
             id,
             count: { constant: 2 },
             optionList: {
-              options: [{ id: "hot" }, { id: "cold" }, { id: "wet" }],
+              options: [
+                { id: "hot", label: "Hot" },
+                { id: "cold", label: "Cold" },
+                { id: "wet", label: "Wet" },
+              ],
             },
           },
         });
@@ -1488,8 +1506,8 @@ describe("owned items", () => {
       const r = own(
         [
           origin(upgrade("TACTICAL", { levelAtMostCharacter: true })),
-          item("low", { level: 1, weapon: {} }),
-          item("high", { level: 2, weapon: {} }),
+          item("low", { level: 1, weapon: WEAPON }),
+          item("high", { level: 2, weapon: WEAPON }),
         ],
         { inventory: [carried("low-1", "low"), carried("high-1", "high")] },
       );
@@ -1555,7 +1573,7 @@ describe("owned items", () => {
       it("[BUILD-048] a part that comes later has every change before it, in order", () => {
         const r = own(
           [
-            item("blade", { weapon: {} }),
+            item("blade", { weapon: WEAPON }),
             item("rack", { variants: [variant("TACTICAL", arm("blade"))] }),
             stone("first", "TACTICAL"),
             stone("second", "ADVANCED", { weapon: [{}] }),
@@ -1855,8 +1873,8 @@ describe("owned items", () => {
       const r = own(
         [
           ...graded(upgrade("TACTICAL", blades)),
-          item("saber", { weapon: {}, baseItemId: "item.blade" }),
-          item("spoon", { weapon: {}, baseItemId: "item.lamp" }),
+          item("saber", { weapon: WEAPON, baseItemId: "item.blade" }),
+          item("spoon", { weapon: WEAPON, baseItemId: "item.lamp" }),
         ],
         { inventory: [carried("s", "saber"), carried("t", "spoon")] },
       );
@@ -1867,7 +1885,7 @@ describe("owned items", () => {
     it("[BUILD-048] a variant's statistics replace the item's whole, and its unset ones keep them", () => {
       const stats = (credits: number): JsonObject => ({
         price: { credits },
-        armor: { exclusive: credits > 1 },
+        armor: { ...ARMOR, exclusive: credits > 1 },
         shield: { hardness: credits },
         bulk: { kind: "BULK_KIND_VALUE", value: credits },
       });
@@ -1962,7 +1980,7 @@ describe("owned items", () => {
             origin(
               grantFixed("a", "item.eye", {
                 place: { body: true, slot: "eye" },
-                state: "ITEM_STATE_WORN",
+                state: "ITEM_STATE_WIELDED",
               }),
             ),
             item("eye"),
@@ -1972,7 +1990,7 @@ describe("owned items", () => {
       expect(at({ slot: "brow" })).toMatchObject({
         in: "body",
         slot: "brow",
-        state: "worn",
+        state: "wielded",
       });
       expect(at({ state: "held" })).toMatchObject({
         in: "body",
@@ -2012,7 +2030,7 @@ describe("owned items", () => {
       const r = own(
         [
           item("pack", { builtIn: [{ id: "lamp", itemId: "item.lamp" }] }),
-          item("blade", { weapon: {} }),
+          item("blade", { weapon: WEAPON }),
           item("lamp"),
         ],
         {
@@ -2161,6 +2179,7 @@ describe("build with granted items the graph skips", () => {
   });
 
   it("[BUILD-002] a fault in the data of a granted item the file replaces is not a problem", () => {
+    breaksRule("string.pattern");
     const problems = (grantedGear: CharacterFile["grantedGear"]) =>
       brief(
         played(

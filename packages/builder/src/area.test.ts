@@ -1,6 +1,7 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import type { CharacterFile } from "@telescope/character";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import { statOf } from "../test/fixtures/activate.ts";
 import {
   aiming,
@@ -357,6 +358,7 @@ describe("the DC", () => {
   });
 
   it("[BUILD-043] a key or a weapon narrows only a selector of area DCs", () => {
+    breaksRule("selector.weapon_target");
     const at = (target: string, narrow: JsonObject) =>
       dcOf(
         wield(
@@ -733,6 +735,7 @@ describe("shape, size and range", () => {
   });
 
   it("[BUILD-043] a burst without a size doesn't take the range increment", () => {
+    breaksRule("area_stats.burst_size");
     const b = wield([gun("gun", { area: { shape: "AREA_SHAPE_BURST" } })]);
     expect(areas(b)).toEqual([]);
     expect(errors(b)).toHaveLength(1);

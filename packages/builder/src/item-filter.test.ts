@@ -1,6 +1,7 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import type { CharacterFile } from "@telescope/character";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import { starterChoices, starterEntities } from "../test/fixtures/build.ts";
 import {
   entity,
@@ -270,6 +271,7 @@ describe("item filters", () => {
     });
 
     it("[BUILD-016] is complete when that one takes no pick: a count of 0, or a budget no option fits", () => {
+      breaksRule("choice_set.budget_needs_option_list");
       const second = among("second", { matchesChoice: "first" });
       for (const size of [
         { count: { constant: 0 } },

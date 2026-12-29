@@ -8,6 +8,7 @@ import {
   PredicateSchema,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import { entity } from "../test/fixtures/index.ts";
 import {
   armorTraining,
@@ -105,6 +106,7 @@ describe("predicate terms [BUILD-020]", () => {
   });
 
   it("[BUILD-020] SIZE reads the size before `before`, and is situational without a size on either side", () => {
+    breaksRule("term.size_matches");
     const small = term("SIZE", { size: "SIZE_SMALL" });
     const state: State = {
       ...makeState(),
@@ -156,6 +158,7 @@ describe("predicate terms [BUILD-020]", () => {
   });
 
   it("[BUILD-020] HAS_KIND with an unspecified or unknown entity kind is situational", () => {
+    breaksRule("enum.not_in", "enum.defined_only");
     const state = makeState({ granted: [["deity.fixture", 0]] });
     expect(
       at(term("HAS_KIND", { entityKind: "ENTITY_KIND_UNSPECIFIED" }), state),
@@ -309,6 +312,7 @@ describe("predicate terms [BUILD-020]", () => {
     });
 
     it("[BUILD-020] a term that names neither only categories nor only item ids is false", () => {
+      breaksRule("weapon_match.include_unarmed_needs_no_categories");
       const state = makeState({
         entities: [laser],
         gear: {

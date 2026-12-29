@@ -705,7 +705,7 @@ describe("every kind of number on the sheet", () => {
     passive("note", {
       note: {
         selector: { target: "SELECTOR_TARGET_AC" },
-        text: { markdown: "Sample" },
+        text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Sample" },
       },
     }),
     passive("hands", { grantHands: { add: 1 } }),

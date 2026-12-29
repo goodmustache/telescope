@@ -68,7 +68,10 @@ export const ungradedView = (): ItemView => ({
 /** A martial, one-handed, ranged blaster of the sniper group that deals fire damage. */
 export function attackView(over: Partial<AttackView> = {}): AttackView {
   return {
-    item: itemView({ hands: 1, weapon: { range: 30 } }),
+    item: itemView({
+      hands: 1,
+      weapon: { category: "WEAPON_CATEGORY_MARTIAL", range: 30 },
+    }),
     category: WeaponCategory.MARTIAL,
     groupId: "weapon-group.sniper",
     damageTypeId: "damage-type.fire",

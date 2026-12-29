@@ -1,6 +1,7 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import type { InventoryEntry } from "@telescope/character";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import { linesOf, play, statOf } from "../test/fixtures/activate.ts";
 import {
   choose,
@@ -321,6 +322,7 @@ describe("expressions that read the loadout", () => {
   });
 
   it("[BUILD-027] a fault in an effect without an activation is reported", () => {
+    breaksRule("enum.not_in");
     const effect = worth(
       "m",
       {
@@ -651,13 +653,20 @@ describe("language choices of items", () => {
       const spare = entity("skill.spare", {
         skill: { attribute: "ATTRIBUTE_WISDOM" },
       });
-      const trainer = (name: string, onRedundant: string) =>
-        item(
-          name,
-          {},
-          { effects: [trainSkill("t", "skill.spare", onRedundant)] },
-        );
       const GRANT = "ON_REDUNDANT_GRANT_ENTITY";
+      const training = (onRedundant: string): JsonObject => {
+        const effect = trainSkill("t", "skill.spare", onRedundant);
+        if (onRedundant !== GRANT) return effect;
+        return {
+          ...effect,
+          grantProficiency: {
+            ...(effect["grantProficiency"] as JsonObject),
+            redundantGrant: { entityId: "skill.spare" },
+          },
+        };
+      };
+      const trainer = (name: string, onRedundant: string) =>
+        item(name, {}, { effects: [training(onRedundant)] });
       const two = [spare, trainer("one", CHOOSE), trainer("two", GRANT)];
       // Nothing has trained the skill, so only the second of two is redundant.
       expect(

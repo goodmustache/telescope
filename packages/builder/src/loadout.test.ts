@@ -6,6 +6,7 @@ import {
 import { ExprSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
 import { PredicateSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import { choose, grantFixed, PASSIVE } from "../test/fixtures/build.ts";
 import { ancestry, entry, equip } from "../test/fixtures/loadout.ts";
 import { evalExpr } from "./expr.ts";
@@ -398,6 +399,7 @@ describe("loadout terms", () => {
   });
 
   it("[BUILD-020][BUILD-036] GEAR without a match is false, and with an empty one true for any item", () => {
+    breaksRule("term.items_matches");
     const at = equip([gun()], { inventory: [entry("gun-1")] });
     const term = { kind: "TERM_KIND_GEAR" };
     expect(truth(term, at)).toBe(false);

@@ -127,7 +127,12 @@ const trainPicked = (id: string, choiceId: string, onRedundant: string) => ({
 const topic: JsonObject = {
   id: "topic",
   activation: "ACTIVATION_PASSIVE",
-  choiceSet: { id: "topic", count: { constant: 1 }, allowLoreTopic: true },
+  choiceSet: {
+    id: "topic",
+    count: { constant: 1 },
+    explicit: { ids: ["skill.lore"] },
+    allowLoreTopic: true,
+  },
 };
 
 /** `check` for the background's `grants` in list order and in the reverse order. */
@@ -1637,8 +1642,8 @@ describe("the second walk", () => {
             count: { constant: 1 },
             optionList: {
               options: [
-                { id: "long", trait: { name: "reach" } },
-                { id: "light", trait: { name: "agile" } },
+                { id: "long", label: "Long", trait: { name: "reach" } },
+                { id: "light", label: "Light", trait: { name: "agile" } },
               ],
             },
           },
@@ -2359,14 +2364,14 @@ describe("the second walk", () => {
           check(w, `the grants of one feat, reversed: ${reversed}`);
         });
         for (const order of [
-          ["feat.withW", "feat.withH"],
-          ["feat.withH", "feat.withW"],
+          ["feat.with-w", "feat.with-h"],
+          ["feat.with-h", "feat.with-w"],
         ]) {
           const w = run(
             [
               ...common,
-              feat("feat.withW", "GENERAL", {}, [inW]),
-              feat("feat.withH", "GENERAL", {}, [inH]),
+              feat("feat.with-w", "GENERAL", {}, [inW]),
+              feat("feat.with-h", "GENERAL", {}, [inH]),
             ],
             {
               background: [

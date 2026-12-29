@@ -1,5 +1,6 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import { evalExpr } from "./expr.ts";
 import { expr, makeState } from "./pipeline.testing.ts";
 
@@ -227,6 +228,7 @@ describe("evalExpr", () => {
   });
 
   it("[BUILD-027] an unknown ref kind, an unknown operator and an unset expression are errors", () => {
+    breaksRule("enum.defined_only", "required");
     expect(evalExpr(expr({ ref: { kind: 99 } }), makeState(), owner)).toEqual({
       error: "the expression has an unknown ref kind 99",
     });

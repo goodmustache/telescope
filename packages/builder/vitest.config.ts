@@ -21,9 +21,12 @@ export default defineConfig({
   test: {
     name: "builder",
     include: ["src/**/*.test.ts", "tools/**/*.test.ts"],
+    setupFiles: ["test/validate.setup.ts"],
     sequence: { sequencer: SpeedFirst },
     // The tests over generated rulesets take seconds, and several times longer
     // on a slow machine. A test of speed asserts its own bound.
     testTimeout: 60_000,
+    // The check after each test validates everything it parsed (BUILD-057).
+    hookTimeout: 60_000,
   },
 });

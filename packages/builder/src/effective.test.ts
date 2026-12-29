@@ -1,7 +1,8 @@
 import { fromJson, type JsonObject } from "@bufbuild/protobuf";
 import { BulkKind } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
-import { EffectSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
+import { PredicateSchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
 import { describe, expect, it } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import {
   choose,
   grantFixed,
@@ -280,8 +281,8 @@ describe("effectiveItems: one row for each change", () => {
             category: "ARMOR_CATEGORY_MEDIUM",
             acBonusIncrease: 1,
             dexCap: 3,
-            checkPenalty: -2,
-            speedPenalty: -10,
+            checkPenalty: 2,
+            speedPenalty: 10,
             strengthRequirement: 3,
           },
         },
@@ -931,8 +932,8 @@ describe("effectiveItems: order and conditions", () => {
             category: "ARMOR_CATEGORY_MEDIUM",
             acBonusIncrease: 1,
             dexCap: 0,
-            checkPenalty: -2,
-            speedPenalty: -10,
+            checkPenalty: 2,
+            speedPenalty: 10,
             strengthRequirement: 3,
           },
         },
@@ -940,7 +941,7 @@ describe("effectiveItems: order and conditions", () => {
       ),
     ).toEqual(
       note(
-        "armor category medium, AC bonus +1, Dexterity cap 0, check penalty -2, Speed penalty -10 feet, Strength 3",
+        "armor category medium, AC bonus +1, Dexterity cap 0, check penalty 2, Speed penalty 10 feet, Strength 3",
       ),
     );
     expect(
@@ -982,7 +983,12 @@ describe("effectiveItems: order and conditions", () => {
     expect(notes({ dice: 3, rangeBonus: 10 }, blade())).toEqual(
       note("3 damage dice"),
     );
-    const bare = item("gun", { weapon: { groupId: "weapon-group.beam" } });
+    const bare = item("gun", {
+      weapon: {
+        category: "WEAPON_CATEGORY_SIMPLE",
+        groupId: "weapon-group.beam",
+      },
+    });
     expect(notes({ dice: 3, dieSteps: 1 }, bare)).toEqual([]);
   });
 
@@ -1433,13 +1439,10 @@ describe("effectiveItems: order and conditions", () => {
       [origin(change({ dice: 2 })), gun()],
       { inventory: [entry("gun-1")] },
     );
-    const { when } = fromJson(EffectSchema, { when: FALSE });
-    const { when: grown } = fromJson(EffectSchema, {
-      when: {
-        term: { kind: "TERM_KIND_HAS_ENTITY", value: "background.gear" },
-      },
+    const when = fromJson(PredicateSchema, FALSE);
+    const grown = fromJson(PredicateSchema, {
+      term: { kind: "TERM_KIND_HAS_ENTITY", value: "background.gear" },
     });
-    if (when === undefined || grown === undefined) throw new Error("no when");
     const dice = (extra: object) =>
       run(
         placed,
@@ -1814,6 +1817,7 @@ describe("effectiveItems: order and conditions", () => {
   });
 
   it("[BUILD-050] extra damage that can't be computed is one problem an effect, however many copies have it", () => {
+    breaksRule("required");
     const broken = (name: string, ...ids: string[]) =>
       item(
         name,
@@ -1924,6 +1928,7 @@ describe("effectiveItems: order and conditions", () => {
   });
 
   it("[BUILD-036] a change without `items` changes nothing", () => {
+    breaksRule("required");
     const light = { kind: "BULK_KIND_LIGHT" };
     const bulk = (modifyItem: JsonObject) =>
       changedGun([{ id: "x", activation: PASSIVE, modifyItem }]).body.bulk

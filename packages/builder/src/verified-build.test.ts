@@ -3,6 +3,7 @@ import type { JsonObject } from "@bufbuild/protobuf";
 import { Rarity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { InventoryEntry } from "@telescope/character";
 import { describe, expect, it, vi } from "vitest";
+import { breaksRule } from "../test/breaks-rule.ts";
 import {
   character,
   play,
@@ -1244,6 +1245,7 @@ describe("problems of the items and the sheet", () => {
   ])(
     "[BUILD-049] a built-in %s fault of a verified host doesn't vouch for its %s fault",
     (verified, unverified) => {
+      breaksRule("item_variant.built_in_ids_unique");
       const parts: Record<string, JsonObject[]> = {
         "part-id": [
           { id: "a", itemId: "item.chip" },
@@ -1339,7 +1341,7 @@ describe("problems of the items and the sheet", () => {
               id: "gives",
               activation: PASSIVE,
               grantSlot: {
-                slot: slot("", "STORAGE", { capacityBulk: bulk(room) }),
+                slot: slot("room", "STORAGE", { capacityBulk: bulk(room) }),
                 body: true,
               },
             },

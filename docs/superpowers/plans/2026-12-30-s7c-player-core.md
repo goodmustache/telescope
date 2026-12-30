@@ -192,9 +192,9 @@ Until v0.13.0 is tagged, T and D test against it by copying S1's `package.json`,
 
 **Produces**, in `access.ts`:
 
-- `verifiedAccess(run: GraphRun, unverified: readonly boolean[]): readonly AccessGrant[]`: each `GrantAccess` that applies, with its owner, unless its instance or one above it (`Instance.parent`) is an uncommon pick or unverified. `unverified` has one value per instance, as `settleGear` gets it. A placement alone doesn't tell, because only feats have one and it says nothing of uncommon picks.
-- `isUnverifiedPick(at: Named, access: readonly AccessGrant[], pick: Pick): boolean`: `isUncommon` minus uncommon items that `access` matches. It replaces `isUncommon` at every call site outside `slots.ts`. `verifiedRun` in `graph-second.ts` takes the access from the first run, since its `GraphInput` has no grants, and works out the values per instance from its set of placements.
-- A bought item is judged by its rarity in `owned.ts` (`doubted`), without `isUncommon`. That check takes the same list, through the options that already carry `unverifiedOwners`.
+- `verifiedAccess(run: GraphRun, unverified: readonly boolean[]): readonly AccessGrant[]`, called once, on the first run: each `GrantAccess` that applies, with its owner, unless its instance or one above it (`Instance.parent`) is an uncommon pick or unverified. `unverified` has one value per instance of the first run, worked out from the first walk's placements. It isn't the list that `settleGear` gets, which `unverifiedAfter` makes after the second walk. A placement alone doesn't tell, because only feats have one and it says nothing of uncommon picks.
+- `isUnverifiedPick(at: Named, access: readonly AccessGrant[], pick: Pick): boolean`: `isUncommon` minus uncommon items that `access` matches. It replaces `isUncommon` at every call site outside `slots.ts`. `verifiedRun` in `graph-second.ts` takes that list, since its `GraphInput` has no grants.
+- A bought item is judged by its rarity in `owned.ts` (`doubted`), without `isUncommon`. That check takes the same list from the first run, through the options that already carry `unverifiedOwners`.
 
 - [ ] **Step 1:** Failing tests:
   - `[BUILD-020]` a Lore-template term holds with any trained topic; with `loreTopic` only with that one, compared by `loreTopicKey`.

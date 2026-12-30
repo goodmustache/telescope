@@ -1,4 +1,5 @@
 export { createCatalog } from "./catalog.ts";
+export { citationOf } from "./citation.ts";
 export { valueOrigin } from "./origin.ts";
 export { resolveRuleset } from "./resolve.ts";
 export { chooseReleases, completeSelection, dependents } from "./select.ts";

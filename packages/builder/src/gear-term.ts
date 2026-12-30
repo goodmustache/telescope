@@ -11,6 +11,10 @@ import type { Owner, State } from "./state.ts";
  *
  * Modelling choice: an effect that changes items can itself ask for gear, so the term reads no changed statistic and
  * effects can't depend on each other in a circle.
+ *
+ * Rules: Starfinder Player Core › Equipment › Weapons › Weapon Traits
+ * Modelling choice: an item whose slot keeps its effects on counts as used the way they ask, so for its own effects it is
+ * in any state (RULING-021).
  */
 export function hasGear(
   term: Term,
@@ -22,19 +26,20 @@ export function hasGear(
   const picks = (choiceId: string) => picksAt(state, owner, choiceId);
   const picked = term.choiceId === "" ? undefined : picks(term.choiceId);
   const states = term.states.map((s) => ItemState[s]?.toLowerCase());
-  const host = itemOf(owner, state, entries)?.item.host;
+  const own = itemOf(owner, state, entries)?.item;
   for (const { item, view } of entries.values()) {
     const inState =
       states.length === 0
         ? item.effectiveState !== "elsewhere"
-        : states.includes(item.effectiveState);
+        : states.includes(item.effectiveState) ||
+          (item.keptOn === true && item.address === own?.address);
     if (
       inState &&
       (picked === undefined || isPicked(picked, view)) &&
       itemMatches(term.items, view, {
         characterLevel: state.level,
         picks,
-        self: item.address === host,
+        self: item.address === own?.host,
         ...hostOf(item, entries),
       })
     )

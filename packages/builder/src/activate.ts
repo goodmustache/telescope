@@ -257,7 +257,7 @@ class Collector {
  * Rules: Starfinder Player Core › Equipment › Magic Items › Investing Magic Items
  * Rules: Starfinder Player Core › Equipment › Items and Sizes › Wielding Items
  * Modelling choice: `WHILE_EQUIPPED` merges worn, held and carried, so it applies in every state of an item the
- * character has with them, unless the item is in a storage slot (RULING-021).
+ * character has with them. In a storage slot it doesn't, unless the effect or the slot says otherwise (RULING-021).
  *
  * `inGraph` are the entities that the graph applies, which has reported their attribute boosts, and `earlier` is
  * what `applyLoadout` trained. The items at `unverified` stand unverified, and so does what they give.

@@ -8,7 +8,9 @@ import {
   grantFixed,
   modifier,
   trainSkill,
+  whileStowed,
 } from "../test/fixtures/build.ts";
+import { contentsWork, slot } from "../test/fixtures/gear.ts";
 import { entity } from "../test/fixtures/index.ts";
 import { entry } from "../test/fixtures/loadout.ts";
 import { build } from "./build.ts";
@@ -438,6 +440,348 @@ describe("an item's effects by its place", () => {
       ).filter((l) => l.startsWith("item."));
     expect(line("pack-1")).toEqual(["item.charm/m:situational"]);
     expect(line("void-1")).toEqual([]);
+  });
+
+  describe("while stowed", () => {
+    const EVERY = [
+      "PASSIVE",
+      "TOGGLED",
+      "WHILE_EQUIPPED",
+      "WHILE_HELD",
+      "WHILE_WIELDED",
+      "WHILE_INVESTED",
+    ];
+    const uninvested = EVERY.filter((a) => a !== "WHILE_INVESTED");
+    const constant = EVERY.filter((a) => a !== "TOGGLED");
+    const INVESTED = { traits: [{ name: "invested" }] };
+    const socket = slot("socket", "UPGRADE");
+    const EVERYTHING = "EVERYTHING";
+    const CONSTANT = "CONSTANT_EFFECTS";
+    const NOTHING = "NOTHING";
+    const blade = (name: string, slots: JsonObject[]) =>
+      item(name, {
+        weapon: { category: "WEAPON_CATEGORY_SIMPLE" },
+        slots,
+      });
+    const gear = [
+      ...hosts,
+      item("all", { slots: [contentsWork(storage(), EVERYTHING)] }),
+      item("some", { slots: [contentsWork(storage(), CONSTANT)] }),
+      item("no", { slots: [contentsWork(storage(), NOTHING)] }),
+      item("all-void", { slots: [contentsWork(VOID, EVERYTHING)] }),
+      item("some-void", { slots: [contentsWork(VOID, CONSTANT)] }),
+      blade("aeon", [contentsWork(socket, EVERYTHING)]),
+      blade("steady", [contentsWork(socket, CONSTANT)]),
+      blade("dead", [contentsWork(socket, NOTHING)]),
+      blade("plain", [socket]),
+    ];
+    type Where = Omit<InventoryEntry, "id" | "item">;
+    type Chain = readonly (readonly [string, Where])[];
+    /** One item in the next, outermost first, and where the outermost one is. */
+    const inside = (at: Where, ...names: string[]): Chain =>
+      names.map((name, i) => [
+        `${name}-1`,
+        i === 0 ? at : { in: `${names[i - 1]}-1` },
+      ]);
+    const worn = (...names: string[]) => inside(WORN, ...names);
+    const idOf = (activation: string) =>
+      activation.toLowerCase().replaceAll("_", "-");
+    /** The activations with which an effect of the stone applies, or is a line for the player, at the end of `chain`. */
+    const working = (
+      chain: Chain,
+      {
+        invested = true,
+        body = {},
+        top = {},
+        change = (e) => e,
+        background = [],
+        at,
+      }: {
+        invested?: boolean;
+        body?: JsonObject;
+        top?: JsonObject;
+        change?: (effect: JsonObject) => JsonObject;
+        background?: JsonObject[];
+        at?: Where;
+      } = {},
+    ): string[] => {
+      const host = chain.at(-1)?.[0];
+      const b = play(
+        [
+          ...gear,
+          item("charm"),
+          entity("trait.invested", { trait: {} }),
+          item(
+            "stone",
+            { installsInto: ["SLOT_KIND_UPGRADE"], ...body },
+            {
+              ...top,
+              effects: EVERY.map((a) =>
+                change(modifier(idOf(a), "PERCEPTION", 1, during(a))),
+              ),
+            },
+          ),
+        ],
+        {
+          background,
+          inventory: [
+            ...chain.map(([id, where]) => entry(id, where)),
+            entry("stone-1", {
+              ...(at ?? (host === undefined ? {} : { in: host })),
+              invested,
+            }),
+          ],
+        },
+      );
+      expect(b.problems.map((p) => p.message).join()).toBe("");
+      const on = linesOf(b, "perception").flatMap(
+        (l) =>
+          /^item\.stone\/([\w-]+):(applied|situational)$/.exec(l)?.[1] ?? [],
+      );
+      return EVERY.filter((a) => on.includes(idOf(a)));
+    };
+
+    it("[BUILD-060] an effect with whileStowed applies stowed at any depth and only carried, invested where it must be", () => {
+      const change = whileStowed;
+      for (const chain of [
+        worn("pack"),
+        worn("pack", "box"),
+        worn("pack", "plain"),
+        inside({ state: "carried" }, "plain"),
+      ]) {
+        expect(working(chain, { change })).toEqual(EVERY);
+        expect(working(chain, { change, invested: false })).toEqual(uninvested);
+      }
+      const at = { state: "carried" } as const;
+      expect(working([], { change, at })).toEqual(EVERY);
+      expect(working([], { change, at, invested: false })).toEqual(uninvested);
+      expect(
+        working(worn("pack"), { change, top: INVESTED, invested: false }),
+      ).toEqual(uninvested.filter((a) => a !== "TOGGLED"));
+    });
+
+    it("[BUILD-060] whileStowed changes nothing in a null space, elsewhere, or while its item is in another state", () => {
+      const change = whileStowed;
+      expect(working(worn("void"), { change })).toEqual([]);
+      expect(working(worn("void", "box"), { change })).toEqual([]);
+      expect(working([], { change, at: { state: "elsewhere" } })).toEqual([]);
+      const out = EVERY.filter(
+        (a) => a !== "WHILE_HELD" && a !== "WHILE_WIELDED",
+      );
+      expect(working([], { change, at: WORN })).toEqual(out);
+      expect(working([], { change, at: { state: "held" } })).toEqual(
+        EVERY.filter((a) => a !== "WHILE_WIELDED"),
+      );
+    });
+
+    it("[BUILD-060] a GEAR term for the item's usage limits an effect with whileStowed", () => {
+      const usage = (at: Where, ...states: string[]) =>
+        working(at.in === undefined ? [] : worn("pack"), {
+          at,
+          change: (effect) =>
+            whileStowed({
+              ...effect,
+              when: {
+                term: {
+                  kind: "TERM_KIND_GEAR",
+                  items: { itemIds: ["item.stone"] },
+                  states: states.map((s) => `ITEM_STATE_${s}`),
+                },
+              },
+            }),
+        }).includes("PASSIVE");
+      const HELD = ["HELD", "WIELDED", "CARRIED"];
+      const TWO_HANDS = ["WIELDED", "CARRIED"];
+      const places: Where[] = [
+        { in: "pack-1" },
+        { state: "carried" },
+        { state: "wielded" },
+        { state: "held" },
+        WORN,
+      ];
+      expect(places.map((at) => usage(at, ...HELD))).toEqual([
+        true,
+        true,
+        true,
+        true,
+        false,
+      ]);
+      expect(places.map((at) => usage(at, ...TWO_HANDS))).toEqual([
+        true,
+        true,
+        true,
+        false,
+        false,
+      ]);
+    });
+
+    it.each<[string, string[], string[], Chain]>([
+      ["a storage slot with NOTHING", [], [], worn("no")],
+      ["an upgrade slot with NOTHING", [], [], worn("dead")],
+      ["a box in a slot with NOTHING", [], [], worn("no", "box")],
+      ["EVERYTHING inside NOTHING", [], [], worn("no", "aeon")],
+      ["EVERYTHING two slots inside NOTHING", [], [], worn("no", "box", "all")],
+      ["EVERYTHING in a null space", [], [], worn("void", "aeon")],
+      [
+        "EVERYTHING at depth in a null space",
+        [],
+        [],
+        worn("void", "box", "all"),
+      ],
+      ["CONSTANT_EFFECTS in a null space", [], [], worn("void", "steady")],
+      ["EVERYTHING of a worn weapon", EVERY, uninvested, worn("aeon")],
+      [
+        "EVERYTHING of a carried weapon",
+        EVERY,
+        uninvested,
+        inside({ state: "carried" }, "aeon"),
+      ],
+      [
+        "EVERYTHING of a stowed weapon",
+        EVERY,
+        uninvested,
+        worn("pack", "aeon"),
+      ],
+      ["EVERYTHING of a pack", EVERY, uninvested, worn("all")],
+      ["EVERYTHING of a null space", EVERY, uninvested, worn("all-void")],
+      [
+        "a plain box in EVERYTHING",
+        ["PASSIVE"],
+        ["PASSIVE"],
+        worn("all", "box"),
+      ],
+      [
+        "a plain weapon in EVERYTHING of a null space",
+        ["PASSIVE"],
+        ["PASSIVE"],
+        worn("all-void", "plain"),
+      ],
+      ["CONSTANT_EFFECTS of a worn weapon", constant, [], worn("steady")],
+      [
+        "CONSTANT_EFFECTS of a stowed weapon",
+        constant,
+        [],
+        worn("pack", "steady"),
+      ],
+      ["CONSTANT_EFFECTS of a pack", constant, [], worn("some")],
+      ["CONSTANT_EFFECTS of a null space", constant, [], worn("some-void")],
+      ["a plain box in CONSTANT_EFFECTS", ["PASSIVE"], [], worn("some", "box")],
+      ["EVERYTHING in CONSTANT_EFFECTS", constant, [], worn("some", "aeon")],
+      ["CONSTANT_EFFECTS in EVERYTHING", constant, [], worn("all", "steady")],
+      [
+        "EVERYTHING of something elsewhere",
+        [],
+        [],
+        inside({ state: "elsewhere" }, "all"),
+      ],
+    ])(
+      "[BUILD-060] in %s, an invested item has %j; one not invested has %j",
+      (_, invested, other, chain) => {
+        expect(working(chain)).toEqual(invested);
+        expect(working(chain, { invested: false })).toEqual(other);
+      },
+    );
+
+    it("[BUILD-060] NOTHING and CONSTANT_EFFECTS take away effects with whileStowed too", () => {
+      const change = whileStowed;
+      expect(working(worn("no"), { change })).toEqual([]);
+      expect(working(worn("dead"), { change })).toEqual([]);
+      expect(working(worn("some"), { change, invested: false })).toEqual([]);
+      expect(working(worn("some", "box"), { change })).toEqual(constant);
+    });
+
+    it("[BUILD-060] CONSTANT_EFFECTS keeps an augmentation's effects", () => {
+      expect(
+        working(worn("some"), {
+          invested: false,
+          body: { augmentation: true },
+        }),
+      ).toEqual(constant.filter((a) => a !== "WHILE_INVESTED"));
+    });
+
+    it("[BUILD-060] a toggled effect of an item with the invested trait needs it invested in EVERYTHING", () => {
+      expect(working(worn("all"), { top: INVESTED })).toEqual(EVERY);
+      expect(working(worn("all"), { top: INVESTED, invested: false })).toEqual(
+        uninvested.filter((a) => a !== "TOGGLED"),
+      );
+    });
+
+    it.each([
+      [NOTHING, [], []],
+      [CONSTANT, constant, []],
+      [EVERYTHING, EVERY, uninvested],
+    ] as const)(
+      "[BUILD-060] %s works the same on a storage slot of the body",
+      (what, invested, other) => {
+        for (const kind of [storage(), VOID]) {
+          const at = { in: "body", slot: "gut" };
+          const background = [gut(contentsWork(kind, what))];
+          expect(working([], { at, background })).toEqual(invested);
+          expect(working([], { at, background, invested: false })).toEqual(
+            other,
+          );
+        }
+      },
+    );
+
+    it("[BUILD-060] a built-in part goes by the slot its host is in", () => {
+      const on = (host: string) =>
+        plus(
+          play([...gear, charm("WHILE_WIELDED")], {
+            inventory: [entry(host, WORN), entry("frame-1", { in: host })],
+          }),
+        );
+      expect(["all-1", "pack-1", "no-1"].map(on)).toEqual([1, 0, 0]);
+    });
+
+    describe("a GEAR term", () => {
+      const asks = (itemId: string, ...states: string[]) => ({
+        when: {
+          term: {
+            kind: "TERM_KIND_GEAR",
+            items: { itemIds: [itemId] },
+            states: states.map((s) => `ITEM_STATE_${s}`),
+          },
+        },
+      });
+      const on = (chain: Chain, when: JsonObject) =>
+        working(chain, { change: (e) => ({ ...e, ...when }) });
+
+      it("[BUILD-060] that matches the item itself is met in a slot that keeps the effect on", () => {
+        for (const state of ["WORN", "HELD", "WIELDED"]) {
+          const own = asks("item.stone", state);
+          expect(on(worn("pack", "aeon"), own)).toEqual(EVERY);
+          expect(on(inside({ state: "carried" }, "aeon"), own)).toEqual(EVERY);
+          expect(on(worn("some"), own)).toEqual(constant);
+          expect(on(worn("pack"), own)).toEqual([]);
+          expect(on(worn("all", "box"), own)).toEqual([]);
+        }
+      });
+
+      it("[BUILD-060] for another item reads that one's state", () => {
+        const chain = worn("pack", "aeon");
+        expect(on(chain, asks("item.aeon", "WORN"))).toEqual([]);
+        expect(on(chain, asks("item.aeon", "CARRIED"))).toEqual(EVERY);
+        expect(on(chain, asks("item.charm", "WORN"))).toEqual([]);
+      });
+
+      it("[BUILD-060] of something else reads the item's own state", () => {
+        const reads = (state: string) =>
+          plus(
+            play([...gear, item("tag")], {
+              background: [
+                modifier("m", "PERCEPTION", 1, asks("item.tag", state)),
+              ],
+              inventory: [
+                entry("all-1", WORN),
+                entry("tag-1", { in: "all-1" }),
+              ],
+            }),
+          );
+        expect(reads("CARRIED")).toBe(1);
+        expect(reads("WORN")).toBe(0);
+      });
+    });
   });
 
   it("[BUILD-029] what isn't a number follows the same rule, for bought and for granted items", () => {

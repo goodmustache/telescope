@@ -17,6 +17,7 @@ import {
   type Ref,
   RefKind,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
+import type { Selector } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import { sizeAt } from "./body.ts";
 import { evalExpr } from "./expr.ts";
 import { hasGear } from "./gear-term.ts";
@@ -154,6 +155,26 @@ function bodyCase(kind: EntityKind): string | undefined {
     .replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 }
 
+/** The keys of the trainings that the proficiency term `term` reads: every trained topic's, for a Lore without one. */
+function termKeys(
+  state: State,
+  term: Term,
+  selector: Selector,
+): readonly string[] {
+  const { body } = state.entities.get(selector.key) ?? {};
+  const isLore = body?.case === "skill" && body.value.isLoreTemplate;
+  if (isLore && term.loreTopic === "")
+    return [
+      ...new Set(
+        state.trainings.flatMap((t) =>
+          t.selector.startsWith("lore.") ? [t.selector] : [],
+        ),
+      ),
+    ];
+  const key = trainingKey(selector, isLore ? term.loreTopic : undefined);
+  return key === undefined ? [] : [key];
+}
+
 function evaluateTerm(
   term: Term,
   state: State,
@@ -185,10 +206,8 @@ function evaluateTerm(
       if (term.selector === undefined) return false;
       const gear = gearProficiencyAtLeast(state, term.selector, wanted, before);
       if (gear !== undefined) return gear;
-      const key = trainingKey(term.selector);
-      return (
-        key !== undefined &&
-        trainingsOf(state, key, { before }).some((t) => t.rank >= wanted)
+      return termKeys(state, term, term.selector).some((key) =>
+        trainingsOf(state, key, { before }).some((t) => t.rank >= wanted),
       );
     }
     case TermKind.CHOICE_EQUALS:

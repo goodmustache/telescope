@@ -8,6 +8,7 @@ import {
   settleGear,
   sheetOf,
 } from "./assemble.ts";
+import { verifiedAccess } from "./access.ts";
 import { whileProblems } from "./activate.ts";
 import { type BoostSource, settleAttributes } from "./attributes.ts";
 import { attributeName } from "./expr.ts";
@@ -450,22 +451,40 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
   );
 
   // The sheet, and a second one without what is unverified, which says what of the first depends on that (BUILD-049).
-  const second = verifiedRun(input, final, {
-    dropped: new Set([...fp.dropped.keys(), ...final.leftOut]),
-    unverified: fp.unverified,
-  });
+  const access = verifiedAccess(
+    final,
+    final.instances.map(
+      ({ placement }) =>
+        placement !== undefined && fp.unverified.has(placement),
+    ),
+  );
+  const second = verifiedRun(
+    input,
+    final,
+    {
+      dropped: new Set([...fp.dropped.keys(), ...final.leftOut]),
+      unverified: fp.unverified,
+    },
+    access,
+  );
   const unverified = unverifiedAfter(final, second, fp.unverified);
-  const items = settleGear(final, { file, unverified, onlyVerified: false });
+  const items = settleGear(final, {
+    file,
+    unverified,
+    onlyVerified: false,
+    access,
+  });
   const sureRun = second ?? final;
   const chosen = items.placed.worn.armor;
   const sureItems =
     second !== undefined ||
     items.owned.unverified.size > 0 ||
-    picksUncommon(items)
+    picksUncommon(items, access)
       ? settleGear(sureRun, {
           file,
           unverified: [],
           onlyVerified: true,
+          access,
           first: {
             placed: new Set(
               items.placed.items.flatMap((i) => (i.placed ? [i.address] : [])),

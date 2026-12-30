@@ -9,9 +9,10 @@ import {
   type SpellSlots,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { TextBlock } from "@goodmustache/sf2e-schema/ts/sf2e/v1/text_pb.js";
+import { isUnverifiedPick } from "./access.ts";
 import { attributeName } from "./expr.ts";
 import { picksAt } from "./predicate.ts";
-import { dataProblem, evalCount, isUncommon, ofEffect, show } from "./slots.ts";
+import { dataProblem, evalCount, ofEffect, show } from "./slots.ts";
 import {
   classEntryId,
   entriesOf,
@@ -307,7 +308,8 @@ function addPicks(
         ...spell,
         removedTraits: [],
         source: sourceOf(from, isPlayersPick(from, choiceId, state)),
-        unverified: from.unverified || isUncommon(state, pick),
+        // Access covers items only (BUILD-059), and this is a spell.
+        unverified: from.unverified || isUnverifiedPick(state, [], pick),
         ...(marks === undefined ? {} : { marks }),
       });
     }

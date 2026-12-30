@@ -1,6 +1,7 @@
 // One graph run's owned items, and the sheet they make with what the run granted (BUILD-001, BUILD-033).
 import { Activation } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import { type AccessGrant, isUnverifiedPick } from "./access.ts";
 import { activate, applyLoadout } from "./activate.ts";
 import { attacks } from "./area.ts";
 import { armorClass } from "./armor.ts";
@@ -32,7 +33,7 @@ import {
   type PlacedItem,
 } from "./place.ts";
 import { evaluate, picksAt } from "./predicate.ts";
-import { isSkillEntity, isUncommon, show } from "./slots.ts";
+import { isSkillEntity, show } from "./slots.ts";
 import { resolveSpellcasting } from "./spellcasting.ts";
 import { instanceKey, type State } from "./state.ts";
 import type {
@@ -95,6 +96,8 @@ export function settleGear(
     readonly unverified: readonly boolean[];
     /** Leave out what is unverified (BUILD-049). */
     readonly onlyVerified: boolean;
+    /** What gives access to uncommon items, for both runs (BUILD-059). */
+    readonly access: readonly AccessGrant[];
     /** What the placement takes from the first build's; unset for the order of the items (BUILD-049). */
     readonly first?: FirstChoices;
   },
@@ -132,6 +135,7 @@ export function settleGear(
       {
         unverifiedOwners: doubtsOf(run, how.unverified).owners,
         onlyVerified: how.onlyVerified,
+        access: how.access,
       },
       how.first,
     ),
@@ -440,10 +444,15 @@ function alikeMoved(
   );
 }
 
-/** Whether a choice of an owned item has an uncommon or rarer pick. */
-export const picksUncommon = ({ itemState }: SettledItems): boolean =>
+/** Whether a choice of an owned item has a pick of an uncommon or rarer entity that `access` doesn't cover. */
+export const picksUncommon = (
+  { itemState }: SettledItems,
+  access: readonly AccessGrant[],
+): boolean =>
   [...(itemState.itemAddresses?.keys() ?? [])].some((key) =>
-    itemState.choicePicks.get(key)?.some((p) => isUncommon(itemState, p)),
+    itemState.choicePicks
+      .get(key)
+      ?.some((p) => isUnverifiedPick(itemState, access, p)),
   );
 
 /** One graph run's items, chosen and placed. */
@@ -467,8 +476,8 @@ const SEARCHED_ROUNDS = 8;
 
 /**
  * The owned items in their places (BUILD-033). A change of grade counts only while the item that makes it has a place
- * outside every extradimensional space, and may itself give or take places, so everything is worked out again without
- * the changes of the items that lose their place (BUILD-048): without those that have none even when none of these
+ * where its effects can work, and may itself give or take places, so everything is worked out again without
+ * the changes of the items that lose such a place (BUILD-048): without those that have none even when none of these
  * changes counts, or without all when there are no such items or after `SEARCHED_ROUNDS`. An item left out once stays
  * out, so this ends.
  */
@@ -481,14 +490,19 @@ function settleItems(
 ): Omit<SettledItems, "sources"> {
   const settle = (without: ReadonlySet<Address>) => {
     const owned = collectOwned(file, state, { ...options, without });
-    const itemState = withItemPicks(owned.items, state, options.onlyVerified);
+    const itemState = withItemPicks(
+      owned.items,
+      state,
+      options.onlyVerified,
+      options.access,
+    );
     return {
       owned,
       itemState,
       placed: placeOwned(owned.items, itemState, sources, first),
     };
   };
-  /** Whether the item was in an extradimensional space when it was left out, by its address. */
+  /** Whether the item was in a slot where nothing of it works when it was left out, by its address. */
   const without = new Map<Address, boolean>();
   for (let run = settle(new Set()), round = 1; ; round++) {
     const { owned, placed } = run;
@@ -504,7 +518,7 @@ function settleItems(
             gearProblem(
               "bad-placement",
               address,
-              `${show(address)} ${without.get(address) === true ? "is in an extradimensional space" : "has no place"} once grades change, so the changes of grade it makes don't count.`,
+              `${show(address)} ${without.get(address) === true ? "is in a slot where its effects don't work" : "has no place"} once grades change, so the changes of grade it makes don't count.`,
             ),
           ),
       };

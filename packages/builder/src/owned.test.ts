@@ -2407,7 +2407,7 @@ describe("a change of grade by a stowed item", () => {
       [
         "bad-placement",
         "kit-1",
-        '"kit-1" is in an extradimensional space once grades change, so the changes of grade it makes don\'t count.',
+        "\"kit-1\" is in a slot where its effects don't work once grades change, so the changes of grade it makes don't count.",
       ],
     ]);
     expect(problems([])).toEqual([

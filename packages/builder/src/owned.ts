@@ -4,7 +4,6 @@ import { clone, isFieldSet } from "@bufbuild/protobuf";
 import {
   ItemGrade,
   ItemGradeSchema,
-  Rarity,
   Size,
   SizeSchema,
   type Trait,
@@ -38,6 +37,7 @@ import type {
   InventoryEntry,
   ItemState,
 } from "@telescope/character";
+import { type AccessGrant, isDoubtedItem } from "./access.ts";
 import { sizeAt } from "./body.ts";
 import { withItemPicks } from "./item-choices.ts";
 import { compareStrings, ownerChoiceKey } from "./keys.ts";
@@ -693,7 +693,10 @@ function gradeChanges(
 /** The grade changes of the granted entities whose effects the graph applied, in application order. */
 function grantedGradeChanges(
   state: State,
-  { without, unverifiedOwners }: Omit<Required<CollectOptions>, "onlyVerified">,
+  {
+    without,
+    unverifiedOwners,
+  }: globalThis.Pick<Required<CollectOptions>, "without" | "unverifiedOwners">,
 ): ReturnType<typeof gradeChanges> & { regraders: Address[] } {
   const copies = new Map(
     [...(state.copies?.values() ?? [])].map((c) => [instanceKey(c.owner), c]),
@@ -845,6 +848,7 @@ class Collection {
     changes: readonly GradeChange[],
     /** Leaves out the items that are unverified by themselves, with what is built into them. */
     private readonly onlyVerified: boolean,
+    private readonly access: readonly AccessGrant[],
   ) {
     this.gear = gearByAddress(file);
     // Modelling choice: a character without a size has gear made for a Medium creature, as most is.
@@ -1054,7 +1058,7 @@ class Collection {
             ...opt("grade", seed.grade ?? defaultGrade(seed.entity.body.value)),
           }
         : undefined;
-    // Modelling choice: access isn't in the data, and a granted item needs none beyond its grant (RULING-012).
+    // Modelling choice: a granted item needs no access beyond its grant (RULING-012).
     const isChosen =
       origin === "inventory" ||
       (original !== undefined && original.entity.id !== entity?.id);
@@ -1069,7 +1073,14 @@ class Collection {
         host?.doubted === true ||
         (copy !== undefined &&
           this.unverifiedOwners.has(instanceKey(copy.owner))) ||
-        (isChosen && (entity?.rarity ?? 0) > Rarity.COMMON),
+        (isChosen &&
+          entity !== undefined &&
+          isDoubtedItem(
+            entity,
+            // Not at a grade that an effect gives it, as an unverified item's own effects are among those that do.
+            isItem(entity) ? viewOf(entity, listed, listed) : undefined,
+            this.access,
+          )),
       faults,
     };
     if (this.onlyVerified && fixed.doubted) return undefined;
@@ -1362,6 +1373,8 @@ export interface CollectOptions {
    * uncommon pick in an owned item's choices (BUILD-049).
    */
   readonly onlyVerified?: boolean;
+  /** What gives access to uncommon items (BUILD-059). */
+  readonly access?: readonly AccessGrant[];
 }
 
 /** Whether a change of grade depends on what its item's choice picked. */
@@ -1406,6 +1419,7 @@ export function collectOwned(
     unverifiedOwners = new Set(),
     without = new Set(),
     onlyVerified = false,
+    access = [],
   }: CollectOptions = {},
 ): Owned {
   const away = awayReader(file, state.copies ?? new Map(), state.entities);
@@ -1419,6 +1433,7 @@ export function collectOwned(
     unverifiedOwners,
     changes,
     onlyVerified,
+    access,
   );
   const read = new Set<Address>();
   const queue = new AddressQueue();
@@ -1450,7 +1465,7 @@ export function collectOwned(
     const owner = { entityId: entity?.id ?? address, via: address };
     // Judging every item's picks is the costly part, and `regrade` changes the items they are judged by.
     const picks = effects.some(readsPicks)
-      ? withItemPicks(list.items(), state, onlyVerified).choicePicks
+      ? withItemPicks(list.items(), state, onlyVerified, access).choicePicks
       : undefined;
     const found = gradeChanges(
       effects,

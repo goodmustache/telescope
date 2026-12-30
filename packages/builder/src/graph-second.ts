@@ -1,5 +1,6 @@
 // The second walk of the grant graph, without what is unverified (BUILD-045).
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import { type AccessGrant, isUnverifiedPick } from "./access.ts";
 import { GrantPath } from "./grant-path.ts";
 import { pickPlacementOf, type PlacementInfo } from "./graph-placements.ts";
 import {
@@ -19,7 +20,7 @@ import {
   type Placement,
   pickPlacement,
 } from "./prerequisites.ts";
-import { isUncommon, type SlotDef } from "./slots.ts";
+import type { SlotDef } from "./slots.ts";
 import { instanceKey } from "./state.ts";
 import type { Pick } from "./types.ts";
 import { worship } from "./worship.ts";
@@ -186,14 +187,16 @@ function withoutClashes(
   }
 }
 
-/** The run without unverified grants and uncommon picks; undefined when there are none. */
+/** The run without unverified grants, and without uncommon picks that `access` doesn't cover; undefined when there are none. */
 export function verifiedRun(
   input: GraphInput,
   first: GraphRun,
   settled: Settled,
+  access: readonly AccessGrant[] = [],
 ): GraphRun | undefined {
   const { dropped, unverified } = settled;
-  const uncommon = (pick: Pick): boolean => isUncommon(input, pick);
+  const uncommon = (pick: Pick): boolean =>
+    isUnverifiedPick(input, access, pick);
   if (
     ![...first.placements.keys()].some((p) => unverified.has(p)) &&
     ![...first.applying.values()].some((picks) => picks.some(uncommon))

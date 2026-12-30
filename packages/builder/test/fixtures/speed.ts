@@ -8,7 +8,7 @@ import type {
 import { build } from "../../src/build.ts";
 import { item, upgrade, variant } from "../../src/owned.testing.ts";
 import { character } from "./activate.ts";
-import { feat, grantFixed, PASSIVE, trainSkill } from "./build.ts";
+import { feat, grantFixed, PASSIVE, temporarily, trainSkill } from "./build.ts";
 import { bulk, sized } from "./bulk.ts";
 import { slot } from "./gear.ts";
 import { skill } from "./index.ts";
@@ -709,6 +709,48 @@ export const grantChain: Sized = (n) => {
     { background: [grantFixed("chain", "feat.link0")] },
   );
 };
+
+/**
+ * `n` feats, granted by the background, that each train a skill when another one is trained; with `lent`, the character
+ * has one more feat for a time.
+ */
+export const conditions =
+  ({ lent = false } = {}): Sized =>
+  (n) => {
+    const feats = Array.from({ length: n }, (_, i) => `feat.reader${i}`);
+    const extra = grantFixed("extra", "feat.extra");
+    return character(
+      [
+        skill("read", "ATTRIBUTE_INTELLIGENCE"),
+        skill("given", "ATTRIBUTE_INTELLIGENCE"),
+        feat("feat.extra", "GENERAL"),
+        ...feats.map((id) =>
+          feat(id, "GENERAL", {}, [
+            {
+              ...trainSkill("train", "skill.given", "ON_REDUNDANT_NONE"),
+              when: {
+                term: {
+                  kind: "TERM_KIND_PROFICIENCY_AT_LEAST",
+                  selector: {
+                    target: "SELECTOR_TARGET_SKILL",
+                    key: "skill.read",
+                  },
+                  rank: "PROFICIENCY_RANK_TRAINED",
+                },
+              },
+            },
+          ]),
+        ),
+      ],
+      {
+        background: [
+          trainSkill("read", "skill.read"),
+          lent ? temporarily(extra) : extra,
+          ...feats.map((id, i) => grantFixed(`reader${i}`, id)),
+        ],
+      },
+    );
+  };
 
 /**
  * A character whose background and feats train a few skills again and again, read them in conditions, mirrors and

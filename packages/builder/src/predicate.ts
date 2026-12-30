@@ -47,6 +47,17 @@ export const readsLoadout = (value: unknown): boolean =>
   value !== null &&
   (isLoadoutRead(value) || Object.values(value).some(readsLoadout));
 
+/** The ids in `value`, a predicate or a part of one, of the choices whose picks it reads, at any depth. */
+export const choicesRead = (value: unknown): readonly string[] =>
+  typeof value !== "object" || value === null
+    ? []
+    : Object.entries(value).flatMap(([name, v]) => {
+        if (typeof v !== "string") return choicesRead(v);
+        return v !== "" && (name === "choiceId" || name === "fromChoice")
+          ? [v]
+          : [];
+      });
+
 /**
  * Evaluates `p` on `state`. `before` is the application-order index for before-state terms (`HAS_ENTITY`,
  * `PROFICIENCY_AT_LEAST`, `SIZE` and a hands ref): they see only entries with a smaller `order`. Final-state reads pass `Infinity`.

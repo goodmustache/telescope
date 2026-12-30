@@ -27,6 +27,7 @@ import {
   effectLimit,
   grantedSkills,
   ofEffect,
+  readsOf,
   redundantSkills,
   show,
   topicLimit,
@@ -359,8 +360,11 @@ export function applyLoadout(
     if (entity === undefined) continue;
     if (!out.computes(source.source, effect, owner, ctx)) continue;
     if (!stands(source)) continue;
+    const read = readsOf(effect, state, owner);
+    const reads =
+      read === state ? ctx : { loadout: loadoutBefore(loadout, read, order) };
     out.add(
-      { ...source, ctx, truth: evaluate(when, state, order, owner, ctx) },
+      { ...source, ctx, truth: evaluate(when, read, order, owner, reads) },
       owner,
       entity,
     );

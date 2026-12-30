@@ -344,6 +344,30 @@ describe("ItemMatch [BUILD-031]", () => {
     expect(item(onArmor, itemView({ installHost: [] }))).toBe(false);
   });
 
+  it.each([
+    "STONE",
+    "CHARM",
+    "STORAGE",
+    "WEAPON_MOUNT",
+    "SHIELD_MOUNT",
+    "POTENCY_CRYSTAL",
+    "STRIKING_CRYSTAL",
+    "ORBITAL_CRYSTAL",
+  ])(
+    "[BUILD-031] installsOn takes nothing that goes only into a slot of kind %s, whatever host it asks for",
+    (kind) => {
+      const onArmor = { installsOn: ["ITEM_KIND_ARMOR"] };
+      const into = (installsInto: string[], installHost: JsonObject[]) =>
+        itemView({ installsInto, installHost });
+      const other = `SLOT_KIND_${kind}`;
+      expect(item(onArmor, into([other], []))).toBe(false);
+      expect(
+        item(onArmor, into([other], [{ kinds: ["ITEM_KIND_ARMOR"] }])),
+      ).toBe(false);
+      expect(item(onArmor, into([other, "SLOT_KIND_UPGRADE"], []))).toBe(true);
+    },
+  );
+
   it("[BUILD-031] any of the weapon matches is enough, on weapons only", () => {
     const either = { weapon: [{ hands: 2 }, { hands: 1 }] };
     expect(item(either, blade)).toBe(true);

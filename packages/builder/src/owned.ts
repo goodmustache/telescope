@@ -47,6 +47,7 @@ import { dataProblem, ofEffect, show } from "./slots.ts";
 import {
   type GrantedCopy,
   instanceKey,
+  standingInstances,
   type OwnedEntry,
   type Owner,
   type State,
@@ -326,10 +327,16 @@ const viewOf = (
   };
 };
 
-/** An item of the rules as a choice's filter reads it: at its default grade (BUILD-016). Undefined for a non-item. */
-export function listedView(entity: Entity): ItemView | undefined {
+/**
+ * An item of the rules as a choice's filter reads it: at its default grade (BUILD-016), or at the one a grant gives it.
+ * Undefined for a non-item.
+ */
+export function listedView(
+  entity: Entity,
+  given?: ItemGrade,
+): ItemView | undefined {
   if (!isItem(entity)) return undefined;
-  const grade = defaultGrade(entity.body.value);
+  const grade = setGrade(given) ?? defaultGrade(entity.body.value);
   return viewOf(entity, grade, grade);
 }
 
@@ -702,7 +709,7 @@ function grantedGradeChanges(
     [...(state.copies?.values() ?? [])].map((c) => [instanceKey(c.owner), c]),
   );
   const regraders: Address[] = [];
-  const all = [...(state.instances?.values() ?? [])]
+  const all = standingInstances(state)
     .filter(({ owner }) => copies.get(instanceKey(owner))?.skipped !== true)
     .toSorted((a, b) => a.order - b.order)
     .map(({ owner }) => {

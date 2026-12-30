@@ -1,7 +1,12 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import type { InventoryEntry } from "@telescope/character";
 import { describe, expect, it } from "vitest";
-import { feat, grantFixed, modifier } from "../test/fixtures/build.ts";
+import {
+  feat,
+  grantFixed,
+  modifier,
+  temporarily,
+} from "../test/fixtures/build.ts";
 import { kinds, spend, type Spend } from "../test/fixtures/credits.ts";
 import { entity } from "../test/fixtures/index.ts";
 import { entry, equip } from "../test/fixtures/loadout.ts";
@@ -501,6 +506,20 @@ describe("a grant that is free the first time only", () => {
     expect(two.sheet.wealth.lines).toEqual([
       { item: granted[1]?.address, credits: 20, unverified: false },
     ]);
+  });
+
+  it("[BUILD-039] [BUILD-058] a feat held temporarily as well gives one item, which is free", () => {
+    const once = { ...lucky("feat.lucky", "item.chip") };
+    once["feat"] = { ...(once["feat"] as JsonObject), repeatable: false };
+    const grants = [
+      temporarily(grantFixed("lent", "feat.lucky")),
+      grantFixed("kept", "feat.lucky"),
+    ];
+    for (const background of [grants, grants.toReversed()]) {
+      const b = spend([chip, once], { background });
+      expect(b.items.filter((i) => i.origin === "granted")).toHaveLength(1);
+      expect(b.sheet.wealth.lines).toEqual([]);
+    }
   });
 
   it("[BUILD-039] each instance gives one item, also into a stack", () => {

@@ -11,7 +11,12 @@ import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { compareChoices, ownerChoiceKey } from "./keys.ts";
 import { traitNames } from "./pools.ts";
 import { effectApplies } from "./slots.ts";
-import { instanceKey, type Owner, type State } from "./state.ts";
+import {
+  instanceKey,
+  type Owner,
+  type State,
+  standingInstances,
+} from "./state.ts";
 import { worship } from "./worship.ts";
 
 /** An applying effect with its carrier; `ModifierSource` satisfies it. */
@@ -78,18 +83,11 @@ export const isPlayersPick = (
  * choices. That would matter for an item with a spellcasting entry, or with a choice of a spell for an entry.
  */
 export function grantedSpellEffects(state: State): readonly SpellEffect[] {
-  const instances =
-    state.instances === undefined
-      ? [...state.granted].map(([id, { via, order }]) => ({
-          owner: ownerAt(id, via),
-          order,
-        }))
-      : [...state.instances.values()];
   const skipped = new Set<string>();
   for (const copy of state.copies?.values() ?? [])
     if (copy.skipped) skipped.add(instanceKey(copy.owner));
   const out: SpellEffect[] = [];
-  for (const { owner, order } of instances) {
+  for (const { owner, order } of standingInstances(state)) {
     const entity = state.entities.get(owner.entityId);
     if (entity === undefined || skipped.has(instanceKey(owner))) continue;
     for (const effect of spellEffectsOf(entity))

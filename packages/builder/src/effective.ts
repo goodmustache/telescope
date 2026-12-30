@@ -828,12 +828,29 @@ export function valueError(
 
 // ---- What a change reaches ---------------------------------------------------------------------------------------
 
+/** Whether `item` is invested and worn, held, wielded or implanted; a slot that keeps its effects on doesn't count. */
+const isInvestedInUse = ({
+  effectiveState,
+  invested,
+  needsInvesting,
+  stowed,
+}: PlacedItem): boolean =>
+  isActive(
+    { activation: Activation.WHILE_INVESTED },
+    {
+      effectiveState,
+      invested,
+      needsInvesting,
+      ...(stowed === undefined ? {} : { stowed }),
+    },
+  );
+
 /** By the address of a host, the items the upgrades in it affect besides it. */
 export type HostReach = (host: Address) => ReadonlySet<Address>;
 
 /**
  * Reads `upgradesApplyTo` of a host once, on the printed statistics its upgrades were installed by. A host with the
- * invested trait lends its upgrades only while `WHILE_INVESTED` is active for it; lending has no `when`.
+ * invested trait lends its upgrades only while it is invested and in use; lending has no `when`.
  *
  * Rules: Starfinder Player Core › Equipment › Magic Items › Investing Magic Items
  * Rules: Starfinder Player Core › Equipment › Magic Items › Specific Magic Items › Hardlight Handwraps
@@ -853,8 +870,7 @@ export function hostReach(
     if (
       entry !== undefined &&
       matches.length > 0 &&
-      (!entry.item.needsInvesting ||
-        isActive({ activation: Activation.WHILE_INVESTED }, entry.item))
+      (!entry.item.needsInvesting || isInvestedInUse(entry.item))
     ) {
       const owner = ownerOf(entry.item, state);
       const context: MatchContext = {

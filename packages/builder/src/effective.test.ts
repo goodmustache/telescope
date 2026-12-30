@@ -2199,6 +2199,15 @@ describe("effectiveItems: what an installed item changes", () => {
     const pack = item("pack", {
       slots: [{ id: "main", kind: "SLOT_KIND_STORAGE" }],
     });
+    const constant = item("constant", {
+      slots: [
+        {
+          id: "main",
+          kind: "SLOT_KIND_STORAGE",
+          contentsWork: "SLOT_CONTENTS_EVERYTHING",
+        },
+      ],
+    });
     const invested = { invested: true };
     it.each([
       ["worn and invested", { ...worn, ...invested }, 1],
@@ -2208,6 +2217,7 @@ describe("effectiveItems: what an installed item changes", () => {
       ["worn and not invested", worn, 0],
       ["only carried", invested, 0],
       ["stowed", { in: "pack-1", ...invested }, 0],
+      ["stowed where everything works", { in: "constant-1", ...invested }, 0],
       ["elsewhere", { state: "elsewhere", ...invested }, 0],
     ] as const)(
       "[BUILD-029] an upgrade reaches other attacks only while the host is invested and in use: %s",
@@ -2218,6 +2228,7 @@ describe("effectiveItems: what an installed item changes", () => {
               { ...wraps, ...INVESTED },
               claw(),
               pack,
+              constant,
               item(
                 "chip",
                 { installsInto: ["SLOT_KIND_UPGRADE"] },
@@ -2235,6 +2246,7 @@ describe("effectiveItems: what an installed item changes", () => {
             {
               inventory: [
                 entry("pack-1", worn),
+                entry("constant-1", worn),
                 entry("wraps-1", where),
                 entry("chip-1", { in: "wraps-1", slot: "up" }),
                 entry("claw-1"),

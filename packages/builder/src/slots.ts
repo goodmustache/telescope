@@ -25,6 +25,7 @@ import {
   type Selector,
   SelectorTarget,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
+import { stepOf } from "./effect-steps.ts";
 import { evalExpr } from "./expr.ts";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
 import { inFeatPool, traitNames } from "./pools.ts";
@@ -32,6 +33,7 @@ import { evaluate, readsLoadout, trainingRank } from "./predicate.ts";
 import { characterSlots } from "./slots-character.ts";
 import {
   choiceLimit,
+  whenLimit,
   choiceSetDef,
   type Preset,
   presetsFor,
@@ -43,6 +45,7 @@ import {
   type Owner,
   type State,
   stricter,
+  supporting,
   type Training,
 } from "./state.ts";
 import type { BuildProblem, ChoiceKind, OpenChoice, Pick } from "./types.ts";
@@ -242,6 +245,22 @@ export const ofEffect = (
 });
 
 /**
+ * What of `state` the `when` of `effect` of instance `owner` reads: what a permanent instance gives for good reads
+ * nothing that is held only temporarily (BUILD-058), but for the picks of its own choices, whose limit it takes.
+ *
+ * Modelling choice: a temporary training counts for no permanent rank (RULING-085).
+ */
+export function readsOf(effect: Effect, state: State, owner: Owner): State {
+  const inst = state.instances?.get(instanceKey(owner));
+  return inst !== undefined &&
+    inst.temporary === undefined &&
+    ownLimit(effect) === undefined &&
+    (effect.kind.case === "choiceSet" || stepOf(effect) !== undefined)
+    ? { ...supporting(state, undefined), choicePicks: state.choicePicks }
+    : state;
+}
+
+/**
  * Whether a passive effect of instance `owner` applies, reading its activation predicate on the state before that
  * instance (BUILD-020). One whose `when` reads the loadout never does: it waits for the owned items (BUILD-037).
  */
@@ -253,8 +272,9 @@ export function effectApplies(
   if (effect.activation !== Activation.PASSIVE) return false;
   if (effect.when === undefined) return true;
   if (readsLoadout(effect.when)) return false;
+  const read = readsOf(effect, state, owner);
   return (
-    evaluate(effect.when, state, instanceOrder(state, owner), owner) === true
+    evaluate(effect.when, read, instanceOrder(state, owner), owner) === true
   );
 }
 
@@ -494,11 +514,12 @@ function classTraitReason(e: Entity, state: State): string | undefined {
     : "it lacks the class's trait";
 }
 
-/** A slot taking one feat of `category` with level ≤ the character's (BUILD-015, BUILD-017). */
+/** A slot taking one feat of `category` with level ≤ the character's (BUILD-015, BUILD-017), kept as `limit` says. */
 export function featSlotDef(
   state: State,
   base: { key: string; slot: string; via?: string; grantor: string },
   category: FeatCategory,
+  limit?: TemporaryLimit,
 ): SlotDef {
   const accept = (pick: Pick): string | undefined => {
     if (typeof pick !== "string") return "the slot takes a feat";
@@ -529,13 +550,15 @@ export function featSlotDef(
     accept,
     // The ancestry-slot pool is judged in the fixed point (BUILD-019), so an out-of-pool feat is accepted here but
     // not offered.
-    options: () =>
-      entitiesOfKind(state, EntityKind.FEAT)
+    options: () => {
+      const read = supporting(state, limit);
+      return entitiesOfKind(state, EntityKind.FEAT)
         .filter((e) => accept(e.id) === undefined)
         .filter(
-          (e) => category !== FeatCategory.ANCESTRY || inFeatPool(e.id, state),
+          (e) => category !== FeatCategory.ANCESTRY || inFeatPool(e.id, read),
         )
-        .map((e) => e.id),
+        .map((e) => e.id);
+    },
   };
 }
 
@@ -585,7 +608,8 @@ export const grantLimit = (
 
 /**
  * The limit of what `effect` of `owner`, an instance of `entity`, gives, apart from the limit of the instance: its
- * own, or that of a temporary choice whose picks it gives, whichever is stricter (BUILD-058). `topicLimit` adds that of a Lore topic.
+ * own or that of a temporary choice whose picks it gives or its `when` reads, whichever is the strictest (BUILD-058).
+ * `topicLimit` adds that of a Lore topic.
  */
 export function effectLimit(
   entity: Entity,
@@ -609,7 +633,10 @@ export function effectLimit(
         : from(selector);
   } else if (kind.case === "mirrorProficiency")
     picked = stricter(from(kind.value.from), from(kind.value.to));
-  return stricter(ownLimit(effect), picked);
+  return stricter(
+    stricter(ownLimit(effect), picked),
+    whenLimit(entity, effect, state, owner),
+  );
 }
 
 /** The keys of the skills and Lore topics that choice `choiceId` of `owner` picks. */
@@ -1015,6 +1042,10 @@ function candidatesFor(
                   grantor: entity.id,
                 },
                 category,
+                stricter(
+                  state.instances?.get(instanceKey(owner))?.temporary,
+                  effectLimit(entity, effect, state, owner),
+                ),
               )
             : undefined,
       });
@@ -1188,6 +1219,16 @@ export function entitySlots(
     if (def !== undefined) defs.push(def);
   }
   return { defs, problems };
+}
+
+/** The keys of the choices that the entity of `owner` has, whether or not they are open. */
+export function possibleChoices(owner: Owner, state: State): string[] {
+  const entity = state.entities.get(owner.entityId);
+  return entity === undefined
+    ? []
+    : candidatesFor(entity, owner, state, new Map(), []).map(({ id }) =>
+        ownerChoiceKey(owner, id),
+      );
 }
 
 const NO_WAITS: Waits = { groups: [], unnamed: false };

@@ -15,7 +15,13 @@ import {
   show,
 } from "./slots.ts";
 import { choiceLimit } from "./slots-choice.ts";
-import { type FeatCopies, instanceKey, type State, stricter } from "./state.ts";
+import {
+  type FeatCopies,
+  instanceKey,
+  type Owner,
+  type State,
+  stricter,
+} from "./state.ts";
 import type { BuildProblem, OpenChoice, Pick, ProblemKind } from "./types.ts";
 
 /** The slot def behind `choice`, rebuilt from the same state. */
@@ -91,7 +97,7 @@ export const countsToward = (
   feat: Entity,
   held: boolean,
   taken: boolean,
-): boolean => timesLimit(feat) === 1 || held === taken || taken;
+): boolean => held === taken || (taken && timesLimit(feat) > 1);
 
 /** Whether one more copy of `feat`, `temporary` or not, is within its limit beside the copies `held`. */
 export const fits = (
@@ -103,19 +109,34 @@ export const fits = (
     (countsToward(feat, true, temporary) ? (held?.temporary ?? 0) : 0) <
   timesLimit(feat);
 
+/** The entity instance that has choice `def`, with the choice's id there; undefined for a choice of the character. */
+function askerOf(def: SlotDef, state: State) {
+  const grantor = state.entities.get(def.grantor);
+  if (grantor === undefined) return undefined;
+  const owner: Owner = {
+    entityId: def.grantor,
+    ...(def.via === undefined ? {} : { via: def.via }),
+  };
+  return { grantor, owner, local: def.slot.slice(def.grantor.length + 1) };
+}
+
+/** The limit of choice `def` itself, which a permanent entity can have too; unset when its picks last (BUILD-058). */
+export function limitOf(
+  def: SlotDef,
+  state: State,
+): TemporaryLimit | undefined {
+  const asker = askerOf(def, state);
+  return asker && choiceLimit(asker.grantor, asker.local, state, asker.owner);
+}
+
 /** The limit of what the picks of choice `def` give; unset when they are held for good (BUILD-058). */
 export function pickLimit(
   def: SlotDef | undefined,
   state: State,
 ): TemporaryLimit | undefined {
-  if (def === undefined) return undefined;
-  const grantor = state.entities.get(def.grantor);
-  if (grantor === undefined) return undefined;
-  const owner = {
-    entityId: def.grantor,
-    ...(def.via === undefined ? {} : { via: def.via }),
-  };
-  const local = def.slot.slice(def.grantor.length + 1);
+  const asker = def && askerOf(def, state);
+  if (asker === undefined) return undefined;
+  const { grantor, owner, local } = asker;
   // A choice's picks can be granted by an effect with a limit of its own; without one, they are as the choice says.
   const giving = grantor.effects.filter(
     ({ id: effect, kind }) =>
@@ -278,13 +299,16 @@ export function judgePicks(
       !isItems(key) &&
       !isItems(def.key) &&
       state.openDefs?.get(key)?.preset !== undefined);
+  const isLent = (d: SlotDef | undefined) => pickLimit(d, state) !== undefined;
+  // Modelling choice: a permanent choice may repeat a temporary one, and the other way round (RULING-086).
   const otherInstances = def.distinctAcrossInstances
     ? new Set(
         [...state.choicePicks]
           .filter(
             ([k]) =>
               (k === `${def.slot}@1` || k.endsWith(`>${def.slot}@1`)) &&
-              goesFirst(k),
+              goesFirst(k) &&
+              isLent(state.openDefs?.get(k)) === isLent(def),
           )
           .flatMap(([, ps]) => ps.map(pickKey)),
       )
@@ -331,7 +355,7 @@ export function judgePicks(
     }
     const feat = featOf(pick, state);
     if (feat !== undefined && timesLimit(feat) < Infinity) {
-      const temporary = pickLimit(def, state) !== undefined;
+      const temporary = isLent(def);
       if (!fits(feat, temporary, copiesBefore(feat, def, temporary, state))) {
         const limit = timesLimit(feat);
         const times = limit > 1 ? ` ${String(limit)} times` : "";

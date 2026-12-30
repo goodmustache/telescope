@@ -246,12 +246,6 @@ export const whileStowed = (effect: JsonObject): JsonObject => ({
   whileStowed: true,
 });
 
-/** `effect`, whose choice the player makes again every day. */
-export const remadeDaily = (effect: JsonObject): JsonObject => ({
-  ...effect,
-  remadeDaily: true,
-});
-
 /** Access to the uncommon items that one of `items` (`ItemMatch` JSON) matches. */
 export const grantAccess = (
   id: string,

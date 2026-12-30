@@ -224,11 +224,11 @@ const printedRange = (weapon: WeaponStats): AttackView["range"] =>
   weapon.range > 0 || weapon.area !== undefined ? "ranged" : "melee";
 
 /**
- * Whether the item is an upgrade that goes into a host of one of the `wanted` kinds. Its `installHost` names them by
+ * Whether the item goes into the upgrade slots of a host of one of the `wanted` kinds. Its `installHost` names them by
  * kind or by the statistics it asks of the host; an entry that does neither, or no entry at all, fits every kind.
  */
 function installsOn(wanted: readonly ItemKind[], body: ItemBody): boolean {
-  if (!itemKinds(body).has(ItemKind.UPGRADE)) return false;
+  if (!body.installsInto.includes(SlotKind.UPGRADE)) return false;
   return (
     body.installHost.length === 0 ||
     body.installHost.some((host) => {

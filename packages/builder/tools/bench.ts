@@ -4,6 +4,7 @@ import type { build as Build } from "../src/build.ts";
 import { build } from "../src/build.ts";
 import { character } from "../test/fixtures/activate.ts";
 import {
+  conditions,
   failingChanges,
   gradeChangers,
   grantChain,
@@ -29,6 +30,8 @@ export const SIZED: Record<string, Sized> = {
   failingChanges: failingChanges(),
   replacements,
   grantChain,
+  conditions: conditions(),
+  "conditions:lent": conditions({ lent: true }),
 };
 
 type Made = ReturnType<Sized>;

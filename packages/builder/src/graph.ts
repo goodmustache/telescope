@@ -30,7 +30,14 @@ import {
   type PlacementInfo,
   pickPlacementOf,
 } from "./graph-placements.ts";
-import { checkPicks, fits, isLineageFeat, timesLimit } from "./legality.ts";
+import {
+  checkPicks,
+  fits,
+  isLineageFeat,
+  limitOf,
+  pickLimit,
+  timesLimit,
+} from "./legality.ts";
 import { traitName } from "./pools.ts";
 import { trainingRank } from "./predicate.ts";
 import {
@@ -168,9 +175,14 @@ export interface GraphRun {
   readonly leftOut: ReadonlySet<Placement>;
   /** What each merged grant was merged into, by their names. */
   readonly merged: ReadonlyMap<GrantName, GrantName>;
+  /** The grantor of each merged grant, unset for a root, by the names of both; a pick of an uncommon entity isn't here. */
+  readonly mergedUnder: ReadonlyMap<GrantName, GrantName | undefined>;
   /** How many grants the run reached under each name before a number told them apart. */
   readonly named: ReadonlyMap<GrantName, number>;
-  /** The instance that a further fixed grant of each feat, or a further grant of a like copy of an item, merges into. */
+  /**
+   * The instance that a further fixed grant of each feat, by `fixedKey`, or a further grant of a like copy of an item,
+   * merges into.
+   */
   readonly fixedNames: ReadonlyMap<string, GrantName>;
   readonly copyNames: ReadonlyMap<string, GrantName>;
   /** The names of the placements the run reached, those dropped or left out included. */
@@ -351,6 +363,10 @@ export const walkAgain = (input: GraphInput, plan: WalkPlan): GraphRun =>
 export const isRepeatable = (entity: Entity): boolean =>
   entity.body.case === "feat" && entity.body.value.repeatable;
 
+/** The key of feat `id` in `GraphRun.fixedNames`, where a temporary grant and a permanent one don't merge (BUILD-058). */
+export const fixedKey = (id: string, temporary: boolean): string =>
+  temporary ? `${id}\ttemporary` : id;
+
 /** Takes the first of `list` that `matches` out of it. */
 function takeFirst<T>(
   list: T[],
@@ -421,8 +437,7 @@ function settledWalk(
   let tried: ReadonlySet<string>[] = [always];
   for (;;) {
     const skip = tried.at(-1) ?? always;
-    const walk = new Walk(input, dropped, excluded, skip, plan);
-    walk.run();
+    const walk = settledGains(input, dropped, excluded, skip, plan);
     const named = input.skipped?.(walk.copies) ?? [];
     const next: ReadonlySet<string> = new Set([...always, ...named]);
     if (same(next, skip)) return walk;
@@ -432,6 +447,37 @@ function settledWalk(
       always = new Set(tried.slice(loop).flatMap((set) => [...set]));
       tried = [always];
     }
+  }
+}
+
+/** What a walk found out about temporary gains too late to apply it: what a permanent grant after them changes. */
+interface Gains {
+  /** The temporary feats that apply through a permanent copy (BUILD-058). */
+  readonly once: ReadonlySet<GrantName>;
+  /** The limit, unset for permanent, of each instance that a laxer grant merged into. */
+  readonly loosened: ReadonlyMap<GrantName, TemporaryLimit | undefined>;
+}
+
+/**
+ * The walk in which what is held both ways applies once and for good, whichever grant comes first. A permanent grant
+ * rests on nothing temporary, so a rerun keeps it, and what the reruns know only grows: they end.
+ *
+ * Modelling choice: a feat held both ways applies once, as the permanent one (RULING-086).
+ */
+function settledGains(
+  input: GraphInput,
+  dropped: ReadonlySet<Placement>,
+  excluded: Exclusions,
+  skip: ReadonlySet<string>,
+  plan?: WalkPlan,
+): Walk {
+  let gains: Gains = { once: new Set(), loosened: new Map() };
+  for (;;) {
+    const walk = new Walk(input, dropped, excluded, skip, plan, gains);
+    walk.run();
+    const next = walk.gains();
+    if (next === undefined) return walk;
+    gains = next;
   }
 }
 
@@ -455,6 +501,21 @@ interface GrantOptions {
   readonly temporary?: TemporaryLimit | undefined;
 }
 
+/** Adds `trait` to `traits` for as long as a gain with `limit` lasts; `limits` has those held only temporarily. */
+function addTrait(
+  trait: string,
+  limit: TemporaryLimit | undefined,
+  traits: Set<string>,
+  limits: Map<string, TemporaryLimit>,
+): void {
+  const name = traitName(trait);
+  const known = limits.get(name);
+  if (limit === undefined) limits.delete(name);
+  else if (known !== undefined) limits.set(name, Math.min(known, limit));
+  else if (!traits.has(name)) limits.set(name, limit);
+  traits.add(name);
+}
+
 class Walk {
   private order = 0;
   private readonly granted = new Map<
@@ -469,9 +530,12 @@ class Walk {
   private readonly sizes: SizeChange[] = [];
   private readonly hands: HandPart[] = [];
   private readonly choicePicks = new Map<string, readonly Pick[]>();
+  private readonly pickLimits = new Map<string, TemporaryLimit>();
   private readonly grantedIds = new Map<string, number>();
   private readonly selfTraits = new Set<string>();
+  private readonly selfTraitLimits = new Map<string, TemporaryLimit>();
   private readonly featPoolTraits = new Set<string>();
+  private readonly featPoolLimits = new Map<string, TemporaryLimit>();
   readonly state: State;
   private readonly instances: Instance[] = [];
   /** Judged slots by key: the granted entities' and the character feat and additional-skills slots. */
@@ -491,6 +555,7 @@ class Walk {
   /** The names of the instances. */
   private readonly standing = new Set<GrantName>();
   private readonly merged = new Map<GrantName, GrantName>();
+  private readonly mergedUnder = new Map<GrantName, GrantName | undefined>();
   private readonly placementNames = new Map<Placement, GrantName>();
   private readonly leftOut = new Set<Placement>();
   private readonly mergedChecks = new Map<GrantName, PlacementInfo["check"]>();
@@ -499,11 +564,19 @@ class Walk {
   private readonly grants = new Map<string, InstanceGrant>();
   private readonly byInstance = new Map<
     string,
-    { owner: Owner; order: number; temporary?: TemporaryLimit }
+    {
+      owner: Owner;
+      order: number;
+      temporary?: TemporaryLimit;
+      unapplied?: boolean;
+    }
   >();
+  /** The limits of the temporary instances that grants merge into, by name. */
+  private readonly limits = new Map<GrantName, TemporaryLimit>();
+  private readonly loosened = new Map<GrantName, TemporaryLimit | undefined>();
   private readonly onlyTemporary = new Map<string, TemporaryLimit>();
   private readonly fixedFeats = new Map<string, FeatCopies>();
-  /** The name of the last fixed grant of each feat that applies. */
+  /** The name of the last fixed grant of each feat that applies, by `fixedKey`. */
   private readonly fixedNames = new Map<string, GrantName>();
   private readonly redundant = new Map<string, readonly string[]>();
   private readonly deferred: FeatStageItem[] = [];
@@ -528,7 +601,8 @@ class Walk {
     private readonly dropped: ReadonlySet<Placement>,
     private readonly excluded: Exclusions,
     private readonly skip: ReadonlySet<string>,
-    private readonly plan?: WalkPlan,
+    private readonly plan: WalkPlan | undefined,
+    private readonly known: Gains,
   ) {
     // What only the second walk makes takes no owner of the first.
     for (const owner of plan?.owners.values() ?? [])
@@ -543,11 +617,14 @@ class Walk {
       granted: this.granted,
       trainings: this.trainings,
       choicePicks: this.choicePicks,
+      pickLimits: this.pickLimits,
       openDefs: this.defs,
       faultyChoices: this.faulty,
       grantedIds: this.grantedIds,
       selfTraits: this.selfTraits,
+      selfTraitLimits: this.selfTraitLimits,
       featPoolTraits: this.featPoolTraits,
+      featPoolLimits: this.featPoolLimits,
       grants: this.grants,
       fixedFeats: this.fixedFeats,
       instances: this.byInstance,
@@ -696,7 +773,7 @@ class Walk {
       opts.placement !== undefined &&
       !opts.picked &&
       entity.body.case === "feat";
-    const limit = stricter(opts.parent?.temporary, opts.temporary);
+    const granted = stricter(opts.parent?.temporary, opts.temporary);
     const { ownName, isNew } = this.ownName(opts.parent, opts.by);
     if (this.plan?.leave.has(ownName) === true) return;
     const path =
@@ -704,7 +781,10 @@ class Walk {
     if (path !== undefined && this.plan?.gaveWay.has(path) === true) return;
     const above = this.stack.get(entity.id);
     const check = fixedFeat
-      ? featCheck(entity, owner, false, opts.ignorePrerequisites ?? false)
+      ? {
+          ...featCheck(entity, owner, false, opts.ignorePrerequisites ?? false),
+          ...limitedTo(granted),
+        }
       : undefined;
     if (check !== undefined) {
       if (isNew && this.plan?.holds(check) === false) return;
@@ -718,7 +798,7 @@ class Walk {
       }
       if (
         above === undefined &&
-        this.repeatsFixedFeat(entity, ownName, check, opts.grantor, limit)
+        this.repeatsFixedFeat(entity, ownName, check, opts, granted)
       )
         return;
       if (opts.placement !== undefined) {
@@ -731,7 +811,7 @@ class Walk {
     }
     if (opts.placement !== undefined) this.nameOf(opts.placement, ownName);
     if (above !== undefined) {
-      this.merged.set(ownName, above);
+      this.merge(ownName, above, opts);
       const judged =
         check ??
         (opts.placement === undefined
@@ -753,15 +833,21 @@ class Walk {
     let into: GrantName | undefined;
     if (isNew && key !== undefined) into = this.plan?.copyNames.get(key);
     else if (isNew && fixedFeat && !isRepeatable(entity))
-      into = this.plan?.fixedNames.get(entity.id);
+      into = this.plan?.fixedNames.get(
+        fixedKey(entity.id, granted !== undefined),
+      );
     const name = this.standingName(ownName, into);
+    const limit = this.known.loosened.has(name)
+      ? this.known.loosened.get(name)
+      : granted;
     const known = this.plan?.owners.get(name);
     if (key !== undefined) {
       const copy = this.copyKeys.get(key);
       // What the first walk made a copy of its own stays one.
       if (copy !== undefined && known === undefined) {
-        this.merged.set(ownName, copy);
-        this.hold(entity.id, limit);
+        this.merge(ownName, copy, opts);
+        this.loosen(copy, granted);
+        this.hold(entity.id, granted);
         return;
       }
       if (copy === undefined) this.copyKeys.set(key, name);
@@ -775,9 +861,10 @@ class Walk {
           ? { permanent: permanent + 1, temporary }
           : { permanent, temporary: temporary + 1 },
       );
-      this.fixedNames.set(entity.id, name);
+      this.fixedNames.set(fixedKey(entity.id, limit !== undefined), name);
     }
     this.standing.add(name);
+    if (limit !== undefined) this.limits.set(name, limit);
     // A pick that the first walk didn't make takes no owner of the first walk.
     const tag =
       opts.collisionTag ??
@@ -792,22 +879,36 @@ class Walk {
       });
     }
     const order = this.order++;
+    const unapplied = limit !== undefined && this.known.once.has(name);
+    const earlier = this.granted.get(entity.id);
+    this.hold(entity.id, limit);
+    // An entity whose first copy doesn't apply is what the copy that does gives, from when the first is held.
+    if (
+      earlier === undefined ||
+      (!unapplied &&
+        this.byInstance.get(
+          instanceKey({
+            entityId: entity.id,
+            ...(earlier.via === undefined ? {} : { via: earlier.via }),
+          }),
+        )?.unapplied === true)
+    ) {
+      this.granted.set(entity.id, {
+        entity,
+        ...(opts.grantor === undefined ? {} : { grantor: opts.grantor }),
+        order: earlier?.order ?? order,
+        ...(own.via === undefined ? {} : { via: own.via }),
+      });
+    }
     this.byInstance.set(instanceKey(own), {
       owner: own,
       order,
       ...limitedTo(limit),
+      ...(unapplied ? { unapplied } : {}),
     });
-    this.hold(entity.id, limit);
-    if (!this.granted.has(entity.id)) {
-      this.granted.set(entity.id, {
-        entity,
-        ...(opts.grantor === undefined ? {} : { grantor: opts.grantor }),
-        order,
-        ...(own.via === undefined ? {} : { via: own.via }),
-      });
-    }
     const skipped =
-      entity.body.case === "item" && this.addCopy(entity, owner, own, opts);
+      unapplied ||
+      (entity.body.case === "item" && this.addCopy(entity, owner, own, opts));
     const inst: Instance = {
       name,
       entity,
@@ -822,8 +923,10 @@ class Walk {
       ...limitedTo(limit),
     };
     this.instances.push(inst);
+    // The picks of a copy that doesn't apply still say what it gives access to, and whether it is a copy.
+    if (unapplied) this.openSlots(inst);
     if (skipped) return;
-    this.addTraits(entity);
+    this.addTraits(entity, inst.temporary);
     this.stack.set(entity.id, name);
     this.openSlots(inst);
     this.warnBoosts(entity);
@@ -853,6 +956,65 @@ class Walk {
       this.onlyTemporary.set(id, Math.min(known, limit));
     else if (!this.granted.has(id) && !this.grantedIds.has(id))
       this.onlyTemporary.set(id, limit);
+  }
+
+  /** Notes that the grant `own` merged into the instance `into`. */
+  private merge(own: GrantName, into: GrantName, opts: GrantOptions): void {
+    this.merged.set(own, into);
+    if (opts.uncommonPick !== true)
+      this.mergedUnder.set(own, opts.parent?.name);
+  }
+
+  /** Notes that a grant with `limit`, unset for a permanent one, merged into the instance `name`. */
+  private loosen(name: GrantName, limit: TemporaryLimit | undefined): void {
+    const held = this.loosened.has(name)
+      ? this.loosened.get(name)
+      : this.limits.get(name);
+    if (held !== undefined && (limit === undefined || limit < held))
+      this.loosened.set(name, limit);
+  }
+
+  /** What a rerun must know beside `known`, or undefined when this walk has applied all of it (BUILD-058). */
+  gains(): Gains | undefined {
+    const picksOf = ({ entity, owner }: Instance): string | undefined => {
+      if (!isRepeatable(entity)) return "";
+      const picks = entity.effects.flatMap(({ kind }) =>
+        kind.case === "choiceSet" && kind.value.distinctAcrossInstances
+          ? [
+              (this.choicePicks.get(ownerChoiceKey(owner, kind.value.id)) ?? [])
+                .map(pickKey)
+                .toSorted(compareStrings),
+            ]
+          : [],
+      );
+      return picks.length === 0 || picks.some((p) => p.length === 0)
+        ? undefined
+        : JSON.stringify(picks);
+    };
+    const feats = this.instances.filter(
+      ({ entity }) => entity.body.case === "feat",
+    );
+    const lent = feats.filter(
+      ({ name, temporary }) =>
+        temporary !== undefined && !this.known.once.has(name),
+    );
+    const once = lent.filter((inst) => {
+      const picks = picksOf(inst);
+      return (
+        picks !== undefined &&
+        feats.some(
+          (other) =>
+            other.temporary === undefined &&
+            other.entity.id === inst.entity.id &&
+            picksOf(other) === picks,
+        )
+      );
+    });
+    if (once.length === 0 && this.loosened.size === 0) return undefined;
+    return {
+      once: new Set([...this.known.once, ...once.map(({ name }) => name)]),
+      loosened: new Map([...this.known.loosened, ...this.loosened]),
+    };
   }
 
   /** Whether this run is without the feat of `check`, or that is a new placement of a failed feat (BUILD-019). */
@@ -967,14 +1129,16 @@ class Walk {
     entity: Entity,
     name: GrantName,
     check: PlacementInfo["check"],
-    grantor: string | undefined,
+    opts: GrantOptions,
     limit: TemporaryLimit | undefined,
   ): boolean {
+    const { grantor } = opts;
     const by = grantor === undefined ? "" : ` by ${show(grantor)}`;
     let message: string | undefined;
-    const same = this.fixedNames.get(entity.id);
+    const same = this.fixedNames.get(fixedKey(entity.id, limit !== undefined));
     if (same !== undefined && !isRepeatable(entity)) {
-      this.merged.set(name, same);
+      this.merge(name, same, opts);
+      this.loosen(same, limit);
       this.mergedChecks.set(name, check);
       this.hold(entity.id, limit);
       message = `${show(entity.id)} is granted again${by}; a feat that is not repeatable is taken at most once, so this grant gives nothing.`;
@@ -1033,13 +1197,21 @@ class Walk {
    * Rules: Starfinder Player Core › Ancestries & Backgrounds › Ancestry Entries › Ancestry Feats
    * Rules: Starfinder Player Core › Ancestries & Backgrounds › Versatile Heritages › Playing a Versatile Heritage
    */
-  private addTraits(entity: Entity): void {
+  private addTraits(entity: Entity, limit: TemporaryLimit | undefined): void {
     const b = entity.body;
     if (b.case === "ancestry" || b.case === "heritage" || b.case === "class") {
-      for (const t of entity.traits) this.selfTraits.add(traitName(t.name));
+      for (const t of entity.traits) this.addSelfTrait(t.name, limit);
     }
     if (b.case === "ancestry" || b.case === "heritage")
-      for (const t of b.value.featTraits) this.featPoolTraits.add(traitName(t));
+      for (const t of b.value.featTraits) this.addPoolTrait(t, limit);
+  }
+
+  private addSelfTrait(trait: string, limit: TemporaryLimit | undefined): void {
+    addTrait(trait, limit, this.selfTraits, this.selfTraitLimits);
+  }
+
+  private addPoolTrait(trait: string, limit: TemporaryLimit | undefined): void {
+    addTrait(trait, limit, this.featPoolTraits, this.featPoolLimits);
   }
 
   /** Opens and judges every slot of `inst`, again while a judged pick changes another of its slots. */
@@ -1111,6 +1283,7 @@ class Walk {
   private closeSlot(key: string): void {
     this.setPicks(key, []);
     this.choicePicks.delete(key);
+    this.pickLimits.delete(key);
     this.defs.delete(key);
     this.keyProblems.delete(key);
     this.pickIndex.delete(key);
@@ -1138,9 +1311,13 @@ class Walk {
     const applies = ({ pick, index }: IndexedPick): boolean => {
       const p = pickPlacementOf(this.input.entities, def, pick, index);
       if (p === undefined) return true;
-      this.placements.set(p.placement, p.info);
+      const check = {
+        ...p.info.check,
+        ...limitedTo(pickLimit(def, this.state)),
+      };
+      this.placements.set(p.placement, { ...p.info, check });
       if (this.dropped.has(p.placement)) return false;
-      if (!this.leavesOut(p.info.check, p.placement)) return true;
+      if (!this.leavesOut(check, p.placement)) return true;
       this.leftOut.add(p.placement);
       return false;
     };
@@ -1162,6 +1339,9 @@ class Walk {
       def.key,
       applying.map((e) => e.pick),
     );
+    const limit = limitOf(def, this.state);
+    if (limit === undefined) this.pickLimits.delete(def.key);
+    else this.pickLimits.set(def.key, limit);
     this.pickIndex.set(
       def.key,
       applying.map((e) => e.index),
@@ -1319,34 +1499,40 @@ class Walk {
       case "setSize": {
         const size = changedSize(this.state, k.value);
         if (size !== undefined)
-          this.sizes.push({ size, source: entity.id, order: inst.order });
+          this.sizes.push({
+            size,
+            source: entity.id,
+            order: inst.order,
+            ...limitedTo(given.temporary),
+          });
         break;
       }
       case "grantHands": {
         const part = handPart(k.value, entity.id, inst.order);
-        if (part !== undefined) this.hands.push(part);
+        if (part !== undefined)
+          this.hands.push({ ...part, ...limitedTo(given.temporary) });
         break;
       }
       case "grantEntity":
         this.grantFrom(inst, effect, k.value);
         break;
       case "grantSense":
-        this.addId(k.value.senseId, inst);
+        this.addId(k.value.senseId, given);
         break;
       case "setSpeed":
-        this.addId(k.value.movementId, inst);
+        this.addId(k.value.movementId, given);
         break;
       case "grantLanguage":
-        for (const id of k.value.fixed) this.addId(id, inst);
+        for (const id of k.value.fixed) this.addId(id, given);
         for (const p of this.choicePicks.get(
           ownerChoiceKey(owner, effect.id),
         ) ?? []) {
-          if (typeof p === "string") this.addId(p, inst);
+          if (typeof p === "string") this.addId(p, given);
         }
         break;
       case "grantFeatPool":
         // Rules: Starfinder Player Core › Feats › Adopted Ancestry
-        for (const t of k.value.traits) this.featPoolTraits.add(traitName(t));
+        for (const t of k.value.traits) this.addPoolTrait(t, given.temporary);
         if (k.value.fromChoice !== "") {
           for (const p of this.choicePicks.get(
             ownerChoiceKey(owner, k.value.fromChoice),
@@ -1355,7 +1541,7 @@ class Walk {
               typeof p === "string" ? this.input.entities.get(p) : undefined;
             if (a?.body.case === "ancestry") {
               for (const t of a.body.value.featTraits)
-                this.featPoolTraits.add(traitName(t));
+                this.addPoolTrait(t, given.temporary);
             }
           }
         }
@@ -1370,7 +1556,7 @@ class Walk {
             "option" in p &&
             (p.option === "holy" || p.option === "unholy")
           )
-            this.selfTraits.add(p.option);
+            this.addSelfTrait(p.option, given.temporary);
         }
         break;
       case "grantFeatSlot": {
@@ -1411,7 +1597,13 @@ class Walk {
     }
   }
 
-  private addId(id: string, { order, temporary }: Instance): void {
+  private addId(
+    id: string,
+    {
+      order,
+      temporary,
+    }: Readonly<{ order: number; temporary?: TemporaryLimit }>,
+  ): void {
     if (id === "") return;
     this.hold(id, temporary);
     if (!this.grantedIds.has(id)) this.grantedIds.set(id, order);
@@ -1905,6 +2097,7 @@ class Walk {
       placements: this.placements,
       leftOut: this.leftOut,
       merged: this.merged,
+      mergedUnder: this.mergedUnder,
       named: this.named,
       fixedNames: this.fixedNames,
       copyNames: this.copyKeys,

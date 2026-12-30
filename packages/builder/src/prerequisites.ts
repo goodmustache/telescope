@@ -2,7 +2,8 @@
 import type { Predicate } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
 import { compareStrings } from "./keys.ts";
 import { evaluate, isMonotone, type Truth } from "./predicate.ts";
-import type { Owner, State } from "./state.ts";
+import type { TemporaryLimit } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
+import { type Owner, type State, supporting } from "./state.ts";
 import type { Pick } from "./types.ts";
 
 /**
@@ -62,6 +63,8 @@ export interface PlacementCheck {
   readonly textOnly: boolean;
   /** An `ignorePrerequisites` grant placed the feat. */
   readonly ignorePrerequisites: boolean;
+  /** The limit of the pick or grant, unset for a permanent one: what is judged reads only what can support it (BUILD-058). */
+  readonly temporary?: TemporaryLimit;
 }
 
 /**
@@ -76,10 +79,11 @@ export function keepPlacement(
   state: State,
   inPool: (featId: string, state: State) => boolean,
 ): true | "situational" | DropReason {
+  const read = supporting(state, check.temporary);
   if (
     check.ancestrySlot &&
     check.featId !== undefined &&
-    !inPool(check.featId, state)
+    !inPool(check.featId, read)
   ) {
     return "pool";
   }
@@ -87,7 +91,7 @@ export function keepPlacement(
   if (check.predicate === undefined)
     return check.textOnly ? "situational" : true;
   if (!isMonotone(check.predicate)) return true;
-  const truth = evaluate(check.predicate, state, Infinity, check.owner);
+  const truth = evaluate(check.predicate, read, Infinity, check.owner);
   return truth === false ? check.reason : truth === true ? true : "situational";
 }
 
@@ -113,7 +117,8 @@ export function nonMonotonePlacement(
   ) {
     return true;
   }
-  return evaluate(check.predicate, state, Infinity, check.owner);
+  const read = supporting(state, check.temporary);
+  return evaluate(check.predicate, read, Infinity, check.owner);
 }
 
 /**

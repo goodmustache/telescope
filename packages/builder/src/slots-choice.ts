@@ -7,6 +7,7 @@ import type {
   TemporaryLimit,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import {
+  type Effect,
   SpellFilterSchema,
   TraitsMatch,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
@@ -27,7 +28,13 @@ import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
 import { isPicked, type ItemView, itemMatches } from "./match.ts";
 import { listedView } from "./owned.ts";
 import { traitName, traitNames } from "./pools.ts";
-import { evaluate, picksAt, picksEntity, trainingRank } from "./predicate.ts";
+import {
+  choicesRead,
+  evaluate,
+  picksAt,
+  picksEntity,
+  trainingRank,
+} from "./predicate.ts";
 import {
   dataProblem,
   entitiesOfKind,
@@ -52,6 +59,7 @@ import {
   type Owner,
   type State,
   stricter,
+  supporting,
 } from "./state.ts";
 import { gearRank, withoutChoice } from "./training.ts";
 import type { BuildProblem, ChoiceKind, Pick } from "./types.ts";
@@ -178,25 +186,56 @@ export function resolvePreset(
 }
 
 /**
- * The limit of what the picks of choice `id` of `owner`, an instance of `entity`, give: the choice's own, or that of
- * the choice its preset reads, whichever is stricter; unset when they are permanent (BUILD-058).
+ * The limit of what the picks of choice `id` of `owner`, an instance of `entity`, give: the strictest of the choice's
+ * own and those of the choices its preset, its `when` and its `matchesChoice` read; unset when they are permanent
+ * (BUILD-058). `seen` has the choices whose limit is being found, so that choices that read each other end.
+ *
+ * Known limit: a choice of spells whose filter reads a temporary choice of tradition (`traditionChoice`) doesn't take
+ * that choice's limit.
  */
 export function choiceLimit(
   entity: Entity,
   id: string,
   state: State,
   owner: Owner,
+  seen: readonly string[] = [],
 ): TemporaryLimit | undefined {
-  const effect = entity.effects.find(
-    ({ kind }) => kind.case === "choiceSet" && kind.value.id === id,
-  );
-  return effect === undefined
+  const effect = seen.includes(id)
     ? undefined
-    : stricter(
-        ownLimit(effect),
-        presetsFor(entity.id, state, owner.via).get(id)?.temporary,
+    : entity.effects.find(
+        ({ kind }) => kind.case === "choiceSet" && kind.value.id === id,
       );
+  if (effect === undefined) return undefined;
+  const read = [...seen, id];
+  const matched = matchedChoice(effect);
+  return [
+    presetsFor(entity.id, state, owner.via).get(id)?.temporary,
+    whenLimit(entity, effect, state, owner, read),
+    matched === undefined
+      ? undefined
+      : choiceLimit(entity, matched, state, owner, read),
+  ].reduce(stricter, ownLimit(effect));
 }
+
+/** The choice whose picks are the options of the choice set `effect`; unset when its options are its own. */
+function matchedChoice({ kind }: Effect): string | undefined {
+  const options = kind.case === "choiceSet" ? kind.value.options : undefined;
+  return options?.case === "filter" && options.value.matchesChoice !== ""
+    ? options.value.matchesChoice
+    : undefined;
+}
+
+/** The strictest limit of the temporary choices whose picks the `when` of `effect` reads (BUILD-058). */
+export const whenLimit = (
+  entity: Entity,
+  { when }: Effect,
+  state: State,
+  owner: Owner,
+  seen?: readonly string[],
+): TemporaryLimit | undefined =>
+  choicesRead(when)
+    .map((id) => choiceLimit(entity, id, state, owner, seen))
+    .reduce(stricter, undefined);
 
 // ---- Choice sets (BUILD-016) -----------------------------------------------------------------------------------
 
@@ -227,6 +266,14 @@ function featLevelReason(e: Entity, state: State): string | undefined {
     : undefined;
 }
 
+/** What of `state` the picks of choice `choiceId` of `owner` can rest on (BUILD-058). */
+const readsFor = (state: State, owner: Owner, choiceId: string): State => {
+  const entity = state.entities.get(owner.entityId);
+  const limit = entity && choiceLimit(entity, choiceId, state, owner);
+  const held = state.instances?.get(instanceKey(owner))?.temporary;
+  return supporting(state, stricter(held, limit));
+};
+
 /**
  * Whether the character has the filter's `minRank` with `item`. What the choice's own pick trains does not count, and
  * while the graph still grants, every item may yet reach the rank (RULING-007).
@@ -247,7 +294,7 @@ function reachesRank(
       (w) => w.includeUnarmed || w.categories.includes(WeaponCategory.UNARMED),
     ) === true;
   const rank = gearRank(
-    withoutChoice(state, owner, choiceId),
+    withoutChoice(readsFor(state, owner, choiceId), owner, choiceId),
     item,
     namesUnarmed,
   );
@@ -843,10 +890,11 @@ export function choiceSetDef(
       }
       if (opts.case === "optionList") {
         // Shown while its `when` is not false; the pick itself is judged in the fixed point (BUILD-019; RULING-007).
+        const read = readsFor(state, owner, cs.id);
         for (const o of opts.value.options) {
           if (
             o.when === undefined ||
-            evaluate(o.when, state, Number.POSITIVE_INFINITY, owner) !== false
+            evaluate(o.when, read, Number.POSITIVE_INFINITY, owner) !== false
           ) {
             out.push({ option: o.id });
           }

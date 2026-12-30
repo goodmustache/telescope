@@ -4,6 +4,7 @@ import type {
   ChoicePreset,
   ChoiceSet,
   SpellcastingRef,
+  TemporaryLimit,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import {
   SpellFilterSchema,
@@ -28,6 +29,7 @@ import {
   evalCount,
   isSkillEntity,
   kindOf,
+  ownLimit,
   type SlotDef,
   show,
   type Waits,
@@ -37,13 +39,27 @@ import {
   repeatsBefore,
   repertoireChoices,
 } from "./spell-reads.ts";
-import { instanceKey, type Owner, type State } from "./state.ts";
+import {
+  instanceKey,
+  limitedTo,
+  type Owner,
+  type State,
+  stricter,
+} from "./state.ts";
 import { gearRank, withoutChoice } from "./training.ts";
 import type { BuildProblem, ChoiceKind, Pick } from "./types.ts";
 import { divineSkill } from "./worship.ts";
 
-/** The picks a preset fills a choice with, whether they are all known, and the key of the choice they come from. */
-export type Preset = { picks: Pick[]; complete: boolean; reads?: string };
+/**
+ * The picks a preset fills a choice with, whether they are all known, the key of the choice they come from and the
+ * limit of that choice when it is temporary (BUILD-058).
+ */
+export type Preset = {
+  picks: Pick[];
+  complete: boolean;
+  reads?: string;
+  readonly temporary?: TemporaryLimit;
+};
 
 // ---- Presets (BUILD-002, BUILD-016) ----------------------------------------------------------------------------
 
@@ -137,7 +153,13 @@ export function resolvePreset(
   if (v.case === "fromChoice") {
     const reads = ownerChoiceKey(grantor, v.value);
     const picks = [...(state.choicePicks.get(reads) ?? [])];
-    return { picks, complete: picks.length > 0, reads };
+    const entity = state.entities.get(grantor.entityId);
+    return {
+      picks,
+      complete: picks.length > 0,
+      reads,
+      ...limitedTo(entity && choiceLimit(entity, v.value, state, grantor)),
+    };
   }
   if (v.case === "deityDivineSkill") {
     const skill = divineSkill(state);
@@ -146,6 +168,27 @@ export function resolvePreset(
       : { picks: [skill], complete: true };
   }
   return { picks: [], complete: false };
+}
+
+/**
+ * The limit of what the picks of choice `id` of `owner`, an instance of `entity`, give: the choice's own, or that of
+ * the choice its preset reads, whichever is stricter; unset when they are permanent (BUILD-058).
+ */
+export function choiceLimit(
+  entity: Entity,
+  id: string,
+  state: State,
+  owner: Owner,
+): TemporaryLimit | undefined {
+  const effect = entity.effects.find(
+    ({ kind }) => kind.case === "choiceSet" && kind.value.id === id,
+  );
+  return effect === undefined
+    ? undefined
+    : stricter(
+        ownLimit(effect),
+        presetsFor(entity.id, state, owner.via).get(id)?.temporary,
+      );
 }
 
 // ---- Choice sets (BUILD-016) -----------------------------------------------------------------------------------

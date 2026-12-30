@@ -7,9 +7,11 @@ import { Sanctification } from "@goodmustache/sf2e-schema/ts/sf2e/v1/bodies_pb.j
 import {
   Activation,
   type Effect,
+  type GrantEntity,
   type GrantLanguage,
   type GrantProficiency,
   OnRedundant,
+  TemporaryLimit,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import {
   EntityKind,
@@ -18,18 +20,28 @@ import {
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import type { Expr } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
-import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
+import type { WeaponMatch } from "@goodmustache/sf2e-schema/ts/sf2e/v1/match_pb.js";
+import {
+  type Selector,
+  SelectorTarget,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import { evalExpr } from "./expr.ts";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
 import { inFeatPool, traitNames } from "./pools.ts";
 import { evaluate, readsLoadout, trainingRank } from "./predicate.ts";
 import { characterSlots } from "./slots-character.ts";
-import { choiceSetDef, type Preset, presetsFor } from "./slots-choice.ts";
+import {
+  choiceLimit,
+  choiceSetDef,
+  type Preset,
+  presetsFor,
+} from "./slots-choice.ts";
 import { trainingsOf } from "./training.ts";
 import {
   instanceOrder,
   type Owner,
   type State,
+  stricter,
   type Training,
 } from "./state.ts";
 import type { BuildProblem, ChoiceKind, OpenChoice, Pick } from "./types.ts";
@@ -134,6 +146,7 @@ const KINDS: Readonly<Record<NonNullable<Entity["body"]["case"]>, EntityKind>> =
     item: EntityKind.ITEM,
     deity: EntityKind.DEITY,
     philosophy: EntityKind.PHILOSOPHY,
+    armorGroup: EntityKind.ARMOR_GROUP,
   };
 
 /** The `EntityKind` of an entity's body. */
@@ -513,6 +526,97 @@ interface Candidate {
   readonly build: () => SlotDef | undefined;
 }
 
+/** The limit that `effect` itself sets; unset when what it gives is permanent. */
+export const ownLimit = (
+  effect: Effect | undefined,
+): TemporaryLimit | undefined =>
+  effect === undefined || effect.temporary === TemporaryLimit.UNSPECIFIED
+    ? undefined
+    : effect.temporary;
+
+/** The limit of the weapons `match` takes from a temporary choice of `owner`, an instance of `entity` (BUILD-058). */
+export const matchLimit = (
+  entity: Entity,
+  match: WeaponMatch | undefined,
+  state: State,
+  owner: Owner,
+): TemporaryLimit | undefined =>
+  match === undefined
+    ? undefined
+    : choiceLimit(entity, match.fromChoice, state, owner);
+
+/** The limit of what `grant` of `owner`, an instance of `entity`, takes from a temporary choice (BUILD-058). */
+export const grantLimit = (
+  entity: Entity,
+  { source }: GrantEntity,
+  state: State,
+  owner: Owner,
+): TemporaryLimit | undefined =>
+  source.case === "choiceId"
+    ? choiceLimit(entity, source.value, state, owner)
+    : undefined;
+
+/**
+ * The limit of what `effect` of `owner`, an instance of `entity`, gives, apart from the limit of the instance: its
+ * own, or that of a temporary choice whose picks it gives, whichever is stricter (BUILD-058). `topicLimit` adds that of a Lore topic.
+ */
+export function effectLimit(
+  entity: Entity,
+  effect: Effect,
+  state: State,
+  owner: Owner,
+): TemporaryLimit | undefined {
+  const from = (selector: Selector | undefined) =>
+    matchLimit(entity, selector?.weapon, state, owner);
+  const { kind } = effect;
+  let picked: TemporaryLimit | undefined;
+  if (kind.case === "grantEntity")
+    picked = grantLimit(entity, kind.value, state, owner);
+  else if (kind.case === "grantFeatPool")
+    picked = choiceLimit(entity, kind.value.fromChoice, state, owner);
+  else if (kind.case === "grantProficiency") {
+    const { selector, skillSource } = kind.value;
+    picked =
+      skillSource.case === "choiceId"
+        ? choiceLimit(entity, skillSource.value, state, owner)
+        : from(selector);
+  } else if (kind.case === "mirrorProficiency")
+    picked = stricter(from(kind.value.from), from(kind.value.to));
+  return stricter(ownLimit(effect), picked);
+}
+
+/** The keys of the skills and Lore topics that choice `choiceId` of `owner` picks. */
+const pickedSkills = (state: State, owner: Owner, choiceId: string): string[] =>
+  (state.choicePicks.get(ownerChoiceKey(owner, choiceId)) ?? [])
+    .map(skillPickKey)
+    .filter((k) => k !== undefined);
+
+/**
+ * The limit of the topic `key` that a grant keyed to the Lore template trains: the least strict of the entity's Lore
+ * choices that pick it, and none when one of them is permanent (BUILD-058).
+ */
+export function topicLimit(
+  gp: GrantProficiency,
+  key: string,
+  entity: Entity,
+  state: State,
+  owner: Owner,
+): TemporaryLimit | undefined {
+  if (gp.skillSource.case !== undefined || key === gp.selector?.key)
+    return undefined;
+  const limits = entity.effects.flatMap((e) =>
+    e.kind.case === "choiceSet" &&
+    e.kind.value.allowLoreTopic &&
+    pickedSkills(state, owner, e.kind.value.id).includes(key)
+      ? [choiceLimit(entity, e.kind.value.id, state, owner)]
+      : [],
+  );
+  const known = limits.filter((l) => l !== undefined);
+  return known.length === 0 || known.length < limits.length
+    ? undefined
+    : Math.min(...known);
+}
+
 /**
  * The training keys skill grant `gp` of one instance (`owner`) of `entity` trains: the picks of its `choiceId`, the
  * patron deity's divine skill, the topics of every Lore choice of the entity for a grant keyed to the Lore template
@@ -525,9 +629,7 @@ export function grantedSkills(
   owner: Owner,
 ): string[] {
   const fromChoice = (choiceId: string): string[] =>
-    (state.choicePicks.get(ownerChoiceKey(owner, choiceId)) ?? [])
-      .map(skillPickKey)
-      .filter((k) => k !== undefined);
+    pickedSkills(state, owner, choiceId);
   const src = gp.skillSource;
   if (src.case === "choiceId") return fromChoice(src.value);
   if (src.case === "deityDivineSkill") {
@@ -1185,7 +1287,7 @@ export const characterSlotProblems = (state: State): BuildProblem[] =>
   characterSlots(state).problems;
 
 /** What says which entity a pick names. */
-interface Named {
+export interface Named {
   readonly owned?: State["owned"];
   readonly entities: ReadonlyMap<string, Entity>;
 }

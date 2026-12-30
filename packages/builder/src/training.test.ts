@@ -1,5 +1,6 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { WeaponCategory } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+import { TemporaryLimit } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import { describe, expect, it } from "vitest";
 import { breaksRule } from "../test/breaks-rule.ts";
 import {
@@ -21,7 +22,7 @@ import type { AttackView } from "./match.ts";
 import { ent, makeState } from "./pipeline.testing.ts";
 import { baseStats, proficiencyPart } from "./stats.ts";
 import type { State, Training } from "./state.ts";
-import { armorRank, covers, weaponRank } from "./training.ts";
+import { armorRank, covers, trainingsOf, weaponRank } from "./training.ts";
 
 const MARTIAL = { categories: ["WEAPON_CATEGORY_MARTIAL"] };
 const SIMPLE = { categories: ["WEAPON_CATEGORY_SIMPLE"] };
@@ -335,6 +336,153 @@ describe("mirrors [BUILD-031]", () => {
     expect(of(false, false)).toEqual(mirrored);
     expect(of(true, false)).toEqual({ ...mirrored, unverified: true });
     expect(of(false, true)).toEqual({ ...mirrored, unverified: true });
+  });
+
+  it("[BUILD-058] a mirrored rank has the stricter limit of the mirror and of the rank of `from`", () => {
+    const of = (
+      training: { temporary?: TemporaryLimit },
+      mirrored: { temporary?: TemporaryLimit },
+    ) =>
+      trainingsOf(
+        gear({
+          gearTrainings: [{ ...armorTraining(LIGHT, 2), ...training }],
+          mirrors: [
+            mirror(
+              armors(LIGHT),
+              { target: "SKILL", key: "skill.sample" },
+              mirrored,
+            ),
+          ],
+        }),
+        "skill.sample",
+      ).map((t) => t.temporary);
+    const options = { temporary: TemporaryLimit.PERMANENT_OPTIONS };
+    const any = { temporary: TemporaryLimit.ANY_OPTION };
+    expect(of({}, {})).toEqual([undefined]);
+    expect(of(options, {})).toEqual([options.temporary]);
+    expect(of({}, options)).toEqual([options.temporary]);
+    expect(of(options, any)).toEqual([any.temporary]);
+    expect(of(any, options)).toEqual([any.temporary]);
+  });
+
+  it("[BUILD-058] a mirror gives the rank that permanent gains bring, and a better one beside it with its limit", () => {
+    const options = { temporary: TemporaryLimit.PERMANENT_OPTIONS };
+    const any = { temporary: TemporaryLimit.ANY_OPTION };
+    const at = (
+      rank: number,
+      order: number,
+      temporary: { temporary?: TemporaryLimit } = {},
+    ) => ({ ...armorTraining(LIGHT, rank, { order }), ...temporary });
+    const skillTo = { target: "SKILL", key: "skill.sample" };
+    const of = (
+      gearTrainings: GearState["gearTrainings"] = [],
+      over: Parameters<typeof mirror>[2] = {},
+    ) =>
+      trainingsOf(
+        gear({
+          gearTrainings,
+          mirrors: [mirror(armors(LIGHT), skillTo, over)],
+        }),
+        "skill.sample",
+      ).map((t) => [t.rank, t.temporary]);
+    const lasting = [1, undefined];
+    for (const order of [1, 9]) {
+      expect(of([at(1, 5), at(2, order, options)])).toEqual([
+        lasting,
+        [2, options.temporary],
+      ]);
+      expect(of([at(1, 5), at(1, order, any)])).toContainEqual(lasting);
+      expect(of([at(1, 5), at(2, order, options), at(3, 7, any)])).toEqual([
+        lasting,
+        [2, options.temporary],
+        [3, any.temporary],
+      ]);
+      expect(of([at(2, 5), at(1, order, options)])).toEqual([[2, undefined]]);
+    }
+    expect(of([at(1, 5), at(2, 6, options)], { minRank: 2 })).toEqual([
+      [2, options.temporary],
+    ]);
+    expect(of([at(1, 5), at(2, 6, options)], any)).toEqual([
+      [1, any.temporary],
+      [2, any.temporary],
+    ]);
+    // The rank with armor that a mirror sets reads the better one.
+    const state = gear({
+      gearTrainings: [at(1, 5), at(2, 6, options)],
+      mirrors: [mirror(armors(LIGHT), armors(MEDIUM))],
+    });
+    expect(armorRank(state, armorView("MEDIUM")).rank).toBe(2);
+  });
+
+  it("[BUILD-058] a rank that only temporary familiarity brings to a mirror has its limit", () => {
+    const options = { temporary: TemporaryLimit.PERMANENT_OPTIONS };
+    const of = (familiar: { temporary?: TemporaryLimit }) =>
+      trainingsOf(
+        gear(
+          {
+            gearTrainings: [
+              weaponTraining(ADVANCED, 1),
+              weaponTraining(MARTIAL, 2),
+            ],
+            weaponFamiliarity: [
+              { ...weaponFamiliarity(ADVANCED), ...familiar },
+            ],
+            mirrors: [
+              mirror(weapons({ itemIds: ["item.lance"] }), {
+                target: "SKILL",
+                key: "skill.sample",
+              }),
+            ],
+          },
+          {
+            entities: [
+              ent("item.lance", {
+                item: { weapon: { category: "WEAPON_CATEGORY_ADVANCED" } },
+              }),
+            ],
+          },
+        ),
+        "skill.sample",
+      ).map((t) => [t.rank, t.temporary]);
+    expect(of({})).toEqual([[2, undefined]]);
+    expect(of(options)).toEqual([
+      [1, undefined],
+      [2, options.temporary],
+    ]);
+    const worn = trainingsOf(
+      gear(
+        {
+          gearTrainings: [armorTraining(MEDIUM, 1), armorTraining(LIGHT, 2)],
+          armorFamiliarity: [
+            {
+              matches: [armorMatch(MEDIUM)],
+              source: "feat.familiar",
+              order: 0,
+              owner: { entityId: "feat.familiar" },
+              ...options,
+            },
+          ],
+          mirrors: [
+            mirror(armors({ itemIds: ["item.shell"] }), {
+              target: "SKILL",
+              key: "skill.sample",
+            }),
+          ],
+        },
+        {
+          entities: [
+            ent("item.shell", {
+              item: { armor: { category: "ARMOR_CATEGORY_MEDIUM" } },
+            }),
+          ],
+        },
+      ),
+      "skill.sample",
+    );
+    expect(worn.map((t) => [t.rank, t.temporary])).toEqual([
+      [1, undefined],
+      [2, options.temporary],
+    ]);
   });
 
   it("[BUILD-031] an untrained `from` gives nothing", () => {

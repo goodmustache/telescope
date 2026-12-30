@@ -302,7 +302,7 @@ const STATES: Partial<Record<Activation, readonly ItemState[]>> = {
 };
 
 /**
- * Whether the effects of an item with this activation apply where the item is (BUILD-029).
+ * Whether an effect of an item applies where the item is (BUILD-029).
  *
  * Rules: Starfinder Player Core › Equipment › Magic Items › Investing Magic Items
  * Rules: Starfinder Player Core › Equipment › Magic Items › Activating Items › Activating Invested Items
@@ -310,7 +310,9 @@ const STATES: Partial<Record<Activation, readonly ItemState[]>> = {
  * in an extradimensional space (RULING-021).
  */
 export const isActive = (
-  activation: Activation,
+  {
+    activation,
+  }: Pick<Effect, "activation"> & Partial<Pick<Effect, "whileStowed">>,
   {
     effectiveState,
     invested,
@@ -717,7 +719,7 @@ class Placer {
         return this.refusing(maker).filter(
           ({ host }) => this.silencing(effect, item, host) !== undefined,
         );
-      if (!isActive(effect.activation, { ...item, ...result })) {
+      if (!isActive(effect, { ...item, ...result })) {
         const host = this.hosts.get(item.address);
         const innermost = host && this.silencing(effect, item, host)?.[0];
         if (innermost === undefined) return [];
@@ -761,14 +763,14 @@ class Placer {
         needsInvesting,
         ...(stowed === undefined ? {} : { stowed }),
       } as const;
-      if (isActive(effect.activation, there)) continue;
+      if (isActive(effect, there)) continue;
       if (this.standing(room) !== undefined) found.push(room);
       else if (stowed !== undefined) return undefined;
     }
     // What is in something carried is only carried.
     return found.length === 0 &&
       outer === "carried" &&
-      !isActive(effect.activation, {
+      !isActive(effect, {
         effectiveState: outer,
         invested,
         needsInvesting,
@@ -1482,7 +1484,7 @@ class Placer {
     for (const effect of item.effects) {
       const { activation, kind } = effect;
       if (
-        !isActive(activation, place) ||
+        !isActive(effect, place) ||
         (item.viaGraph &&
           kind.case === "grantHands" &&
           activation === Activation.PASSIVE)

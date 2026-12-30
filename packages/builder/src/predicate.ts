@@ -17,12 +17,11 @@ import {
   type Ref,
   RefKind,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
-import { ItemState } from "@goodmustache/sf2e-schema/ts/sf2e/v1/match_pb.js";
 import { sizeAt } from "./body.ts";
 import { evalExpr } from "./expr.ts";
+import { hasGear } from "./gear-term.ts";
 import { ownerChoiceKey, trainingKey } from "./keys.ts";
 import type { EvalContext, Loadout, LoadoutEntry } from "./loadout.ts";
-import { isPicked, itemMatches } from "./match.ts";
 import { instanceKey, type Owner, type State } from "./state.ts";
 import type { Pick } from "./types.ts";
 import { gearProficiencyAtLeast, trainingsOf } from "./training.ts";
@@ -242,51 +241,6 @@ function evaluateTerm(
       return "situational";
   }
 }
-
-/**
- * Whether the character has gear the term asks for, judged by its printed statistics.
- *
- * Modelling choice: an effect that changes items can itself ask for gear, so the term reads no changed statistic and
- * effects can't depend on each other in a circle.
- */
-function hasGear(
-  term: Term,
-  state: State,
-  owner: Owner,
-  { entries }: Loadout,
-): boolean {
-  if (term.items === undefined) return false;
-  const picks = (choiceId: string) => picksAt(state, owner, choiceId);
-  const picked = term.choiceId === "" ? undefined : picks(term.choiceId);
-  const states = term.states.map((s) => ItemState[s]?.toLowerCase());
-  const host = itemOf(owner, state, entries)?.item.host;
-  for (const { item, view } of entries.values()) {
-    const inState =
-      states.length === 0
-        ? item.effectiveState !== "elsewhere"
-        : states.includes(item.effectiveState);
-    if (
-      inState &&
-      (picked === undefined || isPicked(picked, view)) &&
-      itemMatches(term.items, view, {
-        characterLevel: state.level,
-        picks,
-        self: item.address === host,
-        ...hostOf(item, entries),
-      })
-    )
-      return true;
-  }
-  return false;
-}
-
-const hostOf = (
-  { host }: LoadoutEntry["item"],
-  entries: Loadout["entries"],
-): { host?: LoadoutEntry["view"] } => {
-  const entry = host === undefined ? undefined : entries.get(host);
-  return entry === undefined ? {} : { host: entry.view };
-};
 
 /**
  * The category of the armor that counts, as a term names it.

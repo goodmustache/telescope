@@ -205,9 +205,7 @@ export function sheetOf(
         ...(via === undefined ? {} : { via }),
       }),
     );
-    return (
-      item === undefined || (item.placed && isActive(effect.activation, item))
-    );
+    return item === undefined || (item.placed && isActive(effect, item));
   };
   const fromGranted = applyLoadout(
     items.sources,

@@ -1,6 +1,9 @@
 // The shared engine state: the build assembles it; attributes, predicates, prerequisites, the pipeline and the
 // slot and legality checks read it.
-import type { GrantEntity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
+import type {
+  GrantEntity,
+  TemporaryLimit,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import type { HandPart, SizeChange } from "./body.ts";
 import type { ItemView } from "./match.ts";
@@ -27,7 +30,25 @@ export interface Training {
   readonly choice?: string;
   /** What gives it is unverified (BUILD-049). */
   readonly unverified?: boolean;
+  /** What gives it is temporary, with this limit (BUILD-058). */
+  readonly temporary?: TemporaryLimit;
 }
+
+/**
+ * Of two limits, each unset for a permanent gain, the stricter, which holds where temporary gains nest (BUILD-058). The
+ * numbers of `TemporaryLimit` rise with its strictness.
+ */
+export const stricter = (
+  a: TemporaryLimit | undefined,
+  b: TemporaryLimit | undefined,
+): TemporaryLimit | undefined =>
+  a === undefined ? b : b === undefined ? a : Math.max(a, b);
+
+/** `temporary` as an optional property. */
+export const limitedTo = (
+  temporary: TemporaryLimit | undefined,
+): { readonly temporary?: TemporaryLimit } =>
+  temporary === undefined ? {} : { temporary };
 
 /**
  * The entity instance that owns an effect, a predicate or an expression: its entity id, and the `via` its slots
@@ -99,15 +120,25 @@ export interface State {
    */
   readonly fixedFeats?: ReadonlySet<string>;
   /**
-   * Every granted instance by `instanceKey`, with its owner and application-order index. An instance's own effects
+   * Every granted instance by `instanceKey`, with its owner, its application-order index and, when its grant is
+   * temporary, the limit (BUILD-058). An instance's own effects
    * read the state before its own order (BUILD-020), and until `redundant` has an entry its skill grants are
    * redundant against the trainings before it (BUILD-014). Without it, the entity's first instance in `granted`
    * stands for every instance.
    */
   readonly instances?: ReadonlyMap<
     string,
-    { readonly owner: Owner; readonly order: number }
+    {
+      readonly owner: Owner;
+      readonly order: number;
+      readonly temporary?: TemporaryLimit;
+    }
   >;
+  /**
+   * The entities, senses, movements and languages that the character holds through temporary grants alone, with the
+   * least strict of their limits (BUILD-058). Unset means none.
+   */
+  readonly onlyTemporary?: ReadonlyMap<string, TemporaryLimit>;
   /**
    * The skills each skill grant found already trained, at its rank or better, when it applied, by the grant's choice
    * key (`ownerChoiceKey(owner, effect id)`); an empty list when none was. A skill grant sees what the skill grants

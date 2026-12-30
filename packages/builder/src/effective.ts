@@ -750,10 +750,7 @@ function changesIn(
     const owner = ownerOf(item, state);
     const order = instanceOrder(state, owner);
     for (const effect of item.effects) {
-      if (
-        effect.kind.case !== "modifyItem" ||
-        !isActive(effect.activation, item)
-      )
+      if (effect.kind.case !== "modifyItem" || !isActive(effect, item))
         continue;
       const seen =
         item.viaGraph && !isWhile(effect) ? loadoutAt(order) : loadout;
@@ -857,7 +854,7 @@ export function hostReach(
       entry !== undefined &&
       matches.length > 0 &&
       (!entry.item.needsInvesting ||
-        isActive(Activation.WHILE_INVESTED, entry.item))
+        isActive({ activation: Activation.WHILE_INVESTED }, entry.item))
     ) {
       const owner = ownerOf(entry.item, state);
       const context: MatchContext = {

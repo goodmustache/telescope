@@ -5,6 +5,7 @@ import {
   type GrantEntity,
   type GrantProficiency,
   OnRedundant,
+  type TemporaryLimit,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
@@ -50,6 +51,10 @@ import {
   type SlotDef,
   show,
   skillPickKey,
+  effectLimit,
+  grantLimit,
+  matchLimit,
+  topicLimit,
 } from "./slots.ts";
 import {
   type GrantedCopy,
@@ -58,6 +63,8 @@ import {
   type OwnedEntry,
   type Owner,
   type State,
+  stricter,
+  limitedTo,
   type Training,
 } from "./state.ts";
 import {
@@ -140,6 +147,8 @@ export interface Instance {
   readonly uncommonPick: boolean;
   /** A granted item whose effects and choice sets do not apply here (BUILD-002). */
   readonly skipped?: boolean;
+  /** Its grant is temporary, or one above it is, with this limit (BUILD-058). */
+  readonly temporary?: TemporaryLimit;
 }
 
 export type { PlacementInfo } from "./graph-placements.ts";
@@ -440,6 +449,8 @@ interface GrantOptions {
   /** `<grantor>/<effect id>` of a grant of another entity, which tells a second instance under one `via` apart. */
   readonly collisionTag?: string;
   readonly grant?: GrantEntity;
+  /** The limit of the grant itself, whatever that of its parent. */
+  readonly temporary?: TemporaryLimit | undefined;
 }
 
 class Walk {
@@ -486,8 +497,9 @@ class Walk {
   private readonly grants = new Map<string, InstanceGrant>();
   private readonly byInstance = new Map<
     string,
-    { owner: Owner; order: number }
+    { owner: Owner; order: number; temporary?: TemporaryLimit }
   >();
+  private readonly onlyTemporary = new Map<string, TemporaryLimit>();
   private readonly fixedFeats = new Set<string>();
   /** The name of the last fixed grant of each feat that applies. */
   private readonly fixedNames = new Map<string, GrantName>();
@@ -537,6 +549,7 @@ class Walk {
       grants: this.grants,
       fixedFeats: this.fixedFeats,
       instances: this.byInstance,
+      onlyTemporary: this.onlyTemporary,
       redundant: this.redundant,
       gearTrainings: this.gearTrainings,
       weaponFamiliarity: this.weaponFamiliarity,
@@ -605,6 +618,7 @@ class Walk {
     // Modelling choice: other worshipped deities and philosophies apply no effects; they count as worshipped for
     // `HAS_ENTITY` and `HAS_KIND` (RULING-024).
     for (const e of worshipped) {
+      this.hold(e.id, undefined);
       if (e !== patron && !this.granted.has(e.id)) {
         this.granted.set(e.id, { entity: e, order: this.order++ });
       }
@@ -680,6 +694,7 @@ class Walk {
       opts.placement !== undefined &&
       !opts.picked &&
       entity.body.case === "feat";
+    const limit = stricter(opts.parent?.temporary, opts.temporary);
     const { ownName, isNew } = this.ownName(opts.parent, opts.by);
     if (this.plan?.leave.has(ownName) === true) return;
     const path =
@@ -701,7 +716,7 @@ class Walk {
       }
       if (
         above === undefined &&
-        this.repeatsFixedFeat(entity, ownName, check, opts.grantor)
+        this.repeatsFixedFeat(entity, ownName, check, opts.grantor, limit)
       )
         return;
       if (opts.placement !== undefined) {
@@ -744,6 +759,7 @@ class Walk {
       // What the first walk made a copy of its own stays one.
       if (copy !== undefined && known === undefined) {
         this.merged.set(ownName, copy);
+        this.hold(entity.id, limit);
         return;
       }
       if (copy === undefined) this.copyKeys.set(key, name);
@@ -767,7 +783,12 @@ class Walk {
       });
     }
     const order = this.order++;
-    this.byInstance.set(instanceKey(own), { owner: own, order });
+    this.byInstance.set(instanceKey(own), {
+      owner: own,
+      order,
+      ...limitedTo(limit),
+    });
+    this.hold(entity.id, limit);
     if (!this.granted.has(entity.id)) {
       this.granted.set(entity.id, {
         entity,
@@ -789,6 +810,7 @@ class Walk {
       ...(path === undefined ? {} : { path }),
       uncommonPick: opts.uncommonPick ?? false,
       ...(skipped ? { skipped } : {}),
+      ...limitedTo(limit),
     };
     this.instances.push(inst);
     if (skipped) return;
@@ -809,6 +831,19 @@ class Walk {
     if (entity.body.case === "progression")
       this.grantUnarmedAttacks(inst, entity.body.value.unarmedAttackIds);
     this.stack.delete(entity.id);
+  }
+
+  /**
+   * Notes that a grant with `limit`, unset for a permanent one, gives entity, sense, movement or language `id`, before
+   * the state has it from that grant.
+   */
+  private hold(id: string, limit: TemporaryLimit | undefined): void {
+    const known = this.onlyTemporary.get(id);
+    if (limit === undefined) this.onlyTemporary.delete(id);
+    else if (known !== undefined)
+      this.onlyTemporary.set(id, Math.min(known, limit));
+    else if (!this.granted.has(id) && !this.grantedIds.has(id))
+      this.onlyTemporary.set(id, limit);
   }
 
   /** Whether this run is without the feat of `check`, or that is a new placement of a failed feat (BUILD-019). */
@@ -923,6 +958,7 @@ class Walk {
     name: GrantName,
     check: PlacementInfo["check"],
     grantor: string | undefined,
+    limit: TemporaryLimit | undefined,
   ): boolean {
     const by = grantor === undefined ? "" : ` by ${show(grantor)}`;
     let message: string | undefined;
@@ -930,6 +966,7 @@ class Walk {
     if (same !== undefined && !isRepeatable(entity)) {
       this.merged.set(name, same);
       this.mergedChecks.set(name, check);
+      this.hold(entity.id, limit);
       message = `${show(entity.id)} is granted again${by}; a feat that is not repeatable is taken at most once, so this grant gives nothing.`;
     } else if (
       isLineageFeat(entity, this.state) &&
@@ -1223,13 +1260,31 @@ class Walk {
     const k = effect.kind;
     this.updateSlot(inst, effect);
     if (!effectApplies(effect, this.state, owner)) return;
-    const given = { source: entity.id, order: inst.order, owner };
+    const given = {
+      source: entity.id,
+      order: inst.order,
+      owner,
+      ...limitedTo(
+        stricter(
+          inst.temporary,
+          effectLimit(entity, effect, this.state, owner),
+        ),
+      ),
+    };
     switch (k.case) {
       case "grantProficiency":
         this.train(inst, effect, k.value, instead);
         break;
       case "weaponFamiliarity":
-        this.weaponFamiliarity.push({ matches: k.value.weapon, ...given });
+        // The weapons of a temporary choice are familiar for as long as its picks last.
+        for (const [limit, matches] of Map.groupBy(k.value.weapon, (m) =>
+          stricter(given.temporary, matchLimit(entity, m, this.state, owner)),
+        ))
+          this.weaponFamiliarity.push({
+            ...given,
+            matches,
+            ...limitedTo(limit),
+          });
         break;
       case "armorFamiliarity":
         this.armorFamiliarity.push({ matches: k.value.armor, ...given });
@@ -1261,17 +1316,17 @@ class Walk {
         this.grantFrom(inst, effect, k.value);
         break;
       case "grantSense":
-        this.addId(k.value.senseId, inst.order);
+        this.addId(k.value.senseId, inst);
         break;
       case "setSpeed":
-        this.addId(k.value.movementId, inst.order);
+        this.addId(k.value.movementId, inst);
         break;
       case "grantLanguage":
-        for (const id of k.value.fixed) this.addId(id, inst.order);
+        for (const id of k.value.fixed) this.addId(id, inst);
         for (const p of this.choicePicks.get(
           ownerChoiceKey(owner, effect.id),
         ) ?? []) {
-          if (typeof p === "string") this.addId(p, inst.order);
+          if (typeof p === "string") this.addId(p, inst);
         }
         break;
       case "grantFeatPool":
@@ -1307,7 +1362,10 @@ class Walk {
         if (k.value.level > this.state.level) break;
         const key = ownerChoiceKey(owner, effect.id);
         if (!this.defs.has(key)) break;
-        const run = (): void => this.grantPicks(key, inst, {});
+        const run = (): void =>
+          this.grantPicks(key, inst, {
+            temporary: effectLimit(inst.entity, effect, this.state, inst.owner),
+          });
         if (this.featStage) run();
         else
           this.deferred.push({
@@ -1321,6 +1379,7 @@ class Walk {
       case "armorStrength":
       case "attributeBoosts":
       case "choiceSet":
+      case "grantAccess":
       case "grantSlot":
       case "grantSpellcasting":
       case "grantSpells":
@@ -1337,8 +1396,10 @@ class Walk {
     }
   }
 
-  private addId(id: string, order: number): void {
-    if (id !== "" && !this.grantedIds.has(id)) this.grantedIds.set(id, order);
+  private addId(id: string, { order, temporary }: Instance): void {
+    if (id === "") return;
+    this.hold(id, temporary);
+    if (!this.grantedIds.has(id)) this.grantedIds.set(id, order);
   }
 
   /**
@@ -1358,13 +1419,22 @@ class Walk {
   ): void {
     const rank = trainingRank(gp.rank);
     if (rank === undefined) return;
-    const push = (selector: string, choice?: string): void => {
+    const limit = stricter(
+      inst.temporary,
+      effectLimit(inst.entity, effect, this.state, inst.owner),
+    );
+    const push = (
+      selector: string,
+      choice?: string,
+      topic?: TemporaryLimit,
+    ): void => {
       this.trainings.push({
         selector,
         rank,
         source: inst.entity.id,
         order: inst.order,
         ...(choice === undefined ? {} : { choice }),
+        ...limitedTo(stricter(limit, topic)),
       });
     };
     const gear =
@@ -1376,6 +1446,7 @@ class Walk {
         source: inst.entity.id,
         order: inst.order,
         owner: inst.owner,
+        ...limitedTo(limit),
       });
       return;
     }
@@ -1389,7 +1460,11 @@ class Walk {
     const redundant = redundantBefore(gp, inst.entity, this.state, inst.owner);
     this.redundant.set(key, redundant);
     for (const k of grantedSkills(gp, inst.entity, this.state, inst.owner))
-      push(k);
+      push(
+        k,
+        undefined,
+        topicLimit(gp, k, inst.entity, this.state, inst.owner),
+      );
     if (redundant.length === 0) return;
     if (choosesReplacement(gp)) {
       // The instance's slots opened before its effects applied, so a training that one of them gives already is
@@ -1443,6 +1518,7 @@ class Walk {
         effectId: effect.id,
         collisionTag: `${inst.entity.id}/${effect.id}`,
         grant: g,
+        temporary: effectLimit(inst.entity, effect, this.state, inst.owner),
       });
     } else if (g.source.case === "choiceId") {
       this.grantPicks(ownerChoiceKey(inst.owner, g.source.value), inst, {
@@ -1450,6 +1526,10 @@ class Walk {
         effect,
         effectId: effect.id,
         grant: g,
+        temporary: stricter(
+          effectLimit(inst.entity, effect, this.state, inst.owner),
+          grantLimit(inst.entity, g, this.state, inst.owner),
+        ),
       });
     }
   }
@@ -1475,6 +1555,7 @@ class Walk {
       noVia?: boolean;
       effectId?: string;
       grant?: GrantEntity;
+      temporary?: TemporaryLimit | undefined;
     },
   ): void {
     const picks = this.choicePicks.get(key) ?? [];
@@ -1510,6 +1591,7 @@ class Walk {
           uncommonPick: e.rarity > Rarity.COMMON,
           ...(opts.effectId === undefined ? {} : { effectId: opts.effectId }),
           ...(opts.grant === undefined ? {} : { grant: opts.grant }),
+          temporary: opts.temporary,
         },
       );
     });

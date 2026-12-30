@@ -3111,6 +3111,85 @@ describe("temporary gains", () => {
     expect(shared(passing, topicOf("lasting"))).not.toContain(ANY);
   });
 
+  it("[BUILD-058] a replacement has the strictest limit of the redundant topics", () => {
+    const topicOf = (id: string): JsonObject => ({
+      id,
+      activation: "ACTIVATION_PASSIVE",
+      choiceSet: {
+        id,
+        count: { constant: 1 },
+        filter: { kind: "ENTITY_KIND_SKILL" },
+        allowLoreTopic: true,
+      },
+    });
+    const strict = temporarily(topicOf("strict"), "ANY_OPTION");
+    const mild = temporarily(topicOf("mild"));
+    for (const choices of [
+      [strict, mild],
+      [mild, strict],
+    ]) {
+      // The first grant trains both topics, so the second is redundant on each.
+      const w = bothWalks(skills, {
+        background: [
+          ...choices,
+          trainSkill("train", "skill.lore"),
+          trainSkill("again", "skill.lore", "ON_REDUNDANT_CHOOSE_ANY_SKILL"),
+        ],
+        choices: [
+          pickIn("background.fixture/strict", { lore: "Moss" }),
+          pickIn("background.fixture/mild", { lore: "Rust" }),
+          pickIn("background.fixture/again", "skill.one", "skill.two"),
+        ],
+      });
+      expect(training(w, "one")).toEqual([ANY]);
+      expect(training(w, "two")).toEqual([ANY]);
+    }
+  });
+
+  it("[BUILD-058] an entity in place of a redundant topic has the limit of the topic's choice, fixed or picked", () => {
+    const topicOf = (id: string): JsonObject => ({
+      id,
+      activation: "ACTIVATION_PASSIVE",
+      choiceSet: {
+        id,
+        count: { constant: 1 },
+        filter: { kind: "ENTITY_KIND_SKILL" },
+        allowLoreTopic: true,
+      },
+    });
+    const spare = (topic: JsonObject, redundantGrant: JsonObject) => {
+      const again = trainSkill("again", "skill.lore");
+      return limits(
+        bothWalks([given("feat.spare")], {
+          background: [
+            topic,
+            chosen("spares"),
+            trainSkill("train", "skill.lore"),
+            {
+              ...again,
+              grantProficiency: {
+                ...(again["grantProficiency"] as JsonObject),
+                onRedundant: "ON_REDUNDANT_GRANT_ENTITY",
+                redundantGrant,
+              },
+            },
+          ],
+          choices: [
+            pickIn("background.fixture/topic", { lore: "Moss" }),
+            pickIn("background.fixture/spares", "feat.spare"),
+          ],
+        }),
+        "feat.spare",
+      );
+    };
+    for (const grant of [{ entityId: "feat.spare" }, { choiceId: "spares" }]) {
+      expect(spare(topicOf("topic"), grant)).toEqual(permanent);
+      expect(spare(temporarily(topicOf("topic"), "ANY_OPTION"), grant)).toEqual(
+        temporary(ANY),
+      );
+    }
+  });
+
   it("[BUILD-058] a preset from a temporary choice keeps its limit, at any depth", () => {
     const skillChoice = (id: string) => chosen(id, "SKILL");
     const topicChoice = (id: string): JsonObject => ({
@@ -3456,6 +3535,31 @@ describe("temporary gains", () => {
     );
     for (const id of ["movement.drift", "language.hum", "language.tap"])
       expect(limits(w, id)).toEqual({ copies: [], held: OPTIONS });
+  });
+
+  it("[BUILD-014] a later permanent grant of a temporarily trained skill opens no replacement, and one of a permanently trained skill does", () => {
+    const replacement = (first: JsonObject) => {
+      const w = bothWalks(
+        [
+          ...skills,
+          given("feat.first", [trainSkill("train", "skill.one")]),
+          given("feat.second", [
+            trainSkill("again", "skill.one", "ON_REDUNDANT_CHOOSE_SKILL"),
+          ]),
+        ],
+        { background: [first, grantFixed("second", "feat.second")] },
+      );
+      const [a, b] = [w.first, secondOf(w)].map((r) =>
+        r.defs
+          .filter((d) => d.slot === "feat.second/again")
+          .map((d) => d.options()),
+      );
+      expect(b).toEqual(a);
+      return a;
+    };
+    const first = grantFixed("first", "feat.first");
+    expect(replacement(temporarily(first))).toEqual([]);
+    expect(replacement(first)).toEqual([["skill.three", "skill.two"]]);
   });
 
   it("[BUILD-058] a philosophy that the character worships is not held only temporarily", () => {

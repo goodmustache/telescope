@@ -54,6 +54,7 @@ import {
   effectLimit,
   grantLimit,
   matchLimit,
+  replacementLimit,
   topicLimit,
 } from "./slots.ts";
 import {
@@ -1480,9 +1481,16 @@ class Walk {
         this.defs.set(key, def);
       }
       if (!namesChoice(inst.entity, effect.id)) this.trainOnly.add(key);
+      const topics = replacementLimit(
+        gp,
+        redundant,
+        inst.entity,
+        this.state,
+        inst.owner,
+      );
       for (const p of this.choicePicks.get(key) ?? []) {
         const k = skillPickKey(p);
-        if (k !== undefined) push(k, key);
+        if (k !== undefined) push(k, key, topics);
       }
     } else if (
       gp.onRedundant === OnRedundant.GRANT_ENTITY &&
@@ -1494,6 +1502,20 @@ class Walk {
 
   /** The entities a `GrantEntity` grants: its fixed id, or the picks of a local choice. */
   private grantFrom(inst: Instance, effect: Effect, g: GrantEntity): void {
+    const { entity, owner } = inst;
+    const { kind } = effect;
+    const limit = stricter(
+      effectLimit(entity, effect, this.state, owner),
+      kind.case === "grantProficiency"
+        ? replacementLimit(
+            kind.value,
+            this.redundant.get(ownerChoiceKey(owner, effect.id)) ?? [],
+            entity,
+            this.state,
+            owner,
+          )
+        : undefined,
+    );
     if (g.source.case === "entityId") {
       const e = this.input.entities.get(g.source.value);
       if (e === undefined) {
@@ -1518,7 +1540,7 @@ class Walk {
         effectId: effect.id,
         collisionTag: `${inst.entity.id}/${effect.id}`,
         grant: g,
-        temporary: effectLimit(inst.entity, effect, this.state, inst.owner),
+        temporary: limit,
       });
     } else if (g.source.case === "choiceId") {
       this.grantPicks(ownerChoiceKey(inst.owner, g.source.value), inst, {
@@ -1526,10 +1548,7 @@ class Walk {
         effect,
         effectId: effect.id,
         grant: g,
-        temporary: stricter(
-          effectLimit(inst.entity, effect, this.state, inst.owner),
-          grantLimit(inst.entity, g, this.state, inst.owner),
-        ),
+        temporary: stricter(limit, grantLimit(entity, g, this.state, owner)),
       });
     }
   }

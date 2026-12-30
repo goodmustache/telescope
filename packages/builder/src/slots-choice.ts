@@ -18,6 +18,11 @@ import {
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import { isFieldSet } from "@bufbuild/protobuf";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import {
+  type Predicate,
+  TermKind,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
+import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
 import { isPicked, type ItemView, itemMatches } from "./match.ts";
 import { listedView } from "./owned.ts";
@@ -27,9 +32,11 @@ import {
   dataProblem,
   entitiesOfKind,
   evalCount,
+  isReprintedLanguage,
   isSkillEntity,
   kindOf,
   ownLimit,
+  REPRINTED_LANGUAGE,
   type SlotDef,
   show,
   type Waits,
@@ -412,6 +419,45 @@ function spellReason(
   return undefined;
 }
 
+/** Whether `predicate` asks for a proficiency rank in the skill `skillId`, outside `not`. */
+function asksFor(predicate: Predicate, skillId: string): boolean {
+  const { test } = predicate;
+  const some = (items: readonly Predicate[]): boolean =>
+    items.some((p) => asksFor(p, skillId));
+  switch (test.case) {
+    case "term": {
+      const { kind, selector } = test.value;
+      return (
+        kind === TermKind.PROFICIENCY_AT_LEAST &&
+        selector?.target === SelectorTarget.SKILL &&
+        selector.key === skillId
+      );
+    }
+    case "all":
+      return some(test.value.items);
+    // Modelling choice: a feat that needs the skill or another one is for the skill too (RULING-087).
+    case "any":
+      return some(test.value.items);
+    case "not":
+    case "compare":
+    case undefined:
+    default:
+      return false;
+  }
+}
+
+/**
+ * Whether `e` is a feat for the skill `skillId`.
+ *
+ * Rules: Starfinder Player Core › Classes › Operative › Class Features › Operative’s Specialization
+ * Modelling choice: a feat is for the skills that its prerequisites name, so one that names none is for no skill
+ * (RULING-087).
+ */
+const isFeatFor = ({ body }: Entity, skillId: string): boolean =>
+  body.case === "feat" &&
+  body.value.prerequisites !== undefined &&
+  asksFor(body.value.prerequisites, skillId);
+
 function filterAccepts(
   filter: ChoiceFilter,
   candidate: Candidate,
@@ -428,6 +474,12 @@ function filterAccepts(
   // A Lore is picked by its topic, never as the template skill.
   if (e.body.case === "skill" && e.body.value.isLoreTemplate)
     return "a Lore is picked as a topic";
+  if (isReprintedLanguage(e)) return REPRINTED_LANGUAGE;
+  if (
+    filter.prerequisiteSkillId !== "" &&
+    !isFeatFor(e, filter.prerequisiteSkillId)
+  )
+    return "it is not a feat for the slot's skill";
   if (filter.traits.length > 0) {
     const has =
       item === undefined

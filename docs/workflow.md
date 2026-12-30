@@ -17,7 +17,7 @@ The repos are checked out side by side, with the books beside them:
 - A session that starts in `<workspace>` loads no repo's `.claude/` agents, skills, hooks or permission rules. Read the ones the work needs and follow them, or hand them to a subagent. To load the shared agents everywhere, link each file of `guard-git/agents/` into `~/.claude/agents/`.
 - Use one session per card or pull request. Before ending it, put its state in the plan, the issue or the pull request.
 - Knowledge the next person needs goes in these repos, not in one machine's notes.
-- `bun run wf <command>` in T, S and D (`bun wf.mjs <command>` in G) runs the shared workflow commands (GUARD-036 in `guard-git/docs/spec.md`); `<command> --help` prints its usage. `wf wt new <slug> [repos…]` creates the worktrees, on a new branch at `origin/main`; `wf wt status [slug] --prs` shows them; `wf wt rm <slug>` removes only merged, clean ones.
+- `bun run wf <command>` in T, S and D (`bun wf.mjs <command>` in G) runs the shared workflow commands (GUARD-036 in `guard-git/docs/spec.md`); `<command> --help` prints its usage. `wf wt new <slug> [repos…]` creates the worktrees, on a new branch at `origin/main`; `wf wt status [slug] --prs` shows them; `wf wt rm <slug>` removes only merged, clean ones. For the scratch worktree of a parallel task whose patch reached `main` as another commit, add `--discard-commits`: it lists the commits it gives up.
 
 ## Board and issues
 
@@ -109,7 +109,7 @@ Use a general-purpose agent only when none fits.
 - **Fix the class, not the instance.** State the cause at its broadest, list every instance in the repo, and fix them together. Recheck earlier rounds' classes too. If a cause recurs, find out why the earlier fix missed it.
 - Send fixes back to the reviewer that raised them. It checks its own findings and what the fix broke; unrelated new problems wait for the next cycle, unless they concern security, data loss or correctness.
 - To try the builder on a character, run `bun run probe <file>` instead of a file in `src/`. To time it, or compare it with another commit, run `bun run bench [--base <ref>]`.
-- Mutation-check new tests and call sites: delete the argument or the guard, and see a test fail. `bun run wf mutate <list.json>` does this in a scratch copy, with paths relative to the repository's top level; `--changed` builds a list from the branch's added lines.
+- Mutation-check new tests and call sites: delete the argument or the guard, and see a test fail. `bun run wf mutate <list.json>` does this in a scratch copy, with paths relative to the repository's top level; `--changed [files…]` builds a list from the lines the branch adds to JavaScript and TypeScript sources, all or the named ones, and fails when the cap (`--max`, default 20) leaves mutants out.
 - Review guard-git for accidents, not attacks. In its command hook, fix only the everyday commands it wrongly blocks.
 
 ### Pre-PR review

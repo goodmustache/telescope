@@ -233,3 +233,62 @@ export function withGeneralSlot(entities: JsonObject[]): JsonObject[] {
       : e,
   );
 }
+
+/** `effect` with a temporary gain under `limit` (a `TemporaryLimit` suffix). */
+export const temporarily = (
+  effect: JsonObject,
+  limit: "PERMANENT_OPTIONS" | "ANY_OPTION" = "PERMANENT_OPTIONS",
+): JsonObject => ({ ...effect, temporary: `TEMPORARY_LIMIT_${limit}` });
+
+/** `effect`, which also applies while its item is stowed or carried. */
+export const whileStowed = (effect: JsonObject): JsonObject => ({
+  ...effect,
+  whileStowed: true,
+});
+
+/** `effect`, whose choice the player makes again every day. */
+export const remadeDaily = (effect: JsonObject): JsonObject => ({
+  ...effect,
+  remadeDaily: true,
+});
+
+/** Access to the uncommon items that one of `items` (`ItemMatch` JSON) matches. */
+export const grantAccess = (
+  id: string,
+  ...items: readonly JsonObject[]
+): JsonObject => ({
+  id,
+  activation: PASSIVE,
+  grantAccess: { items: [...items] },
+});
+
+/** A one-pick choice of the feats whose prerequisites name `skillId`. */
+export const chooseFeatFor = (
+  id: string,
+  skillId: string,
+  extra: JsonObject = {},
+): JsonObject => choose(id, "FEAT", { prerequisiteSkillId: skillId, ...extra });
+
+/** Keeps the ancestry's free boosts from raising `attributes` (`Attribute` suffixes); `extra` holds boosts of its own. */
+export const barBoosts = (
+  id: string,
+  attributes: readonly string[],
+  extra: JsonObject = {},
+): JsonObject => ({
+  id,
+  activation: PASSIVE,
+  attributeBoosts: {
+    barredAncestryBoosts: attributes.map((a) => `ATTRIBUTE_${a}`),
+    ...extra,
+  },
+});
+
+/** The predicate for `rank` (a `ProficiencyRank` suffix) in the Lore of `topic`. */
+export const loreAtLeast = (topic: string, rank = "TRAINED"): JsonObject => ({
+  term: {
+    kind: "TERM_KIND_PROFICIENCY_AT_LEAST",
+    selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.lore" },
+    rank: `PROFICIENCY_RANK_${rank}`,
+    loreTopic: topic,
+  },
+});

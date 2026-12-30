@@ -208,15 +208,15 @@ describe("createCatalog bundle checks", () => {
     ]);
   });
 
-  it("[RULESET-001] runs against an installed schema at 0.12.x", () => {
-    expect(schemaPackage.version).toMatch(/^0\.12\.\d+$/);
+  it("[RULESET-001] runs against an installed schema at 0.13.x", () => {
+    expect(schemaPackage.version).toMatch(/^0\.13\.\d+$/);
   });
 
-  it.each(["0.10.1", "0.9.0", "0.13.0", "1.0.0"])(
+  it.each(["0.11.0", "0.9.0", "0.14.0", "1.0.0"])(
     "[RULESET-001] rejects schemaVersion %j on an unsupported line",
     (schemaVersion) => {
       expect(problemsOf([{ ...core(), schemaVersion }])).toEqual([
-        `${KEY}: schemaVersion \`${schemaVersion}\` is not \`0.11.x\` or \`0.12.x\``,
+        `${KEY}: schemaVersion \`${schemaVersion}\` is not \`0.12.x\` or \`0.13.x\``,
       ]);
     },
   );
@@ -246,7 +246,7 @@ describe("createCatalog bundle checks", () => {
     expectProblem([rest], "schemaVersion");
   });
 
-  it.each(["0.11.0", "0.11.7", "0.12.0", "0.12.9"])(
+  it.each(["0.12.0", "0.12.7", "0.13.0", "0.13.9"])(
     "[RULESET-001] accepts schemaVersion %j",
     (schemaVersion) => {
       expect(problemsOf([{ ...core(), schemaVersion }])).toEqual([]);

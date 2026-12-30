@@ -59,7 +59,9 @@ describe("referenceFields", () => {
   // closure key missing here is `targetId`, which is on Override, not Entity.
   const FIELDS: Readonly<Record<string, string>> = {
     "ArmorMatch.itemIds": "itemIds",
+    "ArmorStats.groupId": "groupId",
     "BuiltIn.itemId": "itemId",
+    "ChoiceFilter.prerequisiteSkillId": "prerequisiteSkillId",
     "ChoiceFilter.traditionId": "traditionId",
     "ClassAdvancement.featureIds": "featureIds",
     "ClassFeatureBody.classId": "classId",
@@ -116,6 +118,7 @@ describe("referenceFields", () => {
     "itemIds",
     "movementId",
     "overrides",
+    "prerequisiteSkillId",
     "senseId",
     "spellId",
     "spellIds",
@@ -384,6 +387,7 @@ describe("entityRefs of a body", () => {
       },
       [],
     ],
+    armorGroup: [{}, []],
   };
 
   it("[RULESET-009] has a case per body kind", () => {
@@ -569,6 +573,17 @@ describe("entityRefs of an effect", () => {
         traditionId: "tradition.a",
       },
       ["tradition.a", "trait.a"],
+    ],
+    grantAccess: [
+      {
+        items: [
+          { itemIds: ["item.a"] },
+          {
+            weapon: [{ groupIds: ["weapon-group.a"], traits: [{ name: "a" }] }],
+          },
+        ],
+      },
+      ["item.a", "trait.a", "weapon-group.a"],
     ],
   };
 

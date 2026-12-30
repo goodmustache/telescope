@@ -12,7 +12,7 @@ const DATE = "2030-01-01";
 
 describe("entity", () => {
   it("covers every body kind", () => {
-    expect(BODIES).toHaveLength(22);
+    expect(BODIES).toHaveLength(23);
   });
 
   it.each(

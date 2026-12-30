@@ -230,6 +230,48 @@ describe("the second walk", () => {
     });
   });
 
+  it("[BUILD-017] [BUILD-045] a feat that has a maxTimes counts apart in each walk", () => {
+    const often = feat("feat.often", "GENERAL", {
+      repeatable: true,
+      maxTimes: 2,
+    });
+    const gifts = ["a", "b"].map((id) => grantFixed(id, "feat.often"));
+    const w = run([doubt([grantFixed("gift", "feat.often")]), often], {
+      background: [DOUBT, ...gifts],
+    });
+    // The third grant stands where the doubted one isn't there to count.
+    expect(
+      w.first.instances.filter((i) => i.entity.id === "feat.often"),
+    ).toHaveLength(2);
+    expect(instancesOf(secondOf(w), "feat.often")).toHaveLength(2);
+    expect(w.problems.map((p) => [p.kind, p.entityId])).toContainEqual([
+      "data",
+      "feat.often",
+    ]);
+  });
+
+  it("[BUILD-017] [BUILD-045] a pick past maxTimes stands in no walk", () => {
+    const w = run(
+      [
+        doubt(),
+        feat("feat.often", "GENERAL", { repeatable: true, maxTimes: 2 }),
+        sure([choose("pick", "FEAT"), grantPicks("give", "pick")]),
+      ],
+      {
+        background: [
+          DOUBT,
+          SURE,
+          grantFixed("a", "feat.often"),
+          grantFixed("b", "feat.often"),
+        ],
+        choices: [{ slot: "feat.sure/pick", level: 1, picks: ["feat.often"] }],
+      },
+    );
+    expect(instancesOf(w.first, "feat.often")).toHaveLength(2);
+    expect(instancesOf(secondOf(w), "feat.often")).toHaveLength(2);
+    expect(w.problems.map((p) => p.kind)).toContain("duplicate-feat");
+  });
+
   it("[BUILD-045] a feat that a merged feat grants is judged by its own prerequisite", () => {
     const a = grantFixed("a", "feat.a");
     inBothOrders([DOUBT, SURE], (background) => {

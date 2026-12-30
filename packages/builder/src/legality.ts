@@ -1,18 +1,21 @@
 // Pick legality (BUILD-017). Feat pools and option `when` are judged in the fixed point (`prerequisites.ts`), never
 // here.
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import type { TemporaryLimit } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import { compareChoices } from "./keys.ts";
 import { traitName, traitNames } from "./pools.ts";
 import {
   CHARACTER,
   characterSlots,
+  effectLimit,
   entitySlots,
   pickKey,
   progressionOf,
   type SlotDef,
   show,
 } from "./slots.ts";
-import type { State } from "./state.ts";
+import { choiceLimit } from "./slots-choice.ts";
+import { type FeatCopies, instanceKey, type State, stricter } from "./state.ts";
 import type { BuildProblem, OpenChoice, Pick, ProblemKind } from "./types.ts";
 
 /** The slot def behind `choice`, rebuilt from the same state. */
@@ -66,6 +69,96 @@ const comesBefore = (a: string, b: string, state: State): boolean =>
     { address: state.itemAddresses?.get(a), key: a },
     { address: state.itemAddresses?.get(b), key: b },
   ) < 0;
+
+/**
+ * How often feat `feat` can be taken: once without `repeatable`, `maxTimes` times when its text gives a number, and
+ * else without a limit (BUILD-017).
+ *
+ * Modelling choice: a feat without `repeatable` is taken at most once (RULING-013).
+ */
+export function timesLimit({ body }: Entity): number {
+  if (body.case !== "feat" || !body.value.repeatable) return 1;
+  return body.value.maxTimes > 0 ? body.value.maxTimes : Infinity;
+}
+
+/**
+ * Whether a held copy of `feat` counts toward the limit of a new one; `held` and `taken` say whether each is temporary.
+ *
+ * Modelling choice: a temporary copy never counts against one held for good (RULING-086), while of a repeatable feat
+ * those held for good count against a temporary one (RULING-013).
+ */
+export const countsToward = (
+  feat: Entity,
+  held: boolean,
+  taken: boolean,
+): boolean => timesLimit(feat) === 1 || held === taken || taken;
+
+/** Whether one more copy of `feat`, `temporary` or not, is within its limit beside the copies `held`. */
+export const fits = (
+  feat: Entity,
+  temporary: boolean,
+  held: FeatCopies | undefined,
+): boolean =>
+  (countsToward(feat, false, temporary) ? (held?.permanent ?? 0) : 0) +
+    (countsToward(feat, true, temporary) ? (held?.temporary ?? 0) : 0) <
+  timesLimit(feat);
+
+/** The limit of what the picks of choice `def` give; unset when they are held for good (BUILD-058). */
+export function pickLimit(
+  def: SlotDef | undefined,
+  state: State,
+): TemporaryLimit | undefined {
+  if (def === undefined) return undefined;
+  const grantor = state.entities.get(def.grantor);
+  if (grantor === undefined) return undefined;
+  const owner = {
+    entityId: def.grantor,
+    ...(def.via === undefined ? {} : { via: def.via }),
+  };
+  const local = def.slot.slice(def.grantor.length + 1);
+  // A choice's picks can be granted by an effect with a limit of its own; without one, they are as the choice says.
+  const giving = grantor.effects.filter(
+    ({ id: effect, kind }) =>
+      (kind.case === "grantFeatSlot" && effect === local) ||
+      (kind.case === "grantEntity" &&
+        kind.value.source.case === "choiceId" &&
+        kind.value.source.value === local),
+  );
+  const limits = giving
+    .map((e) => effectLimit(grantor, e, state, owner))
+    .filter((l) => l !== undefined);
+  return stricter(
+    state.instances?.get(instanceKey(owner))?.temporary,
+    stricter(
+      choiceLimit(grantor, local, state, owner),
+      limits.length === 0 || limits.length < giving.length
+        ? undefined
+        : Math.min(...limits),
+    ),
+  );
+}
+
+/** The copies of the feat `feat` that a pick in choice `def` must fit beside: `heldBefore`, counted. */
+function copiesBefore(
+  feat: Entity,
+  def: SlotDef,
+  temporary: boolean,
+  state: State,
+): FeatCopies {
+  let { permanent, temporary: lent } = state.fixedFeats?.get(feat.id) ?? {
+    permanent: 0,
+    temporary: 0,
+  };
+  for (const [k, picks] of state.choicePicks) {
+    if (k === def.key || !picks.includes(feat.id)) continue;
+    const isLent = pickLimit(state.openDefs?.get(k), state) !== undefined;
+    const before = comesBefore(k, def.key, state);
+    // Every copy held for good counts against a temporary pick, so that one gives way wherever it stands.
+    if (!isLent && (before || (temporary && timesLimit(feat) > 1))) permanent++;
+    if (isLent && before) lent++;
+  }
+  return { permanent, temporary: lent };
+}
 
 /**
  * Whether the feat `featId` is held before choice `key`: by a fixed grant that applies (which comes first), or by a
@@ -237,17 +330,18 @@ export function judgePicks(
       return;
     }
     const feat = featOf(pick, state);
-    if (
-      feat !== undefined &&
-      !(feat.body.case === "feat" && feat.body.value.repeatable) &&
-      heldBefore(feat.id, def.key, state)
-    ) {
-      report(
-        "duplicate-feat",
-        index,
-        `Feat ${show(feat.id)} is already taken and cannot be taken again.`,
-      );
-      return;
+    if (feat !== undefined && timesLimit(feat) < Infinity) {
+      const temporary = pickLimit(def, state) !== undefined;
+      if (!fits(feat, temporary, copiesBefore(feat, def, temporary, state))) {
+        const limit = timesLimit(feat);
+        const times = limit > 1 ? ` ${String(limit)} times` : "";
+        report(
+          "duplicate-feat",
+          index,
+          `Feat ${show(feat.id)} is already taken${times} and cannot be taken again.`,
+        );
+        return;
+      }
     }
     if (
       isLineage(feat) &&

@@ -12,7 +12,7 @@ import {
   walkAgain,
   type WalkPlan,
 } from "./graph.ts";
-import { isLineageFeat } from "./legality.ts";
+import { countsToward, isLineageFeat, timesLimit } from "./legality.ts";
 import { inFeatPool } from "./pools.ts";
 import {
   keepPlacement,
@@ -54,6 +54,7 @@ interface Claim {
   readonly feat: Entity;
   readonly name: GrantName;
   readonly picked: boolean;
+  readonly temporary: boolean;
   /** The first walk has it too. */
   readonly known: boolean;
 }
@@ -66,16 +67,20 @@ function goesBefore(a: Claim, b: Claim): boolean {
 
 /** Claims in the order in which they go before each other, to find the first that another clashes with. */
 class Claims {
-  /** The first of each feat, and of each lineage feat. */
-  private readonly feats = new Map<string, Claim>();
+  /** Those of each feat, and the first of each lineage feat. */
+  private readonly feats = new Map<string, Claim[]>();
   private readonly lineage = new Map<string, Claim>();
 
   constructor(private readonly isLineage: (feat: Entity) => boolean) {}
 
   add(claim: Claim): void {
     const { feat } = claim;
-    if (this.feats.has(feat.id)) return;
-    this.feats.set(feat.id, claim);
+    const same = this.feats.get(feat.id);
+    if (same !== undefined) {
+      same.push(claim);
+      return;
+    }
+    this.feats.set(feat.id, [claim]);
     if (this.isLineage(feat)) this.lineage.set(feat.id, claim);
   }
 
@@ -83,7 +88,11 @@ class Claims {
   before(claim: Claim): Claim | undefined {
     const { feat } = claim;
     if (claim.known) return undefined;
-    const same = isRepeatable(feat) ? undefined : this.feats.get(feat.id);
+    // The last of those that fill the feat's limit.
+    const same = this.feats
+      .get(feat.id)
+      ?.filter((c) => countsToward(feat, c.temporary, claim.temporary))
+      .at(timesLimit(feat) - 1);
     let other: Claim | undefined;
     if (this.isLineage(feat))
       for (const [id, c] of this.lineage)
@@ -102,8 +111,9 @@ class Claims {
 /** The feats that stand in `run`, by path, in the order in which they go before each other. */
 function claimsOf(first: GraphRun, run: GraphRun): Map<GrantPath, Claim> {
   const before = new Set(first.instances.map((i) => i.placement));
+  const names = new Set(first.instances.map((i) => i.name));
   const claims = run.instances.flatMap(
-    ({ entity, name, path, placement }): Claim[] => {
+    ({ entity, name, path, placement, temporary }): Claim[] => {
       if (placement === undefined || path === undefined) return [];
       const picked = run.placements.get(placement)?.key !== undefined;
       return [
@@ -112,9 +122,12 @@ function claimsOf(first: GraphRun, run: GraphRun): Map<GrantPath, Claim> {
           feat: entity,
           name,
           picked,
+          temporary: temporary !== undefined,
           known: picked
             ? before.has(placement)
-            : first.fixedNames.has(entity.id),
+            : isRepeatable(entity)
+              ? names.has(name)
+              : first.fixedNames.has(entity.id),
         },
       ];
     },
@@ -124,8 +137,8 @@ function claimsOf(first: GraphRun, run: GraphRun): Map<GrantPath, Claim> {
 }
 
 /**
- * The second walk, in which a feat that isn't repeatable, and one lineage feat, stands once unless the first walk has
- * more. What the first walk has stands before what only the second makes, and of that a pick before a fixed grant.
+ * The second walk, in which a feat stands at most as often as it can be taken, and one lineage feat, unless the first
+ * walk has more. What the first walk has stands before what only the second makes, and of that a pick before a fixed grant.
  *
  * Which of two stands is known only once both are reached, and what gives way takes its own grants with it. So the walk
  * runs again without what gave way. If then neither the other nor a like one stands, the other needed what gave way, and

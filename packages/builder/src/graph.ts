@@ -30,7 +30,7 @@ import {
   type PlacementInfo,
   pickPlacementOf,
 } from "./graph-placements.ts";
-import { checkPicks, isLineageFeat } from "./legality.ts";
+import { checkPicks, fits, isLineageFeat, timesLimit } from "./legality.ts";
 import { traitName } from "./pools.ts";
 import { trainingRank } from "./predicate.ts";
 import {
@@ -58,6 +58,7 @@ import {
   topicLimit,
 } from "./slots.ts";
 import {
+  type FeatCopies,
   type GrantedCopy,
   type InstanceGrant,
   instanceKey,
@@ -501,7 +502,7 @@ class Walk {
     { owner: Owner; order: number; temporary?: TemporaryLimit }
   >();
   private readonly onlyTemporary = new Map<string, TemporaryLimit>();
-  private readonly fixedFeats = new Set<string>();
+  private readonly fixedFeats = new Map<string, FeatCopies>();
   /** The name of the last fixed grant of each feat that applies. */
   private readonly fixedNames = new Map<string, GrantName>();
   private readonly redundant = new Map<string, readonly string[]>();
@@ -766,7 +767,14 @@ class Walk {
       if (copy === undefined) this.copyKeys.set(key, name);
     }
     if (fixedFeat) {
-      this.fixedFeats.add(entity.id);
+      const { permanent = 0, temporary = 0 } =
+        this.fixedFeats.get(entity.id) ?? {};
+      this.fixedFeats.set(
+        entity.id,
+        limit === undefined
+          ? { permanent: permanent + 1, temporary }
+          : { permanent, temporary: temporary + 1 },
+      );
       this.fixedNames.set(entity.id, name);
     }
     this.standing.add(name);
@@ -946,9 +954,10 @@ class Walk {
   }
 
   /**
-   * Whether a fixed grant of feat `entity` repeats an earlier fixed grant that applies: the same feat without
-   * `repeatable`, or a second lineage feat. Such a grant is one `data` warning and gives nothing; a pick of either
-   * feat is the problem instead (`checkPicks`). The grant `name` keeps its `check` for the second walk (BUILD-045).
+   * Whether a fixed grant of feat `entity` repeats earlier fixed grants that apply: of the same feat without
+   * `repeatable` or as often as `maxTimes` allows, or of another lineage feat. Such a grant is one `data` warning and
+   * gives nothing; a pick of either feat is the problem instead (`checkPicks`). The grant `name` keeps its `check` for
+   * the second walk (BUILD-045).
    *
    * Rules: Starfinder Player Core › Ancestries & Backgrounds › Versatile Heritages › Playing a Versatile Heritage › Lineage Feats
    * Modelling choice: a feat without `repeatable` is taken at most once (RULING-013), and of two fixed grants the
@@ -970,8 +979,13 @@ class Walk {
       this.hold(entity.id, limit);
       message = `${show(entity.id)} is granted again${by}; a feat that is not repeatable is taken at most once, so this grant gives nothing.`;
     } else if (
+      !fits(entity, limit !== undefined, this.fixedFeats.get(entity.id))
+    ) {
+      this.refusedChecks.set(name, check);
+      message = `${show(entity.id)} is granted again${by}; the feat can be taken at most ${String(timesLimit(entity))} times, so this grant gives nothing.`;
+    } else if (
       isLineageFeat(entity, this.state) &&
-      [...this.fixedFeats].some(
+      [...this.fixedFeats.keys()].some(
         (id) =>
           id !== entity.id &&
           isLineageFeat(this.input.entities.get(id), this.state),

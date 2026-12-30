@@ -766,6 +766,101 @@ describe("build: fixed grants of one feat", () => {
     ).toHaveLength(2);
   });
 
+  it("[BUILD-017] a fixed grant past maxTimes is one data warning and gives nothing", () => {
+    const { ruleset, file } = starter(
+      starterChoices(),
+      withClassGrants(
+        ["a", "b", "c"].map((id) => grantFixed(id, "feat.twice")),
+        [
+          feat("feat.twice", "GENERAL", { repeatable: true, maxTimes: 2 }, [
+            modifier("m", "AC", 1),
+          ]),
+        ],
+      ),
+    );
+    const b = build(file, ruleset);
+    expect(b.problems.map((p) => [p.kind, p.severity, p.message])).toEqual([
+      [
+        "data",
+        "warning",
+        '"feat.twice" is granted again by "class.fixture"; the feat can be taken at most 2 times, so this grant gives nothing.',
+      ],
+    ]);
+    expect(
+      lines(b, "ac").filter((l) => l.startsWith("feat.twice")),
+    ).toHaveLength(2);
+  });
+
+  it("[BUILD-017] permanent fixed grants count toward maxTimes, temporary ones don't", () => {
+    const taken = (
+      how: (grant: JsonObject) => JsonObject,
+      maxTimes: number,
+    ) => {
+      const { ruleset, file } = starter(
+        [
+          ...starterChoices(),
+          {
+            slot: "character/general-feat-1",
+            level: 1,
+            picks: ["feat.often"],
+          },
+        ],
+        withClassGrants(
+          ["a", "b"].map((id) => how(grantFixed(id, "feat.often"))),
+          [
+            feat("feat.often", "GENERAL", { repeatable: true, maxTimes }, [
+              modifier("m", "AC", 1),
+            ]),
+          ],
+        ),
+      );
+      const b = build(file, ruleset);
+      return [
+        b.problems.map((p) => p.kind),
+        lines(b, "ac").filter((l) => l.startsWith("feat.often")).length,
+      ];
+    };
+    const asIs = (grant: JsonObject) => grant;
+    expect(taken(asIs, 3)).toEqual([[], 3]);
+    expect(taken(asIs, 2)).toEqual([["duplicate-feat"], 2]);
+    expect(taken((g) => temporarily(g), 2)).toEqual([[], 3]);
+  });
+
+  it("[BUILD-017] a temporary pick past maxTimes, permanent copies counted, is duplicate-feat", () => {
+    const taken = (maxTimes: number, slotOf: (e: JsonObject) => JsonObject) => {
+      const { ruleset, file } = starter(
+        [
+          ...starterChoices(),
+          { slot: "class.fixture/extra", level: 1, picks: ["feat.often"] },
+          {
+            slot: "character/general-feat-1",
+            level: 1,
+            picks: ["feat.often"],
+          },
+        ],
+        withClassGrants(
+          [
+            grantFixed("a", "feat.often"),
+            slotOf({
+              id: "extra",
+              activation: "ACTIVATION_PASSIVE",
+              grantFeatSlot: { level: 1, category: "FEAT_CATEGORY_GENERAL" },
+            }),
+          ],
+          [feat("feat.often", "GENERAL", { repeatable: true, maxTimes })],
+        ),
+      );
+      return build(file, ruleset).problems.map((p) => [p.kind, p.key]);
+    };
+    const lent = (e: JsonObject) => temporarily(e);
+    // The temporary pick gives way to the permanent one, whichever choice comes first.
+    expect(taken(2, lent)).toEqual([
+      ["duplicate-feat", "class.fixture/extra@1"],
+    ]);
+    expect(taken(3, lent)).toEqual([]);
+    expect(taken(2, (e) => e)).toHaveLength(1);
+  });
+
   it("[BUILD-017] a second fixed-granted lineage feat is one data warning and grants nothing", () => {
     const lineage = (id: string, effectId: string) =>
       feat("feat." + id, "ANCESTRY", {}, [modifier(effectId, "AC", 1)], {

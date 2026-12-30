@@ -64,6 +64,12 @@ export interface Owner {
   readonly via?: string;
 }
 
+/** How many copies of a feat stand, those held for good and the temporary ones apart (BUILD-058). */
+export interface FeatCopies {
+  readonly permanent: number;
+  readonly temporary: number;
+}
+
 /**
  * The level-1 state after phase B (BUILD-002). Every `order` field is an application-order index; a before-state
  * term (BUILD-020) evaluated with `before` sees only the entries whose `order` is less than `before`.
@@ -118,7 +124,7 @@ export interface State {
    * A grant whose placement the fixed point dropped, or that a cycle cuts, gives nothing and is not here.
    * The duplicate and lineage checks read it (BUILD-017).
    */
-  readonly fixedFeats?: ReadonlySet<string>;
+  readonly fixedFeats?: ReadonlyMap<string, FeatCopies>;
   /**
    * Every granted instance by `instanceKey`, with its owner, its application-order index and, when its grant is
    * temporary, the limit (BUILD-058). An instance's own effects

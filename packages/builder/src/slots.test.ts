@@ -4,6 +4,7 @@ import { breaksRule } from "../test/breaks-rule.ts";
 import {
   choose,
   chooseFeatFor,
+  loreAtLeast,
   feat,
   temporarily,
 } from "../test/fixtures/build.ts";
@@ -2229,24 +2230,42 @@ describe("choice sets", () => {
       return slot.options;
     };
 
-    it("[BUILD-016] prerequisiteSkillId offers a feat whose prerequisites need the skill, also among others that it needs", () => {
+    it("[BUILD-016] prerequisiteSkillId offers a feat whose prerequisites need the skill, also beside what is no skill", () => {
+      const feats = { kind: "TERM_KIND_HAS_ENTITY", value: "feat.none" };
       expect(
         offered([
           needs("brawny", has("skill.brawn")),
-          needs("both", all(has("skill.finesse"), has("skill.brawn"))),
+          needs("more", all(has("skill.brawn"), { term: feats })),
+          needs("or-feat", any({ term: feats }, has("skill.brawn"))),
+          needs(
+            "ranks",
+            any(has("skill.brawn"), all(has("skill.brawn"), { term: feats })),
+          ),
+          needs(
+            "unless",
+            all(has("skill.brawn"), { not: has("skill.finesse") }),
+          ),
           needs("finesse", has("skill.finesse")),
-          needs("neither", all(has("skill.finesse"), has("skill.insight"))),
         ]),
-      ).toEqual(["feat.both", "feat.brawny"]);
+      ).toEqual([
+        "feat.brawny",
+        "feat.more",
+        "feat.or-feat",
+        "feat.ranks",
+        "feat.unless",
+      ]);
     });
 
-    it("[BUILD-016] prerequisiteSkillId offers a feat that needs the skill or another one", () => {
+    it("[BUILD-016] prerequisiteSkillId leaves out a feat that names the skill and another one, whether it needs both or either", () => {
+      const lore = loreAtLeast("Underworld");
       expect(
         offered([
-          needs("either", any(has("skill.finesse"), has("skill.brawn"))),
-          needs("other", any(has("skill.finesse"), has("skill.insight"))),
+          needs("both", all(has("skill.finesse"), has("skill.brawn"))),
+          needs("either", any(has("skill.brawn"), has("skill.finesse"))),
+          needs("lore", any(has("skill.brawn"), lore)),
+          needs("deep", all(has("skill.brawn"), any(has("skill.brawn"), lore))),
         ]),
-      ).toEqual(["feat.either"]);
+      ).toEqual([]);
     });
 
     it("[BUILD-016] prerequisiteSkillId leaves out a feat without a proficiency term on the skill, or with one only under not", () => {

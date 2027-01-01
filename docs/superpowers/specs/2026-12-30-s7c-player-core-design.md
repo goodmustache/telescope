@@ -148,17 +148,17 @@ Tests of both tools use invented text without Paizo names, and no committed expe
 
 One S release, v0.13.0, all additive, then builder support and the pin in T, then the pin in D. The rule for including a field: without it a 1st-level sheet is wrong, or a Player Core row of #303 or a decision above needs it.
 
-| Need                                                         | Field                                                                                                  | First entry                                      |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------ |
-| A heritage bars an attribute from the ancestry's free boosts | `AttributeBoosts.barred_ancestry_boosts`                                                               | Damaya and Korasha Lashunta, pp. 59–60           |
-| "A skill feat for" a given skill                             | `ChoiceFilter.prerequisite_skill_id`: the feat's prerequisites name that skill, also as one of several | Operative specializations, pp. 128–130           |
-| Trained in any Lore, or in a named one                       | a proficiency term on the Lore template means any topic; `Term.lore_topic` names one                   | Experienced Professional, p. 220                 |
-| Temporary training or feats                                  | `Effect.temporary`                                                                                     | Memory Recovery, p. 44; Stellar Nomad, p. 56     |
-| Access to uncommon options                                   | `GrantAccess`; revises RULING-012                                                                      | Kasathan Weapon Familiarity, p. 56               |
-| Works while stowed                                           | `Effect.while_stowed`                                                                                  | Programmer's Plushie, p. 285                     |
-| What works in a slot                                         | `Slot.contents_work`                                                                                   | null space chamber, p. 284; aeon weapons, p. 255 |
-| Armor group                                                  | `ArmorStats.group_id`, with an entity kind `armor-group`                                               | all armor, pp. 246–248                           |
-| An entry printed in another game's book                      | `Source.reprints`, `Provenance.printed_in`                                                             | _blessed boundary_, named on p. 77               |
+| Need                                                         | Field                                                                                             | First entry                                      |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| A heritage bars an attribute from the ancestry's free boosts | `AttributeBoosts.barred_ancestry_boosts`                                                          | Damaya and Korasha Lashunta, pp. 59–60           |
+| "A skill feat for" a given skill                             | `ChoiceFilter.prerequisite_skill_id`: the feat's prerequisites name that skill and no other skill | Operative specializations, pp. 128–130           |
+| Trained in any Lore, or in a named one                       | a proficiency term on the Lore template means any topic; `Term.lore_topic` names one              | Experienced Professional, p. 220                 |
+| Temporary training or feats                                  | `Effect.temporary`                                                                                | Memory Recovery, p. 44; Stellar Nomad, p. 56     |
+| Access to uncommon options                                   | `GrantAccess`; revises RULING-012                                                                 | Kasathan Weapon Familiarity, p. 56               |
+| Works while stowed                                           | `Effect.while_stowed`                                                                             | Programmer's Plushie, p. 285                     |
+| What works in a slot                                         | `Slot.contents_work`                                                                              | null space chamber, p. 284; aeon weapons, p. 255 |
+| Armor group                                                  | `ArmorStats.group_id`, with an entity kind `armor-group`                                          | all armor, pp. 246–248                           |
+| An entry printed in another game's book                      | `Source.reprints`, `Provenance.printed_in`                                                        | _blessed boundary_, named on p. 77               |
 
 - `temporary`, `GrantAccess`, `while_stowed` and `contents_work` follow [section 5 of the gear follow-ups design](2026-12-24-s5g-follow-ups-design.md#5-model-gaps-303-designed-now-and-added-with-the-data), with two additions. `temporary` on an effect that grants an entity carries over to everything that entity gives, so a temporary Additional Lore feat gives a temporary Lore. `GrantAccess` verifies uncommon options only; a rare match stays unverified.
 - Armor groups are entities, as weapon groups are, because PC p. 246 prints a specialization effect for six of the seven (Cloth has none).

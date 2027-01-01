@@ -466,30 +466,24 @@ function spellReason(
   return undefined;
 }
 
-/** Whether `predicate` asks for a proficiency rank in the skill `skillId`, outside `not`. */
-function asksFor(predicate: Predicate, skillId: string): boolean {
-  const { test } = predicate;
-  const some = (items: readonly Predicate[]): boolean =>
-    items.some((p) => asksFor(p, skillId));
+/** The skills in which `predicate` asks for a proficiency rank, outside `not`. */
+function skillsAskedFor({ test }: Predicate): readonly string[] {
   switch (test.case) {
     case "term": {
       const { kind, selector } = test.value;
-      return (
-        kind === TermKind.PROFICIENCY_AT_LEAST &&
-        selector?.target === SelectorTarget.SKILL &&
-        selector.key === skillId
-      );
+      return kind === TermKind.PROFICIENCY_AT_LEAST &&
+        selector?.target === SelectorTarget.SKILL
+        ? [selector.key]
+        : [];
     }
     case "all":
-      return some(test.value.items);
-    // Modelling choice: a feat that needs the skill or another one is for the skill too (RULING-087).
     case "any":
-      return some(test.value.items);
+      return test.value.items.flatMap(skillsAskedFor);
     case "not":
     case "compare":
     case undefined:
     default:
-      return false;
+      return [];
   }
 }
 
@@ -497,13 +491,15 @@ function asksFor(predicate: Predicate, skillId: string): boolean {
  * Whether `e` is a feat for the skill `skillId`.
  *
  * Rules: Starfinder Player Core › Classes › Operative › Class Features › Operative’s Specialization
- * Modelling choice: a feat is for the skills that its prerequisites name, so one that names none is for no skill
- * (RULING-087).
+ * Modelling choice: a feat is for the one skill that its prerequisites name, so one that names none or several is for
+ * no skill (RULING-087).
  */
-const isFeatFor = ({ body }: Entity, skillId: string): boolean =>
-  body.case === "feat" &&
-  body.value.prerequisites !== undefined &&
-  asksFor(body.value.prerequisites, skillId);
+function isFeatFor({ body }: Entity, skillId: string): boolean {
+  if (body.case !== "feat" || body.value.prerequisites === undefined)
+    return false;
+  const asked = skillsAskedFor(body.value.prerequisites);
+  return asked.length > 0 && asked.every((id) => id === skillId);
+}
 
 function filterAccepts(
   filter: ChoiceFilter,

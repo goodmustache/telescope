@@ -256,7 +256,7 @@ export const grantAccess = (
   grantAccess: { items: [...items] },
 });
 
-/** A one-pick choice of the feats whose prerequisites name `skillId`. */
+/** A one-pick choice of the feats whose prerequisites name `skillId` and no other skill. */
 export const chooseFeatFor = (
   id: string,
   skillId: string,

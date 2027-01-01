@@ -1286,10 +1286,10 @@ An android's own upgrade slot doesn't take basic environmental protection.
 - **Question:** One android heritage gives the body an armor upgrade slot. Basic environmental protection goes in armor with the exposed trait. Can it go in the body?
 - **Official text:** "Your body has one armor upgrade slot that you can use to install armor upgrades" (Starfinder Player Core p. 43). "Usage installed in armor with the exposed trait" (p. 268). "You always have basic environmental protections (page 268)." (p. 42, android).
 - **Status:** ambiguous
-- **Ruling:** No. The slot opens the body to armor upgrades, but the upgrade's own usage still asks for the exposed trait, which a body doesn't have. Nothing is lost, because every android has these protections already. Known limit: the builder offers the upgrade for the heritage's first pick and then reports `bad-placement`.
+- **Ruling:** No. The slot opens the body to armor upgrades, but the upgrade's own usage still asks for the exposed trait, which a body doesn't have. Nothing is lost, because every android has these protections already.
 - **Decided by:** user (2027-01-01)
 - **Evidence searched:** Player Core sources: neither errata nor FAQ covers it.
-- **Implemented in:** BUILD-034.
+- **Implemented in:** BUILD-016, BUILD-034.
 - **Revisit when:** errata or a FAQ covers upgrades in a body.
 
 ### RULING-092

@@ -27,6 +27,7 @@ import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
 import { isPicked, type ItemView, itemMatches } from "./match.ts";
 import { listedView } from "./owned.ts";
+import { neverFits } from "./place.ts";
 import { traitName, traitNames } from "./pools.ts";
 import {
   choicesRead,
@@ -685,7 +686,25 @@ export function choiceSetDef(
       : judge(itemFilter, { entity, item }, reads);
   };
 
-  const acceptEntity = (id: string, reads: EntryReads): string | undefined => {
+  /**
+   * Whether every grant that reads the choice puts its pick where the item can never go.
+   *
+   * Rules: Starfinder Player Core › Ancestries & Backgrounds › Android › Android Heritages › Mod Fanatic Android
+   * Modelling choice: an upgrade's own usage still limits it there, so the choice leaves it out (RULING-091).
+   */
+  const hasNoPlace = (e: Entity): boolean => {
+    if (e.body.case !== "item") return false;
+    const grants = (state.entities.get(entityId)?.effects ?? []).flatMap(
+      ({ kind: k }) =>
+        k.case === "grantEntity" &&
+        k.value.source.case === "choiceId" &&
+        k.value.source.value === cs.id
+          ? [k.value]
+          : [],
+    );
+    return grants.length > 0 && grants.every((g) => neverFits(e, g, state));
+  };
+  const offers = (id: string, reads: EntryReads): string | undefined => {
     const e = state.entities.get(id);
     if (opts.case === "explicit") {
       if (!opts.value.ids.includes(id) || e === undefined)
@@ -700,6 +719,14 @@ export function choiceSetDef(
         : judge(opts.value, { entity: e, item: listedView(e) }, reads);
     }
     return "the slot does not take an entity";
+  };
+  const acceptEntity = (id: string, reads: EntryReads): string | undefined => {
+    const reason = offers(id, reads);
+    if (reason !== undefined) return reason;
+    const e = state.entities.get(id);
+    return e !== undefined && hasNoPlace(e)
+      ? "it can't be installed where the choice puts it"
+      : undefined;
   };
   /**
    * Why the slot refuses the spell `id` at `rank`.

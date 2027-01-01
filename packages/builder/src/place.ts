@@ -10,14 +10,17 @@ import {
 import {
   BulkKind,
   BulkSchema,
+  ItemGradeSchema,
   Size,
   WeaponCategory,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import {
   Activation,
   type Effect,
+  type GrantEntity,
   type GrantSlot,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
+import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import {
   type ItemBody,
   ItemBodySchema,
@@ -56,6 +59,7 @@ import {
 import {
   type Address,
   type GearNote,
+  listedView,
   type OwnedItem,
   ownerOf,
   wholeOf,
@@ -492,6 +496,9 @@ const HOLDS: Partial<Record<SlotKind, ItemKind>> = {
 /** The slot every item has for a charm. */
 const CHARM_SLOT = create(SlotSchema, { kind: SlotKind.CHARM, count: 1 });
 
+/** What decides whether an item fits: one the character owns, or one that a choice offers. */
+type Fitted = Pick<OwnedItem, "body" | "custom">;
+
 /** A slot kind as a custom item's `installsInto` writes it. */
 const kindSlug = (kind: SlotKind): string =>
   SlotKind[kind].toLowerCase().replaceAll("_", "-");
@@ -502,7 +509,7 @@ const kindSlug = (kind: SlotKind): string =>
  * Modelling choice: an unspecified kind never takes anything, and a custom item has no statistics to check, so its own
  * kinds decide for a mount too.
  */
-function kindFits(item: OwnedItem, slot: Slot): boolean {
+function kindFits(item: Fitted, slot: Slot): boolean {
   if (slot.kind === SlotKind.STORAGE) return true;
   if (item.custom !== undefined)
     return item.custom.installsInto?.includes(kindSlug(slot.kind)) === true;
@@ -542,6 +549,102 @@ function asksOnlyFor(match: ItemMatch, kind: ItemKind): boolean {
       match.armor.some((m) =>
         equals(ArmorMatchSchema, m, create(ArmorMatchSchema)),
       ))
+  );
+}
+
+/**
+ * Why the slot doesn't take the item; undefined when it does, with or without room. `context` is for the slot's
+ * `accepts`, and `installs` says whether one of the item's `installHost` takes the host.
+ */
+function misfitIn(
+  slot: Slot,
+  item: Fitted,
+  view: () => ItemView,
+  context: () => MatchContext,
+  installs: (wanted: readonly ItemMatch[]) => boolean,
+): string | undefined {
+  if (!kindFits(item, slot))
+    return `${slotName(slot)} takes no item of its kind`;
+  if (item.body === undefined) return undefined;
+  if (slot.accepts.length > 0) {
+    const [v, ctx] = [view(), context()];
+    if (!slot.accepts.some((m) => itemMatches(m, v, ctx)))
+      return `${slotName(slot)} doesn't accept it`;
+  }
+  const { installHost } = item.body;
+  return HOLDS[slot.kind] !== undefined ||
+    installHost.length === 0 ||
+    installs(installHost)
+    ? undefined
+    : `it isn't made for ${slot.standsFor === ItemKind.UNSPECIFIED ? "such an item" : "every item of that kind"}`;
+}
+
+/** Whether one of an item's `installHost` takes the body, in this slot of it. */
+const installsInBody = (wanted: readonly ItemMatch[], slot: Slot): boolean =>
+  slot.standsFor !== ItemKind.UNSPECIFIED &&
+  wanted.some((m) => asksOnlyFor(m, slot.standsFor));
+
+const slotsOfBody = new WeakMap<State["entities"], readonly Slot[]>();
+
+/** Every slot that an entity of the ruleset can give the body. */
+function bodySlots({ entities }: State): readonly Slot[] {
+  const known = slotsOfBody.get(entities);
+  if (known !== undefined) return known;
+  const slots = [...entities.values()]
+    .flatMap(({ effects, body }) =>
+      body.case === "item"
+        ? [...effects, ...body.value.variants.flatMap((v) => v.effects)]
+        : effects,
+    )
+    .flatMap(({ kind }) =>
+      kind.case === "grantSlot" &&
+      kind.value.target.case === "body" &&
+      kind.value.slot !== undefined
+        ? [kind.value.slot]
+        : [],
+    );
+  slotsOfBody.set(entities, slots);
+  return slots;
+}
+
+/**
+ * Whether the item `entity` can never go where `grant` puts it on the body, whatever its grade and whatever else the
+ * character has (BUILD-016): the place has a slot, and none that it can mean takes the item.
+ *
+ * Modelling choice: a place in an item is left to placement, as the file can replace that item or change its grade, and
+ * so is a place without a slot, which is a fault of the data (RULING-091).
+ */
+export function neverFits(
+  entity: Entity,
+  { place }: GrantEntity,
+  state: State,
+): boolean {
+  if (place?.host.case !== "body") return false;
+  const slots = bodySlots(state).filter(
+    ({ id }) => place.slot === "" || id === place.slot,
+  );
+  // The file can give the item any grade, listed or not.
+  const views = ItemGradeSchema.values.flatMap(
+    ({ number }) => listedView(entity, number) ?? [],
+  );
+  const context = {
+    characterLevel: state.level,
+    picks: () => [entity.id],
+  };
+  return (
+    slots.length > 0 &&
+    !slots.some((slot) =>
+      views.some(
+        (view) =>
+          misfitIn(
+            slot,
+            view,
+            () => view,
+            () => context,
+            (wanted) => installsInBody(wanted, slot),
+          ) === undefined,
+      ),
+    )
   );
 }
 
@@ -1298,26 +1401,19 @@ class Placer {
     item: OwnedItem,
     { slot, host, grant }: Room,
   ): string | undefined {
-    if (!kindFits(item, slot))
-      return `${slotName(slot)} takes no item of its kind`;
-    if (item.body === undefined) return undefined;
-    const context: MatchContext = {
-      characterLevel: this.state.level,
-      ...(host.item === undefined
-        ? {}
-        : { host: viewOf(host.item, host.installedIds) }),
-      ...(grant === undefined ? {} : { picks: grant.picks }),
-    };
-    const view = viewOf(item, this.hosts.get(item.address)?.installedIds ?? []);
-    if (
-      slot.accepts.length > 0 &&
-      !slot.accepts.some((m) => itemMatches(m, view, context))
-    )
-      return `${slotName(slot)} doesn't accept it`;
-    return HOLDS[slot.kind] !== undefined ||
-      this.installsOn(item.body.installHost, host, slot)
-      ? undefined
-      : `it isn't made for ${slot.standsFor === ItemKind.UNSPECIFIED ? "such an item" : "every item of that kind"}`;
+    return misfitIn(
+      slot,
+      item,
+      () => viewOf(item, this.hosts.get(item.address)?.installedIds ?? []),
+      () => ({
+        characterLevel: this.state.level,
+        ...(host.item === undefined
+          ? {}
+          : { host: viewOf(host.item, host.installedIds) }),
+        ...(grant === undefined ? {} : { picks: grant.picks }),
+      }),
+      (wanted) => this.installsOn(wanted, host, slot),
+    );
   }
 
   /**
@@ -1331,12 +1427,7 @@ class Placer {
     host: Host,
     slot: Slot,
   ): boolean {
-    if (wanted.length === 0) return true;
-    if (host.item === undefined)
-      return (
-        slot.standsFor !== ItemKind.UNSPECIFIED &&
-        wanted.some((m) => asksOnlyFor(m, slot.standsFor))
-      );
+    if (host.item === undefined) return installsInBody(wanted, slot);
     const context = { characterLevel: this.state.level };
     const { body } = host.item;
     const views =

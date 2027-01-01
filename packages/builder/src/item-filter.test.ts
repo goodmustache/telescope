@@ -63,6 +63,7 @@ function favorite(
     before = [],
     after = [],
     inventory = [],
+    grantedGear = [],
     choice = {},
     items = ITEMS,
     heritage,
@@ -71,6 +72,7 @@ function favorite(
     readonly before?: JsonObject[];
     readonly after?: JsonObject[];
     readonly inventory?: CharacterFile["inventory"];
+    readonly grantedGear?: CharacterFile["grantedGear"];
     readonly choice?: JsonObject;
     readonly items?: JsonObject[];
     /** The effects of the heritage, whose own choice `favorite` has the pick `item.club`. */
@@ -84,7 +86,9 @@ function favorite(
       activation: PASSIVE,
       choiceSet: {
         id: "favorite",
-        filter: { kind: "ENTITY_KIND_ITEM", ...filter },
+        ...("explicit" in choice
+          ? {}
+          : { filter: { kind: "ENTITY_KIND_ITEM", ...filter } }),
         ...choice,
       },
     },
@@ -115,6 +119,7 @@ function favorite(
       ],
     }),
     inventory: inventory ?? [],
+    grantedGear,
   };
   const b = build(file, ruleset);
   const open = b.choices.find((c) => c.slot === `${DRILL}/favorite`);
@@ -525,5 +530,262 @@ describe("owned items in build", () => {
         },
       ).options,
     ).toEqual([{ owned: "club-1" }]);
+  });
+});
+
+describe("an item that goes where a grant puts it", () => {
+  const upgrade = (name: string, body: JsonObject = {}) =>
+    item(name, { installsInto: ["SLOT_KIND_UPGRADE"], ...body });
+  const UPGRADES = [
+    upgrade("any"),
+    upgrade("for-armor", { installHost: [{ armor: [{}] }] }),
+    upgrade("for-trait", {
+      installHost: [{ armor: [{}], traits: [{ name: "fixture" }] }],
+    }),
+    upgrade("for-weapon", { installHost: [{ weapon: [{}] }] }),
+  ];
+  const ALL = [
+    "item.any",
+    "item.for-armor",
+    "item.for-trait",
+    "item.for-weapon",
+  ];
+  const slot = (id: string, extra: JsonObject = {}) => ({
+    id,
+    kind: "SLOT_KIND_UPGRADE",
+    count: 1,
+    ...extra,
+  });
+  const gives = (given: JsonObject, target: JsonObject = { body: true }) => ({
+    id: "gives",
+    activation: PASSIVE,
+    grantSlot: { slot: given, ...target },
+  });
+  const SKIN = slot("skin", { standsFor: "ITEM_KIND_ARMOR" });
+  /** Grants the pick, where `place` says. */
+  const put = (place?: JsonObject, id = "put") => ({
+    id,
+    activation: PASSIVE,
+    grantEntity: {
+      choiceId: "favorite",
+      ...(place === undefined ? {} : { place }),
+    },
+  });
+  const inSkin = put({ body: true, slot: "skin" });
+  const upgrades = { item: { kinds: ["ITEM_KIND_UPGRADE"] } };
+  const offered = (
+    after: JsonObject[],
+    more: Parameters<typeof favorite>[1] = {},
+  ) => favorite(upgrades, { items: UPGRADES, after, ...more }).options;
+  it("[BUILD-016] is offered only if the body's slot can ever take it", () => {
+    const fits = ["item.any", "item.for-armor"];
+    expect(offered([gives(SKIN), inSkin])).toEqual(fits);
+    expect(offered([gives(SKIN), put({ body: true })])).toEqual(fits);
+    expect(
+      offered([gives(SKIN), inSkin], {
+        choice: { explicit: { ids: ALL } },
+      }),
+    ).toEqual(fits);
+  });
+
+  it("[BUILD-016] [BUILD-034] is one illegal-pick, not a bad-placement, when a saved pick can't go there", () => {
+    const pick = (id: string) =>
+      favorite(upgrades, {
+        items: UPGRADES,
+        after: [gives(SKIN), inSkin],
+        pick: id,
+      });
+    expect(pick("item.for-trait")).toMatchObject({
+      picks: [],
+      complete: false,
+      problems: [["illegal-pick", "item.for-trait"]],
+    });
+    expect(pick("item.for-armor")).toMatchObject({
+      picks: ["item.for-armor"],
+      complete: true,
+      problems: [],
+    });
+  });
+
+  it("[BUILD-016] [BUILD-034] is an illegal-pick and an orphaned-pick when the file moved it to worn armor", () => {
+    const suit = item(
+      "suit",
+      { armor: { category: "ARMOR_CATEGORY_LIGHT", upgradeSlots: 1 } },
+      { traits: [{ name: "fixture" }] },
+    );
+    const moved = (id: string) =>
+      favorite(upgrades, {
+        items: [...UPGRADES, suit],
+        after: [gives(SKIN), inSkin],
+        inventory: [{ id: "suit-1", item: "item.suit", state: "worn" }],
+        grantedGear: [{ of: `granted:${id}`, in: "suit-1" }],
+        pick: id,
+      });
+    const refused = moved("item.for-trait");
+    expect(refused.picks).toEqual([]);
+    expect(refused.problems).toEqual([
+      ["orphaned-pick", undefined],
+      ["illegal-pick", "item.for-trait"],
+    ]);
+    expect(moved("item.for-armor")).toMatchObject({
+      picks: ["item.for-armor"],
+      problems: [],
+    });
+  });
+
+  it("[BUILD-016] reads what the slot accepts, its giver's choice taken as the pick itself", () => {
+    const accepting = (match: JsonObject) =>
+      offered([gives({ ...SKIN, accepts: [match] }), inSkin]);
+    expect(accepting({ itemIds: ["item.for-armor"] })).toEqual([
+      "item.for-armor",
+    ]);
+    const mount = {
+      id: "mount",
+      kind: "SLOT_KIND_WEAPON_MOUNT",
+      accepts: [{ weapon: [{ fromChoice: "favorite" }] }],
+    };
+    expect(
+      favorite(
+        {},
+        { after: [gives(mount), put({ body: true, slot: "mount" })] },
+      ).options,
+    ).toEqual(["item.blade", "item.cannon", "item.club"]);
+  });
+
+  it("[BUILD-016] is offered for the slot that any entity may give", () => {
+    const weaponSkin = entity("feat.skin", {
+      feat: { level: 1 },
+      effects: [gives(slot("skin", { standsFor: "ITEM_KIND_WEAPON" }))],
+    });
+    const other = entity("feat.other", {
+      feat: { level: 1 },
+      effects: [gives(slot("other", { standsFor: "ITEM_KIND_WEAPON" }))],
+    });
+    const items = [...UPGRADES, weaponSkin, other];
+    expect(offered([gives(SKIN), inSkin], { items })).toEqual([
+      "item.any",
+      "item.for-armor",
+      "item.for-weapon",
+    ]);
+    expect(
+      offered([gives(SKIN), inSkin], { items: [...UPGRADES, other] }),
+    ).toEqual(["item.any", "item.for-armor"]);
+    const graded = item("implant", {
+      variants: [
+        {
+          grade: "ITEM_GRADE_ADVANCED",
+          effects: [gives(slot("skin", { standsFor: "ITEM_KIND_WEAPON" }))],
+        },
+      ],
+    });
+    expect(
+      offered([gives(SKIN), inSkin], { items: [...UPGRADES, graded] }),
+    ).toEqual(["item.any", "item.for-armor", "item.for-weapon"]);
+  });
+
+  it("[BUILD-016] is offered when a grant puts it nowhere, or no slot is there", () => {
+    expect(offered([gives(SKIN), put()])).toEqual(ALL);
+    expect(offered([gives(SKIN), inSkin, put(undefined, "loose")])).toEqual(
+      ALL,
+    );
+    expect(offered([gives(SKIN)])).toEqual(ALL);
+    const other = { choiceId: "other", place: { body: true, slot: "skin" } };
+    expect(offered([gives(SKIN), { ...inSkin, grantEntity: other }])).toEqual(
+      ALL,
+    );
+    expect(offered([inSkin])).toEqual(ALL);
+    expect(offered([gives(SKIN, { wornArmor: true }), inSkin])).toEqual(ALL);
+    expect(offered([put({ itemId: "item.missing" })])).toEqual(ALL);
+  });
+
+  it("[BUILD-016] is offered if the slot takes it at any grade", () => {
+    const graded = upgrade("graded", {
+      variants: [
+        { grade: "ITEM_GRADE_COMMERCIAL" },
+        { grade: "ITEM_GRADE_ADVANCED" },
+      ],
+    });
+    const advanced = {
+      ...SKIN,
+      accepts: [{ grades: ["ITEM_GRADE_ADVANCED"] }],
+    };
+    const r = favorite(upgrades, {
+      items: [graded],
+      after: [gives(advanced), inSkin],
+      pick: "item.graded",
+      grantedGear: [{ of: "granted:item.graded", grade: "advanced" }],
+    });
+    expect(r).toMatchObject({
+      options: ["item.graded"],
+      picks: ["item.graded"],
+      problems: [],
+    });
+  });
+
+  it("[BUILD-016] [BUILD-034] is left to placement when it goes in an item", () => {
+    const into = (
+      rig: JsonObject,
+      pick: string,
+      gear: CharacterFile["grantedGear"] = [],
+      more: JsonObject[] = [],
+    ) =>
+      favorite(upgrades, {
+        items: [...UPGRADES, rig, ...more],
+        after: [
+          {
+            id: "rig",
+            activation: PASSIVE,
+            grantEntity: { entityId: "item.rig" },
+          },
+          gives(SKIN),
+          put({ itemId: "item.rig" }),
+        ],
+        pick,
+        grantedGear: gear,
+      });
+    const suit = (name: string, extra: JsonObject = {}) =>
+      item(
+        name,
+        { armor: { category: "ARMOR_CATEGORY_LIGHT", upgradeSlots: 1 } },
+        extra,
+      );
+    expect(into(suit("rig"), "item.for-trait")).toMatchObject({
+      options: ALL,
+      picks: ["item.for-trait"],
+      problems: [["bad-placement", undefined]],
+    });
+    // The file can replace the item that the grant names.
+    expect(
+      into(
+        suit("rig"),
+        "item.for-trait",
+        [{ of: "granted:item.rig", item: "item.open" }],
+        [suit("open", { traits: [{ name: "fixture" }] })],
+      ),
+    ).toMatchObject({
+      options: ALL,
+      picks: ["item.for-trait"],
+      problems: [],
+    });
+    // It can also give the item a grade that it doesn't list.
+    const advanced = upgrade("advanced", {
+      variants: [{ grade: "ITEM_GRADE_ADVANCED" }],
+    });
+    const gun = item("rig", {
+      weapon: { category: "WEAPON_CATEGORY_SIMPLE" },
+      slots: [slot("a", { accepts: [{ gradeAtMostHost: true }] })],
+    });
+    expect(
+      into(
+        gun,
+        "item.advanced",
+        [{ of: "granted:item.rig", grade: "advanced" }],
+        [advanced],
+      ),
+    ).toMatchObject({
+      options: ["item.advanced", ...ALL],
+      picks: ["item.advanced"],
+      problems: [["not-computed", undefined]],
+    });
   });
 });

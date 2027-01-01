@@ -31,7 +31,7 @@ This log is the project's single record of rulings against the official rules, f
 
 - Pathfinder shares the rules engine, so its text counts as an analogy, never as the rule. Its errata were read in secondary copies. RULING-072 is the exception: Pathfinder Player Core (second printing, 2026) is a source for the entries that a Starfinder book names but doesn't print.
 
-**Player Core sources**, for RULING-081 to RULING-087, and for what they add to RULING-012, RULING-021, RULING-072 and RULING-074, searched on 2026-12-30: the corpus of every Starfinder book, the Player Core errata and FAQ, the Galaxy Guide errata and the Winter 2025 errata post listed above. An entry names any other source it used; without one, no website or forum was searched for it.
+**Player Core sources**, for RULING-081 to RULING-095, and for what they add to RULING-012, RULING-021, RULING-072 and RULING-074, searched on 2026-12-30 (RULING-088 to RULING-095: 2027-01-01): the corpus of every Starfinder book, the Player Core errata and FAQ, the Galaxy Guide errata and the Winter 2025 errata post listed above. An entry names any other source it used; without one, no website or forum was searched for it.
 
 ### RULING-001
 
@@ -197,7 +197,7 @@ A feat can be taken only once unless it is repeatable, and a repeatable one at m
 - **Official text:** "Special Any special qualities of the rule are explained in this section. Usually this section appears in feats you can select more than once, explaining what happens when you do." (Starfinder Player Core p. 16).
 - **Status:** rules-silent
 - **Ruling:** A feat without `repeatable` is legal at most once per character; a second pick is a `duplicate-feat` problem. The rule is inferred from p. 16; no explicit rule states it. A repeatable feat whose text gives a number has that limit (`maxTimes`; pp. 76, 86, 87), and "a second time" is a limit of 2, unless the text names more levels for it: Adaptive Talent (p. 175) can be taken a second time as a 10th-level and as a 16th-level feat, so its limit is 3 with the first. Copies that another entity grants count toward it like picks: two granted copies leave one of three. A temporary copy never counts against a permanent one (`RULING-086`), but a temporary pick beyond the limit, counting the permanent copies, is refused. A copy that another entity grants is judged only by the granted copies that come before it. A limit without a fixed number, such as one for each attack of an ancestry (Galactic Ancestries p. 8), stays in the text and isn't enforced.
-- **Decided by:** user (design approval, 2026-12-12); what counts toward a printed limit: recorded default, no answer in the errata or FAQ (2026-12-30)
+- **Decided by:** user (design approval, 2026-12-12); what counts toward a printed limit: user (2027-01-01)
 - **Evidence searched:** Standard sources: forum consensus matches the inference; no explicit rule.
 - **Implemented in:** BUILD-017; sf2e-schema MODEL-077, `FeatBody.repeatable` and `FeatBody.maxTimes` annotations.
 - **Revisit when:** a book states the rule or an exception.
@@ -1234,3 +1234,110 @@ A temporary training or feat never stands in the way of a permanent one of the s
 - **Evidence searched:** Player Core sources: neither errata nor FAQ covers it, and the books' own passages pull both ways.
 - **Implemented in:** BUILD-016; sf2e-schema MODEL-073.
 - **Revisit when:** errata or a FAQ says which feats are for a skill.
+
+### RULING-088
+
+Armor that only Armor Ace gives the bulwark trait has the normal +3, not +4.
+
+- **Question:** The vesk feat Armor Ace gives armor the bulwark trait, and raises the modifier of armor that already has it. Does armor that got the trait from the feat count as already having it?
+- **Official text:** "When donning armor, you can grant it the bulwark trait until you remove it. When you're wearing armor that already has the bulwark trait, increase the modifier to Reflex saves to avoid damaging effects granted by that armor to +4, rather than +3." (Starfinder Player Core p. 76). "you add a +3 modifier instead of your Dexterity modifier" (p. 245, bulwark).
+- **Status:** ambiguous
+- **Ruling:** No. Such armor gives +3, and +4 is only for armor that has the trait without the feat. "Already" would otherwise say nothing, since every armor could have +4. Against: while the armor is worn, it has the trait.
+- **Decided by:** user (2027-01-01)
+- **Evidence searched:** Player Core sources: neither errata nor FAQ covers the feat.
+- **Implemented in:** the feat's entry in the data; no code.
+- **Revisit when:** errata or a FAQ covers Armor Ace.
+
+### RULING-089
+
+Strength doesn't lower the Speed penalty of a shield.
+
+- **Question:** A riot shield has a Speed penalty of –5 feet. Armor's penalty shrinks for a wearer who is strong enough. Does a shield's?
+- **Official text:** "If you meet the armor's Strength threshold (see below), you reduce the penalty by 5 feet." (Starfinder Player Core p. 245, Speed Penalty). "Shields have statistics that follow the same rules as armor: Price, Speed Penalty, and Bulk." and "A shield's Speed penalty applies whenever your character is holding the shield, whether they have raised it or not." (p. 250). The table of shields (p. 251) has no Strength column.
+- **Status:** ambiguous
+- **Ruling:** No. The reduction needs a Strength threshold to meet, and no shield prints one. Against: p. 250 gives a shield's Speed penalty the rules of armor, and the reduction is one of them.
+- **Decided by:** user (2027-01-01)
+- **Evidence searched:** Player Core sources: neither errata nor FAQ covers it.
+- **Implemented in:** BUILD-041.
+- **Revisit when:** a book prints a Strength value for a shield.
+
+### RULING-090
+
+Taking Cover behind one's own raised riot shield raises AC only; behind a mobile bulwark it gives greater cover.
+
+- **Question:** Take Cover normally helps AC, Reflex saves against area effects and some Stealth checks. Does it do all three for the wielder of a raised riot shield or mobile bulwark?
+- **Official text:** "When you have a riot shield or mobile bulwark raised, you can use the Take Cover action (page 410) to increase the circumstance bonus to AC to +4." (Starfinder Player Core p. 250). Greater cover gives "a +4 circumstance bonus to AC; to Reflex saves against area effects; and to Stealth checks to Hide, Sneak, or otherwise avoid detection" (p. 410), to a character who "would have standard cover". "A hefty shield grants its wielder standard cover." (p. 250); the mobile bulwark is hefty and the riot shield isn't (p. 251).
+- **Status:** ambiguous
+- **Ruling:** It depends on whether the shield gives cover of its own.
+  - **Riot shield:** AC only. The text on shields names one bonus, the one that the shield gives once it is raised, and doesn't say that its wielder has cover. Against: the action is the same Take Cover, whose own text names all three.
+  - **Mobile bulwark:** all three. The hefty trait gives its wielder standard cover, which Take Cover turns into greater cover. Against: the text on shields names AC alone for both. Known limit: the sheet has a line for AC and a note on the standard cover, but no numbers for Reflex saves and Stealth checks.
+  - Cover from anything else works as usual.
+- **Decided by:** user (2027-01-01)
+- **Evidence searched:** Player Core sources: neither errata nor FAQ covers it. Starfinder Galactic Ancestries has an osharu feat with the same wording for its armplates, and a second feat that names greater cover for them.
+- **Implemented in:** BUILD-041.
+- **Revisit when:** errata or a FAQ covers cover from one's own shield.
+
+### RULING-091
+
+An android's own upgrade slot doesn't take basic environmental protection.
+
+- **Question:** One android heritage gives the body an armor upgrade slot. Basic environmental protection goes in armor with the exposed trait. Can it go in the body?
+- **Official text:** "Your body has one armor upgrade slot that you can use to install armor upgrades" (Starfinder Player Core p. 43). "Usage installed in armor with the exposed trait" (p. 268). "You always have basic environmental protections (page 268)." (p. 42, android).
+- **Status:** ambiguous
+- **Ruling:** No. The slot opens the body to armor upgrades, but the upgrade's own usage still asks for the exposed trait, which a body doesn't have. Nothing is lost, because every android has these protections already. Known limit: the builder offers the upgrade for the heritage's first pick and then reports `bad-placement`.
+- **Decided by:** user (2027-01-01)
+- **Evidence searched:** Player Core sources: neither errata nor FAQ covers it.
+- **Implemented in:** BUILD-034.
+- **Revisit when:** errata or a FAQ covers upgrades in a body.
+
+### RULING-092
+
+Gun Expert doesn't raise martial guns for a Striker who has Operative Exploit.
+
+- **Question:** The operative archetype's Gun Expert raises simple and martial guns to expert. The Striker's exploit, which Operative Exploit gives to an archetype character, turns every increase with martial guns into others. Does Gun Expert raise martial guns for such a character?
+- **Official text:** "Your proficiency ranks for simple and martial guns increase to expert." (Starfinder Player Core p. 177, Gun Expert). "You gain the exploit of your chosen specialization." (p. 177, Operative Exploit). "Whenever you increase your proficiency with martial guns, you instead increase your proficiency with one-handed agile and finesse melee weapons, agile and finesse unarmed attacks, and simple guns." (p. 129, Striker). "If two rules conflict, the more specific one takes precedence." (p. 391). "If a rule seems to have wording with problematic repercussions or doesn't work as intended, work with your group to find a good solution" (p. 391).
+- **Status:** ambiguous
+- **Ruling:** No. Simple guns become expert, and martial guns keep the rank they have from elsewhere, such as trained from the dedication. "Whenever" leaves out no source, and the exploit says what becomes of exactly this increase. Without the exploit, or with another specialization, Gun Expert raises both. Ranks from the character's own class stay. Against: Gun Expert names martial guns and no exception, and a mystic or witchwarper Striker gets nothing from it, because their class and the exploit already give all the rest.
+- **Decided by:** user (2027-01-01)
+- **Evidence searched:** Player Core sources: the errata change other parts of the operative and leave this sentence alone, though the Winter 2025 errata post says that the Striker was buffed (RULING-036). A web search on 2027-01-01 found no official answer. The Starfinder system for Foundry VTT, read as code and not run, holds martial guns at trained for a Striker with Operative Exploit, but it also gives such a character higher ranks with other weapons than the archetype does, so it weighs little. Pathfinder's archetype feats of the same kind (Firearm Expert, Diverse Weapon Expert) have no such exploit beside them. Paizo's forum was seen only as search excerpts.
+- **Implemented in:** the entries of Gun Expert and Operative Exploit in the data; no code.
+- **Revisit when:** errata or a FAQ covers the Striker's exploit or Gun Expert.
+
+### RULING-093
+
+With a class and an archetype that both cast, Adapted Cantrip goes to the class.
+
+- **Question:** Adapted Cantrip swaps one cantrip for one of another tradition. Whose cantrip is it when a character casts from both a class and an archetype?
+- **Official text:** "Choose one cantrip from a magical tradition other than your own. [...] If you have a spell repertoire, replace one of your cantrips known with the chosen spell. You can cast this cantrip as a spell of your class's tradition." (Starfinder Player Core p. 52).
+- **Status:** ambiguous
+- **Ruling:** The class's. The feat speaks of "your class's tradition", and an archetype isn't the class. A character who casts only from an archetype uses the archetype's.
+- **Decided by:** user (2027-01-01)
+- **Evidence searched:** Player Core sources: neither errata nor FAQ covers it.
+- **Implemented in:** the feat's entry in the data; no code.
+- **Revisit when:** errata or a FAQ covers the feat.
+
+### RULING-094
+
+An archetype gives a spellcasting class feature from its basic spellcasting feat on, not from its dedication.
+
+- **Question:** Some feats need a "spellcasting class feature". A spellcasting archetype's dedication gives cantrips, and its basic spellcasting feat gives the first spell slot. Which of them meets the prerequisite?
+- **Official text:** "you don't qualify for feats and other rules that require you to be a spellcaster or have a spellcasting class feature—those require you to have spell slots" (Starfinder Player Core p. 297, on characters with focus spells only). Archetypes "always grant the ability to cast cantrips in their dedication", and the basic feats "grant a 1st-rank spell slot" (p. 174). Against: "A spellcaster is a character whose class or archetype grants them the spellcasting class feature." (p. 454).
+- **Status:** ambiguous
+- **Ruling:** The basic spellcasting feat. Page 297 says what these prerequisites need, which is spell slots, and the dedication gives none. Page 454 says that an archetype can give the feature, but not when. Using items that need Cast a Spell is a separate matter: p. 174 allows it from the spellcasting that the archetype gives.
+- **Decided by:** user (2027-01-01)
+- **Evidence searched:** Player Core sources: neither errata nor FAQ covers it.
+- **Implemented in:** the prerequisites of the feats in the data; no code.
+- **Revisit when:** errata or a FAQ defines the spellcasting class feature for archetypes.
+
+### RULING-095
+
+An archetype solarian's second solar weapon, from Twin Weapons, can have its own traits.
+
+- **Question:** The solarian archetype's solar weapon can't have additional traits. Twin Weapons gives a second solar weapon and has its wielder choose its traits. Does the archetype's limit cover the second weapon?
+- **Official text:** "Your weapon has the attuned and solarian traits, but you can't select additional traits and it gains no benefits based on your attunement." (Starfinder Player Core p. 178, Solarian Dedication). "You have a second solar weapon. When you take this feat or Re-Forge Solar Weapon, choose its traits separately from your first weapon." (p. 143, Twin Weapons).
+- **Status:** ambiguous
+- **Ruling:** No, the second weapon picks its traits as the feat says. The dedication limits the weapon it gives, and the feat has its own, later rule for the weapon it gives. Whether the second weapon gets benefits from attunement is left open. The data gives it none, so the photon attunement's fire damage isn't counted. Against: the second weapon is then better than the first, which needs Solar Weapon Customization for its traits.
+- **Decided by:** user (2027-01-01)
+- **Evidence searched:** Player Core sources: the errata change another sentence of the dedication, and the FAQ covers only how many manifestations there can be and whether they can be dropped or disarmed.
+- **Implemented in:** the feat's entry in the data; no code.
+- **Revisit when:** errata or a FAQ covers solar weapons of the archetype.

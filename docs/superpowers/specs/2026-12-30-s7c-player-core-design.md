@@ -4,12 +4,13 @@ Enters all of Starfinder Player Core into sf2e-data as entities of the sf2e-sche
 
 ## Where we are
 
-| Part                                                                                      | Status                              |
-| ----------------------------------------------------------------------------------------- | ----------------------------------- |
-| Corpus (telescope#344)                                                                    | Done                                |
-| Survey of the book, entry by entry                                                        | Done; its counts and gaps are below |
-| This design                                                                               | Approved                            |
-| **[Implementation plan](../plans/2026-12-30-s7c-player-core.md)**, then the pull requests | Plan approved; **→ Next: wave 1**   |
+| Part                                        | Status                                                      |
+| ------------------------------------------- | ----------------------------------------------------------- |
+| Corpus (telescope#344)                      | Done                                                        |
+| Survey of the book, entry by entry          | Done; its counts and gaps are below                         |
+| Fields in the schema and the builder        | Done                                                        |
+| The book's entries, then its errata and FAQ | Done: 2,040 entries, and two spells that the errata add     |
+| Comparison with Archives of Nethys          | A sample of each pull request; the rest is in telescope#440 |
 
 ## Goal
 
@@ -58,17 +59,17 @@ A player can build a legal 1st-level character of any Player Core class from pub
 
 ## What the book holds
 
-| Area                       | Entities  | Main content                                                                                                                                    |
-| -------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shared                     | about 340 | traits 208, conditions 45, weapon groups 23, armor groups 7, skills 19, damage types 16, senses 8, movements 5, traditions 4, progression 1     |
-| General and skill feats    | 158       | 22 with effects                                                                                                                                 |
-| Spells                     | 403       | 330 ranked, 36 cantrips, 33 focus, and 4 that Pathfinder prints                                                                                 |
-| Gear                       | 275       | weapons and armor from tables, the rest from stat blocks                                                                                        |
-| Ancestries and backgrounds | 369       | 10 ancestries, 45 heritages, 203 feats, 39 backgrounds, 37 languages (9 from Pathfinder), 25 deities and philosophies, and 10 items they define |
-| Classes                    | 446       | 6 classes, 120 features, 28 subclasses, 264 feats, 25 printed actions, 3 items                                                                  |
-| Archetypes                 | 54        | 54 feats                                                                                                                                        |
+| Area                       | Entities | Main content                                                                                                                                          |
+| -------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shared                     | 341      | traits 210, conditions 45, weapon groups 24, armor groups 7, skills 19, damage types 16, senses 9, movements 5, traditions 4, progression 1, the fist |
+| General and skill feats    | 157      | 79 with effects, 23 of them more than a note                                                                                                          |
+| Spells                     | 403      | 330 ranked, 36 cantrips, 33 focus, and 4 that Pathfinder prints                                                                                       |
+| Gear                       | 266      | weapons and armor from tables, the rest from stat blocks                                                                                              |
+| Ancestries and backgrounds | 369      | 10 ancestries, 45 heritages, 203 feats, 39 backgrounds, 37 languages (9 from Pathfinder), 25 deities and philosophies, and 10 items they define       |
+| Classes                    | 450      | 6 classes, 119 features, 28 subclasses, 265 feats, 22 printed actions, 10 items                                                                       |
+| Archetypes                 | 54       | 54 feats                                                                                                                                              |
 
-About 2,000 in all. The counts are the survey's and can move by a few when entries are read.
+2,040 in all, and two spells that the errata brings. Incredible Initiative is counted with the classes, because it refers to class features, and so are the seven upgrades that only the solarian's weapon takes.
 
 ## Sources
 

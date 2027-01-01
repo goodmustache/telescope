@@ -976,6 +976,170 @@ describe("launchers", () => {
     );
   });
 
+  it("[BUILD-043] the DC has the notes on area DCs that reach the grenade, each once, but not its modifiers", () => {
+    const on = (
+      id: string,
+      kind: JsonObject,
+      weapon?: JsonObject,
+      more: JsonObject = {},
+    ): JsonObject => ({
+      id,
+      activation: PASSIVE,
+      ...Object.fromEntries(
+        Object.entries(kind).map(([name, body]) => [
+          name,
+          {
+            ...(body as JsonObject),
+            selector: {
+              target: "SELECTOR_TARGET_AREA_DC",
+              ...(weapon === undefined ? {} : { weapon }),
+            },
+          },
+        ]),
+      ),
+      ...more,
+    });
+    const text = (markdown: string): JsonObject => ({
+      note: { text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown } },
+    });
+    const bonus = {
+      modifier: { bonusType: "BONUS_TYPE_STATUS", value: { constant: 1 } },
+    };
+    const toGrenade = { itemIds: ["item.grenade"] };
+    const effects = [
+      on("grenade", text("It dazzles."), toGrenade),
+      on("launcher", text("It recoils."), { itemIds: ["item.launcher"] }),
+      on("all", text("It is loud.")),
+      on("bonus", bonus, toGrenade),
+    ];
+    const fired = fire(effects).sheet.areaAttacks.map(({ dc }) => [
+      dc?.total,
+      dc?.notes,
+    ]);
+    expect(fired).toEqual([
+      [17, ["It recoils.", "It is loud.", "It dazzles."]],
+      [17, ["It recoils.", "It is loud."]],
+    ]);
+  });
+
+  it("[BUILD-043] of the notes on DCs, only those on area DCs are read with the grenade", () => {
+    const thrown = { term: { kind: "TERM_KIND_ITEM_TRAIT", value: "grenade" } };
+    const note = (target: string, text: string, when: JsonObject) => ({
+      id: text.toLowerCase().replaceAll(/[ _]/g, "-"),
+      activation: PASSIVE,
+      when,
+      note: {
+        selector: { target: `SELECTOR_TARGET_${target}` },
+        text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: text },
+      },
+    });
+    const both = (target: string) => [
+      note(target, `${target} yes`, thrown),
+      note(target, `${target} no`, { not: thrown }),
+    ];
+    const notes = (target: string) =>
+      fire(both(target), held.slice(0, 2)).sheet.areaAttacks.map(
+        ({ dc }) => dc?.notes,
+      );
+    expect(notes("AREA_DC")).toEqual([["AREA_DC no", "AREA_DC yes"]]);
+    for (const target of ["CLASS_DC", "ALL_CHECKS_AND_DCS"])
+      expect(notes(target)).toEqual([[`${target} no`]]);
+  });
+
+  it("[BUILD-031] each grade of a grenade has its own notes, fired or thrown", () => {
+    const says = (markdown: string, itemIds: string[]): JsonObject => ({
+      id: "save-results",
+      activation: PASSIVE,
+      note: {
+        selector: { target: "SELECTOR_TARGET_AREA_DC", weapon: { itemIds } },
+        text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown },
+      },
+    });
+    const graded = (also: string[] = []) => {
+      const ids = ["item.grenade", ...also];
+      const variants = [
+        { grade: "ITEM_GRADE_COMMERCIAL" },
+        {
+          grade: "ITEM_GRADE_TACTICAL",
+          effects: [says("Burns for 2.", ids)],
+        },
+      ];
+      return grenade(
+        "grenade",
+        {},
+        { body: { variants }, rest: { effects: [says("Burns for 1.", ids)] } },
+      );
+    };
+    const two = (how: JsonObject): Inventory => [
+      entry("grenade-1", how),
+      entry("grenade-2", { ...how, grade: "tactical" }),
+    ];
+    const notes = (b: ReturnType<typeof wield>) =>
+      b.sheet.areaAttacks.map((a) => [a.with ?? a.item, a.dc?.notes]);
+    const own = [
+      ["grenade-1", ["Burns for 1."]],
+      ["grenade-2", ["Burns for 2."]],
+    ];
+    const weapons = [launcher(), graded()];
+    const ready = entry("launcher-1", wielded);
+    expect(notes(fire([], [ready, ...two(worn)], weapons))).toEqual(own);
+    expect(notes(fire([], two(wielded), weapons))).toEqual(own);
+    expect(
+      notes(
+        fire(
+          [],
+          [...two(wielded), entry("gas-1", wielded)],
+          [graded(["item.gas"]), grenade("gas")],
+        ),
+      ),
+    ).toEqual([...own, ["gas-1", ["Burns for 1.", "Burns for 2."]]]);
+  });
+
+  it.each([
+    ["weapon", { weapon: { itemIds: ["item.grenade"] } }],
+    ["key", { key: "item.grenade" }],
+  ])(
+    "[BUILD-031] each grade of a grenade has its own DC modifier, by %s",
+    (_, selector: JsonObject) => {
+      const adds = (value: number): JsonObject => ({
+        id: "dc",
+        activation: PASSIVE,
+        modifier: {
+          selector: { target: "SELECTOR_TARGET_AREA_DC", ...selector },
+          bonusType: "BONUS_TYPE_UNTYPED",
+          value: { constant: value },
+        },
+      });
+      const variants = [
+        { grade: "ITEM_GRADE_COMMERCIAL" },
+        { grade: "ITEM_GRADE_TACTICAL", effects: [adds(2)] },
+      ];
+      const b = fire(
+        [],
+        [
+          entry("grenade-1", wielded),
+          entry("grenade-2", { ...wielded, grade: "tactical" }),
+        ],
+        [
+          grenade(
+            "grenade",
+            {},
+            { body: { variants }, rest: { effects: [adds(1)] } },
+          ),
+        ],
+      );
+      expect(
+        b.sheet.areaAttacks.map((a) => [
+          a.item,
+          a.dc?.modifiers.map((m) => m.value),
+        ]),
+      ).toEqual([
+        ["grenade-1", [1]],
+        ["grenade-2", [2]],
+      ]);
+    },
+  );
+
   it("[BUILD-043] a launcher without a grenade has only a note", () => {
     const none: Inventory = [entry("launcher-1", wielded)];
     const at = (inventory: Inventory) => {

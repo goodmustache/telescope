@@ -213,8 +213,8 @@ interface Change {
   readonly loadout: Loadout;
   /** What has the effect is unverified (BUILD-049). */
   readonly unverified: boolean;
-  /** The address of the item the effect's own item is in. */
-  readonly host?: Address;
+  /** The owned item that carries the effect. */
+  readonly carrier?: PlacedItem;
 }
 
 /** A change with the Strikes of one item that it reaches. */
@@ -680,7 +680,7 @@ function changesIn(
     loadout: Loadout,
     judged: Truth,
     unverified: boolean,
-    host?: Address,
+    carrier?: PlacedItem,
   ): void => {
     if (effect.kind.case !== "modifyItem" || judged === false) return;
     const entity = { id: owner.entityId, effects: [effect] };
@@ -708,7 +708,7 @@ function changesIn(
         ...optionTraits(modify.traitsChoice, owner, effects, state),
       ],
       unverified,
-      ...(host === undefined ? {} : { host }),
+      ...(carrier === undefined ? {} : { carrier }),
     });
   };
   const ofItems = new Set(
@@ -764,7 +764,7 @@ function changesIn(
         effect.when === undefined ||
           evaluate(effect.when, state, order, owner, { loadout: seen }),
         isUnverified(item.address),
-        item.host,
+        item,
       );
     }
   }
@@ -924,7 +924,7 @@ const withBulk = (body: ItemBody, bulk: Bulk | undefined): ItemBody =>
  * Modelling choice: a thrown Strike is ranged, so a change for ranged weapons reaches it alone (RULING-030).
  */
 function matcher(
-  { modify, owner, host }: Change,
+  { modify, owner, carrier: from }: Change,
   state: State,
   reach: HostReach,
 ): (work: Work) => readonly Strike[] | undefined {
@@ -943,6 +943,8 @@ function matcher(
         });
   const asksHost = items.host || weapon.some((w) => w.host);
   const picks: MatchContext["picks"] = (id) => picksAt(state, owner, id);
+  const host = from?.host;
+  const carrier = from && { itemId: owner.entityId, address: from.address };
   const ids = new Set(items.itemIds);
   return (work) => {
     const { itemId, baseItemId } = work.view;
@@ -962,6 +964,7 @@ function matcher(
       characterLevel: state.level,
       picks,
       self: other || (host !== undefined && address === host),
+      ...(carrier === undefined ? {} : { carrier }),
       ...(work.host === undefined ? {} : { host: work.host }),
     };
     const unarmed =

@@ -113,6 +113,39 @@ describe("build", () => {
     }
   });
 
+  it("[BUILD-026] the sheet has the same text from one source once", () => {
+    const note = (
+      id: string,
+      target: string,
+      markdown: string,
+    ): JsonObject => ({
+      id,
+      activation: "ACTIVATION_PASSIVE",
+      note: {
+        text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown },
+        selector: { target: `SELECTOR_TARGET_${target}` },
+      },
+    });
+    const b = play(
+      [
+        feat("feat.a", "GENERAL", {}, [
+          note("skills", "ALL_SKILLS", "Ask a friend."),
+          note("strikes", "STRIKE_ATTACK", "Ask a friend."),
+          note("other", "STRIKE_ATTACK", "Ask twice."),
+        ]),
+        feat("feat.b", "GENERAL", {}, [
+          note("skills", "ALL_SKILLS", "Ask a friend."),
+        ]),
+      ],
+      { background: [grantFixed("a", "feat.a"), grantFixed("b", "feat.b")] },
+    );
+    expect(b.sheet.notes.map((n) => [n.id, n.source])).toEqual([
+      ["Ask a friend.", "feat.a"],
+      ["Ask twice.", "feat.a"],
+      ["Ask a friend.", "feat.b"],
+    ]);
+  });
+
   it("[BUILD-002] permuting the stored choices gives a deep-equal build", () => {
     const { ruleset, file } = starter();
     const reversed = { ...file, choices: [...file.choices].reverse() };

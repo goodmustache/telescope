@@ -455,6 +455,43 @@ describe("computeSheet", () => {
     ]);
   });
 
+  const noted = (id: string, target: string, markdown: string, key = "") =>
+    eff({
+      id,
+      note: {
+        text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown },
+        selector: {
+          target: `SELECTOR_TARGET_${target}`,
+          ...(key === "" ? {} : { key }),
+        },
+      },
+    });
+
+  it("[BUILD-021] a note on initiative is one on Perception, skills and Lores, and on the sheet", () => {
+    const sheet = sheetOf([
+      src("feat.a", noted("n", "INITIATIVE", "Go early.")),
+    ]);
+    for (const id of ["perception", "skill.brawn", "lore.spacefaring"])
+      expect(stat(sheet, id).notes).toEqual(["Go early."]);
+    expect(stat(sheet, "save.will").notes).toEqual([]);
+    expect(sheet.notes.map((n) => n.id)).toEqual(["Go early."]);
+    expect(sheet.initiative).toEqual([]);
+  });
+
+  it("[BUILD-021] the same text from one source is on a stat once", () => {
+    const sheet = sheetOf([
+      src("feat.a", noted("n", "ALL_SKILLS", "Ask a friend.")),
+      src("feat.a", noted("m", "SKILL", "Ask a friend.", "skill.brawn")),
+      src("feat.a", noted("o", "ALL_SKILLS", "Ask twice.")),
+      src("feat.b", noted("n", "SKILL", "Ask a friend.", "skill.brawn")),
+    ]);
+    expect(stat(sheet, "skill.brawn").notes).toEqual([
+      "Ask a friend.",
+      "Ask twice.",
+      "Ask a friend.",
+    ]);
+  });
+
   it("[BUILD-021] a situational initiative note says so", () => {
     const sheet = sheetOf([
       src("feat.a", modifier("m", "INITIATIVE", 2), { truth: "situational" }),

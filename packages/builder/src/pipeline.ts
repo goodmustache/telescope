@@ -141,7 +141,8 @@ const NONE: ReadonlySet<string> = new Set();
 
 /**
  * One statistic: its base parts, the modifiers of `sources` whose selector `reaches` it, and the lines of an item's
- * own statistics, all stacked together. A note that reaches it is a note of the stat, and so is an initiative modifier.
+ * own statistics, all stacked together. A note that reaches it is a note of the stat, the same text from one source
+ * once, and so is an initiative modifier.
  * A source whose truth is false adds nothing; neither does one whose value is an error, which the build reports.
  * Its lines say which of their sources are unverified; only a comparison says it of the total (BUILD-049).
  *
@@ -157,6 +158,7 @@ export function computeStat(
 ): Stat {
   const lines: Line[] = [];
   const notes: string[] = [];
+  const noted = new Set<string>();
   for (const s of sources) {
     const { kind } = s.effect;
     if (s.truth === false) continue;
@@ -164,7 +166,10 @@ export function computeStat(
     const { selector } = kind.value;
     if (selector === undefined || !reaches(selector)) continue;
     if (kind.case === "note") {
-      notes.push(kind.value.text?.markdown ?? "");
+      const text = kind.value.text?.markdown ?? "";
+      const key = JSON.stringify([s.source, text]);
+      if (!noted.has(key)) notes.push(text);
+      noted.add(key);
       continue;
     }
     const line = lineOf(s, kind.value, state);
@@ -303,7 +308,7 @@ export const computeSheet: (
     else if (kind.case !== "modifier") continue;
     const { selector } = kind.value;
     const ids =
-      kind.case === "modifier" && selector?.target === SelectorTarget.INITIATIVE
+      selector?.target === SelectorTarget.INITIATIVE
         ? initiative
         : reach(selector, index, speedIds, ownLores(state, s));
     const isPenalty =

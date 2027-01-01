@@ -44,6 +44,7 @@ import {
   judge,
   matching,
   numberIn,
+  onlyCarrier,
   ownerAt,
   playNotes,
   report,
@@ -422,7 +423,7 @@ const emptyNote = (
  *
  * Rules: Starfinder Player Core › Equipment › Grenades › Grenade Launchers
  * Modelling choice: the grenade gives the save, the damage and the traits, and the launcher the DC, the actions and
- * the range (RULING-035).
+ * the range (RULING-035). The notes on area DCs say what the grenade does, so those that reach it are on the DC too.
  */
 function launched(
   run: Run,
@@ -434,12 +435,24 @@ function launched(
   const { range } = launcher.mode;
   const added = addedShots(run, launcher);
   const dcs = new Map<string, Stat>();
+  const areaNotes: Run = {
+    ...run,
+    sources: run.sources.filter(
+      ({ source: { effect } }) =>
+        effect.kind.case === "note" &&
+        effect.kind.value.selector?.target === SelectorTarget.AREA_DC,
+    ),
+  };
   const dcFor = (charge: ReadyAttack): Stat => {
     const lines = shoddyLines(run.gear, charge);
-    const key = JSON.stringify(lines);
+    const notes = sourcesOf(areaNotes, charge).filter((s) => s.truth !== false);
+    const key = JSON.stringify([
+      lines,
+      notes.map((s) => [s.source, s.via, s.effect.id]),
+    ]);
     const known = dcs.get(key);
     if (known !== undefined) return known;
-    const dc = dcOf(run, launcher, lines);
+    const dc = dcOf(run, launcher, lines, notes);
     dcs.set(key, dc);
     return dc;
   };
@@ -512,7 +525,16 @@ function dcSources(gear: Gear): readonly DcSource[] {
     if (selector === undefined || !DC_TARGETS.has(selector.target)) return [];
     const owner = ownerAt(source.source, source.via);
     return [
-      { source, owner, reaches: reachOf(gear, selector, owner, reachOfHost) },
+      {
+        source,
+        owner,
+        reaches: onlyCarrier(
+          gear,
+          selector,
+          owner,
+          reachOf(gear, selector, owner, reachOfHost),
+        ),
+      },
     ];
   });
 }
@@ -530,7 +552,7 @@ function reachOf(
 }
 
 /**
- * The class DC with what reaches the weapon's area attacks, and `more` lines.
+ * The class DC with what reaches the weapon's area attacks, `more` lines and `notes`.
  *
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 10: Finishing Details › Class DC
  */
@@ -538,12 +560,13 @@ function dcOf(
   run: Run,
   attack: ReadyAttack,
   more: readonly OwnLine[] = [],
+  notes: readonly ModifierSource[] = [],
 ): Stat {
   const { gear, base } = run;
   return computeStat(
     "area-dc",
     base,
-    sourcesOf(run, attack),
+    [...sourcesOf(run, attack), ...notes],
     gear.state,
     () => true,
     [...trackingLines(gear, attack), ...shoddyLines(gear, attack), ...more],

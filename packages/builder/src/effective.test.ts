@@ -2546,6 +2546,147 @@ describe("effectiveItems: what an installed item changes", () => {
   });
 });
 
+describe("effectiveItems: what an item changes by its own id", () => {
+  const SELF = { itemIds: ["item.blade"] };
+  const HURTS = { extraDamage: [{ dice: 1, die: 4 }] };
+  const OTHER = gun({ groupId: "weapon-group.axe", range: 0 }, [], "other", {
+    baseItemId: "item.blade",
+  });
+  const carries = (items: JsonObject, body: JsonObject = {}): JsonObject => {
+    const made = blade();
+    return {
+      ...made,
+      item: { ...(made["item"] as JsonObject), ...body },
+      effects: [change(HURTS, items)],
+    };
+  };
+  const gift = (id: string): JsonObject =>
+    grantFixed(id, "item.blade", { separate: true });
+  /** For each weapon, the address of every item whose damage it deals. */
+  const hurts = (
+    weapon: JsonObject,
+    bought: readonly string[],
+    ...gifts: JsonObject[]
+  ) =>
+    [
+      ...effective([origin(...gifts), weapon, OTHER], {
+        inventory: bought.map((id) => entry(id)),
+      }).items.entries(),
+    ].map(
+      ([address, found]) =>
+        [address, only(found).extraDamage.map(({ via }) => via)] as const,
+    );
+
+  it("[BUILD-031] of two bought copies, each changes itself only, and no item based on it", () => {
+    expect(hurts(carries(SELF), ["blade-1", "blade-2", "other-1"])).toEqual([
+      ["blade-1", ["blade-1"]],
+      ["blade-2", ["blade-2"]],
+      ["other-1", []],
+    ]);
+  });
+
+  it("[BUILD-031] so does a granted copy, beside a bought one or another granted one", () => {
+    const eachItself = (found: ReturnType<typeof hurts>, count: number) => {
+      const carriers = found.map(([, by]) => by);
+      expect(carriers.map((by) => by.length)).toEqual(Array(count).fill(1));
+      expect(new Set(carriers.flat()).size).toBe(count);
+    };
+    eachItself(hurts(carries(SELF), [], gift("a")), 1);
+    eachItself(hurts(carries(SELF), ["blade-1"], gift("a")), 2);
+    eachItself(hurts(carries(SELF), [], gift("a"), gift("b")), 2);
+  });
+
+  it("[BUILD-031] its own id among those of a weapon or armor match reaches that copy only, too", () => {
+    const two = ["blade-1", "blade-2"];
+    expect(hurts(carries({ weapon: [SELF] }), two)).toEqual([
+      ["blade-1", ["blade-1"]],
+      ["blade-2", ["blade-2"]],
+    ]);
+    const plate: JsonObject = {
+      ...suit("LIGHT"),
+      effects: [
+        change(
+          { armor: { acBonusIncrease: 1 } },
+          { armor: [{ itemIds: ["item.suit"] }] },
+        ),
+      ],
+    };
+    const { get } = effective([plate], {
+      inventory: [entry("suit-1", worn), entry("suit-2", worn)],
+    });
+    expect(
+      ["suit-1", "suit-2"].map((id) => get(id).body.armor?.acBonus),
+    ).toEqual([2, 2]);
+  });
+
+  it("[BUILD-031] another id that it lists, or a match without its id, reaches every copy", () => {
+    const all = (...ids: string[]) =>
+      ids.map((id) => [id, ["blade-1", "blade-2"]]);
+    const owned = ["blade-1", "blade-2", "other-1", "other-2"];
+    expect(
+      hurts(carries({ itemIds: ["item.blade", "item.other"] }), owned),
+    ).toEqual([
+      ["blade-1", ["blade-1"]],
+      ["blade-2", ["blade-2"]],
+      ...all("other-1", "other-2"),
+    ]);
+    expect(
+      hurts(carries({ weapon: [{ groupIds: ["weapon-group.axe"] }] }), owned),
+    ).toEqual(all(...owned));
+  });
+
+  it("[BUILD-031] the id of the item that the carrier is based on reaches every copy", () => {
+    const based = carries(
+      { itemIds: ["item.sword"] },
+      { baseItemId: "item.sword" },
+    );
+    expect(hurts(based, ["blade-1", "blade-2"])).toEqual([
+      ["blade-1", ["blade-1", "blade-2"]],
+      ["blade-2", ["blade-1", "blade-2"]],
+    ]);
+  });
+
+  it("[BUILD-031] each copy has the trait that its own pick gives", () => {
+    const form = {
+      id: "form",
+      activation: PASSIVE,
+      choiceSet: {
+        id: "form",
+        count: one,
+        optionList: {
+          options: ["tech", "analog"].map((name) => ({
+            id: name,
+            label: name,
+            trait: { name },
+          })),
+        },
+      },
+    };
+    const ring = item(
+      "ring",
+      {},
+      {
+        effects: [
+          form,
+          change({ traitsChoice: "form" }, { itemIds: ["item.ring"] }),
+        ],
+      },
+    );
+    const picked = (id: string, option: string) =>
+      entry(id, {
+        ...worn,
+        choices: [{ slot: "item.ring/form", level: 0, picks: [{ option }] }],
+      });
+    const { get } = effective([ring], {
+      inventory: [picked("ring-1", "tech"), picked("ring-2", "analog")],
+    });
+    expect(["ring-1", "ring-2"].map((id) => names(get(id).traits))).toEqual([
+      ["tech"],
+      ["analog"],
+    ]);
+  });
+});
+
 describe("effectiveItems: a configured weapon", () => {
   it("[BUILD-036] takes the damage type, group and traits picked for it", () => {
     const form = {

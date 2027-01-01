@@ -34,7 +34,7 @@ import { evalExpr } from "./expr.ts";
 import type { Gear } from "./gear.ts";
 import { compareStrings } from "./keys.ts";
 import type { EvalContext } from "./loadout.ts";
-import { type MatchContext, weaponMatches } from "./match.ts";
+import { isOneOf, type MatchContext, weaponMatches } from "./match.ts";
 import type { Address } from "./owned.ts";
 import { computeStat, type ModifierSource, type OwnLine } from "./pipeline.ts";
 import { traitName } from "./pools.ts";
@@ -416,10 +416,38 @@ function strikeSources(gear: Gear): readonly StrikeSource[] {
         source,
         owner,
         target: selector.target,
-        reaches: reachOf(gear, selector, owner, reachOfHost),
+        reaches: onlyCarrier(
+          gear,
+          selector,
+          owner,
+          reachOf(gear, selector, owner, reachOfHost),
+        ),
       },
     ];
   });
+}
+
+/**
+ * `reaches` for a selector, which by the id of the owned item that carries the effect takes only that copy.
+ *
+ * Modelling choice: each grade of an item carries its own effects, and a match for weapons has no grade to tell them
+ * apart.
+ */
+export function onlyCarrier(
+  { state, loadout }: Gear,
+  { key, weapon }: Selector,
+  owner: Owner,
+  reaches: Reach,
+): Reach {
+  const ids = weapon === undefined ? [key] : weapon.itemIds;
+  if (!ids.includes(owner.entityId)) return reaches;
+  const carrier = itemOf(owner, state, loadout.entries)?.item.address;
+  if (carrier === undefined) return reaches;
+  const others = ids.filter((id) => id !== owner.entityId);
+  return (attack) =>
+    (attack.item.placed.address === carrier ||
+      isOneOf(others, attack.view.item)) &&
+    reaches(attack);
 }
 
 export const ownerAt = (entityId: string, via: string | undefined): Owner => ({

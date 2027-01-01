@@ -811,6 +811,175 @@ describe("shields", () => {
     expect(statOf(implanted, "ac").notes).toEqual([]);
   });
 
+  describe("cover from a hefty shield", () => {
+    const COVER = "+4 circumstance item.board/item:greater-cover?";
+    const STATS = ["save.reflex", "skill.stealth"] as const;
+    const coverOf = (b: Build) => STATS.map((id) => own(b, id));
+
+    it("[BUILD-061] a hefty shield gives situational lines on Reflex and Stealth, outside the totals", () => {
+      const b = holds([board(SHIELD, ["hefty 2"])]);
+      expect(coverOf(b)).toEqual([[COVER], [COVER]]);
+      expect(own(b, "ac")).toEqual(LINES);
+      const plain = holds([board(SHIELD)]);
+      for (const id of STATS)
+        expect(statOf(b, id).total).toBe(statOf(plain, id).total);
+      for (const id of ["save.fortitude", "save.will", "skill.acrobatics"])
+        expect(own(b, id)).toEqual([]);
+    });
+
+    it("[BUILD-061] each of the two stats has a note on what the line applies to", () => {
+      const b = holds([board(SHIELD, ["hefty 2"])]);
+      expect(STATS.map((id) => statOf(b, id).notes)).toEqual([
+        [
+          'Taking Cover behind "board-1" helps only Reflex saves against area effects.',
+        ],
+        [
+          'Taking Cover behind "board-1" helps only Stealth checks to Hide or otherwise avoid detection, but not to Sneak, which gets the +2 of standard cover.',
+        ],
+      ]);
+    });
+
+    it("[BUILD-061] the line and its note are on the DC of Stealth, not on that of Reflex", () => {
+      const b = holds([board(SHIELD, ["hefty 2"])]);
+      const plain = holds([board(SHIELD)]);
+      expect(STATS.map((id) => own(b, `dc.${id}`))).toEqual([[], [COVER]]);
+      expect(STATS.map((id) => statOf(b, `dc.${id}`).notes)).toEqual([
+        [],
+        statOf(b, "skill.stealth").notes,
+      ]);
+      for (const id of STATS) {
+        expect(statOf(b, `dc.${id}`).total).toBe(10 + statOf(b, id).total);
+        expect(statOf(plain, `dc.${id}`).notes).toEqual([]);
+      }
+    });
+
+    it("[BUILD-022] [BUILD-061] the DCs keep the other modifiers of their checks, without the other notes", () => {
+      const nimble = (target: JsonObject, id: string) => [
+        {
+          id,
+          activation: "ACTIVATION_TOGGLED",
+          modifier: {
+            selector: target,
+            bonusType: "BONUS_TYPE_CIRCUMSTANCE",
+            value: { constant: 1 },
+          },
+        },
+        {
+          id: `${id}-note`,
+          activation: "ACTIVATION_PASSIVE",
+          note: {
+            selector: target,
+            text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown: "Quick." },
+          },
+        },
+      ];
+      const b = holds(
+        [
+          board(SHIELD, ["hefty 2"]),
+          feat("feat.nimble", "GENERAL", {}, [
+            ...nimble({ target: "SELECTOR_TARGET_SAVE", key: "reflex" }, "r"),
+            ...nimble(
+              { target: "SELECTOR_TARGET_SKILL", key: "skill.stealth" },
+              "s",
+            ),
+          ]),
+        ],
+        { feats: ["feat.nimble"] },
+      );
+      expect(
+        STATS.map((id) =>
+          statOf(b, `dc.${id}`)
+            .modifiers.map((m) => m.effectId)
+            .toSorted(),
+        ),
+      ).toEqual([["r"], ["item:greater-cover", "s"]]);
+      expect(statOf(b, "dc.skill.stealth").notes).not.toContain("Quick.");
+    });
+
+    it("[BUILD-061] a shield without the trait raises AC only, whatever its bonus for taking cover", () => {
+      const b = holds([board(SHIELD)]);
+      expect(own(b, "ac")).toEqual(LINES);
+      expect(coverOf(b)).toEqual([[], []]);
+      expect(STATS.flatMap((id) => statOf(b, id).notes)).toEqual([]);
+    });
+
+    it("[BUILD-061] a hefty shield that prints no bonus for taking cover raises AC by 4 as well", () => {
+      const b = holds([board({ acBonus: 2 }, ["hefty 3"])]);
+      expect(own(b, "ac")).toEqual(LINES);
+      expect(coverOf(b)).toEqual([[COVER], [COVER]]);
+      expect(own(holds([board({ acBonus: 2 })]), "ac")).toEqual([LINES[0]]);
+    });
+
+    it("[BUILD-061] a hefty shield's own bonus for taking cover decides its one line on AC", () => {
+      const b = holds([board({ acBonus: 2, coverAcBonus: 5 }, ["hefty 3"])]);
+      expect(own(b, "ac")).toEqual([
+        LINES[0],
+        "+5 circumstance item.board/item:cover-ac-bonus?",
+      ]);
+    });
+
+    it("[BUILD-061] a hefty shield that can't be raised gives no cover", () => {
+      for (const state of ["held", "worn", "carried"] as const) {
+        const b = holds([board(SHIELD, ["hefty 2"])], {
+          inventory: [entry("board-1", { state })],
+        });
+        expect(coverOf(b)).toEqual([[], []]);
+        expect(STATS.flatMap((id) => statOf(b, id).notes)).toEqual([]);
+      }
+    });
+
+    it("[BUILD-061] the shield's AC bonuses and its condition don't change the cover", () => {
+      const b = holds([board({ coverAcBonus: 5 }, ["hefty 2"])], {
+        inventory: [entry("board-1", { state: "wielded", shoddy: true })],
+      });
+      expect(coverOf(b)).toEqual([[COVER], [COVER]]);
+      expect(coverOf(holds([board({}, ["hefty"])]))).toEqual([
+        [COVER],
+        [COVER],
+      ]);
+    });
+
+    it("[BUILD-023] [BUILD-061] the line leaves another circumstance bonus applied", () => {
+      const b = holds(
+        [
+          board(SHIELD, ["hefty 2"]),
+          feat("feat.nimble", "GENERAL", {}, [
+            {
+              id: "m",
+              activation: "ACTIVATION_PASSIVE",
+              modifier: {
+                selector: { target: "SELECTOR_TARGET_SAVE", key: "reflex" },
+                bonusType: "BONUS_TYPE_CIRCUMSTANCE",
+                value: { constant: 1 },
+              },
+            },
+          ]),
+        ],
+        { feats: ["feat.nimble"] },
+      );
+      expect(
+        statOf(b, "save.reflex")
+          .modifiers.map((m) => `${m.value} ${m.bonusType} ${m.status}`)
+          .toSorted(),
+      ).toEqual(["1 circumstance applied", "4 circumstance situational"]);
+    });
+
+    it("[BUILD-061] [BUILD-049] an uncommon shield's cover lines are unverified", () => {
+      const marks = (top: JsonObject) => {
+        const b = wears([board(SHIELD, ["hefty 2"], {}, top)], wielded());
+        // A line and a note on each of the two stats.
+        expect(doubted("item:greater-cover")).toEqual(
+          Array.from({ length: 4 }, () => top === UNCOMMON),
+        );
+        return STATS.flatMap((id) =>
+          statOf(b, id).modifiers.map((m) => m.unverified ?? false),
+        );
+      };
+      expect(marks(UNCOMMON)).toEqual([true, true]);
+      expect(marks({})).toEqual([false, false]);
+    });
+  });
+
   it("[BUILD-041] hefty, compact and retractable shields have notes", () => {
     const notes = (trait: string, value = 0) => {
       const b = holds([board(SHIELD, [trait])], {

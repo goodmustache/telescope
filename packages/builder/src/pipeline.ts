@@ -96,6 +96,10 @@ export interface ArmorSheet {
   readonly sources: readonly ModifierSource[];
 }
 
+/** The name of the lines and notes that a shield gives for greater cover (BUILD-061), and their effect id. */
+export const GREATER_COVER_STATISTIC = "greater-cover";
+const GREATER_COVER_EFFECT = `item:${GREATER_COVER_STATISTIC}`;
+
 /** The sheet without what it says of the owned items. */
 export type CharacterSheet = Omit<
   Sheet,
@@ -345,14 +349,28 @@ export const computeSheet: (
   }
   // Modelling choice: a DC derived from a check carries the check's always-on modifiers (RULING-003).
   // Rules: Starfinder Player Core › Playing the Game › Checks › Step 3: Compare to DC › Getting a DC from a Modifier
+  // Greater cover leaves the Reflex DC, which no area effect is rolled against (BUILD-061).
+  // Modelling choice: it stays on the Stealth DC, which Seek is rolled against, with its note (RULING-090).
+  // Rules: Starfinder Player Core › Playing the Game › Movement › Cover
+  // Rules: Starfinder Player Core › Playing the Game › Actions › Basic Actions › Basic Actions › Seek
   for (const check of checks) {
     const id = `dc.${check.id}`;
+    const noCover = check.id === "save.reflex";
+    const cover = noCover
+      ? []
+      : (reaching.get(check.id) ?? []).flatMap(({ effect: { id, kind } }) =>
+          id === GREATER_COVER_EFFECT && kind.case === "note"
+            ? [kind.value.text?.markdown ?? ""]
+            : [],
+        );
     stats.set(id, {
       id,
       total: 10 + check.total,
       base: derivedDcBase(check.base),
-      modifiers: check.modifiers,
-      notes: [],
+      modifiers: noCover
+        ? check.modifiers.filter((m) => m.effectId !== GREATER_COVER_EFFECT)
+        : check.modifiers,
+      notes: cover,
       unverified: false,
     });
   }

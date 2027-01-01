@@ -1265,16 +1265,18 @@ Strength doesn't lower the Speed penalty of a shield.
 
 Taking Cover behind one's own raised riot shield raises AC only; behind a mobile bulwark it gives greater cover.
 
-- **Question:** Take Cover normally helps AC, Reflex saves against area effects and some Stealth checks. Does it do all three for the wielder of a raised riot shield or mobile bulwark?
-- **Official text:** "When you have a riot shield or mobile bulwark raised, you can use the Take Cover action (page 410) to increase the circumstance bonus to AC to +4." (Starfinder Player Core p. 250). Greater cover gives "a +4 circumstance bonus to AC; to Reflex saves against area effects; and to Stealth checks to Hide, Sneak, or otherwise avoid detection" (p. 410), to a character who "would have standard cover". "A hefty shield grants its wielder standard cover." (p. 250); the mobile bulwark is hefty and the riot shield isn't (p. 251).
+- **Question:** Take Cover normally helps AC, Reflex saves against area effects and some Stealth checks. Does it do all three for the wielder of a raised riot shield or mobile bulwark? And does the bonus to Stealth checks also raise the Stealth DC when someone Seeks the character?
+- **Official text:** "When you have a riot shield or mobile bulwark raised, you can use the Take Cover action (page 410) to increase the circumstance bonus to AC to +4." (Starfinder Player Core p. 250). Greater cover gives "a +4 circumstance bonus to AC; to Reflex saves against area effects; and to Stealth checks to Hide, Sneak, or otherwise avoid detection" (p. 410), to a character who "would have standard cover". "A hefty shield grants its wielder standard cover." (p. 250); the mobile bulwark is hefty and the riot shield isn't (p. 251). Sneak: "Because you're moving, the bonus increase from Taking Cover doesn't apply." (p. 207). The rules on cover (p. 416) name Stealth checks too, and not the DC. Seek is a Perception check against the Stealth DC (p. 409). "Your DC for a given statistic is 10 + the total modifier for that statistic." (p. 393).
 - **Status:** ambiguous
 - **Ruling:** It depends on whether the shield gives cover of its own.
   - **Riot shield:** AC only. The text on shields names one bonus, the one that the shield gives once it is raised, and doesn't say that its wielder has cover. Against: the action is the same Take Cover, whose own text names all three.
-  - **Mobile bulwark:** all three. The hefty trait gives its wielder standard cover, which Take Cover turns into greater cover. Against: the text on shields names AC alone for both. Known limit: the sheet has a line for AC and a note on the standard cover, but no numbers for Reflex saves and Stealth checks.
+  - **Mobile bulwark:** all three. The hefty trait gives its wielder standard cover, which Take Cover turns into greater cover. Against: the text on shields names AC alone for both. Sneak is the exception among the Stealth checks: its own text leaves out what Take Cover adds, so it keeps the +2 of standard cover. Known limit: the sheet has lines for greater cover, but only notes for the standard cover of a shield that is raised without taking cover.
+  - **Any other hefty shield:** all three, for the same reason, also when its entry prints no AC bonus for taking cover (Starfinder Tech Core p. 93 has one).
+  - **Stealth DC:** the +4 of greater cover also counts when someone Seeks the character. A DC is 10 plus the modifier of its statistic, and a bonus to a check carries to the DC derived from it ([RULING-003](#ruling-003)). Seek is also where avoiding detection is tested against that DC. Against: the texts on cover name Stealth checks only. As on the check, the bonus is situational, so it is never in the DC's total.
   - Cover from anything else works as usual.
 - **Decided by:** user (2027-01-01)
 - **Evidence searched:** Player Core sources: neither errata nor FAQ covers it. Starfinder Galactic Ancestries has an osharu feat with the same wording for its armplates, and a second feat that names greater cover for them.
-- **Implemented in:** BUILD-041.
+- **Implemented in:** BUILD-041, BUILD-061.
 - **Revisit when:** errata or a FAQ covers cover from one's own shield.
 
 ### RULING-091

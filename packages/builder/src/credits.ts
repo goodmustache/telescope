@@ -16,7 +16,7 @@ import { type Address, copiesOf, hostOf, listedView } from "./owned.ts";
 import { computeStat } from "./pipeline.ts";
 import type { PlacedItem } from "./place.ts";
 import { progressionOf, show } from "./slots.ts";
-import { instanceOrder, type State } from "./state.ts";
+import { instanceOrder, type State, standingInstances } from "./state.ts";
 import type { BuildProblem, CheckedPart, Wealth } from "./types.ts";
 
 /**
@@ -231,7 +231,7 @@ function firstInstances(
   );
   const first = new Map<string, number>();
   if (wanted.size === 0) return first;
-  for (const { owner, order } of state.instances?.values() ?? []) {
+  for (const { owner, order } of standingInstances(state)) {
     const { entityId } = owner;
     if (wanted.has(entityId))
       first.set(entityId, Math.min(order, first.get(entityId) ?? order));

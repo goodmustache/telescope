@@ -131,6 +131,20 @@ describe("grantedSpellEffects", () => {
     ]);
   });
 
+  test("[BUILD-058] leaves out an instance that doesn't apply", () => {
+    const state = stateOf(["feat.copied"], {}, [
+      feat("copied", [innate("copied")]),
+    ]);
+    const owner = { entityId: "feat.copied" };
+    const read = (unapplied: boolean) =>
+      grantedSpellEffects({
+        ...state,
+        instances: new Map([["copied", { owner, order: 0, unapplied }]]),
+      });
+    expect(read(false)).toHaveLength(1);
+    expect(read(true)).toEqual([]);
+  });
+
   test("[BUILD-056] leaves out an effect whose `when` is false, one that isn't passive and a skipped copy", () => {
     const state = stateOf(["feat.off", "feat.toggled", "feat.copied"], {}, [
       feat("off", [

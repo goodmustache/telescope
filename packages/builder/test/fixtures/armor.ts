@@ -222,3 +222,12 @@ export const speedOf = (b: Build, id = "movement.land") => {
 /** The initiative notes of Perception, which every check for initiative has. */
 export const initiative = (b: Build): string[] =>
   statOf(b, "perception").notes.filter((n) => n.startsWith("Initiative: "));
+
+/** A made-up armor group, `armor-group.<name>`. */
+export const armorGroup = (name: string): JsonObject =>
+  entity(`armor-group.${name}`, { armorGroup: {} });
+
+/** The `armor` fields of a `suit` in the group `armor-group.<name>`. */
+export const inArmorGroup = (name: string): JsonObject => ({
+  groupId: `armor-group.${name}`,
+});

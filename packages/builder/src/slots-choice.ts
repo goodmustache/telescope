@@ -4,8 +4,10 @@ import type {
   ChoicePreset,
   ChoiceSet,
   SpellcastingRef,
+  TemporaryLimit,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import {
+  type Effect,
   SpellFilterSchema,
   TraitsMatch,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
@@ -17,17 +19,31 @@ import {
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import { isFieldSet } from "@bufbuild/protobuf";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import {
+  type Predicate,
+  TermKind,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
+import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
 import { isPicked, type ItemView, itemMatches } from "./match.ts";
 import { listedView } from "./owned.ts";
 import { traitName, traitNames } from "./pools.ts";
-import { evaluate, picksAt, picksEntity, trainingRank } from "./predicate.ts";
+import {
+  choicesRead,
+  evaluate,
+  picksAt,
+  picksEntity,
+  trainingRank,
+} from "./predicate.ts";
 import {
   dataProblem,
   entitiesOfKind,
   evalCount,
+  isReprintedLanguage,
   isSkillEntity,
   kindOf,
+  ownLimit,
+  REPRINTED_LANGUAGE,
   type SlotDef,
   show,
   type Waits,
@@ -37,13 +53,28 @@ import {
   repeatsBefore,
   repertoireChoices,
 } from "./spell-reads.ts";
-import { instanceKey, type Owner, type State } from "./state.ts";
+import {
+  instanceKey,
+  limitedTo,
+  type Owner,
+  type State,
+  stricter,
+  supporting,
+} from "./state.ts";
 import { gearRank, withoutChoice } from "./training.ts";
 import type { BuildProblem, ChoiceKind, Pick } from "./types.ts";
 import { divineSkill } from "./worship.ts";
 
-/** The picks a preset fills a choice with, whether they are all known, and the key of the choice they come from. */
-export type Preset = { picks: Pick[]; complete: boolean; reads?: string };
+/**
+ * The picks a preset fills a choice with, whether they are all known, the key of the choice they come from and the
+ * limit of that choice when it is temporary (BUILD-058).
+ */
+export type Preset = {
+  picks: Pick[];
+  complete: boolean;
+  reads?: string;
+  readonly temporary?: TemporaryLimit;
+};
 
 // ---- Presets (BUILD-002, BUILD-016) ----------------------------------------------------------------------------
 
@@ -137,7 +168,13 @@ export function resolvePreset(
   if (v.case === "fromChoice") {
     const reads = ownerChoiceKey(grantor, v.value);
     const picks = [...(state.choicePicks.get(reads) ?? [])];
-    return { picks, complete: picks.length > 0, reads };
+    const entity = state.entities.get(grantor.entityId);
+    return {
+      picks,
+      complete: picks.length > 0,
+      reads,
+      ...limitedTo(entity && choiceLimit(entity, v.value, state, grantor)),
+    };
   }
   if (v.case === "deityDivineSkill") {
     const skill = divineSkill(state);
@@ -147,6 +184,58 @@ export function resolvePreset(
   }
   return { picks: [], complete: false };
 }
+
+/**
+ * The limit of what the picks of choice `id` of `owner`, an instance of `entity`, give: the strictest of the choice's
+ * own and those of the choices its preset, its `when` and its `matchesChoice` read; unset when they are permanent
+ * (BUILD-058). `seen` has the choices whose limit is being found, so that choices that read each other end.
+ *
+ * Known limit: a choice of spells whose filter reads a temporary choice of tradition (`traditionChoice`) doesn't take
+ * that choice's limit.
+ */
+export function choiceLimit(
+  entity: Entity,
+  id: string,
+  state: State,
+  owner: Owner,
+  seen: readonly string[] = [],
+): TemporaryLimit | undefined {
+  const effect = seen.includes(id)
+    ? undefined
+    : entity.effects.find(
+        ({ kind }) => kind.case === "choiceSet" && kind.value.id === id,
+      );
+  if (effect === undefined) return undefined;
+  const read = [...seen, id];
+  const matched = matchedChoice(effect);
+  return [
+    presetsFor(entity.id, state, owner.via).get(id)?.temporary,
+    whenLimit(entity, effect, state, owner, read),
+    matched === undefined
+      ? undefined
+      : choiceLimit(entity, matched, state, owner, read),
+  ].reduce(stricter, ownLimit(effect));
+}
+
+/** The choice whose picks are the options of the choice set `effect`; unset when its options are its own. */
+function matchedChoice({ kind }: Effect): string | undefined {
+  const options = kind.case === "choiceSet" ? kind.value.options : undefined;
+  return options?.case === "filter" && options.value.matchesChoice !== ""
+    ? options.value.matchesChoice
+    : undefined;
+}
+
+/** The strictest limit of the temporary choices whose picks the `when` of `effect` reads (BUILD-058). */
+export const whenLimit = (
+  entity: Entity,
+  { when }: Effect,
+  state: State,
+  owner: Owner,
+  seen?: readonly string[],
+): TemporaryLimit | undefined =>
+  choicesRead(when)
+    .map((id) => choiceLimit(entity, id, state, owner, seen))
+    .reduce(stricter, undefined);
 
 // ---- Choice sets (BUILD-016) -----------------------------------------------------------------------------------
 
@@ -177,6 +266,14 @@ function featLevelReason(e: Entity, state: State): string | undefined {
     : undefined;
 }
 
+/** What of `state` the picks of choice `choiceId` of `owner` can rest on (BUILD-058). */
+const readsFor = (state: State, owner: Owner, choiceId: string): State => {
+  const entity = state.entities.get(owner.entityId);
+  const limit = entity && choiceLimit(entity, choiceId, state, owner);
+  const held = state.instances?.get(instanceKey(owner))?.temporary;
+  return supporting(state, stricter(held, limit));
+};
+
 /**
  * Whether the character has the filter's `minRank` with `item`. What the choice's own pick trains does not count, and
  * while the graph still grants, every item may yet reach the rank (RULING-007).
@@ -197,7 +294,7 @@ function reachesRank(
       (w) => w.includeUnarmed || w.categories.includes(WeaponCategory.UNARMED),
     ) === true;
   const rank = gearRank(
-    withoutChoice(state, owner, choiceId),
+    withoutChoice(readsFor(state, owner, choiceId), owner, choiceId),
     item,
     namesUnarmed,
   );
@@ -369,6 +466,41 @@ function spellReason(
   return undefined;
 }
 
+/** The skills in which `predicate` asks for a proficiency rank, outside `not`. */
+function skillsAskedFor({ test }: Predicate): readonly string[] {
+  switch (test.case) {
+    case "term": {
+      const { kind, selector } = test.value;
+      return kind === TermKind.PROFICIENCY_AT_LEAST &&
+        selector?.target === SelectorTarget.SKILL
+        ? [selector.key]
+        : [];
+    }
+    case "all":
+    case "any":
+      return test.value.items.flatMap(skillsAskedFor);
+    case "not":
+    case "compare":
+    case undefined:
+    default:
+      return [];
+  }
+}
+
+/**
+ * Whether `e` is a feat for the skill `skillId`.
+ *
+ * Rules: Starfinder Player Core › Classes › Operative › Class Features › Operative’s Specialization
+ * Modelling choice: a feat is for the one skill that its prerequisites name, so one that names none or several is for
+ * no skill (RULING-087).
+ */
+function isFeatFor({ body }: Entity, skillId: string): boolean {
+  if (body.case !== "feat" || body.value.prerequisites === undefined)
+    return false;
+  const asked = skillsAskedFor(body.value.prerequisites);
+  return asked.length > 0 && asked.every((id) => id === skillId);
+}
+
 function filterAccepts(
   filter: ChoiceFilter,
   candidate: Candidate,
@@ -385,6 +517,12 @@ function filterAccepts(
   // A Lore is picked by its topic, never as the template skill.
   if (e.body.case === "skill" && e.body.value.isLoreTemplate)
     return "a Lore is picked as a topic";
+  if (isReprintedLanguage(e)) return REPRINTED_LANGUAGE;
+  if (
+    filter.prerequisiteSkillId !== "" &&
+    !isFeatFor(e, filter.prerequisiteSkillId)
+  )
+    return "it is not a feat for the slot's skill";
   if (filter.traits.length > 0) {
     const has =
       item === undefined
@@ -748,10 +886,11 @@ export function choiceSetDef(
       }
       if (opts.case === "optionList") {
         // Shown while its `when` is not false; the pick itself is judged in the fixed point (BUILD-019; RULING-007).
+        const read = readsFor(state, owner, cs.id);
         for (const o of opts.value.options) {
           if (
             o.when === undefined ||
-            evaluate(o.when, state, Number.POSITIVE_INFINITY, owner) !== false
+            evaluate(o.when, read, Number.POSITIVE_INFINITY, owner) !== false
           ) {
             out.push({ option: o.id });
           }

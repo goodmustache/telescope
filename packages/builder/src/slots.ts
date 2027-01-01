@@ -7,9 +7,11 @@ import { Sanctification } from "@goodmustache/sf2e-schema/ts/sf2e/v1/bodies_pb.j
 import {
   Activation,
   type Effect,
+  type GrantEntity,
   type GrantLanguage,
   type GrantProficiency,
   OnRedundant,
+  TemporaryLimit,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import {
   EntityKind,
@@ -18,18 +20,32 @@ import {
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import type { Expr } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
-import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
+import type { WeaponMatch } from "@goodmustache/sf2e-schema/ts/sf2e/v1/match_pb.js";
+import {
+  type Selector,
+  SelectorTarget,
+} from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
+import { stepOf } from "./effect-steps.ts";
 import { evalExpr } from "./expr.ts";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
 import { inFeatPool, traitNames } from "./pools.ts";
 import { evaluate, readsLoadout, trainingRank } from "./predicate.ts";
 import { characterSlots } from "./slots-character.ts";
-import { choiceSetDef, type Preset, presetsFor } from "./slots-choice.ts";
+import {
+  choiceLimit,
+  whenLimit,
+  choiceSetDef,
+  type Preset,
+  presetsFor,
+} from "./slots-choice.ts";
 import { trainingsOf } from "./training.ts";
 import {
+  instanceKey,
   instanceOrder,
   type Owner,
   type State,
+  stricter,
+  supporting,
   type Training,
 } from "./state.ts";
 import type { BuildProblem, ChoiceKind, OpenChoice, Pick } from "./types.ts";
@@ -134,6 +150,7 @@ const KINDS: Readonly<Record<NonNullable<Entity["body"]["case"]>, EntityKind>> =
     item: EntityKind.ITEM,
     deity: EntityKind.DEITY,
     philosophy: EntityKind.PHILOSOPHY,
+    armorGroup: EntityKind.ARMOR_GROUP,
   };
 
 /** The `EntityKind` of an entity's body. */
@@ -228,6 +245,22 @@ export const ofEffect = (
 });
 
 /**
+ * What of `state` the `when` of `effect` of instance `owner` reads: what a permanent instance gives for good reads
+ * nothing that is held only temporarily (BUILD-058), but for the picks of its own choices, whose limit it takes.
+ *
+ * Modelling choice: a temporary training counts for no permanent rank (RULING-085).
+ */
+export function readsOf(effect: Effect, state: State, owner: Owner): State {
+  const inst = state.instances?.get(instanceKey(owner));
+  return inst !== undefined &&
+    inst.temporary === undefined &&
+    ownLimit(effect) === undefined &&
+    (effect.kind.case === "choiceSet" || stepOf(effect) !== undefined)
+    ? { ...supporting(state, undefined), choicePicks: state.choicePicks }
+    : state;
+}
+
+/**
  * Whether a passive effect of instance `owner` applies, reading its activation predicate on the state before that
  * instance (BUILD-020). One whose `when` reads the loadout never does: it waits for the owned items (BUILD-037).
  */
@@ -239,8 +272,9 @@ export function effectApplies(
   if (effect.activation !== Activation.PASSIVE) return false;
   if (effect.when === undefined) return true;
   if (readsLoadout(effect.when)) return false;
+  const read = readsOf(effect, state, owner);
   return (
-    evaluate(effect.when, state, instanceOrder(state, owner), owner) === true
+    evaluate(effect.when, read, instanceOrder(state, owner), owner) === true
   );
 }
 
@@ -255,6 +289,15 @@ export function skillPickKey(pick: Pick): string | undefined {
 
 const isLoreKey = (key: string): boolean => key.startsWith("lore.");
 
+/**
+ * Whether `training` trains its skill for good, or `temporary` for a gain that is itself temporary (BUILD-058).
+ *
+ * Rules: Starfinder Player Core › Skills
+ * Modelling choice: a temporary training doesn't count for a permanent grant or its slot (RULING-086).
+ */
+const countsFor = (training: Training, temporary: boolean): boolean =>
+  temporary || training.temporary === undefined;
+
 /** The places of a skill slot: any number that take either kind, or a number of each kind, the skills' first. */
 type SkillPlaces =
   | { readonly either: number }
@@ -264,12 +307,13 @@ type SkillPlaces =
  * Whether slot `key` can take a training key because nothing else trains it: the one rule behind the slot's options
  * and its legality (BUILD-014). A key the slot holds is judged without its own pick; another one with the picks the
  * slot holds while a place is free, else in place of one of them. The function reads the slot's picks once, so it is
- * made anew for each reading.
+ * made anew for each reading. `temporary` says that what the slot gives is temporary (`countsFor`).
  */
 function untrainedIn(
   state: State,
   key: string,
   places: SkillPlaces,
+  temporary: boolean,
 ): (training: string) => boolean {
   const held = (state.choicePicks.get(key) ?? [])
     .map(skillPickKey)
@@ -286,7 +330,7 @@ function untrainedIn(
         own === undefined || rerun !== undefined
           ? undefined
           : { choice: key, selector: own },
-    }).some((t) => t.rank > 0);
+    }).some((t) => t.rank > 0 && countsFor(t, temporary));
   };
   return (training) => {
     if (held.includes(training)) return !trained(training, training);
@@ -304,22 +348,31 @@ function untrainedIn(
   };
 }
 
-const untrainedCache = new WeakMap<
+type UntrainedCache = WeakMap<
   readonly Training[],
   { readonly read: number; readonly ids: readonly string[] }
->();
+>;
+const untrainedForGood: UntrainedCache = new WeakMap();
+const untrainedAtAll: UntrainedCache = new WeakMap();
 
-/** The skills no training gives, in id order; made once for the same trainings, and only for a state without mirrors. */
-function untrainedSkills(state: State): readonly string[] {
-  const known = untrainedCache.get(state.trainings);
+/**
+ * The skills no training gives that counts for the slot (`countsFor`), in id order; made once for the same trainings,
+ * and only for a state without mirrors.
+ */
+function untrainedSkills(state: State, temporary: boolean): readonly string[] {
+  const cache = temporary ? untrainedAtAll : untrainedForGood;
+  const known = cache.get(state.trainings);
   if (known?.read === state.trainings.length) return known.ids;
   const ids = entitiesOfKind(state, EntityKind.SKILL)
     .filter(
       (e) =>
-        isSkillEntity(e) && !trainingsOf(state, e.id).some((t) => t.rank > 0),
+        isSkillEntity(e) &&
+        !trainingsOf(state, e.id).some(
+          (t) => t.rank > 0 && countsFor(t, temporary),
+        ),
     )
     .map((e) => e.id);
-  untrainedCache.set(state.trainings, { read: state.trainings.length, ids });
+  cache.set(state.trainings, { read: state.trainings.length, ids });
   return ids;
 }
 
@@ -328,8 +381,9 @@ function skillOptions(
   state: State,
   key: string,
   places: SkillPlaces,
+  temporary: boolean,
 ): string[] {
-  const untrained = untrainedIn(state, key, places);
+  const untrained = untrainedIn(state, key, places, temporary);
   const held = (state.choicePicks.get(key) ?? [])
     .map(skillPickKey)
     .filter((k) => k !== undefined);
@@ -341,7 +395,7 @@ function skillOptions(
       .filter((e) => isSkillEntity(e) && untrained(e.id))
       .map((e) => e.id);
   // Leaving out a held pick takes only its own training away, so the slot offers what every slot does, and its picks.
-  const ids = [...untrainedSkills(state)];
+  const ids = [...untrainedSkills(state, temporary)];
   for (const own of held) {
     if (
       ids.includes(own) ||
@@ -355,7 +409,10 @@ function skillOptions(
   return ids;
 }
 
-/** A slot taking skills or Lore topics not already trained (BUILD-013, BUILD-014). */
+/**
+ * A slot taking skills or Lore topics not already trained (BUILD-013, BUILD-014). `temporary` says that what it gives
+ * is temporary, so that temporary trainings count too.
+ */
 export function untrainedSkillDef(
   state: State,
   base: {
@@ -365,6 +422,7 @@ export function untrainedSkillDef(
     grantor: string;
   },
   places: SkillPlaces,
+  temporary = false,
 ): SlotDef {
   const either = "either" in places;
   const takes = {
@@ -381,7 +439,8 @@ export function untrainedSkillDef(
     loreTopics: [],
     distinctAcrossInstances: false,
     cost: () => 1,
-    options: () => (takes.skills ? skillOptions(state, base.key, places) : []),
+    options: () =>
+      takes.skills ? skillOptions(state, base.key, places, temporary) : [],
     accept: (pick, index) => {
       const at =
         !either && takes.skills && takes.lore
@@ -397,7 +456,8 @@ export function untrainedSkillDef(
           : "the slot takes a skill";
       }
       const k = skillPickKey(pick);
-      return k === undefined || untrainedIn(state, base.key, places)(k)
+      return k === undefined ||
+        untrainedIn(state, base.key, places, temporary)(k)
         ? undefined
         : "it is already trained";
     },
@@ -454,11 +514,12 @@ function classTraitReason(e: Entity, state: State): string | undefined {
     : "it lacks the class's trait";
 }
 
-/** A slot taking one feat of `category` with level ≤ the character's (BUILD-015, BUILD-017). */
+/** A slot taking one feat of `category` with level ≤ the character's (BUILD-015, BUILD-017), kept as `limit` says. */
 export function featSlotDef(
   state: State,
   base: { key: string; slot: string; via?: string; grantor: string },
   category: FeatCategory,
+  limit?: TemporaryLimit,
 ): SlotDef {
   const accept = (pick: Pick): string | undefined => {
     if (typeof pick !== "string") return "the slot takes a feat";
@@ -489,13 +550,15 @@ export function featSlotDef(
     accept,
     // The ancestry-slot pool is judged in the fixed point (BUILD-019), so an out-of-pool feat is accepted here but
     // not offered.
-    options: () =>
-      entitiesOfKind(state, EntityKind.FEAT)
+    options: () => {
+      const read = supporting(state, limit);
+      return entitiesOfKind(state, EntityKind.FEAT)
         .filter((e) => accept(e.id) === undefined)
         .filter(
-          (e) => category !== FeatCategory.ANCESTRY || inFeatPool(e.id, state),
+          (e) => category !== FeatCategory.ANCESTRY || inFeatPool(e.id, read),
         )
-        .map((e) => e.id),
+        .map((e) => e.id);
+    },
   };
 }
 
@@ -513,6 +576,116 @@ interface Candidate {
   readonly build: () => SlotDef | undefined;
 }
 
+/** The limit that `effect` itself sets; unset when what it gives is permanent. */
+export const ownLimit = (
+  effect: Effect | undefined,
+): TemporaryLimit | undefined =>
+  effect === undefined || effect.temporary === TemporaryLimit.UNSPECIFIED
+    ? undefined
+    : effect.temporary;
+
+/** The limit of the weapons `match` takes from a temporary choice of `owner`, an instance of `entity` (BUILD-058). */
+export const matchLimit = (
+  entity: Entity,
+  match: WeaponMatch | undefined,
+  state: State,
+  owner: Owner,
+): TemporaryLimit | undefined =>
+  match === undefined
+    ? undefined
+    : choiceLimit(entity, match.fromChoice, state, owner);
+
+/** The limit of what `grant` of `owner`, an instance of `entity`, takes from a temporary choice (BUILD-058). */
+export const grantLimit = (
+  entity: Entity,
+  { source }: GrantEntity,
+  state: State,
+  owner: Owner,
+): TemporaryLimit | undefined =>
+  source.case === "choiceId"
+    ? choiceLimit(entity, source.value, state, owner)
+    : undefined;
+
+/**
+ * The limit of what `effect` of `owner`, an instance of `entity`, gives, apart from the limit of the instance: its
+ * own or that of a temporary choice whose picks it gives or its `when` reads, whichever is the strictest (BUILD-058).
+ * `topicLimit` adds that of a Lore topic.
+ */
+export function effectLimit(
+  entity: Entity,
+  effect: Effect,
+  state: State,
+  owner: Owner,
+): TemporaryLimit | undefined {
+  const from = (selector: Selector | undefined) =>
+    matchLimit(entity, selector?.weapon, state, owner);
+  const { kind } = effect;
+  let picked: TemporaryLimit | undefined;
+  if (kind.case === "grantEntity")
+    picked = grantLimit(entity, kind.value, state, owner);
+  else if (kind.case === "grantFeatPool")
+    picked = choiceLimit(entity, kind.value.fromChoice, state, owner);
+  else if (kind.case === "grantProficiency") {
+    const { selector, skillSource } = kind.value;
+    picked =
+      skillSource.case === "choiceId"
+        ? choiceLimit(entity, skillSource.value, state, owner)
+        : from(selector);
+  } else if (kind.case === "mirrorProficiency")
+    picked = stricter(from(kind.value.from), from(kind.value.to));
+  return stricter(
+    stricter(ownLimit(effect), picked),
+    whenLimit(entity, effect, state, owner),
+  );
+}
+
+/** The keys of the skills and Lore topics that choice `choiceId` of `owner` picks. */
+const pickedSkills = (state: State, owner: Owner, choiceId: string): string[] =>
+  (state.choicePicks.get(ownerChoiceKey(owner, choiceId)) ?? [])
+    .map(skillPickKey)
+    .filter((k) => k !== undefined);
+
+/**
+ * The limit of the topic `key` that a grant keyed to the Lore template trains: the least strict of the entity's Lore
+ * choices that pick it, and none when one of them is permanent (BUILD-058).
+ */
+export function topicLimit(
+  gp: GrantProficiency,
+  key: string,
+  entity: Entity,
+  state: State,
+  owner: Owner,
+): TemporaryLimit | undefined {
+  if (gp.skillSource.case !== undefined || key === gp.selector?.key)
+    return undefined;
+  const limits = entity.effects.flatMap((e) =>
+    e.kind.case === "choiceSet" &&
+    e.kind.value.allowLoreTopic &&
+    pickedSkills(state, owner, e.kind.value.id).includes(key)
+      ? [choiceLimit(entity, e.kind.value.id, state, owner)]
+      : [],
+  );
+  const known = limits.filter((l) => l !== undefined);
+  return known.length === 0 || known.length < limits.length
+    ? undefined
+    : Math.min(...known);
+}
+
+/**
+ * The limit that the topics `redundant` add to what replaces them: the strictest of their own (`topicLimit`), for every
+ * pick, as a pick isn't tied to one topic (BUILD-058).
+ */
+export const replacementLimit = (
+  gp: GrantProficiency,
+  redundant: readonly string[],
+  entity: Entity,
+  state: State,
+  owner: Owner,
+): TemporaryLimit | undefined =>
+  redundant
+    .map((key) => topicLimit(gp, key, entity, state, owner))
+    .reduce(stricter, undefined);
+
 /**
  * The training keys skill grant `gp` of one instance (`owner`) of `entity` trains: the picks of its `choiceId`, the
  * patron deity's divine skill, the topics of every Lore choice of the entity for a grant keyed to the Lore template
@@ -525,9 +698,7 @@ export function grantedSkills(
   owner: Owner,
 ): string[] {
   const fromChoice = (choiceId: string): string[] =>
-    (state.choicePicks.get(ownerChoiceKey(owner, choiceId)) ?? [])
-      .map(skillPickKey)
-      .filter((k) => k !== undefined);
+    pickedSkills(state, owner, choiceId);
   const src = gp.skillSource;
   if (src.case === "choiceId") return fromChoice(src.value);
   if (src.case === "deityDivineSkill") {
@@ -549,12 +720,27 @@ export function grantedSkills(
   return [key];
 }
 
+/** The limit of what `effect`, a grant of `entity`, trains, apart from that of a topic (`topicLimit`). */
+const trainingLimit = (
+  effect: Effect | undefined,
+  entity: Entity,
+  state: State,
+  owner: Owner,
+): TemporaryLimit | undefined =>
+  stricter(
+    state.instances?.get(instanceKey(owner))?.temporary,
+    effect === undefined
+      ? undefined
+      : effectLimit(entity, effect, state, owner),
+  );
+
 /**
  * The skills of grant `gp` that `earlier` already trains at the grant's rank or better (BUILD-014).
  *
  * Rules: Starfinder Player Core › Skills
  * Modelling choice: a grant is redundant only at the granted rank or better; the book speaks only of "already trained"
  * (RULING-025).
+ * Modelling choice: a temporary training makes no permanent grant redundant (RULING-086).
  */
 export function redundantSkills(
   gp: GrantProficiency,
@@ -589,9 +775,23 @@ function redundantAmong(
 ): string[] {
   const rank = trainingRank(gp.rank);
   if (rank === undefined || rank < 1) return [];
-  return grantedSkills(gp, entity, state, owner).filter((k) =>
-    earlier(k).some((t) => t.rank >= rank),
-  );
+  const isTemporary = (key: string): boolean => {
+    const effect = entity.effects.find((e) => e.kind.value === gp);
+    return (
+      stricter(
+        trainingLimit(effect, entity, state, owner),
+        topicLimit(gp, key, entity, state, owner),
+      ) !== undefined
+    );
+  };
+  return grantedSkills(gp, entity, state, owner).filter((k) => {
+    const enough = earlier(k).filter((t) => t.rank >= rank);
+    // Finding the grant's limit reads every effect of the entity, so it waits until a temporary training needs it.
+    return (
+      enough.some((t) => countsFor(t, false)) ||
+      (enough.length > 0 && isTemporary(k))
+    );
+  });
 }
 
 /** Whether the player picks what replaces a redundant training of the grant. */
@@ -639,6 +839,10 @@ function redundantDef(
     gp.onRedundant === OnRedundant.CHOOSE_ANY_SKILL
       ? { either: redundant.length }
       : { skills: redundant.length - lore, lore },
+    stricter(
+      trainingLimit(effect, entity, state, owner),
+      replacementLimit(gp, redundant, entity, state, owner),
+    ) !== undefined,
   );
 }
 
@@ -687,6 +891,19 @@ function sanctificationDef(
 }
 
 /**
+ * Whether `e` is a language that a source only reprints, which no open pick gives: an effect has to name it.
+ *
+ * Rules: Starfinder Player Core › Ancestries & Backgrounds › Languages › Regional Languages
+ * Modelling choice: a regional language of another setting is open to no pick (RULING-081).
+ */
+export const isReprintedLanguage = (e: Entity): boolean =>
+  e.body.case === "language" && (e.provenance?.printedIn ?? "") !== "";
+
+/** Why an open pick refuses a language of `isReprintedLanguage`. */
+export const REPRINTED_LANGUAGE =
+  "it is a reprinted language, which only an effect that names it gives";
+
+/**
  * The language slot of a `grantLanguage` effect with a `choiceCount` (BUILD-026): that many languages, common or
  * uncommon, other than the effect's fixed ones.
  *
@@ -720,6 +937,7 @@ export function languageDef(
     const e = typeof pick === "string" ? state.entities.get(pick) : undefined;
     if (e?.body.case !== "language") return "it is not a language";
     if (e.rarity > Rarity.UNCOMMON) return "it is neither common nor uncommon";
+    if (isReprintedLanguage(e)) return REPRINTED_LANGUAGE;
     return gl.fixed.includes(e.id) ? "the effect already grants it" : undefined;
   };
   return {
@@ -824,6 +1042,10 @@ function candidatesFor(
                   grantor: entity.id,
                 },
                 category,
+                stricter(
+                  state.instances?.get(instanceKey(owner))?.temporary,
+                  effectLimit(entity, effect, state, owner),
+                ),
               )
             : undefined,
       });
@@ -997,6 +1219,16 @@ export function entitySlots(
     if (def !== undefined) defs.push(def);
   }
   return { defs, problems };
+}
+
+/** The keys of the choices that the entity of `owner` has, whether or not they are open. */
+export function possibleChoices(owner: Owner, state: State): string[] {
+  const entity = state.entities.get(owner.entityId);
+  return entity === undefined
+    ? []
+    : candidatesFor(entity, owner, state, new Map(), []).map(({ id }) =>
+        ownerChoiceKey(owner, id),
+      );
 }
 
 const NO_WAITS: Waits = { groups: [], unnamed: false };
@@ -1185,7 +1417,7 @@ export const characterSlotProblems = (state: State): BuildProblem[] =>
   characterSlots(state).problems;
 
 /** What says which entity a pick names. */
-interface Named {
+export interface Named {
   readonly owned?: State["owned"];
   readonly entities: ReadonlyMap<string, Entity>;
 }

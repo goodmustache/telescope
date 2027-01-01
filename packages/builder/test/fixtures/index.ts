@@ -64,6 +64,35 @@ export function fixtureBundle(
   });
 }
 
+export const REPRINT_ID = "older-book";
+
+/** `bundle` whose source reprints entries of the made-up book `REPRINT_ID`. */
+export const reprinting = (bundle: JsonObject): JsonObject => ({
+  ...bundle,
+  source: {
+    ...(bundle["source"] as JsonObject),
+    reprints: [
+      {
+        id: REPRINT_ID,
+        title: "Older Book",
+        printing: "2nd",
+        attribution: "Older Book, made up for the tests.",
+        trademarkNotice: "Older Book is a made-up title.",
+      },
+    ],
+  },
+});
+
+/** `made` as printed by the book `REPRINT_ID`; its bundle needs `reprinting`. */
+export const printedInReprint = (made: JsonObject, page = 12): JsonObject => ({
+  ...made,
+  provenance: {
+    ...(made["provenance"] as JsonObject | undefined),
+    printedIn: REPRINT_ID,
+    page,
+  },
+});
+
 /** The ruleset that pins every given bundle (default one `fixtureBundle()`). */
 export function fixtureRuleset(...bundles: JsonObject[]): Ruleset {
   const catalog = createCatalog(

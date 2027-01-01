@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { character } from "../test/fixtures/activate.ts";
 import {
   BOUND,
+  conditions,
   failingChanges,
   gradeChangers,
   grantChain,
@@ -42,6 +43,12 @@ describe("how build time grows", () => {
     ],
     ["replacement slots", replacements, 1024],
     ["a chain of grants without prerequisites", grantChain, 200],
+    ["effects that read a proficiency", conditions(), 200],
+    [
+      "effects that read a proficiency, beside one temporary gain",
+      conditions({ lent: true }),
+      200,
+    ],
     ["effects that can't be computed for a gun", failingChanges(), 600],
     [
       "effects that can't be computed for a gun, beside a match by another trait",

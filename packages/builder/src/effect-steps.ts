@@ -57,6 +57,7 @@ const STEP_OF: {
   grantSlot: undefined,
   modifyItem: undefined,
   armorStrength: undefined,
+  grantAccess: undefined,
 };
 
 /** The step in which `effect` applies among its entity's effects, or `undefined` when it has none. */

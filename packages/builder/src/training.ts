@@ -5,6 +5,7 @@ import {
   ArmorCategory,
   WeaponCategory,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+import { TemporaryLimit } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import {
   type ItemBody,
@@ -34,7 +35,14 @@ import {
   strikeViews,
   weaponMatches,
 } from "./match.ts";
-import { instanceKey, type Owner, type State, type Training } from "./state.ts";
+import {
+  instanceKey,
+  type Owner,
+  type State,
+  stricter,
+  limitedTo,
+  type Training,
+} from "./state.ts";
 import type { Pick as Picked } from "./types.ts";
 
 /** A granted rank with the weapons or the armor `match` selects. `rank`, `source` and `order` are as in `Training`. */
@@ -48,6 +56,8 @@ export interface GearTraining {
   readonly owner?: Owner;
   /** What gives it is unverified (BUILD-049). */
   readonly unverified?: boolean;
+  /** What gives it is temporary, with this limit (BUILD-058). */
+  readonly temporary?: TemporaryLimit;
 }
 
 interface Familiarity<M> {
@@ -56,6 +66,8 @@ interface Familiarity<M> {
   readonly source: string;
   readonly order: number;
   readonly owner: Owner;
+  /** What gives it is temporary, with this limit (BUILD-058). */
+  readonly temporary?: TemporaryLimit;
 }
 
 export type WeaponFamiliarityEntry = Familiarity<WeaponMatch>;
@@ -72,6 +84,8 @@ export interface Mirror {
   readonly owner: Owner;
   /** What gives it is unverified (BUILD-049). */
   readonly unverified?: boolean;
+  /** What gives it is temporary, with this limit (BUILD-058). */
+  readonly temporary?: TemporaryLimit;
 }
 
 /** A rank and the entity that gave it; `source` is unset when untrained. */
@@ -82,7 +96,10 @@ export interface RankWith {
   readonly unverified?: true;
 }
 
-type Given = Pick<Training, "rank" | "source" | "order" | "unverified">;
+type Given = Pick<
+  Training,
+  "rank" | "source" | "order" | "unverified" | "temporary"
+>;
 
 /** The training that the pick of a replacement slot gives, by the slot's key. */
 interface PickTraining {
@@ -226,10 +243,9 @@ export function keyedTrainings(
   const pool = direct(state, before);
   const mirrored = mirrorsBefore(state, before).flatMap((mirror) => {
     const selector = mirroredKey(mirror);
-    const given = selector === undefined ? undefined : follow(pool, mirror);
-    return selector === undefined || given === undefined
+    return selector === undefined
       ? []
-      : [{ selector, ...given }];
+      : follow(pool, mirror).map((given) => ({ selector, ...given }));
   });
   return [...state.trainings.filter((t) => t.order < before), ...mirrored];
 }
@@ -259,10 +275,9 @@ export function trainingsOf(
   const pool = direct(state, before, without);
   return [
     ...given,
-    ...mirrors.flatMap((mirror) => {
-      const followed = follow(pool, mirror);
-      return followed === undefined ? [] : [{ selector: key, ...followed }];
-    }),
+    ...mirrors.flatMap((mirror) =>
+      follow(pool, mirror).map((followed) => ({ selector: key, ...followed })),
+    ),
   ];
 }
 
@@ -456,23 +471,58 @@ const mirrorsBefore = (state: State, before: number): readonly Mirror[] =>
 const mirroredKey = ({ to }: Mirror): string | undefined =>
   isGear(to) ? undefined : trainingKey(to);
 
-/** What `mirror` gives, when `pool` brings its `from` to its minimum rank. */
-function follow(pool: Pool, mirror: Mirror): Given | undefined {
-  const from = mirroredRank(pool, mirror);
-  return from === undefined || from.rank < mirror.minRank
-    ? undefined
-    : {
-        rank: from.rank,
-        source: mirror.source,
-        order: Math.max(mirror.order, from.order),
-        ...(mirror.unverified === true || from.unverified === true
-          ? { unverified: true }
-          : {}),
-      };
+/** `pool` without the gains whose limit is stricter than `limit`, unset to keep only the permanent ones. */
+function upTo(pool: Pool, limit: TemporaryLimit | undefined): Pool {
+  const holds = (t: { readonly temporary?: TemporaryLimit }): boolean =>
+    stricter(t.temporary, limit) === limit;
+  const { weaponFamiliarity = [], armorFamiliarity = [] } = pool.state;
+  return {
+    ...pool,
+    state: {
+      ...pool.state,
+      weaponFamiliarity: weaponFamiliarity.filter(holds),
+      armorFamiliarity: armorFamiliarity.filter(holds),
+    },
+    gear: pool.gear.filter(holds),
+    keyed: (key) => pool.keyed(key).filter(holds),
+  };
 }
 
 /**
- * The direct trainings, and one more for each mirror whose `from` they bring to its minimum rank. A mirror reads only
+ * What `mirror` gives where `pool` brings its `from` to its minimum rank: what the permanent gains bring, and each
+ * better one that only temporary gains bring, with their limit (BUILD-058).
+ */
+function follow(pool: Pool, mirror: Mirror): readonly Given[] {
+  const followed: Given[] = [];
+  let top: Given | undefined;
+  for (const limit of [
+    undefined,
+    TemporaryLimit.PERMANENT_OPTIONS,
+    TemporaryLimit.ANY_OPTION,
+  ]) {
+    const from = mirroredRank(upTo(pool, limit), mirror);
+    if (
+      from === undefined ||
+      from.rank < mirror.minRank ||
+      (top !== undefined && !isBetter(from, top))
+    )
+      continue;
+    top = from;
+    followed.push({
+      rank: from.rank,
+      source: mirror.source,
+      order: Math.max(mirror.order, from.order),
+      ...(mirror.unverified === true || from.unverified === true
+        ? { unverified: true }
+        : {}),
+      ...limitedTo(stricter(mirror.temporary, limit)),
+    });
+  }
+  return followed;
+}
+
+/**
+ * The direct trainings, and what each mirror gives whose `from` they bring to its minimum rank. A mirror reads only
  * direct ranks, so mirrors never chain.
  *
  * Rules: Starfinder Player Core › Classes › Solarian › Solarian Feats › 2nd Level › Solar Rampart
@@ -482,10 +532,13 @@ function withMirrors(state: State, before: number): Pool {
   const pool = direct(state, before);
   const mirrored = mirrorsBefore(state, before).flatMap((mirror) => {
     const to = gearSelector(mirror.to);
-    const given = to === undefined ? undefined : follow(pool, mirror);
-    return to === undefined || given === undefined
+    return to === undefined
       ? []
-      : [{ ...to, ...given, owner: mirror.owner }];
+      : follow(pool, mirror).map((given) => ({
+          ...to,
+          ...given,
+          owner: mirror.owner,
+        }));
   });
   return {
     ...pool,

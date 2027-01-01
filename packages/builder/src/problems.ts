@@ -210,6 +210,7 @@ function valueExpr(effect: Effect): Expr | undefined {
     case "armorStrength":
     case "attributeBoosts":
     case "choiceSet":
+    case "grantAccess":
     case "grantEntity":
     case "grantFeatPool":
     case "grantFeatSlot":

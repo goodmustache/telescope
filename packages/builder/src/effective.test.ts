@@ -8,7 +8,9 @@ import {
   grantFixed,
   grantPicks,
   PASSIVE,
+  whileStowed,
 } from "../test/fixtures/build.ts";
+import { contentsWork, slot } from "../test/fixtures/gear.ts";
 import { entity } from "../test/fixtures/index.ts";
 import { ancestry, entry, equip } from "../test/fixtures/loadout.ts";
 import {
@@ -1237,6 +1239,59 @@ describe("effectiveItems: order and conditions", () => {
     }
   });
 
+  it("[BUILD-060] an item changes others while stowed or carried when its effect or its slot says so", () => {
+    const main = (ignored: number) =>
+      slot("main", "STORAGE", {
+        capacityBulk: { kind: "BULK_KIND_VALUE", value: 9 },
+        ignoredBulk: { kind: "BULK_KIND_VALUE", value: ignored },
+      });
+    const dice = (
+      field: "whileStowed" | "",
+      at: Parameters<typeof entry>[1],
+      activation = "WHILE_EQUIPPED",
+    ) => {
+      const made = lens(
+        "a",
+        { dice: 2 },
+        { activation: `ACTIVATION_${activation}` },
+      );
+      const effects = made["effects"] as JsonObject[];
+      const { problems, get } = effective(
+        [
+          field === "" ? made : { ...made, effects: effects.map(whileStowed) },
+          gun(),
+          item("pack", { slots: [main(1)] }),
+          item("void", { slots: [main(9)] }),
+          item("case", { slots: [contentsWork(main(1), "EVERYTHING")] }),
+          item("crypt", { slots: [contentsWork(main(1), "NOTHING")] }),
+        ],
+        {
+          inventory: [
+            entry("gun-1", wielded),
+            ...["pack-1", "void-1", "case-1", "crypt-1"].map((id) =>
+              entry(id, worn),
+            ),
+            entry("a-1", at),
+          ],
+        },
+      );
+      expect(problems).toEqual([]);
+      return only(get("gun-1")).damage?.dice;
+    };
+    const carried = { state: "carried" } as const;
+    expect(dice("", carried, "WHILE_INVESTED")).toBe(1);
+    expect(dice("whileStowed", { in: "pack-1" })).toBe(2);
+    expect(dice("whileStowed", { in: "void-1" })).toBe(1);
+    expect(dice("whileStowed", { in: "crypt-1" })).toBe(1);
+    expect(dice("whileStowed", carried, "WHILE_INVESTED")).toBe(1);
+    expect(
+      dice("whileStowed", { ...carried, invested: true }, "WHILE_INVESTED"),
+    ).toBe(2);
+    expect(dice("", { in: "pack-1" })).toBe(1);
+    expect(dice("", { in: "case-1" })).toBe(2);
+    expect(dice("", { in: "crypt-1" }, "PASSIVE")).toBe(1);
+  });
+
   it("[BUILD-036] an item without a place changes nothing", () => {
     const { get } = effective([lens("a", { dice: 2 }), gun()], {
       inventory: [entry("a-1", { in: "gun-1", slot: "none" }), entry("gun-1")],
@@ -2144,6 +2199,15 @@ describe("effectiveItems: what an installed item changes", () => {
     const pack = item("pack", {
       slots: [{ id: "main", kind: "SLOT_KIND_STORAGE" }],
     });
+    const constant = item("constant", {
+      slots: [
+        {
+          id: "main",
+          kind: "SLOT_KIND_STORAGE",
+          contentsWork: "SLOT_CONTENTS_EVERYTHING",
+        },
+      ],
+    });
     const invested = { invested: true };
     it.each([
       ["worn and invested", { ...worn, ...invested }, 1],
@@ -2153,6 +2217,7 @@ describe("effectiveItems: what an installed item changes", () => {
       ["worn and not invested", worn, 0],
       ["only carried", invested, 0],
       ["stowed", { in: "pack-1", ...invested }, 0],
+      ["stowed where everything works", { in: "constant-1", ...invested }, 0],
       ["elsewhere", { state: "elsewhere", ...invested }, 0],
     ] as const)(
       "[BUILD-029] an upgrade reaches other attacks only while the host is invested and in use: %s",
@@ -2163,6 +2228,7 @@ describe("effectiveItems: what an installed item changes", () => {
               { ...wraps, ...INVESTED },
               claw(),
               pack,
+              constant,
               item(
                 "chip",
                 { installsInto: ["SLOT_KIND_UPGRADE"] },
@@ -2180,6 +2246,7 @@ describe("effectiveItems: what an installed item changes", () => {
             {
               inventory: [
                 entry("pack-1", worn),
+                entry("constant-1", worn),
                 entry("wraps-1", where),
                 entry("chip-1", { in: "wraps-1", slot: "up" }),
                 entry("claw-1"),

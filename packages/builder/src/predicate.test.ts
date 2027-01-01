@@ -9,6 +9,7 @@ import {
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/predicate_pb.js";
 import { describe, expect, it } from "vitest";
 import { breaksRule } from "../test/breaks-rule.ts";
+import { loreAtLeast } from "../test/fixtures/build.ts";
 import { entity } from "../test/fixtures/index.ts";
 import {
   armorTraining,
@@ -208,6 +209,72 @@ describe("predicate terms [BUILD-020]", () => {
     });
     expect(at(p, state, 5)).toBe(false);
     expect(at(p, state, 6)).toBe(true);
+  });
+
+  describe("a Lore term [BUILD-020]", () => {
+    const lore = ent("skill.lore", {
+      skill: { attribute: "ATTRIBUTE_INTELLIGENCE", isLoreTemplate: true },
+    });
+    const brawn = ent("skill.brawn", {
+      skill: { attribute: "ATTRIBUTE_STRENGTH" },
+    });
+    const knowing = (...topics: readonly [string, number][]) =>
+      makeState({
+        entities: [lore, brawn],
+        trainings: [
+          { selector: "skill.brawn", rank: 4, source: "class.a", order: 1 },
+          ...topics.map(([topic, rank], i) => ({
+            selector: `lore.${topic}`,
+            rank,
+            source: "background.a",
+            order: i + 2,
+          })),
+        ],
+      });
+    const loreTerm = (topic: string, rank?: string) =>
+      topic === ""
+        ? term("PROFICIENCY_AT_LEAST", {
+            selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.lore" },
+            rank: `PROFICIENCY_RANK_${rank ?? "TRAINED"}`,
+          })
+        : pred(loreAtLeast(topic, rank));
+
+    it("[BUILD-020] without a topic holds with any Lore at the rank", () => {
+      const p = loreTerm("");
+      expect(at(p, knowing())).toBe(false);
+      expect(at(p, knowing(["kelp", 0]))).toBe(false);
+      expect(at(p, knowing(["kelp", 1]))).toBe(true);
+      const expert = loreTerm("", "EXPERT");
+      expect(at(expert, knowing(["kelp", 1]))).toBe(false);
+      expect(at(expert, knowing(["kelp", 1], ["tides", 2]))).toBe(true);
+    });
+
+    it("[BUILD-020] with a topic holds with that Lore only, by its topic key", () => {
+      const state = knowing(["kelp", 1], ["caf\u00e9s", 2]);
+      expect(at(loreTerm("Kelp"), state)).toBe(true);
+      expect(at(loreTerm("tides"), state)).toBe(false);
+      expect(at(loreTerm("Kelp", "EXPERT"), state)).toBe(false);
+      expect(at(loreTerm("Cafe\u0301s", "EXPERT"), state)).toBe(true);
+    });
+
+    it("[BUILD-020] sees only what comes before `before`", () => {
+      const state = knowing(["kelp", 1], ["tides", 1]);
+      expect(at(loreTerm(""), state, 2)).toBe(false);
+      expect(at(loreTerm(""), state, 3)).toBe(true);
+      expect(at(loreTerm("tides"), state, 3)).toBe(false);
+    });
+
+    it("[BUILD-020] tells `State.asked` of each Lore it reads", () => {
+      const heard: string[] = [];
+      const state = {
+        ...knowing(["kelp", 1], ["tides", 1], ["kelp", 1]),
+        asked: (skill: string) => {
+          heard.push(skill);
+        },
+      };
+      at(loreTerm("", "EXPERT"), state);
+      expect(heard).toEqual(["lore.kelp", "lore.tides"]);
+    });
   });
 
   it("[BUILD-020] trainingRank maps the schema rank 1 to 5 onto the training rank 0 to 4", () => {

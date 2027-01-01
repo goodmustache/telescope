@@ -1,6 +1,7 @@
 import type { JsonObject } from "@bufbuild/protobuf";
-import type { CharacterFile, Pick } from "@telescope/character";
+import type { CharacterFile, Choice, Pick } from "@telescope/character";
 import { Rarity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/common_pb.js";
+import { TemporaryLimit } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Ruleset } from "@telescope/ruleset";
 import { describe, expect, it, vi } from "vitest";
 import { character, type Play } from "../test/fixtures/activate.ts";
@@ -10,6 +11,7 @@ import {
   grantFixed,
   grantPicks,
   modifier,
+  temporarily,
   trainSkill,
 } from "../test/fixtures/build.ts";
 import { bulk } from "../test/fixtures/bulk.ts";
@@ -26,19 +28,29 @@ import {
 import { entity, skill } from "../test/fixtures/index.ts";
 import { entry } from "../test/fixtures/loadout.ts";
 import { randomSkills, shuffled } from "../test/fixtures/speed.ts";
-import { claw, COLD, FIRE } from "../test/fixtures/strikes.ts";
+import { claw, COLD, FIRE, gun } from "../test/fixtures/strikes.ts";
+import { activate, applyLoadout } from "./activate.ts";
 import { build } from "./build.ts";
 import { type GraphRun, runGraph } from "./graph.ts";
 import { unverifiedAfter, verifiedRun } from "./graph-second.ts";
-import { item } from "./owned.testing.ts";
+import { item, upgrade } from "./owned.testing.ts";
 import { fixedPoint } from "./prerequisites.ts";
+import { effectLimit } from "./slots.ts";
 import { instanceKey } from "./state.ts";
-import { trainingsOf } from "./training.ts";
+import { keyedTrainings, trainingsOf } from "./training.ts";
 import { worship } from "./worship.ts";
 
 vi.mock(import("./graph.ts"), async (original) => {
   const actual = await original();
   return { ...actual, runGraph: vi.fn(actual.runGraph) };
+});
+vi.mock(import("./activate.ts"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    activate: vi.fn(actual.activate),
+    applyLoadout: vi.fn(actual.applyLoadout),
+  };
 });
 vi.mock(import("./prerequisites.ts"), async (original) => {
   const actual = await original();
@@ -216,6 +228,48 @@ describe("the second walk", () => {
       expect(w.marks("feat.gift")).toEqual([false]);
       expect(trained(secondOf(w), "alpha")).toBe(true);
     });
+  });
+
+  it("[BUILD-017] [BUILD-045] a feat that has a maxTimes counts apart in each walk", () => {
+    const often = feat("feat.often", "GENERAL", {
+      repeatable: true,
+      maxTimes: 2,
+    });
+    const gifts = ["a", "b"].map((id) => grantFixed(id, "feat.often"));
+    const w = run([doubt([grantFixed("gift", "feat.often")]), often], {
+      background: [DOUBT, ...gifts],
+    });
+    // The third grant stands where the doubted one isn't there to count.
+    expect(
+      w.first.instances.filter((i) => i.entity.id === "feat.often"),
+    ).toHaveLength(2);
+    expect(instancesOf(secondOf(w), "feat.often")).toHaveLength(2);
+    expect(w.problems.map((p) => [p.kind, p.entityId])).toContainEqual([
+      "data",
+      "feat.often",
+    ]);
+  });
+
+  it("[BUILD-017] [BUILD-045] a pick past maxTimes stands in no walk", () => {
+    const w = run(
+      [
+        doubt(),
+        feat("feat.often", "GENERAL", { repeatable: true, maxTimes: 2 }),
+        sure([choose("pick", "FEAT"), grantPicks("give", "pick")]),
+      ],
+      {
+        background: [
+          DOUBT,
+          SURE,
+          grantFixed("a", "feat.often"),
+          grantFixed("b", "feat.often"),
+        ],
+        choices: [{ slot: "feat.sure/pick", level: 1, picks: ["feat.often"] }],
+      },
+    );
+    expect(instancesOf(w.first, "feat.often")).toHaveLength(2);
+    expect(instancesOf(secondOf(w), "feat.often")).toHaveLength(2);
+    expect(w.problems.map((p) => p.kind)).toContain("duplicate-feat");
   });
 
   it("[BUILD-045] a feat that a merged feat grants is judged by its own prerequisite", () => {
@@ -795,6 +849,32 @@ describe("the second walk", () => {
       expect(w.marks("feat.gift")).toEqual([false]);
       expect(has(secondOf(w), "item.a")).toBe(false);
       expect(has(secondOf(w), "item.b")).toBe(other !== undefined);
+    }
+  });
+
+  it("[BUILD-045] [BUILD-058] a preset pick new to the second walk needs a permanent prerequisite", () => {
+    const base = grantFixed("base", "feat.base");
+    for (const [grant, stands] of [
+      [temporarily(base), false],
+      [base, true],
+    ] as const) {
+      const w = run(
+        [
+          feat("feat.base", "GENERAL"),
+          feat("feat.first", "GENERAL"),
+          feat("feat.needy", "GENERAL", {
+            prerequisites: {
+              term: { kind: "TERM_KIND_HAS_ENTITY", value: "feat.base" },
+            },
+          }),
+          doubt([presetGift("feat.first")]),
+          sure([presetGift("feat.needy")]),
+          giving("FEAT"),
+        ],
+        { background: [grant, DOUBT, SURE] },
+      );
+      expect(has(w.first, "feat.needy")).toBe(false);
+      expect(has(secondOf(w), "feat.needy")).toBe(stands);
     }
   });
 
@@ -2912,5 +2992,2472 @@ describe("the second walk of generated grant graphs", () => {
     }
     expect(compared).toBeGreaterThan(200);
     expect(counted).toBeGreaterThan(150);
+  });
+});
+
+describe("temporary gains", () => {
+  const OPTIONS = TemporaryLimit.PERMANENT_OPTIONS;
+  const ANY = TemporaryLimit.ANY_OPTION;
+  const given = (id: string, effects: JsonObject[] = [], extra = {}) =>
+    feat(id, "GENERAL", extra, effects);
+  /** Both walks, the second there because of a feat to doubt. */
+  const bothWalks = (entities: JsonObject[], how: Play = {}) =>
+    run([...entities, doubt()], {
+      ...how,
+      background: [...(how.background ?? []), DOUBT],
+    });
+  /** The same for both walks: the limit of each instance of `id`, and the limit it is held under, if only so. */
+  const limits = (w: Walks, id: string) => {
+    const [a, b] = [w.first, secondOf(w)].map((r) => ({
+      copies: instancesOf(r, id).map((i) => i.temporary),
+      held: r.state.onlyTemporary?.get(id),
+    }));
+    expect(b).toEqual(a);
+    return a;
+  };
+  const temporary = (limit: TemporaryLimit) => ({
+    copies: [limit],
+    held: limit,
+  });
+  const permanent = { copies: [undefined], held: undefined };
+  const training = (w: Walks, name: string) => {
+    const [a, b] = [w.first, secondOf(w)].map((r) =>
+      r.state.trainings
+        .filter((t) => t.selector === `skill.${name}`)
+        .map((t) => t.temporary),
+    );
+    expect(b).toEqual(a);
+    return a;
+  };
+  const skills = ["one", "two", "three"].map((n) =>
+    skill(n, "ATTRIBUTE_WISDOM"),
+  );
+  const pickIn = (slot: string, ...picks: Pick[]) => ({
+    slot,
+    level: 1,
+    picks,
+  });
+  const chosen = (id: string, kind = "FEAT"): JsonObject => ({
+    ...choose(id, kind),
+  });
+
+  it("[BUILD-058] what a temporary grant gives is temporary at any depth, and what a permanent one gives is not", () => {
+    const w = bothWalks(
+      [
+        ...skills,
+        given("feat.outer", [
+          grantFixed("inner", "feat.inner"),
+          trainSkill("train", "skill.one"),
+        ]),
+        given("feat.inner", [trainSkill("train", "skill.two")]),
+        given("feat.plain", [trainSkill("train", "skill.three")]),
+      ],
+      {
+        background: [
+          temporarily(grantFixed("outer", "feat.outer")),
+          grantFixed("plain", "feat.plain"),
+        ],
+      },
+    );
+    expect(limits(w, "feat.outer")).toEqual(temporary(OPTIONS));
+    expect(limits(w, "feat.inner")).toEqual(temporary(OPTIONS));
+    expect(limits(w, "feat.plain")).toEqual(permanent);
+    expect(training(w, "one")).toEqual([OPTIONS]);
+    expect(training(w, "two")).toEqual([OPTIONS]);
+    expect(training(w, "three")).toEqual([undefined]);
+  });
+
+  it("[BUILD-045] [BUILD-058] an unverified permanent copy beside a verified temporary one isn't unverified, nor what it grants", () => {
+    const both = given("feat.both", [
+      grantFixed("below", "feat.below"),
+      grantFixed("loose", "feat.loose"),
+    ]);
+    const entities = [
+      both,
+      given("feat.below"),
+      feat("feat.loose", "GENERAL", TEXT_ONLY),
+      doubt([grantFixed("give", "feat.both")]),
+    ];
+    const lent = temporarily(grantFixed("lent", "feat.both"));
+    const marks = (...background: JsonObject[]) => {
+      const w = run(entities, { background });
+      return ["feat.both", "feat.below", "feat.loose"].map(w.marks);
+    };
+    expect(marks(lent, DOUBT)).toEqual([[false, false], [false], [true]]);
+    expect(marks(DOUBT, lent)).toEqual([[false, false], [false], [true]]);
+    expect(marks(DOUBT)).toEqual([[true], [true], [true]]);
+  });
+
+  it("[BUILD-045] [BUILD-058] each copy of a repeatable feat is unverified by its own source", () => {
+    const pick = { slot: "feat.both/skill", level: 1, picks: ["skill.one"] };
+    const w = run(
+      [
+        ...skills,
+        given(
+          "feat.both",
+          [
+            {
+              id: "skill",
+              activation: "ACTIVATION_PASSIVE",
+              choiceSet: {
+                id: "skill",
+                count: { constant: 1 },
+                filter: { kind: "ENTITY_KIND_SKILL" },
+                distinctAcrossInstances: true,
+              },
+            },
+          ],
+          { repeatable: true },
+        ),
+        doubt([grantFixed("give", "feat.both")]),
+      ],
+      {
+        background: [temporarily(grantFixed("lent", "feat.both")), DOUBT],
+        choices: [pick, { ...pick, slot: "feat.doubt/give@1>feat.both/skill" }],
+      },
+    );
+    const states = [...(w.first.state.instances?.values() ?? [])];
+    expect(
+      states.filter((i) => i.owner.entityId === "feat.both" && i.unapplied),
+    ).toHaveLength(1);
+    expect(w.marks("feat.both")).toEqual([false, true]);
+  });
+
+  it("[BUILD-058] the stricter of two nested limits holds, whichever is the outer one", () => {
+    const nested = (
+      outer: "PERMANENT_OPTIONS" | "ANY_OPTION",
+      inner: "PERMANENT_OPTIONS" | "ANY_OPTION",
+    ) =>
+      bothWalks(
+        [
+          ...skills,
+          given("feat.outer", [
+            temporarily(grantFixed("inner", "feat.inner"), inner),
+            temporarily(trainSkill("train", "skill.one"), inner),
+          ]),
+          given("feat.inner"),
+        ],
+        { background: [temporarily(grantFixed("o", "feat.outer"), outer)] },
+      );
+    const strictOutside = nested("ANY_OPTION", "PERMANENT_OPTIONS");
+    expect(limits(strictOutside, "feat.outer")).toEqual(temporary(ANY));
+    expect(limits(strictOutside, "feat.inner")).toEqual(temporary(ANY));
+    expect(training(strictOutside, "one")).toEqual([ANY]);
+    const strictInside = nested("PERMANENT_OPTIONS", "ANY_OPTION");
+    expect(limits(strictInside, "feat.outer")).toEqual(temporary(OPTIONS));
+    expect(limits(strictInside, "feat.inner")).toEqual(temporary(ANY));
+    expect(training(strictInside, "one")).toEqual([ANY]);
+  });
+
+  it("[BUILD-058] a temporary training is temporary, whatever its owner is", () => {
+    const w = bothWalks(skills, {
+      background: [
+        temporarily(trainSkill("a", "skill.one")),
+        trainSkill("b", "skill.two"),
+      ],
+    });
+    expect(training(w, "one")).toEqual([OPTIONS]);
+    expect(training(w, "two")).toEqual([undefined]);
+  });
+
+  it("[BUILD-058] the picks of a temporary choice are temporary, whatever effect reads them", () => {
+    const w = bothWalks(
+      [
+        ...skills,
+        given("feat.picked", [trainSkill("train", "skill.two")]),
+        given("feat.other"),
+      ],
+      {
+        background: [
+          temporarily(chosen("feats"), "ANY_OPTION"),
+          grantPicks("grant", "feats"),
+          chosen("more"),
+          grantPicks("grant-more", "more"),
+          temporarily(chosen("skills", "SKILL")),
+          trainPicked("train-it", "skills", "ON_REDUNDANT_NONE"),
+        ],
+        choices: [
+          pickIn("background.fixture/feats", "feat.picked"),
+          pickIn("background.fixture/more", "feat.other"),
+          pickIn("background.fixture/skills", "skill.one"),
+        ],
+      },
+    );
+    expect(limits(w, "feat.picked")).toEqual(temporary(ANY));
+    expect(limits(w, "feat.other")).toEqual(permanent);
+    expect(training(w, "one")).toEqual([OPTIONS]);
+    expect(training(w, "two")).toEqual([ANY]);
+  });
+
+  it("[BUILD-058] a Lore topic is temporary when only temporary choices give it", () => {
+    const topicOf = (id: string): JsonObject => ({
+      id,
+      activation: "ACTIVATION_PASSIVE",
+      choiceSet: {
+        id,
+        count: { constant: 1 },
+        filter: { kind: "ENTITY_KIND_SKILL" },
+        allowLoreTopic: true,
+      },
+    });
+    const w = bothWalks([], {
+      background: [
+        temporarily(topicOf("passing"), "ANY_OPTION"),
+        topicOf("lasting"),
+        trainSkill("train", "skill.lore"),
+      ],
+      choices: [
+        pickIn("background.fixture/passing", { lore: "Moss" }),
+        pickIn("background.fixture/lasting", { lore: "Rust" }),
+      ],
+    });
+    const topics = w.first.state.trainings
+      .filter((t) => ["lore.moss", "lore.rust"].includes(t.selector))
+      .map((t) => [t.selector, t.temporary]);
+    expect(topics).toEqual([
+      ["lore.moss", ANY],
+      ["lore.rust", undefined],
+    ]);
+    // Two choices that pick one topic: the least strict limit holds, and none when one choice is permanent.
+    const shared = (first: JsonObject, second: JsonObject) =>
+      bothWalks([], {
+        background: [first, second, trainSkill("train", "skill.lore")],
+        choices: ["passing", "lasting"].map((id) =>
+          pickIn(`background.fixture/${id}`, { lore: "Moss" }),
+        ),
+      })
+        .first.state.trainings.filter((t) => t.selector === "lore.moss")
+        .map((t) => t.temporary);
+    const passing = temporarily(topicOf("passing"), "ANY_OPTION");
+    expect(shared(passing, temporarily(topicOf("lasting")))).toContain(OPTIONS);
+    expect(shared(passing, temporarily(topicOf("lasting")))).not.toContain(ANY);
+    expect(shared(passing, topicOf("lasting"))).toContain(undefined);
+    expect(shared(passing, topicOf("lasting"))).not.toContain(ANY);
+  });
+
+  it("[BUILD-058] a replacement has the strictest limit of the redundant topics", () => {
+    const topicOf = (id: string): JsonObject => ({
+      id,
+      activation: "ACTIVATION_PASSIVE",
+      choiceSet: {
+        id,
+        count: { constant: 1 },
+        filter: { kind: "ENTITY_KIND_SKILL" },
+        allowLoreTopic: true,
+      },
+    });
+    const strict = temporarily(topicOf("strict"), "ANY_OPTION");
+    const mild = temporarily(topicOf("mild"));
+    for (const choices of [
+      [strict, mild],
+      [mild, strict],
+    ]) {
+      // The first grant trains both topics, so the second is redundant on each.
+      const w = bothWalks(skills, {
+        background: [
+          ...choices,
+          trainSkill("train", "skill.lore"),
+          trainSkill("again", "skill.lore", "ON_REDUNDANT_CHOOSE_ANY_SKILL"),
+        ],
+        choices: [
+          pickIn("background.fixture/strict", { lore: "Moss" }),
+          pickIn("background.fixture/mild", { lore: "Rust" }),
+          pickIn("background.fixture/again", "skill.one", "skill.two"),
+        ],
+      });
+      expect(training(w, "one")).toEqual([ANY]);
+      expect(training(w, "two")).toEqual([ANY]);
+    }
+  });
+
+  it("[BUILD-058] an entity in place of a redundant topic has the limit of the topic's choice, fixed or picked", () => {
+    const topicOf = (id: string): JsonObject => ({
+      id,
+      activation: "ACTIVATION_PASSIVE",
+      choiceSet: {
+        id,
+        count: { constant: 1 },
+        filter: { kind: "ENTITY_KIND_SKILL" },
+        allowLoreTopic: true,
+      },
+    });
+    const spare = (topic: JsonObject, redundantGrant: JsonObject) => {
+      const again = trainSkill("again", "skill.lore");
+      return limits(
+        bothWalks([given("feat.spare")], {
+          background: [
+            topic,
+            chosen("spares"),
+            trainSkill("train", "skill.lore"),
+            {
+              ...again,
+              grantProficiency: {
+                ...(again["grantProficiency"] as JsonObject),
+                onRedundant: "ON_REDUNDANT_GRANT_ENTITY",
+                redundantGrant,
+              },
+            },
+          ],
+          choices: [
+            pickIn("background.fixture/topic", { lore: "Moss" }),
+            pickIn("background.fixture/spares", "feat.spare"),
+          ],
+        }),
+        "feat.spare",
+      );
+    };
+    for (const grant of [{ entityId: "feat.spare" }, { choiceId: "spares" }]) {
+      expect(spare(topicOf("topic"), grant)).toEqual(permanent);
+      expect(spare(temporarily(topicOf("topic"), "ANY_OPTION"), grant)).toEqual(
+        temporary(ANY),
+      );
+    }
+  });
+
+  it("[BUILD-058] a preset from a temporary choice keeps its limit, at any depth", () => {
+    const skillChoice = (id: string) => chosen(id, "SKILL");
+    const topicChoice = (id: string): JsonObject => ({
+      id,
+      activation: "ACTIVATION_PASSIVE",
+      choiceSet: {
+        id,
+        count: { constant: 1 },
+        filter: { kind: "ENTITY_KIND_SKILL" },
+        allowLoreTopic: true,
+      },
+    });
+    const preset = (id: string, feature: string, fromChoice: string) =>
+      grantFixed(id, feature, { presets: [{ choiceId: "in", fromChoice }] });
+    const marks = (
+      choice: (id: string) => JsonObject,
+      train: JsonObject,
+      pick: Pick,
+      key: string,
+      limit?: "PERMANENT_OPTIONS" | "ANY_OPTION",
+    ) => {
+      const day = choice("day");
+      const w = bothWalks(
+        [
+          ...skills,
+          given("feat.outer", [
+            choice("in"),
+            preset("next", "feat.inner", "in"),
+          ]),
+          given("feat.inner", [choice("in"), train]),
+        ],
+        {
+          background: [
+            limit === undefined ? day : temporarily(day, limit),
+            preset("outer", "feat.outer", "day"),
+          ],
+          choices: [pickIn("background.fixture/day", pick)],
+        },
+      );
+      expect(limits(w, "feat.inner")).toEqual(permanent);
+      return [w.first, secondOf(w)].map(({ state }) =>
+        state.trainings
+          .filter((x) => x.selector === key)
+          .map((x) => x.temporary),
+      );
+    };
+    const picks = trainPicked("train", "in", "ON_REDUNDANT_NONE");
+    const topics = trainSkill("train", "skill.lore");
+    for (const [name, limit] of [
+      ["PERMANENT_OPTIONS", OPTIONS],
+      ["ANY_OPTION", ANY],
+      [undefined, undefined],
+    ] as const) {
+      expect(marks(skillChoice, picks, "skill.one", "skill.one", name)).toEqual(
+        [[limit], [limit]],
+      );
+      expect(
+        marks(topicChoice, topics, { lore: "Moss" }, "lore.moss", name),
+      ).toEqual([[limit], [limit]]);
+    }
+  });
+
+  it("[BUILD-058] a mirror gives the rank of a permanent training as permanent beside a temporary one, in either order", () => {
+    const at = (key: string) => ({ target: "SELECTOR_TARGET_SKILL", key });
+    const follows: JsonObject = {
+      id: "follows",
+      activation: "ACTIVATION_PASSIVE",
+      mirrorProficiency: {
+        from: at("skill.one"),
+        to: at("skill.two"),
+        minRank: "PROFICIENCY_RANK_TRAINED",
+      },
+    };
+    const train = (id: string, rank: string): JsonObject => ({
+      id,
+      activation: "ACTIVATION_PASSIVE",
+      grantProficiency: {
+        selector: at("skill.one"),
+        rank: `PROFICIENCY_RANK_${rank}`,
+        onRedundant: "ON_REDUNDANT_NONE",
+      },
+    });
+    const marks = (background: JsonObject[]) => {
+      const w = bothWalks(skills, { background });
+      return [w.first, secondOf(w)].map(({ state }) => [
+        trainingsOf(state, "skill.two").map((t) => [t.rank, t.temporary]),
+        keyedTrainings(state)
+          .filter((t) => t.selector === "skill.two")
+          .map((t) => [t.rank, t.temporary]),
+      ]);
+    };
+    const lasting = train("lasting", "TRAINED");
+    const better = temporarily(train("better", "EXPERT"));
+    const same = temporarily(train("same", "TRAINED"));
+    for (const flip of [false, true]) {
+      const both = (passing: JsonObject) =>
+        flip ? [passing, lasting, follows] : [lasting, passing, follows];
+      for (const found of marks(both(better)).flat())
+        expect(found).toEqual([
+          [1, undefined],
+          [2, OPTIONS],
+        ]);
+      for (const found of marks(both(same)).flat())
+        expect(found).toContainEqual([1, undefined]);
+    }
+    for (const found of marks([better, follows]).flat())
+      expect(found).toEqual([[2, OPTIONS]]);
+  });
+
+  it("[BUILD-058] the feat in a temporary slot is temporary, and so is what it gives", () => {
+    const slot = (id: string): JsonObject => ({
+      id,
+      activation: "ACTIVATION_PASSIVE",
+      grantFeatSlot: { category: "FEAT_CATEGORY_GENERAL", level: 1 },
+    });
+    const w = bothWalks(
+      [
+        ...skills,
+        given("feat.slotted", [trainSkill("train", "skill.one")]),
+        given("feat.kept"),
+      ],
+      {
+        background: [temporarily(slot("passing")), slot("lasting")],
+        choices: [
+          pickIn("background.fixture/passing", "feat.slotted"),
+          pickIn("background.fixture/lasting", "feat.kept"),
+        ],
+      },
+    );
+    expect(limits(w, "feat.slotted")).toEqual(temporary(OPTIONS));
+    expect(training(w, "one")).toEqual([OPTIONS]);
+    expect(limits(w, "feat.kept")).toEqual(permanent);
+  });
+
+  it("[BUILD-058] what replaces a redundant temporary training is temporary", () => {
+    const w = bothWalks([...skills, given("feat.instead")], {
+      background: [
+        trainSkill("first", "skill.one"),
+        temporarily(
+          trainSkill("again", "skill.one", "ON_REDUNDANT_CHOOSE_ANY_SKILL"),
+        ),
+        temporarily({
+          ...trainSkill("third", "skill.one"),
+          grantProficiency: {
+            selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.one" },
+            rank: "PROFICIENCY_RANK_TRAINED",
+            onRedundant: "ON_REDUNDANT_GRANT_ENTITY",
+            redundantGrant: { entityId: "feat.instead" },
+          },
+        }),
+      ],
+      choices: [pickIn("background.fixture/again", "skill.two")],
+    });
+    expect(training(w, "two")).toEqual([OPTIONS]);
+    expect(limits(w, "feat.instead")).toEqual(temporary(OPTIONS));
+  });
+
+  it("[BUILD-058] the picks of a temporary choice that replace a redundant permanent training are temporary", () => {
+    const marks = (day: JsonObject) => {
+      const w = bothWalks(
+        [...skills, given("feat.instead", [trainSkill("train", "skill.two")])],
+        {
+          background: [
+            day,
+            trainSkill("first", "skill.one"),
+            {
+              ...trainSkill("again", "skill.one"),
+              grantProficiency: {
+                selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.one" },
+                rank: "PROFICIENCY_RANK_TRAINED",
+                onRedundant: "ON_REDUNDANT_GRANT_ENTITY",
+                redundantGrant: { choiceId: "day" },
+              },
+            },
+          ],
+          choices: [pickIn("background.fixture/day", "feat.instead")],
+        },
+      );
+      expect(training(w, "one")).not.toContain(OPTIONS);
+      return [limits(w, "feat.instead"), training(w, "two")];
+    };
+    expect(marks(temporarily(chosen("day")))).toEqual([
+      temporary(OPTIONS),
+      [OPTIONS],
+    ]);
+    expect(marks(chosen("day"))).toEqual([permanent, [undefined]]);
+  });
+
+  describe("an effect whose `when` reads the pick of a temporary choice", () => {
+    const way: JsonObject = {
+      id: "way",
+      activation: "ACTIVATION_PASSIVE",
+      choiceSet: {
+        id: "way",
+        count: { constant: 1 },
+        optionList: {
+          options: [
+            { id: "x", label: "x" },
+            { id: "y", label: "y" },
+          ],
+        },
+      },
+    };
+    const reading = (kind: string, choiceId: string, value: string) => ({
+      term: { kind: `TERM_KIND_CHOICE_${kind}`, choiceId, value },
+    });
+    const ofOption = reading("OPTION", "way", "x");
+    const ofEntity = reading("EQUALS", "feats", "feat.picked");
+    // Each holds for the picks below; the last two read the choice under a negation and at depth.
+    const forms: JsonObject[] = [
+      ofOption,
+      ofEntity,
+      { not: reading("OPTION", "way", "y") },
+      { any: { items: [{ all: { items: [ofEntity] } }] } },
+    ];
+    const slot: JsonObject = {
+      id: "slot",
+      activation: "ACTIVATION_PASSIVE",
+      grantFeatSlot: { category: "FEAT_CATEGORY_GENERAL", level: 1 },
+    };
+    const walks = (
+      lent: boolean,
+      effects: JsonObject[],
+      slots: ReturnType<typeof pickIn>[] = [],
+    ) => {
+      const day = (choice: JsonObject) =>
+        lent ? temporarily(choice, "ANY_OPTION") : choice;
+      return bothWalks(
+        [
+          ...skills,
+          given("feat.picked"),
+          given("feat.given"),
+          given("feat.needy", [], {
+            prerequisites: {
+              term: {
+                kind: "TERM_KIND_PROFICIENCY_AT_LEAST",
+                selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.one" },
+                rank: "PROFICIENCY_RANK_TRAINED",
+              },
+            },
+          }),
+        ],
+        {
+          background: [day(way), day(chosen("feats")), ...effects],
+          choices: [
+            pickIn("background.fixture/way", { option: "x" }),
+            pickIn("background.fixture/feats", "feat.picked"),
+            ...slots,
+          ],
+        },
+      );
+    };
+
+    it("[BUILD-058] gives a training with the limit of the choice", () => {
+      for (const when of forms) {
+        const effects = [{ ...trainSkill("t", "skill.one"), when }];
+        expect(training(walks(true, effects), "one")).toEqual([ANY]);
+        expect(training(walks(false, effects), "one")).toEqual([undefined]);
+      }
+    });
+
+    it("[BUILD-058] grants an entity with the limit of the choice", () => {
+      for (const when of forms) {
+        const effects = [{ ...grantFixed("g", "feat.given"), when }];
+        expect(limits(walks(true, effects), "feat.given")).toEqual(
+          temporary(ANY),
+        );
+        expect(limits(walks(false, effects), "feat.given")).toEqual(permanent);
+      }
+    });
+
+    it("[BUILD-058] opens a feat slot with the limit of the choice", () => {
+      const pick = pickIn("background.fixture/slot", "feat.given");
+      for (const when of forms) {
+        const effects = [{ ...slot, when }];
+        expect(limits(walks(true, effects, [pick]), "feat.given")).toEqual(
+          temporary(ANY),
+        );
+        expect(limits(walks(false, effects, [pick]), "feat.given")).toEqual(
+          permanent,
+        );
+      }
+    });
+
+    it("[BUILD-058] opens a choice whose picks have the limit of the choice it reads", () => {
+      const pick = pickIn("background.fixture/more", "feat.given");
+      const effects = [
+        { ...chosen("more"), when: ofOption },
+        grantPicks("grant-more", "more"),
+      ];
+      expect(limits(walks(true, effects, [pick]), "feat.given")).toEqual(
+        temporary(ANY),
+      );
+      expect(limits(walks(false, effects, [pick]), "feat.given")).toEqual(
+        permanent,
+      );
+    });
+
+    it("[BUILD-058] supports no permanent feat's prerequisite", () => {
+      for (const when of forms) {
+        const effects = [
+          { ...trainSkill("t", "skill.one"), when },
+          { ...slot, id: "free" },
+        ];
+        const pick = pickIn("background.fixture/free", "feat.needy");
+        const needs = (lent: boolean) =>
+          walks(lent, effects, [pick]).problems.filter(
+            ({ kind }) => kind === "prerequisite-not-met",
+          ).length;
+        expect(needs(true)).toBe(1);
+        expect(needs(false)).toBe(0);
+      }
+    });
+
+    it("[BUILD-058] has the strictest limit of the choices it reads, and ends when choices read each other", () => {
+      const { state } = bothWalks([...skills, given("feat.picked")], {
+        background: [
+          temporarily({ ...way, when: reading("OPTION", "other", "x") }),
+          {
+            ...way,
+            id: "other",
+            choiceSet: { ...(way["choiceSet"] as JsonObject), id: "other" },
+            when: ofOption,
+          },
+          temporarily(chosen("feats"), "ANY_OPTION"),
+          {
+            ...trainSkill("both", "skill.one"),
+            when: { all: { items: forms } },
+          },
+          {
+            ...trainSkill("one", "skill.one"),
+            when: reading("OPTION", "other", "x"),
+          },
+          {
+            id: "pool",
+            activation: "ACTIVATION_PASSIVE",
+            grantFeatPool: { traits: ["faraway"] },
+            when: ofEntity,
+          },
+        ],
+      }).first;
+      const owner = { entityId: "background.fixture" };
+      const background = state.entities.get(owner.entityId);
+      const limitOf = (id: string) => {
+        const effect = background?.effects.find((e) => e.id === id);
+        if (background === undefined || effect === undefined)
+          throw new Error(`The background has no effect ${id}.`);
+        return effectLimit(background, effect, state, owner);
+      };
+      expect(limitOf("both")).toBe(ANY);
+      expect(limitOf("one")).toBe(OPTIONS);
+      expect(limitOf("pool")).toBe(ANY);
+    });
+  });
+
+  it("[BUILD-058] a feat pool from a temporary choice has the limit of the choice", () => {
+    const limitOf = (day: JsonObject) => {
+      const { state } = bothWalks([], {
+        background: [
+          day,
+          {
+            id: "pool",
+            activation: "ACTIVATION_PASSIVE",
+            grantFeatPool: { fromChoice: "day" },
+          },
+        ],
+      }).first;
+      const owner = { entityId: "background.fixture" };
+      const background = state.entities.get(owner.entityId);
+      const pool = background?.effects.find(({ id }) => id === "pool");
+      if (background === undefined || pool === undefined)
+        throw new Error("The background has no feat pool.");
+      return effectLimit(background, pool, state, owner);
+    };
+    expect(limitOf(temporarily(chosen("day", "ANCESTRY"), "ANY_OPTION"))).toBe(
+      ANY,
+    );
+    expect(limitOf(chosen("day", "ANCESTRY"))).toBeUndefined();
+  });
+
+  it("[BUILD-058] an entity with a permanent grant as well is not held only temporarily, in either order", () => {
+    const passing = temporarily(grantFixed("passing", "feat.both"));
+    const lasting = grantFixed("lasting", "feat.both");
+    for (const background of [
+      [passing, lasting],
+      [lasting, passing],
+    ]) {
+      for (const extra of [{}, { repeatable: true }]) {
+        const w = bothWalks([given("feat.both", [], extra)], { background });
+        for (const r of [w.first, secondOf(w)])
+          expect(r.state.onlyTemporary?.has("feat.both")).toBe(false);
+      }
+    }
+  });
+
+  it("[BUILD-058] an entity held only through temporary grants is under the least strict of their limits, in either order", () => {
+    const passing = [
+      temporarily(grantFixed("a", "feat.both")),
+      temporarily(grantFixed("b", "feat.both"), "ANY_OPTION"),
+    ];
+    for (const background of [passing, passing.toReversed()]) {
+      for (const extra of [{}, { repeatable: true }]) {
+        const w = bothWalks([given("feat.both", [], extra)], { background });
+        expect(limits(w, "feat.both")?.held).toBe(OPTIONS);
+      }
+    }
+  });
+
+  it("[BUILD-058] a grant whose feat is dropped or refused holds nothing", () => {
+    const w = bothWalks(
+      [
+        given("feat.need", [], { prerequisites: FAILS.prerequisites }),
+        feat("feat.line-a", "GENERAL", {}, [], LINEAGE),
+        feat("feat.line-b", "GENERAL", {}, [], LINEAGE),
+      ],
+      {
+        background: [
+          temporarily(grantFixed("lost", "feat.need")),
+          grantFixed("line", "feat.line-a"),
+          temporarily(grantFixed("refused", "feat.line-b")),
+        ],
+      },
+    );
+    for (const id of ["feat.need", "feat.line-b"])
+      expect(limits(w, id)).toEqual({ copies: [], held: undefined });
+  });
+
+  it("[BUILD-058] an item that a temporary grant gives is temporary, and a permanent like grant holds it for good", () => {
+    const lamp = item(
+      "lamp",
+      {},
+      { effects: [trainSkill("train", "skill.one")] },
+    );
+    const passing = temporarily(grantFixed("a", "item.lamp"));
+    const alone = bothWalks([...skills, lamp], { background: [passing] });
+    expect(limits(alone, "item.lamp")).toEqual(temporary(OPTIONS));
+    expect(training(alone, "one")).toEqual([OPTIONS]);
+    const both = bothWalks([...skills, lamp], {
+      background: [passing, grantFixed("b", "item.lamp")],
+    });
+    expect(limits(both, "item.lamp")?.held).toBeUndefined();
+    const stricterFirst = bothWalks([...skills, lamp], {
+      background: [
+        temporarily(grantFixed("a", "item.lamp"), "ANY_OPTION"),
+        temporarily(grantFixed("b", "item.lamp")),
+      ],
+    });
+    expect(limits(stricterFirst, "item.lamp")?.held).toBe(OPTIONS);
+  });
+
+  it("[BUILD-058] a sense that only a temporary feat gives is held only temporarily", () => {
+    const sense = (id: string): JsonObject => ({
+      id: "sense",
+      activation: "ACTIVATION_PASSIVE",
+      grantSense: { senseId: id },
+    });
+    const senses = ["sense.hum", "sense.tap"].map((id) =>
+      entity(id, { sense: {} }),
+    );
+    const grants = [
+      temporarily(grantFixed("a", "feat.hum")),
+      temporarily(grantFixed("b", "feat.tap")),
+      grantFixed("c", "feat.tap-too"),
+    ];
+    for (const background of [grants, grants.toReversed()]) {
+      const w = bothWalks(
+        [
+          ...senses,
+          given("feat.hum", [sense("sense.hum")]),
+          given("feat.tap", [sense("sense.tap")]),
+          given("feat.tap-too", [sense("sense.tap")]),
+        ],
+        { background },
+      );
+      expect(limits(w, "sense.hum")).toEqual({ copies: [], held: OPTIONS });
+      expect(limits(w, "sense.tap")).toEqual({ copies: [], held: undefined });
+    }
+  });
+
+  it("[BUILD-058] so are the movements and languages that only a temporary feat gives", () => {
+    const passive = { activation: "ACTIVATION_PASSIVE" };
+    const w = bothWalks(
+      [
+        entity("movement.drift", { movement: {} }),
+        entity("language.hum", { language: {} }),
+        entity("language.tap", { language: {} }),
+        given("feat.guest", [
+          {
+            id: "speed",
+            ...passive,
+            setSpeed: {
+              movementId: "movement.drift",
+              value: { constant: 10 },
+            },
+          },
+          {
+            id: "talk",
+            ...passive,
+            grantLanguage: {
+              fixed: ["language.hum"],
+              choiceCount: { constant: 1 },
+            },
+          },
+        ]),
+      ],
+      {
+        background: [temporarily(grantFixed("guest", "feat.guest"))],
+        choices: [pickIn("feat.guest/talk", "language.tap")],
+      },
+    );
+    for (const id of ["movement.drift", "language.hum", "language.tap"])
+      expect(limits(w, id)).toEqual({ copies: [], held: OPTIONS });
+  });
+
+  it("[BUILD-014] a later permanent grant of a temporarily trained skill opens no replacement, and one of a permanently trained skill does", () => {
+    const replacement = (first: JsonObject) => {
+      const w = bothWalks(
+        [
+          ...skills,
+          given("feat.first", [trainSkill("train", "skill.one")]),
+          given("feat.second", [
+            trainSkill("again", "skill.one", "ON_REDUNDANT_CHOOSE_SKILL"),
+          ]),
+        ],
+        { background: [first, grantFixed("second", "feat.second")] },
+      );
+      const [a, b] = [w.first, secondOf(w)].map((r) =>
+        r.defs
+          .filter((d) => d.slot === "feat.second/again")
+          .map((d) => d.options()),
+      );
+      expect(b).toEqual(a);
+      return a;
+    };
+    const first = grantFixed("first", "feat.first");
+    expect(replacement(temporarily(first))).toEqual([]);
+    expect(replacement(first)).toEqual([["skill.three", "skill.two"]]);
+  });
+
+  it("[BUILD-058] a philosophy that the character worships is not held only temporarily", () => {
+    const creed = entity("philosophy.creed", { philosophy: {} });
+    const background = [temporarily(grantFixed("creed", "philosophy.creed"))];
+    const held = (how: Play) =>
+      limits(bothWalks([creed], { background, ...how }), "philosophy.creed")
+        ?.held;
+    expect(held({})).toBe(OPTIONS);
+    expect(
+      held({ choices: [pickIn("character/deity", "philosophy.creed")] }),
+    ).toBeUndefined();
+  });
+
+  it("[BUILD-058] weapon and armor trainings, familiarity and mirrors of a temporary feat are temporary", () => {
+    const passive = { activation: "ACTIVATION_PASSIVE" };
+    const martial = { categories: ["WEAPON_CATEGORY_MARTIAL"] };
+    const weapon = {
+      target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+      weapon: martial,
+    };
+    const effects: JsonObject[] = [
+      {
+        id: "gear",
+        ...passive,
+        grantProficiency: {
+          selector: weapon,
+          rank: "PROFICIENCY_RANK_TRAINED",
+          onRedundant: "ON_REDUNDANT_NONE",
+        },
+      },
+      { id: "known", ...passive, weaponFamiliarity: { weapon: [martial] } },
+      {
+        id: "worn",
+        ...passive,
+        armorFamiliarity: {
+          armor: [{ categories: ["ARMOR_CATEGORY_MEDIUM"] }],
+        },
+      },
+      {
+        id: "follows",
+        ...passive,
+        mirrorProficiency: {
+          from: weapon,
+          to: { target: "SELECTOR_TARGET_SKILL", key: "skill.one" },
+          minRank: "PROFICIENCY_RANK_TRAINED",
+        },
+      },
+    ];
+    const marks = (grant: JsonObject) => {
+      const w = bothWalks([...skills, given("feat.arms", effects)], {
+        background: [grant],
+      });
+      const { state } = secondOf(w);
+      const own = <T extends { source: string; temporary?: TemporaryLimit }>(
+        all: readonly T[] | undefined,
+      ) => all?.filter((t) => t.source === "feat.arms").map((t) => t.temporary);
+      return [
+        own(state.gearTrainings),
+        own(state.weaponFamiliarity),
+        own(state.armorFamiliarity),
+        own(state.mirrors),
+        trainingsOf(state, "skill.one").map((t) => t.temporary),
+      ];
+    };
+    const grant = grantFixed("arms", "feat.arms");
+    expect(marks(temporarily(grant))).toEqual(
+      Array.from({ length: 5 }, () => [OPTIONS]),
+    );
+    expect(marks(grant)).toEqual(Array.from({ length: 5 }, () => [undefined]));
+  });
+
+  it("[BUILD-058] a proficiency that reads a temporary choice of weapons is temporary, but not one beside it", () => {
+    const passive = { activation: "ACTIVATION_PASSIVE" };
+    const picked = (id: string): JsonObject => ({ fromChoice: id });
+    const weapon = (match: JsonObject) => ({
+      target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+      weapon: match,
+    });
+    const reads = (id: string): JsonObject[] => [
+      {
+        id: `gear-${id}`,
+        ...passive,
+        grantProficiency: {
+          selector: weapon(picked(id)),
+          rank: "PROFICIENCY_RANK_TRAINED",
+          onRedundant: "ON_REDUNDANT_NONE",
+        },
+      },
+      {
+        id: `to-${id}`,
+        ...passive,
+        mirrorProficiency: {
+          from: weapon({ categories: ["WEAPON_CATEGORY_SIMPLE"] }),
+          to: weapon(picked(id)),
+          minRank: "PROFICIENCY_RANK_TRAINED",
+        },
+      },
+      {
+        id: `from-${id}`,
+        ...passive,
+        mirrorProficiency: {
+          from: weapon(picked(id)),
+          to: { target: "SELECTOR_TARGET_SKILL", key: "skill.one" },
+          minRank: "PROFICIENCY_RANK_TRAINED",
+        },
+      },
+    ];
+    const grantOfArms = grantFixed("arms", "feat.arms");
+    for (const [grant, choice, rest] of [
+      [grantOfArms, "ANY_OPTION", undefined],
+      [temporarily(grantOfArms), "ANY_OPTION", OPTIONS],
+      [temporarily(grantOfArms, "ANY_OPTION"), "PERMANENT_OPTIONS", ANY],
+    ] as const) {
+      const { state } = bothWalks(
+        [
+          ...skills,
+          given("feat.arms", [
+            temporarily(chosen("passing", "ITEM"), choice),
+            chosen("lasting", "ITEM"),
+            {
+              id: "known",
+              ...passive,
+              weaponFamiliarity: {
+                weapon: [picked("passing"), picked("lasting")],
+              },
+            },
+            ...reads("passing"),
+            ...reads("lasting"),
+          ]),
+        ],
+        { background: [grant] },
+      ).first;
+      const own = (
+        all: readonly { source: string; temporary?: unknown }[] = [],
+      ) => all.filter((t) => t.source === "feat.arms").map((t) => t.temporary);
+      expect(own(state.gearTrainings)).toEqual([ANY, rest]);
+      expect(
+        Object.fromEntries(
+          (state.mirrors ?? []).map(({ from, to, temporary }) => [
+            `${from.weapon?.fromChoice}/${to.weapon?.fromChoice}`,
+            temporary,
+          ]),
+        ),
+      ).toEqual({
+        "/passing": ANY,
+        "passing/undefined": ANY,
+        "/lasting": rest,
+        "lasting/undefined": rest,
+      });
+      expect(own(state.weaponFamiliarity)).toEqual([...new Set([ANY, rest])]);
+    }
+  });
+
+  describe("what a temporary gain supports", () => {
+    const trainedIn = (name: string): JsonObject => ({
+      term: {
+        kind: "TERM_KIND_PROFICIENCY_AT_LEAST",
+        selector: { target: "SELECTOR_TARGET_SKILL", key: `skill.${name}` },
+        rank: "PROFICIENCY_RANK_TRAINED",
+      },
+    });
+    const holding = (id: string): JsonObject => ({
+      term: { kind: "TERM_KIND_HAS_ENTITY", value: id },
+    });
+    const slot = (id: string, category = "GENERAL"): JsonObject => ({
+      id,
+      activation: "ACTIVATION_PASSIVE",
+      grantFeatSlot: { category: `FEAT_CATEGORY_${category}`, level: 1 },
+    });
+    const inSlot = (id: string, ...picks: Pick[]) =>
+      pickIn(`background.fixture/${id}`, ...picks);
+    const copies = (w: Walks, id: string) => limits(w, id)?.copies;
+    const passingTraining = temporarily(trainSkill("t", "skill.one"));
+    const lastingTraining = trainSkill("p", "skill.one");
+
+    it("[BUILD-058] a permanent pick or grant needs a permanent training, a temporary one any but the strictest", () => {
+      const needy = given("feat.needy", [], {
+        prerequisites: trainedIn("one"),
+      });
+      const kept = (
+        trainings: JsonObject[],
+        lent: boolean,
+        picked: boolean,
+      ) => {
+        const effect = picked ? slot("s") : grantFixed("s", "feat.needy");
+        return copies(
+          bothWalks([...skills, needy], {
+            background: [...trainings, lent ? temporarily(effect) : effect],
+            choices: picked ? [inSlot("s", "feat.needy")] : [],
+          }),
+          "feat.needy",
+        );
+      };
+      const strict = temporarily(trainSkill("t", "skill.one"), "ANY_OPTION");
+      for (const picked of [true, false]) {
+        expect(kept([passingTraining], false, picked)).toEqual([]);
+        expect(kept([passingTraining], true, picked)).toEqual([OPTIONS]);
+        expect(kept([strict], true, picked)).toEqual([]);
+        expect(kept([strict, passingTraining], true, picked)).toEqual([
+          OPTIONS,
+        ]);
+        inBothOrders([passingTraining, lastingTraining], (background) => {
+          expect(kept([...background], false, picked)).toEqual([undefined]);
+        });
+      }
+    });
+
+    it("[BUILD-058] a temporary feat supports a temporary feat and no permanent one", () => {
+      const next = (id: string) =>
+        given(id, [], { prerequisites: holding("feat.base") });
+      const w = bothWalks(
+        [given("feat.base"), next("feat.lent"), next("feat.kept")],
+        {
+          background: [
+            temporarily(grantFixed("base", "feat.base")),
+            temporarily(slot("lent")),
+            slot("kept"),
+          ],
+          choices: [inSlot("lent", "feat.lent"), inSlot("kept", "feat.kept")],
+        },
+      );
+      expect(copies(w, "feat.lent")).toEqual([OPTIONS]);
+      expect(copies(w, "feat.kept")).toEqual([]);
+    });
+
+    it("[BUILD-058] a sense that a temporary feat gives supports a temporary feat and no permanent one", () => {
+      const next = given("feat.next", [], {
+        prerequisites: holding("sense.far"),
+      });
+      const seer = given("feat.seer", [
+        {
+          id: "far",
+          activation: "ACTIVATION_PASSIVE",
+          grantSense: { senseId: "sense.far" },
+        },
+      ]);
+      const kept = (s: JsonObject) =>
+        copies(
+          bothWalks([entity("sense.far", { sense: {} }), seer, next], {
+            background: [temporarily(grantFixed("seer", "feat.seer")), s],
+            choices: [inSlot("s", "feat.next")],
+          }),
+          "feat.next",
+        );
+      expect(kept(slot("s"))).toEqual([]);
+      expect(kept(temporarily(slot("s")))).toEqual([OPTIONS]);
+    });
+
+    const passive = { activation: "ACTIVATION_PASSIVE" };
+    const way: JsonObject = {
+      id: "way",
+      ...passive,
+      choiceSet: {
+        id: "way",
+        count: { constant: 1 },
+        optionList: {
+          options: [
+            { id: "x", label: "x" },
+            { id: "y", label: "y" },
+          ],
+        },
+      },
+    };
+    const ofX = {
+      term: { kind: "TERM_KIND_CHOICE_OPTION", choiceId: "way", value: "x" },
+    };
+    const trait = (value: string): JsonObject => ({
+      term: { kind: "TERM_KIND_SELF_TRAIT", value },
+    });
+    const large = { term: { kind: "TERM_KIND_SIZE", size: "SIZE_LARGE" } };
+    const arms: JsonObject = {
+      target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+      key: "WEAPON_CATEGORY_ADVANCED",
+    };
+    const handsAtLeast = (constant: number): JsonObject => ({
+      compare: {
+        lhs: { ref: { kind: "REF_KIND_HANDS" } },
+        op: "COMPARE_OP_GE",
+        rhs: { constant },
+      },
+    });
+    /** Each kind of fact that a predicate reads and an effect gives: the effect's kind and what reads it. */
+    const facts: [string, JsonObject, JsonObject][] = [
+      [
+        "an entity",
+        { grantEntity: { entityId: "feat.base" } },
+        holding("feat.base"),
+      ],
+      [
+        "a kind of entity",
+        { grantEntity: { entityId: "damage-type.new" } },
+        {
+          term: {
+            kind: "TERM_KIND_HAS_KIND",
+            entityKind: "ENTITY_KIND_DAMAGE_TYPE",
+          },
+        },
+      ],
+      [
+        "a sense",
+        { grantSense: { senseId: "sense.far" } },
+        holding("sense.far"),
+      ],
+      [
+        "a language",
+        { grantLanguage: { fixed: ["language.new"] } },
+        holding("language.new"),
+      ],
+      [
+        "a picked language",
+        { grantLanguage: { choiceCount: { constant: 1 } } },
+        holding("language.new"),
+      ],
+      [
+        "a movement",
+        { setSpeed: { movementId: "movement.fly", value: { constant: 20 } } },
+        holding("movement.fly"),
+      ],
+      [
+        "a skill's rank",
+        {
+          grantProficiency: {
+            selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.one" },
+            rank: "PROFICIENCY_RANK_TRAINED",
+            onRedundant: "ON_REDUNDANT_NONE",
+          },
+        },
+        trainedIn("one"),
+      ],
+      [
+        "a weapon's rank",
+        {
+          grantProficiency: {
+            selector: arms,
+            rank: "PROFICIENCY_RANK_TRAINED",
+            onRedundant: "ON_REDUNDANT_NONE",
+          },
+        },
+        {
+          term: {
+            kind: "TERM_KIND_PROFICIENCY_AT_LEAST",
+            selector: arms,
+            rank: "PROFICIENCY_RANK_TRAINED",
+          },
+        },
+      ],
+      [
+        "a rank that mirrors a permanent one",
+        {
+          mirrorProficiency: {
+            from: { target: "SELECTOR_TARGET_SKILL", key: "skill.three" },
+            to: { target: "SELECTOR_TARGET_SKILL", key: "skill.two" },
+            minRank: "PROFICIENCY_RANK_TRAINED",
+          },
+        },
+        trainedIn("two"),
+      ],
+      ["a size", { setSize: { size: "SIZE_LARGE" } }, large],
+      ["hands", { grantHands: { add: 1 } }, handsAtLeast(3)],
+      ["a trait of the character", { grantSanctification: {} }, trait("holy")],
+    ];
+
+    it.each(facts)(
+      "[BUILD-058] %s held only temporarily supports a temporary pick and no permanent one",
+      (_, kind, needed) => {
+        const next = given("feat.next", [], { prerequisites: needed });
+        const lent: JsonObject = { id: "lent", ...passive, ...kind };
+        const lasting: JsonObject = { id: "lasting", ...passive, ...kind };
+        const lasts = temporarily(slot("s"));
+        const picked =
+          kind.grantSanctification === undefined
+            ? "language.new"
+            : { option: "holy" };
+        const supports = (background: readonly JsonObject[], s: JsonObject) => {
+          const w = bothWalks(
+            [
+              ...skills,
+              entity("sense.far", { sense: {} }),
+              entity("language.new", { language: {} }),
+              entity("movement.fly", { movement: {} }),
+              entity("damage-type.new", { damageType: {} }),
+              entity("deity.sample", {
+                deity: { sanctification: "SANCTIFICATION_CAN_HOLY" },
+              }),
+              entity("trait.holy", { trait: {} }),
+              given("feat.base", [], { repeatable: true }),
+              given("feat.lender", [lent]),
+              next,
+            ],
+            {
+              background: [
+                trainSkill("three", "skill.three"),
+                ...background,
+                s,
+              ],
+              choices: [
+                inSlot("way", { option: "x" }),
+                inSlot("s", "feat.next"),
+                ...(kind.grantSanctification === undefined
+                  ? []
+                  : [
+                      {
+                        slot: "character/deity",
+                        level: 1,
+                        picks: ["deity.sample"],
+                      },
+                    ]),
+                inSlot("lent", picked),
+                inSlot("lasting", picked),
+                pickIn("feat.lender/lent", picked),
+              ],
+            },
+          );
+          // A pick whose prerequisite can also stop holding stays, with a problem.
+          return w.problems.some((p) => p.kind === "prerequisite-not-met")
+            ? []
+            : copies(w, "feat.next");
+        };
+        // A temporary grant gives it, or an effect whose `when` reads the pick of a temporary choice.
+        const gives = (limit?: "ANY_OPTION"): JsonObject[][] => [
+          [temporarily(grantFixed("lend", "feat.lender"), limit)],
+          [temporarily(way, limit), { ...lent, when: ofX }],
+        ];
+        for (const background of gives()) {
+          expect(supports(background, slot("s"))).toEqual([]);
+          expect(supports(background, lasts)).toEqual([OPTIONS]);
+          expect(supports([...background, lasting], slot("s"))).toEqual([
+            undefined,
+          ]);
+          expect(supports([lasting, ...background], slot("s"))).toEqual([
+            undefined,
+          ]);
+        }
+        for (const background of gives("ANY_OPTION"))
+          expect(supports(background, lasts)).toEqual([]);
+      },
+    );
+
+    it("[BUILD-058] so do the traits of a heritage held only temporarily, its own and those of its feats", () => {
+      const heritage = entity("heritage.lent", {
+        heritage: { featTraits: ["afar"] },
+        traits: [{ name: "starry" }],
+      });
+      const next = given("feat.next", [], { prerequisites: trait("starry") });
+      const kin = feat("feat.kin", "ANCESTRY", {}, [], {
+        traits: [{ name: "afar" }],
+      });
+      const both = (grant: JsonObject, lent: boolean) => {
+        const slots = [slot("s"), slot("a", "ANCESTRY")];
+        const w = bothWalks([heritage, next, kin], {
+          background: [
+            grant,
+            ...(lent ? slots.map((s) => temporarily(s)) : slots),
+          ],
+          choices: [inSlot("s", "feat.next"), inSlot("a", "feat.kin")],
+        });
+        return [copies(w, "feat.next"), copies(w, "feat.kin")];
+      };
+      const grant = grantFixed("h", "heritage.lent");
+      expect(both(temporarily(grant), false)).toEqual([[], []]);
+      expect(both(temporarily(grant), true)).toEqual([[OPTIONS], [OPTIONS]]);
+      expect(both(grant, false)).toEqual([[undefined], [undefined]]);
+    });
+
+    it("[BUILD-058] [BUILD-020] a permanent effect's condition reads no temporary size", () => {
+      const reader = given("feat.reader", [
+        { ...trainSkill("train", "skill.one"), when: large },
+      ]);
+      const giant = given("feat.giant", [
+        { id: "size", ...passive, setSize: { size: "SIZE_LARGE" } },
+      ]);
+      const size = grantFixed("size", "feat.giant");
+      const trained = (by: JsonObject, grant: JsonObject) =>
+        training(
+          bothWalks([...skills, reader, giant], { background: [by, grant] }),
+          "one",
+        );
+      const grant = grantFixed("r", "feat.reader");
+      expect(trained(temporarily(size), grant)).toEqual([]);
+      expect(trained(temporarily(size), temporarily(grant))).toEqual([OPTIONS]);
+      expect(trained(size, grant)).toEqual([undefined]);
+    });
+
+    it("[BUILD-058] an option's condition reads no pick of a temporary choice for a permanent choice", () => {
+      const more = (extra: JsonObject): JsonObject => ({
+        id: "more",
+        ...passive,
+        choiceSet: {
+          id: "more",
+          count: { constant: 1 },
+          optionList: { options: [{ id: "z", label: "z", when: ofX }] },
+        },
+        ...extra,
+      });
+      const picked = (first: JsonObject, second: JsonObject) =>
+        bothWalks([], {
+          background: [first, second],
+          choices: [
+            inSlot("way", { option: "x" }),
+            inSlot("more", { option: "z" }),
+          ],
+        }).first.applying.get("background.fixture/more@1") ?? [];
+      const z = [{ option: "z" }];
+      expect(picked(way, more({}))).toEqual(z);
+      expect(picked(temporarily(way), more({}))).toEqual([]);
+      expect(picked(temporarily(way), temporarily(more({})))).toEqual(z);
+      expect(
+        picked(temporarily(way, "ANY_OPTION"), temporarily(more({}))),
+      ).toEqual([]);
+    });
+
+    it("[BUILD-058] a choice that matches a temporary choice is temporary", () => {
+      const grants = [
+        choose("b", "FEAT", { matchesChoice: "a" }),
+        {
+          id: "both",
+          ...passive,
+          grantEntity: { choiceId: "b" },
+        },
+      ];
+      const givenBy = (first: JsonObject) =>
+        copies(
+          bothWalks([given("feat.base", [], { repeatable: true })], {
+            background: [first, ...grants],
+            choices: [inSlot("a", "feat.base"), inSlot("b", "feat.base")],
+          }),
+          "feat.base",
+        );
+      expect(givenBy(chosen("a"))).toEqual([undefined]);
+      expect(givenBy(temporarily(chosen("a"), "ANY_OPTION"))).toEqual([ANY]);
+    });
+
+    it("[BUILD-058] [BUILD-020] what is held both ways supports a permanent effect from its permanent copy on", () => {
+      const reader = given("feat.reader", [
+        { ...trainSkill("train", "skill.one"), when: holding("feat.base") },
+      ]);
+      const lent = temporarily(grantFixed("t", "feat.base"));
+      const lasting = grantFixed("p", "feat.base");
+      const trained = (a: JsonObject, b: JsonObject) =>
+        training(
+          bothWalks([...skills, given("feat.base"), reader], {
+            background: [a, grantFixed("r", "feat.reader"), b],
+          }),
+          "one",
+        );
+      expect(trained(lent, lasting)).toEqual([]);
+      expect(trained(lasting, lent)).toEqual([undefined]);
+    });
+
+    it("[BUILD-058] a permanent pick whose prerequisite is only temporary is no duplicate of a temporary copy", () => {
+      const { file, ruleset } = character(
+        [
+          ...skills,
+          given("feat.needy", [], { prerequisites: trainedIn("one") }),
+        ],
+        {
+          background: [
+            passingTraining,
+            temporarily(grantFixed("t", "feat.needy")),
+            slot("p"),
+          ],
+          choices: [inSlot("p", "feat.needy")],
+        },
+      );
+      expect(
+        build(file, ruleset)
+          .problems.map(({ kind }) => kind)
+          .filter((kind) => /duplicate|prerequisite/.test(kind)),
+      ).toEqual(["prerequisite-not-met"]);
+    });
+
+    it("[BUILD-058] a prerequisite that isn't monotone reads no temporary gain for a permanent feat", () => {
+      const needy = given("feat.needy", [], {
+        prerequisites: { not: trainedIn("one") },
+      });
+      const { problems } = bothWalks([...skills, needy], {
+        background: [passingTraining],
+        feats: ["feat.needy"],
+      });
+      expect(
+        problems.filter(({ kind }) => kind === "prerequisite-not-met"),
+      ).toEqual([]);
+    });
+
+    it("[BUILD-058] nor does a temporary feat's such prerequisite read a gain that lasts until anything else is chosen", () => {
+      const needy = given("feat.needy", [], {
+        prerequisites: { not: trainedIn("one") },
+      });
+      const unmet = (training: JsonObject) =>
+        bothWalks([...skills, needy], {
+          background: [training, temporarily(slot("s"))],
+          choices: [inSlot("s", "feat.needy")],
+        }).problems.filter(({ kind }) => kind === "prerequisite-not-met")
+          .length;
+      const train = trainSkill("t", "skill.one");
+      expect(unmet(temporarily(train, "ANY_OPTION"))).toBe(0);
+      expect(unmet(temporarily(train))).toBe(1);
+      expect(unmet(train)).toBe(1);
+    });
+
+    it("[BUILD-058] a permanent feat with a temporary copy as well is a permanent prerequisite, in either order", () => {
+      const grants = [
+        temporarily(grantFixed("a", "feat.base")),
+        grantFixed("b", "feat.base"),
+      ];
+      inBothOrders(grants, (background) => {
+        for (const extra of [{}, { repeatable: true }]) {
+          const w = bothWalks(
+            [
+              given("feat.base", [], extra),
+              given("feat.needy", [], { prerequisites: holding("feat.base") }),
+            ],
+            { background, feats: ["feat.needy"] },
+          );
+          expect(copies(w, "feat.needy")).toEqual([undefined]);
+        }
+      });
+    });
+
+    it("[BUILD-058] trained, or expert if already trained: a temporary training doesn't raise a permanent one", () => {
+      const step = given("feat.step", [
+        trainSkill("trained", "skill.one"),
+        {
+          id: "expert",
+          activation: "ACTIVATION_PASSIVE",
+          when: trainedIn("one"),
+          grantProficiency: {
+            selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.one" },
+            rank: "PROFICIENCY_RANK_EXPERT",
+          },
+        },
+      ]);
+      const ranks = (background: JsonObject[]) => {
+        const w = bothWalks([...skills, step], { background });
+        const [a, b] = [w.first, secondOf(w)].map((r) =>
+          r.state.trainings
+            .filter((t) => t.source === "feat.step")
+            .map((t) => [t.rank, t.temporary]),
+        );
+        expect(b).toEqual(a);
+        return a;
+      };
+      const lasting = grantFixed("step", "feat.step");
+      expect(ranks([passingTraining, lasting])).not.toContainEqual([
+        2,
+        undefined,
+      ]);
+      expect(ranks([passingTraining, lasting])).toContainEqual([1, undefined]);
+      expect(ranks([lastingTraining, lasting])).toContainEqual([2, undefined]);
+      expect(ranks([passingTraining, temporarily(lasting)])).toContainEqual([
+        2,
+        OPTIONS,
+      ]);
+    });
+
+    it("[BUILD-058] an effect that is temporary itself reads what is held temporarily, and so does a modifier", () => {
+      const reader = given("feat.reader", [
+        { ...trainSkill("lent", "skill.two"), when: trainedIn("one") },
+        temporarily({
+          ...trainSkill("own", "skill.three"),
+          when: trainedIn("one"),
+        }),
+        modifier("m", "AC", 1, { when: trainedIn("one") }),
+      ]);
+      const background = [passingTraining, grantFixed("r", "feat.reader")];
+      const w = bothWalks([...skills, reader], { background });
+      expect(training(w, "two")).toEqual([]);
+      expect(training(w, "three")).toEqual([OPTIONS]);
+      const { file, ruleset } = character([...skills, reader], { background });
+      expect(
+        build(file, ruleset)
+          .sheet.stats.get("ac")
+          ?.modifiers.filter((m) => m.source === "feat.reader")
+          .map((m) => m.status),
+      ).toEqual(["applied"]);
+    });
+
+    it("[BUILD-058] a choice set of a permanent feat opens only on a permanent gain", () => {
+      const chooser = given("feat.chooser", [
+        { ...chosen("pick", "SKILL"), when: trainedIn("one") },
+      ]);
+      const isOpen = (trainings: JsonObject[], grant: JsonObject) =>
+        bothWalks([...skills, chooser], {
+          background: [...trainings, grant],
+        }).first.defs.some((d) => d.slot === "feat.chooser/pick");
+      const grant = grantFixed("c", "feat.chooser");
+      expect(isOpen([passingTraining], grant)).toBe(false);
+      expect(isOpen([passingTraining], temporarily(grant))).toBe(true);
+      expect(isOpen([passingTraining, lastingTraining], grant)).toBe(true);
+    });
+
+    it("[BUILD-058] an option's condition reads no temporary gain for a permanent choice", () => {
+      const options = (extra: JsonObject): JsonObject => ({
+        id: "way",
+        activation: "ACTIVATION_PASSIVE",
+        choiceSet: {
+          id: "way",
+          count: { constant: 1 },
+          optionList: {
+            options: [
+              { id: "free", label: "free" },
+              { id: "skilled", label: "skilled", when: trainedIn("one") },
+            ],
+          },
+        },
+        ...extra,
+      });
+      const picksOf = (choice: JsonObject) => {
+        const w = bothWalks(skills, {
+          background: [passingTraining, choice],
+          choices: [inSlot("way", { option: "skilled" })],
+        });
+        const def = w.first.defs.find(
+          (d) => d.slot === "background.fixture/way",
+        );
+        return [
+          w.first.applying.get("background.fixture/way@1") ?? [],
+          def?.options(),
+        ];
+      };
+      expect(picksOf(options({}))).toEqual([[], [{ option: "free" }]]);
+      expect(picksOf(temporarily(options({})))).toEqual([
+        [{ option: "skilled" }],
+        [{ option: "free" }, { option: "skilled" }],
+      ]);
+      const offeredBy = (grant: JsonObject) =>
+        bothWalks([...skills, given("feat.way", [options({})])], {
+          background: [passingTraining, grant],
+        })
+          .first.defs.find((d) => d.slot === "feat.way/way")
+          ?.options();
+      const way = grantFixed("w", "feat.way");
+      expect(offeredBy(way)).toEqual([{ option: "free" }]);
+      expect(offeredBy(temporarily(way))).toEqual([
+        { option: "free" },
+        { option: "skilled" },
+      ]);
+    });
+
+    it("[BUILD-058] [BUILD-017] a temporary feat's pool opens an ancestry slot only to a temporary pick", () => {
+      const afar = feat("feat.afar", "ANCESTRY", {}, [], {
+        traits: [{ name: "faraway" }],
+      });
+      const pools = ["feat.pool", "feat.more"].map((id) =>
+        given(id, [
+          {
+            id: "pool",
+            activation: "ACTIVATION_PASSIVE",
+            grantFeatPool: { traits: ["faraway"] },
+          },
+        ]),
+      );
+      const taken = (grants: readonly JsonObject[], lent: boolean) => {
+        const s = slot("s", "ANCESTRY");
+        const w = bothWalks([afar, ...pools], {
+          background: [...grants, lent ? temporarily(s) : s],
+          choices: [inSlot("s", "feat.afar")],
+        });
+        const offered = w.first.defs
+          .find((d) => d.slot === "background.fixture/s")
+          ?.options()
+          .includes("feat.afar");
+        const kept = copies(w, "feat.afar");
+        expect(offered).toBe(kept?.length === 1);
+        return kept;
+      };
+      const lasting = grantFixed("p", "feat.pool");
+      const passing = temporarily(grantFixed("t", "feat.pool"));
+      const strict = temporarily(grantFixed("t", "feat.pool"), "ANY_OPTION");
+      expect(taken([passing], false)).toEqual([]);
+      expect(taken([passing], true)).toEqual([OPTIONS]);
+      expect(taken([strict], true)).toEqual([]);
+      expect(taken([lasting], false)).toEqual([undefined]);
+      inBothOrders([passing, lasting], (grants) => {
+        expect(taken(grants, false)).toEqual([undefined]);
+      });
+      inBothOrders([strict, { ...passing, id: "u" }], (grants) => {
+        expect(taken(grants, true)).toEqual([OPTIONS]);
+      });
+      const more = grantFixed("m", "feat.more");
+      inBothOrders([strict, temporarily(more)], (grants) => {
+        expect(taken(grants, true)).toEqual([OPTIONS]);
+      });
+      for (const lent of [passing, strict])
+        inBothOrders([lent, more], (grants) => {
+          expect(taken(grants, false)).toEqual([undefined]);
+        });
+    });
+
+    it("[BUILD-058] a temporary and a permanent fixed grant of a feat both stand, and the feat applies once, for good", () => {
+      const both = given("feat.both", [
+        trainSkill("train", "skill.one"),
+        grantFixed("inner", "feat.inner"),
+        modifier("m", "AC", 1),
+      ]);
+      inBothOrders(
+        [
+          temporarily(grantFixed("a", "feat.both")),
+          grantFixed("b", "feat.both"),
+        ],
+        (background, reversed) => {
+          const all = [...skills, both, given("feat.inner")];
+          const w = bothWalks(all, { background });
+          expect(limits(w, "feat.both")).toEqual({
+            copies: reversed ? [undefined, OPTIONS] : [OPTIONS, undefined],
+            held: undefined,
+          });
+          expect(training(w, "one")).toEqual([undefined]);
+          expect(limits(w, "feat.inner")).toEqual(permanent);
+          expect(w.problems).toEqual([]);
+          const { file, ruleset } = character(all, { background });
+          const b = build(file, ruleset);
+          expect(
+            b.sheet.stats
+              .get("ac")
+              ?.modifiers.filter((m) => m.source === "feat.both"),
+          ).toHaveLength(1);
+        },
+      );
+    });
+
+    it("[BUILD-058] a feat held both ways is what the grantor of its permanent copy gives, in either order", () => {
+      const lender = given("feat.lender", [
+        temporarily(grantFixed("a", "feat.both")),
+      ]);
+      const giver = given("feat.giver", [grantFixed("b", "feat.both")]);
+      inBothOrders(
+        [grantFixed("l", "feat.lender"), grantFixed("g", "feat.giver")],
+        (background) => {
+          const w = bothWalks([lender, giver, given("feat.both")], {
+            background,
+          });
+          for (const r of [w.first, secondOf(w)])
+            expect(r.state.granted.get("feat.both")?.grantor).toBe(
+              "feat.giver",
+            );
+        },
+      );
+    });
+
+    it("[BUILD-058] [BUILD-045] what the temporary copy grants is verified too where an unverified feat grants it as well", () => {
+      const bonus = modifier("m", "AC", 1);
+      const top = given("feat.top", [bonus, grantFixed("l", "feat.low")]);
+      const verified = (
+        own: JsonObject[],
+        low: JsonObject = {},
+        lowest: JsonObject = {},
+      ) => {
+        const seen: string[][] = [];
+        inBothOrders(
+          [
+            grantFixed("d", "feat.doubt"),
+            temporarily(grantFixed("t", "feat.top")),
+          ],
+          (background) => {
+            const { file, ruleset } = character(
+              [
+                given("feat.least", [bonus], lowest),
+                given("feat.low", [bonus, grantFixed("g", "feat.least")], low),
+                top,
+                given("feat.doubt", own, TEXT_ONLY),
+              ],
+              { background },
+            );
+            seen.push(
+              (build(file, ruleset).sheet.stats.get("ac")?.modifiers ?? [])
+                .flatMap((m) =>
+                  m.source?.startsWith("feat.") === true &&
+                  m.unverified !== true
+                    ? [m.source]
+                    : [],
+                )
+                .toSorted(),
+            );
+          },
+        );
+        expect(seen[0]).toEqual(seen[1]);
+        return seen[0];
+      };
+      const all = ["feat.least", "feat.low", "feat.top"];
+      const a = grantFixed("a", "feat.top");
+      const b = grantFixed("b", "feat.low");
+      const c = grantFixed("c", "feat.least");
+      for (const own of [
+        [a, b],
+        [b, a],
+        [c, b, a],
+        [b, c, a],
+        [c, a, b],
+      ]) {
+        expect(verified(own)).toEqual(all);
+        expect(verified(own, TEXT_ONLY)).toEqual(["feat.top"]);
+        expect(verified(own, {}, TEXT_ONLY)).toEqual(["feat.low", "feat.top"]);
+      }
+      expect(verified([b, c])).toEqual(all);
+    });
+
+    it("[BUILD-058] [BUILD-045] what the temporary copy grants only because of something unverified stays unverified", () => {
+      const bonus = modifier("m", "AC", 1);
+      const { file, ruleset } = character(
+        [
+          given("feat.low", [bonus]),
+          given("feat.top", [
+            bonus,
+            { ...grantFixed("l", "feat.low"), when: holding("feat.doubt") },
+          ]),
+          given(
+            "feat.doubt",
+            [grantFixed("b", "feat.low"), grantFixed("a", "feat.top")],
+            TEXT_ONLY,
+          ),
+        ],
+        {
+          background: [
+            grantFixed("d", "feat.doubt"),
+            temporarily(grantFixed("t", "feat.top")),
+          ],
+        },
+      );
+      const ac = build(file, ruleset).sheet.stats.get("ac")?.modifiers ?? [];
+      expect(
+        ac
+          .filter((m) => m.source?.startsWith("feat."))
+          .map((m) => [m.source, m.unverified === true]),
+      ).toEqual([
+        ["feat.low", true],
+        ["feat.top", false],
+      ]);
+    });
+
+    it("[BUILD-058] a permanent pick stands beside a temporary copy, picked or granted, and applies once", () => {
+      const both = given("feat.both", [trainSkill("train", "skill.one")]);
+      for (const lent of [
+        temporarily(grantFixed("t", "feat.both")),
+        temporarily(slot("t")),
+      ]) {
+        inBothOrders([lent, slot("p")], (background) => {
+          const w = bothWalks([...skills, both], {
+            background,
+            choices: [
+              inSlot("p", "feat.both"),
+              ...("grantFeatSlot" in lent ? [inSlot("t", "feat.both")] : []),
+            ],
+          });
+          expect(w.problems).toEqual([]);
+          expect(copies(w, "feat.both")?.toSorted()).toEqual([
+            OPTIONS,
+            undefined,
+          ]);
+          expect(training(w, "one")).toEqual([undefined]);
+        });
+      }
+    });
+
+    it("[BUILD-058] [BUILD-039] a temporary copy that a permanent one replaces regrades none of what it chose", () => {
+      const favorite = {
+        id: "weapon",
+        ...passive,
+        choiceSet: {
+          id: "weapon",
+          count: { constant: 1 },
+          explicit: { ids: ["item.gun", "item.rifle"] },
+        },
+      };
+      const grades = (effect: JsonObject) => {
+        const { file, ruleset } = character(
+          [gun("gun"), gun("rifle"), given("feat.temper", [favorite, effect])],
+          {
+            background: [
+              temporarily(grantFixed("t", "feat.temper")),
+              slot("p"),
+            ],
+            inventory: [entry("gun"), entry("rifle")],
+            choices: [
+              pickIn("feat.temper/weapon", "item.gun"),
+              inSlot("p", "feat.temper"),
+              {
+                ...pickIn("feat.temper/weapon", "item.rifle"),
+                via: "background.fixture/p@1",
+              },
+            ],
+          },
+        );
+        const { items, problems, sheet } = build(file, ruleset);
+        // The ruleset has no group or damage type of the weapons, and no statistics of another grade.
+        expect(
+          problems.every((p) => /^(data|not-computed)$/.test(p.kind)),
+        ).toBe(true);
+        return {
+          grades: items.map(({ grade }) => grade),
+          notes: sheet.notes.filter((n) => n.source === "feat.temper").length,
+        };
+      };
+      const temper = upgrade("TACTICAL", {
+        weapon: [{ fromChoice: "weapon" }],
+      });
+      expect(grades(temper)).toEqual({
+        grades: ["commercial", "tactical"],
+        notes: 0,
+      });
+      expect(
+        grades({ ...temper, activation: "ACTIVATION_TOGGLED", toggleId: "on" })
+          .notes,
+      ).toBe(1);
+    });
+
+    it("[BUILD-058] [BUILD-005] a temporary copy that a permanent one replaces reads no deity", () => {
+      const vow = given("feat.vow", [
+        {
+          id: "path",
+          ...passive,
+          choiceSet: {
+            id: "path",
+            count: { constant: 1 },
+            optionList: {
+              options: ["holy", "own"].map((id) => ({ id, label: id })),
+            },
+          },
+        },
+        {
+          id: "sanctify",
+          ...passive,
+          grantSanctification: {},
+          when: {
+            term: {
+              kind: "TERM_KIND_CHOICE_OPTION",
+              choiceId: "path",
+              value: "holy",
+            },
+          },
+        },
+      ]);
+      const needsDeity = (temporary: string, lasting: string) => {
+        const { file, ruleset } = character([vow], {
+          background: [temporarily(grantFixed("t", "feat.vow")), slot("p")],
+          choices: [
+            pickIn("feat.vow/path", { option: temporary }),
+            inSlot("p", "feat.vow"),
+            {
+              ...pickIn("feat.vow/path", { option: lasting }),
+              via: "background.fixture/p@1",
+            },
+          ],
+        });
+        return !build(file, ruleset).choices.find(
+          (c) => c.slot === "character/deity",
+        )?.optional;
+      };
+      expect(needsDeity("holy", "own")).toBe(false);
+      expect(needsDeity("own", "holy")).toBe(true);
+    });
+
+    it("[BUILD-058] [BUILD-001] the choices of a temporary copy that a permanent one replaces aren't open", () => {
+      const at = "background.fixture/p@1";
+      const opened = (
+        extra: JsonObject,
+        distinct: boolean,
+        ...lent: [id: string, pick: string][]
+      ) => {
+        const { file, ruleset } = character(
+          [
+            ...skills,
+            given(
+              "feat.both",
+              [
+                {
+                  id: "skill",
+                  ...passive,
+                  choiceSet: {
+                    id: "skill",
+                    count: { constant: 1 },
+                    filter: { kind: "ENTITY_KIND_SKILL" },
+                    distinctAcrossInstances: distinct,
+                  },
+                },
+                choose("other", "SKILL"),
+              ],
+              extra,
+            ),
+          ],
+          {
+            background: [temporarily(grantFixed("t", "feat.both")), slot("p")],
+            choices: [
+              ...lent.map(([id, pick]) => pickIn(`feat.both/${id}`, pick)),
+              inSlot("p", "feat.both"),
+              { ...pickIn("feat.both/skill", "skill.one"), via: at },
+              { ...pickIn("feat.both/other", "skill.two"), via: at },
+            ],
+          },
+        );
+        const { choices, problems } = build(file, ruleset);
+        return {
+          problems: problems.map(({ kind }) => kind),
+          lent: choices
+            .filter((c) => c.grantor === "feat.both" && c.via === undefined)
+            .map((c) => [c.slot, c.complete]),
+        };
+      };
+      const closed = { problems: [], lent: [] };
+      expect(opened({}, false)).toEqual(closed);
+      expect(
+        opened({}, false, ["skill", "skill.one"], ["other", "skill.none"]),
+      ).toEqual(closed);
+      // Another pick here makes the copy one of its own.
+      expect(
+        opened({ repeatable: true }, true, ["skill", "skill.one"]),
+      ).toEqual({
+        problems: [],
+        lent: [["feat.both/skill", true]],
+      });
+    });
+
+    it("[BUILD-058] [BUILD-001] an option that only a replaced temporary copy picks is no problem, whatever its condition", () => {
+      const at = "background.fixture/p@1";
+      const expert: JsonObject = {
+        kind: "TERM_KIND_PROFICIENCY_AT_LEAST",
+        selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.two" },
+        rank: "PROFICIENCY_RANK_EXPERT",
+      };
+      const problemsOf = (lent: string, own: string) => {
+        const { file, ruleset } = character(
+          [
+            ...skills,
+            given("feat.both", [
+              {
+                id: "more",
+                ...passive,
+                choiceSet: {
+                  id: "more",
+                  count: { constant: 1 },
+                  optionList: {
+                    options: [
+                      { id: "x", label: "x", when: { term: expert } },
+                      { id: "y", label: "y" },
+                    ],
+                  },
+                },
+              },
+            ]),
+          ],
+          {
+            background: [temporarily(grantFixed("t", "feat.both")), slot("p")],
+            choices: [
+              pickIn("feat.both/more", { option: lent }),
+              inSlot("p", "feat.both"),
+              { ...pickIn("feat.both/more", { option: own }), via: at },
+            ],
+          },
+        );
+        return build(file, ruleset).problems.map(({ kind }) => kind);
+      };
+      expect(problemsOf("x", "y")).toEqual([]);
+      expect(problemsOf("y", "x")).toEqual(["illegal-pick"]);
+    });
+
+    it("[BUILD-058] [BUILD-003] a pick for a choice that a replaced temporary copy doesn't have stays a problem", () => {
+      const at = "background.fixture/p@1";
+      const problemsOf = (
+        stored: Choice | Choice[],
+        {
+          lent = true,
+          extra = {},
+        }: { lent?: boolean; extra?: JsonObject } = {},
+      ) => {
+        const { file, ruleset } = character(
+          [
+            ...skills,
+            given("feat.inner", [choose("skill", "SKILL")]),
+            given("feat.fixed", [choose("skill", "SKILL")]),
+            given("feat.none", []),
+            given(
+              "feat.both",
+              [
+                {
+                  id: "which",
+                  ...passive,
+                  choiceSet: {
+                    id: "which",
+                    count: { constant: 1 },
+                    filter: { kind: "ENTITY_KIND_FEAT" },
+                    distinctAcrossInstances: extra["repeatable"] === true,
+                  },
+                },
+                grantPicks("give", "which"),
+                grantFixed("fixed", "feat.fixed"),
+                {
+                  ...choose("unmet", "SKILL"),
+                  when: holding("feat.none"),
+                },
+              ],
+              extra,
+            ),
+          ],
+          {
+            background: [
+              ...(lent ? [temporarily(grantFixed("t", "feat.both"))] : []),
+              slot("p"),
+            ],
+            choices: [
+              ...[stored].flat(),
+              inSlot("p", "feat.both"),
+              { ...pickIn("feat.both/which", "feat.inner"), via: at },
+              {
+                ...pickIn("feat.inner/skill", "skill.one"),
+                via: `${at}>feat.both/which@1`,
+              },
+              { ...pickIn("feat.fixed/skill", "skill.two"), via: at },
+            ],
+          },
+        );
+        return build(file, ruleset).problems.map(({ kind }) => kind);
+      };
+      const none = pickIn("feat.both/none", "skill.one");
+      expect(problemsOf(none, { lent: false })).toEqual(["orphaned-pick"]);
+      expect(problemsOf(none)).toEqual(["orphaned-pick"]);
+      const unmet = pickIn("feat.both/unmet", "skill.one");
+      expect(problemsOf(unmet, { lent: false })).toEqual(["orphaned-pick"]);
+      expect(problemsOf(unmet)).toEqual([]);
+      expect(
+        problemsOf({
+          ...pickIn("feat.inner/skill", "skill.one"),
+          via: "feat.both/none@1",
+        }),
+      ).toEqual(["bad-via"]);
+      expect(problemsOf(pickIn("feat.fixed/skill", "skill.one"))).toEqual([
+        "bad-via",
+      ]);
+      const under = {
+        ...pickIn("feat.inner/skill", "skill.one"),
+        via: "feat.both/which@1",
+      };
+      const held = [pickIn("feat.both/which", "feat.inner"), under];
+      expect(problemsOf(held)).toEqual([]);
+      expect(problemsOf(under)).toEqual([]);
+      expect(problemsOf(held, { extra: { repeatable: true } })).toEqual([]);
+    });
+
+    it("[BUILD-058] [BUILD-016] a permanent copy may repeat the pick of a temporary one, and then applies alone", () => {
+      const often = given(
+        "feat.often",
+        [
+          {
+            id: "which",
+            activation: "ACTIVATION_PASSIVE",
+            choiceSet: {
+              id: "which",
+              count: { constant: 1 },
+              filter: { kind: "ENTITY_KIND_SKILL" },
+              distinctAcrossInstances: true,
+            },
+          },
+          grantFixed("inner", "feat.inner"),
+        ],
+        { repeatable: true },
+      );
+      const walked = (
+        a: JsonObject,
+        b: JsonObject,
+        first?: string,
+        second?: string,
+      ) => {
+        const w = bothWalks(
+          [...skills, often, given("feat.inner", [], { repeatable: true })],
+          {
+            background: [a, b],
+            choices: [
+              inSlot("a", "feat.often"),
+              inSlot("b", "feat.often"),
+              ...Object.entries({ a: first, b: second }).flatMap(([s, pick]) =>
+                pick === undefined
+                  ? []
+                  : [
+                      {
+                        ...pickIn("feat.often/which", pick),
+                        via: `background.fixture/${s}@1`,
+                      },
+                    ],
+              ),
+            ],
+          },
+        );
+        return [w.problems.map((p) => p.kind), copies(w, "feat.inner")];
+      };
+      const [a, b] = [slot("a"), slot("b")];
+      expect(walked(temporarily(a), b, "skill.one", "skill.one")).toEqual([
+        [],
+        [undefined],
+      ]);
+      expect(walked(a, temporarily(b), "skill.one", "skill.one")).toEqual([
+        [],
+        [undefined],
+      ]);
+      expect(walked(temporarily(a), b, "skill.one", "skill.two")).toEqual([
+        [],
+        [OPTIONS, undefined],
+      ]);
+      expect(walked(temporarily(a), b)[1]).toEqual([OPTIONS, undefined]);
+      expect(walked(a, b, "skill.one", "skill.one")[0]).toEqual([
+        "illegal-pick",
+      ]);
+      expect(
+        walked(temporarily(a), temporarily(b), "skill.one", "skill.one")[0],
+      ).toEqual(["illegal-pick"]);
+    });
+
+    it("[BUILD-058] what is merged into one copy has the laxest limit, and so has what it gives", () => {
+      const lamp = item(
+        "lamp",
+        {},
+        { effects: [trainSkill("train", "skill.one")] },
+      );
+      const marks = (id: string, ...grants: JsonObject[]) => {
+        const out: unknown[] = [];
+        inBothOrders(grants, (background) => {
+          const w = bothWalks(
+            [
+              ...skills,
+              lamp,
+              given("feat.lamp", [trainSkill("train", "skill.one")]),
+            ],
+            { background },
+          );
+          out.push([limits(w, id), training(w, "one")]);
+        });
+        expect(out[1]).toEqual(out[0]);
+        return out[0];
+      };
+      const lent = (id: string, limit: "PERMANENT_OPTIONS" | "ANY_OPTION") => [
+        temporarily(grantFixed("a", id), limit),
+      ];
+      expect(
+        marks(
+          "item.lamp",
+          ...lent("item.lamp", "PERMANENT_OPTIONS"),
+          grantFixed("b", "item.lamp"),
+        ),
+      ).toEqual([permanent, [undefined]]);
+      for (const id of ["item.lamp", "feat.lamp"])
+        expect(
+          marks(
+            id,
+            ...lent(id, "ANY_OPTION"),
+            temporarily(grantFixed("b", id)),
+          ),
+        ).toEqual([temporary(OPTIONS), [OPTIONS]]);
+    });
+  });
+
+  describe("what applies with the loadout", () => {
+    const advanced: JsonObject = {
+      id: "arms",
+      activation: "ACTIVATION_PASSIVE",
+      grantProficiency: {
+        selector: {
+          target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+          key: "WEAPON_CATEGORY_ADVANCED",
+        },
+        rank: "PROFICIENCY_RANK_TRAINED",
+        onRedundant: "ON_REDUNDANT_NONE",
+      },
+    };
+    const both = [trainSkill("train", "skill.one"), advanced];
+    /** The limits of what `source` trains with the loadout: of the skills, then of the weapons. */
+    const marks = (
+      source: string,
+      entities: JsonObject[],
+      background: JsonObject[],
+      how: Play = {},
+    ) => {
+      const { file, ruleset } = character([...skills, ...entities], {
+        ...how,
+        background,
+      });
+      vi.mocked(activate).mockClear();
+      vi.mocked(applyLoadout).mockClear();
+      build(file, ruleset);
+      return [activate, applyLoadout].flatMap((step) => {
+        const result = vi.mocked(step).mock.results.at(-1);
+        return result?.type !== "return"
+          ? []
+          : [...result.value.itemTrainings, ...result.value.gearTrainings]
+              .filter((t) => t.source === source)
+              .map((t) => t.temporary);
+      });
+    };
+    const charm = item(
+      "charm",
+      {},
+      {
+        effects: both.map((e) => ({
+          ...e,
+          activation: "ACTIVATION_WHILE_EQUIPPED",
+        })),
+      },
+    );
+
+    it("[BUILD-058] what a granted item trains while worn is temporary when its grant is", () => {
+      const grant = grantFixed("charm", "item.charm");
+      expect(marks("item.charm", [charm], [temporarily(grant)])).toEqual([
+        OPTIONS,
+        OPTIONS,
+      ]);
+      expect(marks("item.charm", [charm], [grant])).toEqual([
+        undefined,
+        undefined,
+      ]);
+      expect(
+        marks("item.charm", [charm], [], {
+          inventory: [entry("charm-1", { state: "worn" })],
+        }),
+      ).toEqual([undefined, undefined]);
+    });
+
+    it("[BUILD-058] so is what a part built into that item trains, at any depth", () => {
+      const frame = item("frame", {
+        builtIn: [{ id: "part", itemId: "item.core" }],
+      });
+      const core = item("core", {
+        builtIn: [{ id: "part", itemId: "item.charm" }],
+      });
+      const grant = grantFixed("frame", "item.frame");
+      const parts = [charm, core, frame];
+      expect(
+        marks("item.charm", parts, [temporarily(grant, "ANY_OPTION")]),
+      ).toEqual([ANY, ANY]);
+      expect(marks("item.charm", parts, [grant])).toEqual([
+        undefined,
+        undefined,
+      ]);
+    });
+
+    it("[BUILD-058] a temporary training of a lasting item is temporary", () => {
+      const lens = item(
+        "lens",
+        {},
+        {
+          effects: both.map((e) =>
+            temporarily({ ...e, activation: "ACTIVATION_WHILE_EQUIPPED" }),
+          ),
+        },
+      );
+      expect(
+        marks("item.lens", [lens], [], {
+          inventory: [entry("lens-1", { state: "worn" })],
+        }),
+      ).toEqual([OPTIONS, OPTIONS]);
+    });
+
+    const free: JsonObject = {
+      compare: {
+        lhs: { ref: { kind: "REF_KIND_FREE_HANDS" } },
+        op: "COMPARE_OP_GE",
+        rhs: { constant: 2 },
+      },
+    };
+
+    it("[BUILD-058] so is a Lore topic of a temporary choice", () => {
+      const topic: JsonObject = {
+        id: "topic",
+        activation: "ACTIVATION_PASSIVE",
+        choiceSet: {
+          id: "topic",
+          count: { constant: 1 },
+          filter: { kind: "ENTITY_KIND_SKILL" },
+          allowLoreTopic: true,
+        },
+      };
+      const train = { ...trainSkill("train", "skill.lore"), when: free };
+      const of = (choice: JsonObject) =>
+        marks(
+          "feat.study",
+          [given("feat.study", [choice, train])],
+          [grantFixed("study", "feat.study")],
+          { choices: [pickIn("feat.study/topic", { lore: "Moss" })] },
+        );
+      expect(of(temporarily(topic, "ANY_OPTION"))).toContain(ANY);
+      expect(of(topic)).not.toContain(ANY);
+    });
+
+    /** The limits of what a feat trains for good while the loadout and `needed` allow it, with `background`. */
+    const readyWith = (
+      needed: JsonObject,
+      background: JsonObject[],
+      how: Play = {},
+      extra: JsonObject[] = [],
+    ) =>
+      marks(
+        "feat.ready",
+        [
+          given(
+            "feat.ready",
+            both.map((e) => ({
+              ...e,
+              when: { all: { items: [free, needed] } },
+            })),
+          ),
+          given("feat.arms", [
+            {
+              id: "arms",
+              activation: "ACTIVATION_PASSIVE",
+              grantHands: { add: 1 },
+            },
+          ]),
+          ...extra,
+        ],
+        background,
+        how,
+      );
+    const ready = grantFixed("ready", "feat.ready");
+
+    it("[BUILD-058] [BUILD-020] what a permanent feat trains while the loadout allows it reads nothing temporary beside the loadout", () => {
+      const two: JsonObject = {
+        term: {
+          kind: "TERM_KIND_PROFICIENCY_AT_LEAST",
+          selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.two" },
+          rank: "PROFICIENCY_RANK_TRAINED",
+        },
+      };
+      const three: JsonObject = {
+        compare: {
+          lhs: { ref: { kind: "REF_KIND_HANDS" } },
+          op: "COMPARE_OP_GE",
+          rhs: { constant: 3 },
+        },
+      };
+      for (const [needed, lent] of [
+        [two, trainSkill("two", "skill.two")],
+        [three, grantFixed("lent", "feat.arms")],
+      ] as const) {
+        expect(readyWith(needed, [temporarily(lent), ready])).toEqual([]);
+        expect(
+          readyWith(needed, [temporarily(lent), temporarily(ready)]),
+        ).toEqual([OPTIONS, OPTIONS]);
+        expect(readyWith(needed, [lent, ready])).toEqual([
+          undefined,
+          undefined,
+        ]);
+      }
+    });
+
+    it("[BUILD-058] a training that waits for the loadout is as temporary as the choice it reads", () => {
+      const which = (extra: JsonObject = {}): JsonObject => ({
+        id: "which",
+        activation: "ACTIVATION_PASSIVE",
+        choiceSet: {
+          id: "which",
+          count: { constant: 1 },
+          filter: { kind: "ENTITY_KIND_SKILL" },
+        },
+        ...extra,
+      });
+      const named: JsonObject = {
+        id: "named",
+        activation: "ACTIVATION_PASSIVE",
+        when: free,
+        grantProficiency: {
+          selector: { target: "SELECTOR_TARGET_SKILL" },
+          choiceId: "which",
+          rank: "PROFICIENCY_RANK_TRAINED",
+          onRedundant: "ON_REDUNDANT_NONE",
+        },
+      };
+      const read: JsonObject = {
+        ...trainSkill("read", "skill.one"),
+        when: {
+          all: {
+            items: [
+              free,
+              {
+                term: {
+                  kind: "TERM_KIND_CHOICE_EQUALS",
+                  choiceId: "which",
+                  value: "skill.two",
+                },
+              },
+            ],
+          },
+        },
+      };
+      for (const training of [named, read]) {
+        const of = (choice: JsonObject) =>
+          marks(
+            "feat.study",
+            [given("feat.study", [choice, training])],
+            [grantFixed("study", "feat.study")],
+            { choices: [pickIn("feat.study/which", "skill.two")] },
+          );
+        expect(of(temporarily(which(), "ANY_OPTION"))).toEqual([ANY]);
+        expect(of(which())).toEqual([undefined]);
+      }
+    });
+
+    it("[BUILD-058] what a temporary feat trains while the loadout allows it is temporary", () => {
+      const ready = given(
+        "feat.ready",
+        both.map((e) => ({ ...e, when: free })),
+      );
+      const grant = grantFixed("ready", "feat.ready");
+      expect(marks("feat.ready", [ready], [temporarily(grant)])).toEqual([
+        OPTIONS,
+        OPTIONS,
+      ]);
+      expect(marks("feat.ready", [ready], [grant])).toEqual([
+        undefined,
+        undefined,
+      ]);
+    });
   });
 });

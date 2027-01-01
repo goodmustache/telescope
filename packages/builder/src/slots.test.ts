@@ -1,7 +1,19 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { breaksRule } from "../test/breaks-rule.ts";
-import { entity, progression, skill } from "../test/fixtures/index.ts";
+import {
+  choose,
+  chooseFeatFor,
+  loreAtLeast,
+  feat,
+  temporarily,
+} from "../test/fixtures/build.ts";
+import {
+  entity,
+  printedInReprint,
+  progression,
+  skill,
+} from "../test/fixtures/index.ts";
 import { checkPicks } from "./legality.ts";
 import {
   entityDataProblems,
@@ -13,9 +25,10 @@ import {
   toChoices,
 } from "./slots.ts";
 import { mirror } from "../test/fixtures/training.ts";
+import { TemporaryLimit } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import { type StateInput, testState } from "./slots.testing.ts";
 import { casterJson } from "./spellcasting.testing.ts";
-import type { State } from "./state.ts";
+import { instanceKey, type State, type Training } from "./state.ts";
 import type { OpenChoice, Pick } from "./types.ts";
 import { worship } from "./worship.ts";
 
@@ -797,6 +810,213 @@ describe("skill slots", () => {
       { selector: "skill.brawn", rank: 1, source: "class.fixture", order: 7 },
     ]);
     expect(openSlotsFor("background.trainer", later)).toEqual([]);
+  });
+
+  describe("temporary trainings", () => {
+    const by = (
+      name: string,
+      order: number,
+      temporary?: TemporaryLimit,
+    ): Training => ({
+      selector: `skill.${name}`,
+      rank: 1,
+      source: "ancestry.fixture",
+      order,
+      ...(temporary === undefined ? {} : { temporary }),
+    });
+    const FOR_NOW = TemporaryLimit.PERMANENT_OPTIONS;
+    const chooses = trainer("ON_REDUNDANT_CHOOSE_SKILL");
+    const effectsOf = (made: JsonObject) => made["effects"] as JsonObject[];
+    const brief = {
+      ...chooses,
+      effects: effectsOf(chooses).map((e) => temporarily(e)),
+    };
+    const options = (s: State) =>
+      openSlotsFor("background.trainer", s).map((c) => c.options);
+
+    it("[BUILD-014] a temporary training makes no permanent grant redundant, and a permanent one beside it still does", () => {
+      expect(options(trained(chooses, {}, [by("brawn", 1, FOR_NOW)]))).toEqual(
+        [],
+      );
+      expect(
+        options(
+          trained(chooses, {}, [by("brawn", 1, FOR_NOW), by("brawn", 2)]),
+        ),
+      ).toEqual([["skill.finesse", "skill.insight"]]);
+    });
+
+    it("[BUILD-014] a grant of either kind is redundant only against a training of its rank", () => {
+      const expert = (made: JsonObject) => ({
+        ...made,
+        effects: effectsOf(made).map((e) => ({
+          ...e,
+          grantProficiency: {
+            ...(e["grantProficiency"] as JsonObject),
+            rank: "PROFICIENCY_RANK_EXPERT",
+          },
+        })),
+      });
+      for (const made of [chooses, brief]) {
+        expect(options(trained(made, {}, []))).toEqual([]);
+        expect(options(trained(expert(made), {}, [by("brawn", 1)]))).toEqual(
+          [],
+        );
+      }
+    });
+
+    it("[BUILD-014] the slot of a permanent grant takes a skill that is trained only temporarily", () => {
+      const s = trained(chooses, {}, [
+        by("brawn", 1),
+        by("finesse", 1, FOR_NOW),
+      ]);
+      expect(options(s)).toEqual([["skill.finesse", "skill.insight"]]);
+      const slot = must(openSlotsFor("background.trainer", s)[0]);
+      expect(checkPicks(slot, ["skill.finesse"], s).problems).toEqual([]);
+    });
+
+    it("[BUILD-014] a temporary grant is redundant against either kind, and its slot takes neither", () => {
+      const s = trained(brief, {}, [
+        by("brawn", 1, FOR_NOW),
+        by("finesse", 1, FOR_NOW),
+      ]);
+      expect(options(s)).toEqual([["skill.insight"]]);
+      const slot = must(openSlotsFor("background.trainer", s)[0]);
+      expect(checkPicks(slot, ["skill.finesse"], s).legal).toEqual([]);
+      expect(options(trained(brief, {}, [by("brawn", 1)]))).toEqual([
+        ["skill.finesse", "skill.insight"],
+      ]);
+    });
+
+    it("[BUILD-014] what a temporary instance trains is judged as temporary", () => {
+      const s = trained(chooses, {}, [by("brawn", 1, FOR_NOW)]);
+      const instances = new Map(
+        [...s.granted].map(([id, g]) => [
+          instanceKey({ entityId: id }),
+          { ...g, owner: { entityId: id }, temporary: FOR_NOW },
+        ]),
+      );
+      expect(options({ ...s, instances })).toEqual([
+        ["skill.finesse", "skill.insight"],
+      ]);
+    });
+
+    it("[BUILD-014] a mirror of temporary and permanent ranks counts as each of them", () => {
+      const dc = (rank: number, temporary?: TemporaryLimit) => ({
+        ...by("dc", 1, temporary),
+        selector: "class-dc",
+        rank,
+      });
+      const mirrored = (
+        made: JsonObject,
+        ranks: Training[],
+        to: string,
+        trainings: Training[] = [],
+      ) =>
+        options({
+          ...trained(made, {}, [...ranks, ...trainings]),
+          mirrors: [
+            mirror(
+              { target: "CLASS_DC" },
+              { target: "SKILL", key: `skill.${to}` },
+              { order: 1 },
+            ),
+          ],
+        });
+      const both = [dc(1), dc(2, FOR_NOW)];
+      const FREE = [["skill.finesse", "skill.insight"]];
+      expect(mirrored(chooses, [dc(1, FOR_NOW)], "brawn")).toEqual([]);
+      expect(mirrored(chooses, both, "brawn")).toEqual(FREE);
+      const trains = [by("brawn", 1)];
+      expect(mirrored(chooses, [dc(1, FOR_NOW)], "finesse", trains)).toEqual(
+        FREE,
+      );
+      expect(mirrored(chooses, both, "finesse", trains)).toEqual([
+        ["skill.insight"],
+      ]);
+      expect(mirrored(brief, [dc(1, FOR_NOW)], "finesse", trains)).toEqual([
+        ["skill.insight"],
+      ]);
+    });
+
+    it("[BUILD-014] a Lore grant on the topic of a temporary choice is redundant against a temporary training", () => {
+      const lorist = (choice: JsonObject) =>
+        entity("background.trainer", {
+          background: {},
+          effects: [
+            choice,
+            {
+              id: "train",
+              activation: PASSIVE,
+              grantProficiency: {
+                selector: {
+                  target: "SELECTOR_TARGET_SKILL",
+                  key: "skill.lore",
+                },
+                rank: "PROFICIENCY_RANK_TRAINED",
+                onRedundant: "ON_REDUNDANT_CHOOSE_SKILL",
+              },
+            },
+          ],
+        });
+      const topic = {
+        id: "topic",
+        activation: PASSIVE,
+        choiceSet: {
+          id: "topic",
+          count: { constant: 1 },
+          explicit: { ids: ["skill.lore"] },
+          allowLoreTopic: true,
+        },
+      };
+      const opened = (choice: JsonObject) =>
+        openSlotsFor(
+          "background.trainer",
+          trained(
+            lorist(choice),
+            { "background.trainer/topic@1": [{ lore: "Mining" }] },
+            [{ ...by("brawn", 1, FOR_NOW), selector: "lore.mining" }],
+          ),
+        ).map((c) => c.slot);
+      const TOPIC = "background.trainer/topic";
+      expect(opened(topic)).toEqual([TOPIC]);
+      expect(opened(temporarily(topic))).toEqual([
+        TOPIC,
+        "background.trainer/train",
+      ]);
+    });
+
+    it("[BUILD-014] a slot of each kind on the same trainings keeps its own options", () => {
+      const s = testState({
+        entities: [...common(), brief],
+        granted: { "background.trainer": { order: 3 } },
+        picks: { "character/class@1": ["class.fixture"] },
+        trainings: [by("brawn", 1), by("finesse", 1, FOR_NOW)],
+      });
+      const added = () =>
+        byKey(openCharacterSlots(s), "character/additional-skills@1")?.options;
+      expect(added()).toEqual(["skill.finesse", "skill.insight"]);
+      expect(options(s)).toEqual([["skill.insight"]]);
+      expect(added()).toEqual(["skill.finesse", "skill.insight"]);
+    });
+
+    it("[BUILD-013] additional skills take a skill or a Lore that is trained only temporarily", () => {
+      const s = testState({
+        entities: common(),
+        picks: { "character/class@1": ["class.fixture"] },
+        trainings: [
+          by("brawn", 1, FOR_NOW),
+          by("finesse", 1),
+          { ...by("brawn", 1, FOR_NOW), selector: "lore.mining" },
+        ],
+      });
+      const slot = must(
+        byKey(openCharacterSlots(s), "character/additional-skills@1"),
+      );
+      expect(slot.options).toEqual(["skill.brawn", "skill.insight"]);
+      const r = checkPicks(slot, ["skill.brawn", { lore: "Mining" }], s);
+      expect(r.problems).toEqual([]);
+      expect(checkPicks(slot, ["skill.finesse"], s).legal).toEqual([]);
+    });
   });
 
   it("[BUILD-014] the replacement excludes a skill the grantor itself trains through another grant", () => {
@@ -1974,6 +2194,201 @@ describe("choice sets", () => {
       ["background.filters/match@1", 2, ["feat.xonly"]],
       ["background.filters/listed@1", 1, ["feat.zed", "feat.both"]],
     ]);
+  });
+
+  describe("feats for a skill", () => {
+    const has = (key: string, target = "SKILL"): JsonObject => ({
+      term: {
+        kind: "TERM_KIND_PROFICIENCY_AT_LEAST",
+        selector: { target: `SELECTOR_TARGET_${target}`, key },
+        rank: "PROFICIENCY_RANK_TRAINED",
+      },
+    });
+    const all = (...items: JsonObject[]): JsonObject => ({ all: { items } });
+    const any = (...items: JsonObject[]): JsonObject => ({ any: { items } });
+    const needs = (name: string, prerequisites?: JsonObject) =>
+      feat(
+        `feat.${name}`,
+        "SKILL",
+        prerequisites === undefined ? {} : { prerequisites },
+      );
+    const offered = (feats: JsonObject[], extra: JsonObject = {}) => {
+      const s = state({
+        extra: [
+          entity("background.chooser", {
+            background: {},
+            effects: [chooseFeatFor("for", "skill.brawn", extra)],
+          }),
+          ...feats,
+        ],
+      });
+      const slot = must(openSlotsFor("background.chooser", s)[0]);
+      for (const { id } of feats as { id: string }[])
+        expect(checkPicks(slot, [id], s).legal).toEqual(
+          slot.options.includes(id) ? [id] : [],
+        );
+      return slot.options;
+    };
+
+    it("[BUILD-016] prerequisiteSkillId offers a feat whose prerequisites need the skill, also beside what is no skill", () => {
+      const feats = { kind: "TERM_KIND_HAS_ENTITY", value: "feat.none" };
+      expect(
+        offered([
+          needs("brawny", has("skill.brawn")),
+          needs("more", all(has("skill.brawn"), { term: feats })),
+          needs("or-feat", any({ term: feats }, has("skill.brawn"))),
+          needs(
+            "ranks",
+            any(has("skill.brawn"), all(has("skill.brawn"), { term: feats })),
+          ),
+          needs(
+            "unless",
+            all(has("skill.brawn"), { not: has("skill.finesse") }),
+          ),
+          needs("finesse", has("skill.finesse")),
+        ]),
+      ).toEqual([
+        "feat.brawny",
+        "feat.more",
+        "feat.or-feat",
+        "feat.ranks",
+        "feat.unless",
+      ]);
+    });
+
+    it("[BUILD-016] prerequisiteSkillId leaves out a feat that names the skill and another one, whether it needs both or either", () => {
+      const lore = loreAtLeast("Underworld");
+      expect(
+        offered([
+          needs("both", all(has("skill.finesse"), has("skill.brawn"))),
+          needs("either", any(has("skill.brawn"), has("skill.finesse"))),
+          needs("lore", any(has("skill.brawn"), lore)),
+          needs("deep", all(has("skill.brawn"), any(has("skill.brawn"), lore))),
+        ]),
+      ).toEqual([]);
+    });
+
+    it("[BUILD-016] prerequisiteSkillId leaves out a feat without a proficiency term on the skill, or with one only under not", () => {
+      const term = (body: JsonObject): JsonObject => ({ term: body });
+      expect(
+        offered([
+          needs("none"),
+          feat("feat.prose", "SKILL", {
+            prerequisitesText: text("trained in at least one skill"),
+          }),
+          needs("without", { not: has("skill.brawn") }),
+          needs("nested", all({ not: has("skill.brawn") })),
+          needs("gear", has("skill.brawn", "CLASS_DC")),
+          needs(
+            "owns",
+            term({ kind: "TERM_KIND_HAS_ENTITY", value: "skill.brawn" }),
+          ),
+          needs(
+            "stray",
+            term({
+              kind: "TERM_KIND_HAS_ENTITY",
+              value: "feat.none",
+              selector: { target: "SELECTOR_TARGET_SKILL", key: "skill.brawn" },
+            }),
+          ),
+          needs("strong", {
+            compare: {
+              lhs: { ref: { kind: "REF_KIND_LEVEL" } },
+              op: "COMPARE_OP_GE",
+              rhs: { constant: 1 },
+            },
+          }),
+        ]),
+      ).toEqual([]);
+    });
+
+    it("[BUILD-016] prerequisiteSkillId's refusal says why", () => {
+      const s = state({
+        extra: [
+          entity("background.chooser", {
+            background: {},
+            effects: [chooseFeatFor("for", "skill.brawn")],
+          }),
+          needs("finesse", has("skill.finesse")),
+        ],
+      });
+      const slot = must(openSlotsFor("background.chooser", s)[0]);
+      expect(
+        checkPicks(slot, ["feat.finesse"], s).problems.map((p) => p.message),
+      ).toEqual([
+        'Pick "feat.finesse" is not legal in slot "background.chooser/for": it is not a feat for the slot\'s skill.',
+      ]);
+    });
+  });
+
+  describe("reprinted languages", () => {
+    const WHY =
+      "it is a reprinted language, which only an effect that names it gives";
+    const tongues = [
+      entity("language.hum", { language: {} }),
+      printedInReprint(entity("language.old", { language: {} })),
+    ];
+    const refusal = (effects: JsonObject[], id: string, pick: string) => {
+      const s = state({
+        extra: [
+          ...tongues,
+          entity("background.speaker", { background: {}, effects }),
+        ],
+      });
+      const slot = must(
+        byKey(
+          openSlotsFor("background.speaker", s),
+          `background.speaker/${id}@1`,
+        ),
+      );
+      expect(slot.options).toContain("language.hum");
+      expect(slot.options).not.toContain("language.old");
+      return checkPicks(slot, [pick], s).problems.map((p) => p.message);
+    };
+    const refused = (id: string) => [
+      `Pick "language.old" is not legal in slot "background.speaker/${id}": ${WHY}.`,
+    ];
+
+    it("[BUILD-026] an open language pick neither offers nor takes one", () => {
+      const open = [
+        {
+          id: "talk",
+          activation: PASSIVE,
+          grantLanguage: { choiceCount: { constant: 1 } },
+        },
+      ];
+      expect(refusal(open, "talk", "language.old")).toEqual(refused("talk"));
+      expect(refusal(open, "talk", "language.hum")).toEqual([]);
+    });
+
+    it("[BUILD-016] a filter neither offers nor takes one, whether or not it names the kind", () => {
+      const of = (filter: JsonObject) => [
+        {
+          id: "talk",
+          activation: PASSIVE,
+          choiceSet: { id: "talk", filter },
+        },
+      ];
+      for (const filter of [{ kind: "ENTITY_KIND_LANGUAGE" }, {}])
+        expect(refusal(of(filter), "talk", "language.old")).toEqual(
+          refused("talk"),
+        );
+    });
+
+    it("[BUILD-016] an entity of another kind that is reprinted stays on offer", () => {
+      const s = state({
+        extra: [
+          printedInReprint(feat("feat.plain", "GENERAL")),
+          entity("background.chooser", {
+            background: {},
+            effects: [choose("any", "FEAT")],
+          }),
+        ],
+      });
+      expect(openSlotsFor("background.chooser", s)[0]?.options).toEqual([
+        "feat.plain",
+      ]);
+    });
   });
 
   describe("spell filters", () => {

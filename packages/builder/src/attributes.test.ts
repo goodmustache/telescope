@@ -2,6 +2,7 @@ import { fromJson, type JsonObject } from "@bufbuild/protobuf";
 import { EntitySchema } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { describe, expect, it } from "vitest";
 import { entity } from "../test/fixtures/index.ts";
+import { barBoosts } from "../test/fixtures/build.ts";
 import {
   type AttributeInput,
   type BoostRole,
@@ -123,6 +124,89 @@ describe("phase A attributes", () => {
       ),
     );
     expect(r.values.charisma.modifier).toBe(0);
+  });
+
+  describe("a heritage that bars an attribute from the ancestry's free boosts", () => {
+    const BARRING = source("heritage", "heritage.fixture", [
+      barBoosts("bar", ["INTELLIGENCE"], { fixed: [A("intelligence")] }),
+    ]);
+    const FREE = "ancestry.fixture/boosts";
+    const ALTERNATE = "character/alternate-ancestry-boosts";
+    const offers = (r: ReturnType<typeof settle>, slot: string) =>
+      choice(r, slot)?.options.some(
+        (o) => JSON.stringify(o) === JSON.stringify(pick("intelligence")),
+      );
+
+    it("[BUILD-009] the free boost of the ancestry neither offers nor takes it", () => {
+      const r = settle([ANCESTRY, BARRING], { [FREE]: [pick("intelligence")] });
+      expect(r.problems.map((p) => [p.kind, p.key, p.pick])).toEqual([
+        ["illegal-pick", `${FREE}@1`, 0],
+      ]);
+      expect(choice(r, FREE)?.options).toEqual(
+        ["constitution", "wisdom", "charisma"].map((a) => pick(a as Attribute)),
+      );
+      expect(r.values.intelligence.modifier).toBe(1);
+      expect(offers(settle([ANCESTRY]), FREE)).toBe(true);
+    });
+
+    it("[BUILD-009] of the two alternate boosts, the one in the barred attribute is refused", () => {
+      const r = settle([ANCESTRY, BARRING], {
+        [ALTERNATE]: [pick("strength"), pick("intelligence")],
+      });
+      expect(r.problems).toEqual([
+        {
+          kind: "illegal-pick",
+          severity: "error",
+          key: `${ALTERNATE}@1`,
+          pick: 1,
+          message: `Pick 2 of "${ALTERNATE}", {"attribute":"intelligence"}, is not allowed: the heritage bars "intelligence" from the ancestry's free boosts.`,
+        },
+      ]);
+      expect(choice(r, ALTERNATE)).toMatchObject({
+        picks: [pick("strength")],
+        complete: false,
+      });
+      expect(offers(r, ALTERNATE)).toBe(false);
+      expect(offers(settle([ANCESTRY]), ALTERNATE)).toBe(true);
+      expect(r.values.intelligence.modifier).toBe(1);
+    });
+
+    it("[BUILD-009] the bar touches no fixed boost and no other slot", () => {
+      const smart = source("ancestry", "ancestry.smart", [
+        boosts("boosts", {
+          fixed: [A("intelligence")],
+          chooseOneOf: [{ attributes: [A("strength"), A("wisdom")] }],
+        }),
+      ]);
+      const background = source("background", "background.fixture", [
+        boosts("boosts", {
+          chooseOneOf: [{ attributes: [A("intelligence"), A("wisdom")] }],
+          freeCount: 1,
+        }),
+      ]);
+      const r = settle([smart, BARRING, background], {
+        "ancestry.smart/boosts": [pick("strength")],
+        "background.fixture/boosts": [pick("wisdom"), pick("intelligence")],
+        "character/free-boosts": [pick("intelligence")],
+      });
+      expect(r.problems).toEqual([]);
+      expect(r.values.intelligence.modifier).toBe(4);
+      for (const slot of ["background.fixture/boosts", "character/free-boosts"])
+        expect(offers(r, slot)).toBe(true);
+    });
+
+    it("[BUILD-009] only a heritage's bar counts", () => {
+      const r = settle(
+        [
+          ANCESTRY,
+          source("background", "background.fixture", [
+            barBoosts("bar", ["INTELLIGENCE"]),
+          ]),
+        ],
+        { [FREE]: [pick("intelligence")] },
+      );
+      expect(r.problems).toEqual([]);
+    });
   });
 
   it("[BUILD-009] the ancestry's free pick cannot go to an attribute the ancestry already boosts", () => {
@@ -277,6 +361,9 @@ describe("phase A attributes", () => {
     expect(r.problems.map((p) => [p.kind, p.key, p.pick])).toEqual([
       ["illegal-pick", "character/voluntary-flaws@1", 0],
     ]);
+    expect(r.problems[0]?.message).toContain(
+      '"wisdom" already has the ancestry\'s flaw',
+    );
     expect(r.values.wisdom.modifier).toBe(-1);
     expect(r.values.charisma.modifier).toBe(-1);
     expect(choice(r, "character/voluntary-flaws")?.options).not.toContainEqual(

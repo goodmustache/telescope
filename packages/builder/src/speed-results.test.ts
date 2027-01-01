@@ -288,7 +288,7 @@ describe("the results of changes of grade", () => {
         JSON.stringify({ ...resultOf(r), notes: r.sheet.notes }),
       ),
     );
-    expect(hash(results)).toBe("19666e9770c47f");
+    expect(hash(results)).toBe("1c06f52d4a51d8");
   });
 });
 
@@ -323,6 +323,6 @@ describe("the results of skill picks", () => {
       ...builtOf("roomy", seed),
       ...builtOf("changers", seed),
     ]);
-    expect(hash(results.map(textOf))).toBe("116d03fa8789c9");
+    expect(hash(results.map(textOf))).toBe("165695531e966");
   });
 });

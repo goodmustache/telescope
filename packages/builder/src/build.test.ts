@@ -11,6 +11,7 @@ import {
   modifier,
   starterChoices,
   starterEntities,
+  temporarily,
   trainSkill,
   withGeneralSlot,
 } from "../test/fixtures/build.ts";
@@ -35,6 +36,7 @@ import {
   fixtureBundle,
   fixtureCharacter,
   fixtureRuleset,
+  printedInReprint,
   skill,
 } from "../test/fixtures/index.ts";
 import { build } from "./build.ts";
@@ -446,6 +448,42 @@ describe("build: worship, languages and attributes", () => {
     ]);
   });
 
+  it("[BUILD-026] an effect that names a reprinted language grants it while its condition holds", () => {
+    const languages = (level: number) => {
+      const entities = [
+        ...starterEntities().map((e) =>
+          e["id"] === "background.fixture"
+            ? {
+                ...e,
+                effects: [
+                  ...(e["effects"] as JsonObject[]),
+                  {
+                    id: "tongue",
+                    activation: "ACTIVATION_PASSIVE",
+                    when: {
+                      compare: {
+                        lhs: { ref: { kind: "REF_KIND_LEVEL" } },
+                        op: "COMPARE_OP_GE",
+                        rhs: { constant: level },
+                      },
+                    },
+                    grantLanguage: { fixed: ["language.old"] },
+                  },
+                ],
+              }
+            : e,
+        ),
+        printedInReprint(entity("language.old", { language: {} })),
+      ];
+      const { ruleset, file } = starter(starterChoices(), entities);
+      const b = build(file, ruleset);
+      expect(b.problems).toEqual([]);
+      return b.sheet.languages.map((l) => l.id);
+    };
+    expect(languages(1)).toEqual(["language.old"]);
+    expect(languages(20)).toEqual([]);
+  });
+
   it("[BUILD-010] picks in the ancestry's boost slot while alternate boosts replace it are one orphaned-pick", () => {
     const choices: Choice[] = [
       ...starterChoices(),
@@ -726,6 +764,175 @@ describe("build: fixed grants of one feat", () => {
     expect(
       lines(b, "ac").filter((l) => l.startsWith("feat.twice")),
     ).toHaveLength(2);
+  });
+
+  it("[BUILD-017] a fixed grant past maxTimes is one data warning and gives nothing", () => {
+    const { ruleset, file } = starter(
+      starterChoices(),
+      withClassGrants(
+        ["a", "b", "c"].map((id) => grantFixed(id, "feat.twice")),
+        [
+          feat("feat.twice", "GENERAL", { repeatable: true, maxTimes: 2 }, [
+            modifier("m", "AC", 1),
+          ]),
+        ],
+      ),
+    );
+    const b = build(file, ruleset);
+    expect(b.problems.map((p) => [p.kind, p.severity, p.message])).toEqual([
+      [
+        "data",
+        "warning",
+        '"feat.twice" is granted again by "class.fixture"; the feat can be taken at most 2 times, so this grant gives nothing.',
+      ],
+    ]);
+    expect(
+      lines(b, "ac").filter((l) => l.startsWith("feat.twice")),
+    ).toHaveLength(2);
+  });
+
+  it("[BUILD-017] permanent fixed grants count toward maxTimes, temporary ones don't", () => {
+    const taken = (
+      how: (grant: JsonObject) => JsonObject,
+      maxTimes: number,
+    ) => {
+      const { ruleset, file } = starter(
+        [
+          ...starterChoices(),
+          {
+            slot: "character/general-feat-1",
+            level: 1,
+            picks: ["feat.often"],
+          },
+        ],
+        withClassGrants(
+          ["a", "b"].map((id) => how(grantFixed(id, "feat.often"))),
+          [
+            feat("feat.often", "GENERAL", { repeatable: true, maxTimes }, [
+              modifier("m", "AC", 1),
+            ]),
+          ],
+        ),
+      );
+      const b = build(file, ruleset);
+      return [
+        b.problems.map((p) => p.kind),
+        lines(b, "ac").filter((l) => l.startsWith("feat.often")).length,
+      ];
+    };
+    const asIs = (grant: JsonObject) => grant;
+    expect(taken(asIs, 3)).toEqual([[], 3]);
+    expect(taken(asIs, 2)).toEqual([["duplicate-feat"], 2]);
+    expect(taken((g) => temporarily(g), 2)).toEqual([[], 3]);
+  });
+
+  it("[BUILD-058] a permanent and a temporary copy of a feat are no problem, and its bonus counts once", () => {
+    const general = (how: (e: JsonObject) => JsonObject) =>
+      how({
+        id: "extra",
+        activation: "ACTIVATION_PASSIVE",
+        grantFeatSlot: { level: 1, category: "FEAT_CATEGORY_GENERAL" },
+      });
+    const lent = (e: JsonObject) => temporarily(e);
+    const asIs = (e: JsonObject) => e;
+    const built = (granted: JsonObject, extra: JsonObject) => {
+      const { ruleset, file } = starter(
+        [
+          ...starterChoices(),
+          { slot: "class.fixture/extra", level: 1, picks: ["feat.x"] },
+        ],
+        withClassGrants(
+          [granted, extra],
+          [feat("feat.x", "GENERAL", {}, [modifier("m", "AC", 1)])],
+        ),
+      );
+      const b = build(file, ruleset);
+      return [
+        b.problems.map((p) => p.kind),
+        lines(b, "ac").filter((l) => l.startsWith("feat.x")),
+      ];
+    };
+    const fixed = grantFixed("a", "feat.x");
+    const once = ["feat.x/m:applied"];
+    expect(built(fixed, general(lent))).toEqual([[], once]);
+    expect(built(lent(fixed), general(asIs))).toEqual([[], once]);
+    expect(built(fixed, general(asIs))).toEqual([["duplicate-feat"], once]);
+    expect(built(lent(fixed), general(lent))).toEqual([
+      ["duplicate-feat"],
+      once,
+    ]);
+  });
+
+  it("[BUILD-017] a temporary pick past maxTimes, permanent copies counted, is duplicate-feat", () => {
+    const taken = (maxTimes: number, slotOf: (e: JsonObject) => JsonObject) => {
+      const { ruleset, file } = starter(
+        [
+          ...starterChoices(),
+          { slot: "class.fixture/extra", level: 1, picks: ["feat.often"] },
+          {
+            slot: "character/general-feat-1",
+            level: 1,
+            picks: ["feat.often"],
+          },
+        ],
+        withClassGrants(
+          [
+            grantFixed("a", "feat.often"),
+            slotOf({
+              id: "extra",
+              activation: "ACTIVATION_PASSIVE",
+              grantFeatSlot: { level: 1, category: "FEAT_CATEGORY_GENERAL" },
+            }),
+          ],
+          [feat("feat.often", "GENERAL", { repeatable: true, maxTimes })],
+        ),
+      );
+      return build(file, ruleset).problems.map((p) => [p.kind, p.key]);
+    };
+    const lent = (e: JsonObject) => temporarily(e);
+    // The temporary pick gives way to the permanent one, whichever choice comes first.
+    expect(taken(2, lent)).toEqual([
+      ["duplicate-feat", "class.fixture/extra@1"],
+    ]);
+    expect(taken(3, lent)).toEqual([]);
+    expect(taken(2, (e) => e)).toHaveLength(1);
+  });
+
+  it("[BUILD-017] permanent picks count against a temporary one from any choice, temporary ones only from an earlier", () => {
+    const refused = (maxTimes: number, lentSlots: readonly string[]) => {
+      const slots = ["one", "two"];
+      const { ruleset, file } = starter(
+        [
+          ...starterChoices(),
+          ...slots.map((id) => ({
+            slot: `class.fixture/${id}`,
+            level: 1,
+            picks: ["feat.often"],
+          })),
+        ],
+        withClassGrants(
+          [
+            grantFixed("a", "feat.often"),
+            ...slots.map((id) => {
+              const slot = {
+                id,
+                activation: "ACTIVATION_PASSIVE",
+                grantFeatSlot: { level: 1, category: "FEAT_CATEGORY_GENERAL" },
+              };
+              return lentSlots.includes(id) ? temporarily(slot) : slot;
+            }),
+          ],
+          [feat("feat.often", "GENERAL", { repeatable: true, maxTimes })],
+        ),
+      );
+      return build(file, ruleset).problems.map((p) => [p.kind, p.key]);
+    };
+    const one = ["duplicate-feat", "class.fixture/one@1"];
+    const two = ["duplicate-feat", "class.fixture/two@1"];
+    expect(refused(2, ["one"])).toEqual([one]);
+    expect(refused(2, ["two"])).toEqual([two]);
+    expect(refused(2, ["one", "two"])).toEqual([two]);
+    expect(refused(3, ["one", "two"])).toEqual([]);
   });
 
   it("[BUILD-017] a second fixed-granted lineage feat is one data warning and grants nothing", () => {
@@ -2430,4 +2637,162 @@ describe("a prerequisite judged without the feat", () => {
       expect(applied).toEqual(["feat.once"]);
     },
   );
+});
+
+describe("the replacement of a redundant Lore training", () => {
+  const topic = (id: string, count = 1): JsonObject => ({
+    id,
+    activation: "ACTIVATION_PASSIVE",
+    choiceSet: {
+      id,
+      count: { constant: count },
+      explicit: { ids: ["skill.lore"] },
+      allowLoreTopic: true,
+    },
+  });
+  const grant = trainSkill(
+    "train",
+    "skill.lore",
+    "ON_REDUNDANT_CHOOSE_ANY_SKILL",
+  );
+  const first = topic("first");
+  const second = topic("second");
+  const PICKS = ["skill.finesse", { lore: "Sailing" }];
+  const lore = (...topics: string[]) => topics.map((t) => ({ lore: t }));
+  /**
+   * The heritage trains the topics `known` for good and `skill.passing` for a time. The background's grant `train`
+   * trains Mining, the pick of the first of `choices`, and Baking, that of the second. Its replacement slot and the
+   * additional skills hold the same picks.
+   */
+  const replaced = (
+    train: JsonObject,
+    choices: readonly JsonObject[],
+    ...known: string[]
+  ) => {
+    const effects = (e: JsonObject, ...added: JsonObject[]): JsonObject => ({
+      ...e,
+      effects: [...(e["effects"] as JsonObject[]), ...added],
+    });
+    const entities = [
+      ...starterEntities().map((e) =>
+        e["id"] === "heritage.fixture"
+          ? effects(
+              e,
+              topic("known", known.length),
+              trainSkill("knows", "skill.lore"),
+              temporarily(trainSkill("passing", "skill.passing")),
+            )
+          : e["id"] === "background.fixture"
+            ? effects(e, ...choices, train)
+            : e,
+      ),
+      skill("passing", "ATTRIBUTE_WISDOM"),
+      feat("feat.spare", "GENERAL", {}, [trainSkill("train", "skill.finesse")]),
+    ];
+    const opensSlot =
+      (train["grantProficiency"] as JsonObject)["redundantGrant"] === undefined;
+    const { ruleset, file } = starter(
+      [
+        ...starterChoices().map((c) =>
+          c.slot === "character/additional-skills" ? { ...c, picks: PICKS } : c,
+        ),
+        { slot: "heritage.fixture/known", level: 1, picks: lore(...known) },
+        ...choices.map((c, i) => ({
+          slot: `background.fixture/${c["id"] as string}`,
+          level: 1,
+          picks: lore(i === 0 ? "Mining" : "Baking"),
+        })),
+        ...(opensSlot
+          ? [
+              {
+                slot: "background.fixture/train",
+                level: 1,
+                picks: PICKS.slice(0, known.length),
+              },
+            ]
+          : []),
+      ],
+      entities,
+    );
+    const b = build(file, ruleset);
+    const held = (key: string) => b.choices.find((c) => c.key === key);
+    const slot = held("background.fixture/train@1");
+    return {
+      problems: b.problems.map((p) => p.kind),
+      replacement: slot?.picks,
+      additional: held("character/additional-skills@1")?.picks,
+      takesPassing: slot?.options.includes("skill.passing"),
+    };
+  };
+  const permanent = {
+    problems: ["illegal-pick"],
+    replacement: ["skill.finesse"],
+    additional: [{ lore: "Sailing" }],
+    takesPassing: true,
+  };
+  const temporary = {
+    problems: ["illegal-pick"],
+    replacement: [],
+    additional: PICKS,
+    takesPassing: false,
+  };
+
+  it.each([
+    ["neither is", grant, first, permanent],
+    ["only the choice is", grant, temporarily(first), temporary],
+    ["only the grant is", temporarily(grant), first, temporary],
+    ["both are", temporarily(grant), temporarily(first), temporary],
+  ])(
+    "[BUILD-058] is temporary when the grant or the topic's choice is: %s",
+    (_, train, choice, expected) => {
+      expect(replaced(train, [choice], "Mining")).toEqual(expected);
+    },
+  );
+
+  it.each([
+    ["first", temporarily(first), second],
+    ["second", first, temporarily(second)],
+  ])(
+    "[BUILD-058] is temporary as a whole when one of the redundant topics is, the %s",
+    (_, a, b) => {
+      expect(replaced(grant, [a, b], "Mining", "Baking")).toEqual({
+        ...temporary,
+        problems: ["illegal-pick", "illegal-pick"],
+      });
+    },
+  );
+
+  // The feat in place of the training trains the first of the additional skills, which stays legal beside a temporary one.
+  it.each([
+    ["nothing is", [first], ["illegal-pick"], [{ lore: "Sailing" }]],
+    [
+      "only the choice of another topic is",
+      [first, temporarily(second)],
+      ["illegal-pick"],
+      [{ lore: "Sailing" }],
+    ],
+    ["the choice is", [temporarily(first)], [], PICKS],
+  ])(
+    "[BUILD-058] the entity in its place is temporary only when the redundant topic's choice is: %s",
+    (_, choices, problems, additional) => {
+      const train = {
+        ...grant,
+        grantProficiency: {
+          ...(grant["grantProficiency"] as JsonObject),
+          onRedundant: "ON_REDUNDANT_GRANT_ENTITY",
+          redundantGrant: { entityId: "feat.spare" },
+        },
+      };
+      expect(replaced(train, choices, "Mining")).toMatchObject({
+        problems,
+        additional,
+      });
+    },
+  );
+
+  it("[BUILD-058] is permanent when only a topic that isn't redundant is temporary", () => {
+    expect(replaced(grant, [first, temporarily(second)], "Mining")).toEqual(
+      permanent,
+    );
+  });
 });

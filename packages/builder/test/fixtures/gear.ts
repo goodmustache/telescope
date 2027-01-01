@@ -30,6 +30,12 @@ export const slot = (
   extra: JsonObject = {},
 ): JsonObject => ({ id, kind: `SLOT_KIND_${kind}`, ...extra });
 
+/** `of` (a `slot`), in which `what` of its contents works. */
+export const contentsWork = (
+  of: JsonObject,
+  what: "NOTHING" | "CONSTANT_EFFECTS" | "EVERYTHING",
+): JsonObject => ({ ...of, contentsWork: `SLOT_CONTENTS_${what}` });
+
 /** Training with armor of `categories`. */
 export const armorTraining = (...categories: string[]): JsonObject => ({
   id: `train-${categories.join("-").toLowerCase()}`,

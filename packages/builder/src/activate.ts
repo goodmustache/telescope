@@ -8,6 +8,7 @@ import {
   type Effect,
   type GrantProficiency,
   OnRedundant,
+  type TemporaryLimit,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { SelectorTarget } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
@@ -23,10 +24,13 @@ import { expressionProblems } from "./problems.ts";
 import {
   choosesReplacement,
   dataProblem,
+  effectLimit,
   grantedSkills,
   ofEffect,
+  readsOf,
   redundantSkills,
   show,
+  topicLimit,
 } from "./slots.ts";
 import {
   firstItemOrder,
@@ -34,6 +38,8 @@ import {
   instanceOrder,
   type Owner,
   type State,
+  stricter,
+  limitedTo,
   type Training,
 } from "./state.ts";
 import { type GearTraining, gearSelector, keyedTrainings } from "./training.ts";
@@ -84,6 +90,29 @@ interface ReplacedGrant {
   readonly owner: Owner;
   readonly order: number;
   readonly trained: readonly Training[];
+}
+
+/**
+ * The limit of what `owner` gives: that of its instance, or for a part built into a granted item that of the item, whose
+ * address the part's extends (BUILD-058).
+ */
+function giverLimit(
+  { instances, copies }: State,
+  owner: Owner,
+  item: Address | undefined,
+): TemporaryLimit | undefined {
+  const known = instances?.get(instanceKey(owner));
+  if (known !== undefined || item === undefined) return known?.temporary;
+  for (
+    let end = item.lastIndexOf("+");
+    end > 0;
+    end = item.lastIndexOf("+", end - 1)
+  ) {
+    const whole = copies?.get(item.slice(0, end));
+    if (whole !== undefined)
+      return instances?.get(instanceKey(whole.owner))?.temporary;
+  }
+  return undefined;
 }
 
 /** One warning for an entity that isn't an item and has an effect that waits for how an item is worn or held (BUILD-029). */
@@ -139,6 +168,10 @@ class Collector {
     const { selector } = effect.kind.value;
     const rank = trainingRank(effect.kind.value.rank);
     if (rank === undefined || selector === undefined) return;
+    const limit = stricter(
+      giverLimit(this.state, owner, source.item),
+      effectLimit(entity, effect, this.state, owner),
+    );
     const training = {
       rank,
       source: source.source,
@@ -147,7 +180,12 @@ class Collector {
     };
     const gear = gearSelector(selector);
     if (gear !== undefined) {
-      this.gearTrainings.push({ ...gear, ...training, owner });
+      this.gearTrainings.push({
+        ...gear,
+        ...training,
+        owner,
+        ...limitedTo(limit),
+      });
       return;
     }
     const grant = effect.kind.value;
@@ -156,7 +194,20 @@ class Collector {
         ? grantedSkills(grant, entity, this.state, owner)
         : [trainingKey(selector)];
     const trained = keys.flatMap((key) =>
-      key === undefined ? [] : [{ selector: key, ...training }],
+      key === undefined
+        ? []
+        : [
+            {
+              selector: key,
+              ...training,
+              ...limitedTo(
+                stricter(
+                  limit,
+                  topicLimit(grant, key, entity, this.state, owner),
+                ),
+              ),
+            },
+          ],
     );
     this.itemTrainings.push(...trained);
     if (
@@ -207,7 +258,7 @@ class Collector {
  * Rules: Starfinder Player Core › Equipment › Magic Items › Investing Magic Items
  * Rules: Starfinder Player Core › Equipment › Items and Sizes › Wielding Items
  * Modelling choice: `WHILE_EQUIPPED` merges worn, held and carried, so it applies in every state of an item the
- * character has with them, unless the item is in a storage slot (RULING-021).
+ * character has with them. In a storage slot it doesn't, unless the effect or the slot says otherwise (RULING-021).
  *
  * `inGraph` are the entities that the graph applies, which has reported their attribute boosts, and `earlier` is
  * what `applyLoadout` trained. The items at `unverified` stand unverified, and so does what they give.
@@ -241,7 +292,7 @@ export function activate(
         continue;
       }
       if (!out.computes(entity.id, effect, owner, ctx)) continue;
-      if (!active || !isActive(effect.activation, item)) continue;
+      if (!active || !isActive(effect, item)) continue;
       const { when } = effect;
       out.add(
         {
@@ -309,8 +360,11 @@ export function applyLoadout(
     if (entity === undefined) continue;
     if (!out.computes(source.source, effect, owner, ctx)) continue;
     if (!stands(source)) continue;
+    const read = readsOf(effect, state, owner);
+    const reads =
+      read === state ? ctx : { loadout: loadoutBefore(loadout, read, order) };
     out.add(
-      { ...source, ctx, truth: evaluate(when, state, order, owner, ctx) },
+      { ...source, ctx, truth: evaluate(when, read, order, owner, reads) },
       owner,
       entity,
     );

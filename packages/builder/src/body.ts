@@ -11,6 +11,7 @@ import {
 import type {
   GrantHands,
   SetSize,
+  TemporaryLimit,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { State } from "./state.ts";
 
@@ -32,6 +33,8 @@ export interface HandPart {
   readonly holdOnly: boolean;
   /** This part replaces every part before it in application order. */
   readonly set?: true;
+  /** What gives them is temporary, with this limit (BUILD-058). */
+  readonly temporary?: TemporaryLimit;
 }
 
 /** A size a `SetSize` effect gave: the size itself, with any `steps` already counted. */
@@ -39,6 +42,8 @@ export interface SizeChange {
   readonly size: Size;
   readonly source: string;
   readonly order: number;
+  /** What changes it is temporary, with this limit (BUILD-058). */
+  readonly temporary?: TemporaryLimit;
 }
 
 /**

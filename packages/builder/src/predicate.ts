@@ -17,12 +17,12 @@ import {
   type Ref,
   RefKind,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/expr_pb.js";
-import { ItemState } from "@goodmustache/sf2e-schema/ts/sf2e/v1/match_pb.js";
+import type { Selector } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import { sizeAt } from "./body.ts";
 import { evalExpr } from "./expr.ts";
+import { hasGear } from "./gear-term.ts";
 import { ownerChoiceKey, trainingKey } from "./keys.ts";
 import type { EvalContext, Loadout, LoadoutEntry } from "./loadout.ts";
-import { isPicked, itemMatches } from "./match.ts";
 import { instanceKey, type Owner, type State } from "./state.ts";
 import type { Pick } from "./types.ts";
 import { gearProficiencyAtLeast, trainingsOf } from "./training.ts";
@@ -46,6 +46,17 @@ export const readsLoadout = (value: unknown): boolean =>
   typeof value === "object" &&
   value !== null &&
   (isLoadoutRead(value) || Object.values(value).some(readsLoadout));
+
+/** The ids in `value`, a predicate or a part of one, of the choices whose picks it reads, at any depth. */
+export const choicesRead = (value: unknown): readonly string[] =>
+  typeof value !== "object" || value === null
+    ? []
+    : Object.entries(value).flatMap(([name, v]) => {
+        if (typeof v !== "string") return choicesRead(v);
+        return v !== "" && (name === "choiceId" || name === "fromChoice")
+          ? [v]
+          : [];
+      });
 
 /**
  * Evaluates `p` on `state`. `before` is the application-order index for before-state terms (`HAS_ENTITY`,
@@ -155,6 +166,26 @@ function bodyCase(kind: EntityKind): string | undefined {
     .replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 }
 
+/** The keys of the trainings that the proficiency term `term` reads: every trained topic's, for a Lore without one. */
+function termKeys(
+  state: State,
+  term: Term,
+  selector: Selector,
+): readonly string[] {
+  const { body } = state.entities.get(selector.key) ?? {};
+  const isLore = body?.case === "skill" && body.value.isLoreTemplate;
+  if (isLore && term.loreTopic === "")
+    return [
+      ...new Set(
+        state.trainings.flatMap((t) =>
+          t.selector.startsWith("lore.") ? [t.selector] : [],
+        ),
+      ),
+    ];
+  const key = trainingKey(selector, isLore ? term.loreTopic : undefined);
+  return key === undefined ? [] : [key];
+}
+
 function evaluateTerm(
   term: Term,
   state: State,
@@ -186,10 +217,8 @@ function evaluateTerm(
       if (term.selector === undefined) return false;
       const gear = gearProficiencyAtLeast(state, term.selector, wanted, before);
       if (gear !== undefined) return gear;
-      const key = trainingKey(term.selector);
-      return (
-        key !== undefined &&
-        trainingsOf(state, key, { before }).some((t) => t.rank >= wanted)
+      return termKeys(state, term, term.selector).some((key) =>
+        trainingsOf(state, key, { before }).some((t) => t.rank >= wanted),
       );
     }
     case TermKind.CHOICE_EQUALS:
@@ -242,51 +271,6 @@ function evaluateTerm(
       return "situational";
   }
 }
-
-/**
- * Whether the character has gear the term asks for, judged by its printed statistics.
- *
- * Modelling choice: an effect that changes items can itself ask for gear, so the term reads no changed statistic and
- * effects can't depend on each other in a circle.
- */
-function hasGear(
-  term: Term,
-  state: State,
-  owner: Owner,
-  { entries }: Loadout,
-): boolean {
-  if (term.items === undefined) return false;
-  const picks = (choiceId: string) => picksAt(state, owner, choiceId);
-  const picked = term.choiceId === "" ? undefined : picks(term.choiceId);
-  const states = term.states.map((s) => ItemState[s]?.toLowerCase());
-  const host = itemOf(owner, state, entries)?.item.host;
-  for (const { item, view } of entries.values()) {
-    const inState =
-      states.length === 0
-        ? item.effectiveState !== "elsewhere"
-        : states.includes(item.effectiveState);
-    if (
-      inState &&
-      (picked === undefined || isPicked(picked, view)) &&
-      itemMatches(term.items, view, {
-        characterLevel: state.level,
-        picks,
-        self: item.address === host,
-        ...hostOf(item, entries),
-      })
-    )
-      return true;
-  }
-  return false;
-}
-
-const hostOf = (
-  { host }: LoadoutEntry["item"],
-  entries: Loadout["entries"],
-): { host?: LoadoutEntry["view"] } => {
-  const entry = host === undefined ? undefined : entries.get(host);
-  return entry === undefined ? {} : { host: entry.view };
-};
 
 /**
  * The category of the armor that counts, as a term names it.

@@ -1,26 +1,28 @@
 // The second walk of the grant graph, without what is unverified (BUILD-045).
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
+import { type AccessGrant, holdsVerified, isUnverifiedPick } from "./access.ts";
 import { GrantPath } from "./grant-path.ts";
 import { pickPlacementOf, type PlacementInfo } from "./graph-placements.ts";
 import {
+  fixedKey,
   type GrantName,
   type GraphInput,
   type GraphRun,
   type IndexedPick,
+  type Instance,
   isRepeatable,
   walkAgain,
   type WalkPlan,
 } from "./graph.ts";
-import { isLineageFeat } from "./legality.ts";
-import { inFeatPool } from "./pools.ts";
 import {
-  keepPlacement,
-  nonMonotonePlacement,
-  type Placement,
-  pickPlacement,
-} from "./prerequisites.ts";
-import { isUncommon, type SlotDef } from "./slots.ts";
-import { instanceKey } from "./state.ts";
+  countsToward,
+  isLineageFeat,
+  pickLimit,
+  timesLimit,
+} from "./legality.ts";
+import { type Placement, pickPlacement } from "./prerequisites.ts";
+import type { SlotDef } from "./slots.ts";
+import { instanceKey, limitedTo } from "./state.ts";
 import type { Pick } from "./types.ts";
 import { worship } from "./worship.ts";
 
@@ -53,6 +55,7 @@ interface Claim {
   readonly feat: Entity;
   readonly name: GrantName;
   readonly picked: boolean;
+  readonly temporary: boolean;
   /** The first walk has it too. */
   readonly known: boolean;
 }
@@ -65,16 +68,20 @@ function goesBefore(a: Claim, b: Claim): boolean {
 
 /** Claims in the order in which they go before each other, to find the first that another clashes with. */
 class Claims {
-  /** The first of each feat, and of each lineage feat. */
-  private readonly feats = new Map<string, Claim>();
+  /** Those of each feat, and the first of each lineage feat. */
+  private readonly feats = new Map<string, Claim[]>();
   private readonly lineage = new Map<string, Claim>();
 
   constructor(private readonly isLineage: (feat: Entity) => boolean) {}
 
   add(claim: Claim): void {
     const { feat } = claim;
-    if (this.feats.has(feat.id)) return;
-    this.feats.set(feat.id, claim);
+    const same = this.feats.get(feat.id);
+    if (same !== undefined) {
+      same.push(claim);
+      return;
+    }
+    this.feats.set(feat.id, [claim]);
     if (this.isLineage(feat)) this.lineage.set(feat.id, claim);
   }
 
@@ -82,7 +89,11 @@ class Claims {
   before(claim: Claim): Claim | undefined {
     const { feat } = claim;
     if (claim.known) return undefined;
-    const same = isRepeatable(feat) ? undefined : this.feats.get(feat.id);
+    // The last of those that fill the feat's limit.
+    const same = this.feats
+      .get(feat.id)
+      ?.filter((c) => countsToward(feat, c.temporary, claim.temporary))
+      .at(timesLimit(feat) - 1);
     let other: Claim | undefined;
     if (this.isLineage(feat))
       for (const [id, c] of this.lineage)
@@ -101,8 +112,9 @@ class Claims {
 /** The feats that stand in `run`, by path, in the order in which they go before each other. */
 function claimsOf(first: GraphRun, run: GraphRun): Map<GrantPath, Claim> {
   const before = new Set(first.instances.map((i) => i.placement));
+  const names = new Set(first.instances.map((i) => i.name));
   const claims = run.instances.flatMap(
-    ({ entity, name, path, placement }): Claim[] => {
+    ({ entity, name, path, placement, temporary }): Claim[] => {
       if (placement === undefined || path === undefined) return [];
       const picked = run.placements.get(placement)?.key !== undefined;
       return [
@@ -111,9 +123,14 @@ function claimsOf(first: GraphRun, run: GraphRun): Map<GrantPath, Claim> {
           feat: entity,
           name,
           picked,
+          temporary: temporary !== undefined,
           known: picked
             ? before.has(placement)
-            : first.fixedNames.has(entity.id),
+            : isRepeatable(entity)
+              ? names.has(name)
+              : first.fixedNames.has(
+                  fixedKey(entity.id, temporary !== undefined),
+                ),
         },
       ];
     },
@@ -123,8 +140,8 @@ function claimsOf(first: GraphRun, run: GraphRun): Map<GrantPath, Claim> {
 }
 
 /**
- * The second walk, in which a feat that isn't repeatable, and one lineage feat, stands once unless the first walk has
- * more. What the first walk has stands before what only the second makes, and of that a pick before a fixed grant.
+ * The second walk, in which a feat stands at most as often as it can be taken, and one lineage feat, unless the first
+ * walk has more. What the first walk has stands before what only the second makes, and of that a pick before a fixed grant.
  *
  * Which of two stands is known only once both are reached, and what gives way takes its own grants with it. So the walk
  * runs again without what gave way. If then neither the other nor a like one stands, the other needed what gave way, and
@@ -186,24 +203,27 @@ function withoutClashes(
   }
 }
 
-/** The run without unverified grants and uncommon picks; undefined when there are none. */
+/** The run without unverified grants, and without uncommon picks that `access` doesn't cover; undefined when there are none. */
 export function verifiedRun(
   input: GraphInput,
   first: GraphRun,
   settled: Settled,
+  access: readonly AccessGrant[] = [],
 ): GraphRun | undefined {
   const { dropped, unverified } = settled;
-  const uncommon = (pick: Pick): boolean => isUncommon(input, pick);
+  const defs = new Map(first.defs.map((def) => [def.key, def]));
+  const uncommon = (pick: Pick, def?: SlotDef): boolean =>
+    isUnverifiedPick(first.state, access, pick, def);
   if (
     ![...first.placements.keys()].some((p) => unverified.has(p)) &&
-    ![...first.applying.values()].some((picks) => picks.some(uncommon))
+    ![...first.applying].some(([key, picks]) =>
+      picks.some((pick) => uncommon(pick, defs.get(key))),
+    )
   )
     return undefined;
 
-  // A non-monotone prerequisite that is false keeps its feat, with a problem (BUILD-019).
   const holds = (check: PlacementInfo["check"]): boolean =>
-    keepPlacement(check, first.state, inFeatPool) === true &&
-    nonMonotonePlacement(check, first.state) !== "situational";
+    holdsVerified(check, first.state);
 
   const presets = new Map<string, readonly Pick[]>();
   for (const { key, preset } of first.defs)
@@ -218,7 +238,7 @@ export function verifiedRun(
         .map((pick, i) => ({ pick, index: indexes[i] ?? i }))
         .filter(
           ({ pick, index }) =>
-            !uncommon(pick) &&
+            !uncommon(pick, defs.get(key)) &&
             !unverified.has(
               pickPlacement(key, index, presets.has(key) ? pick : undefined),
             ),
@@ -227,9 +247,15 @@ export function verifiedRun(
   }
 
   const refusesPreset = (def: SlotDef, pick: Pick): boolean => {
-    if (uncommon(pick)) return true;
+    if (uncommon(pick, def)) return true;
     const placed = pickPlacementOf(input.entities, def, pick, 0);
-    return placed !== undefined && !holds(placed.info.check);
+    return (
+      placed !== undefined &&
+      !holds({
+        ...placed.info.check,
+        ...limitedTo(pickLimit(def, first.state)),
+      })
+    );
   };
 
   const plan = {
@@ -265,7 +291,8 @@ export function verifiedRun(
 
 /**
  * The grants of the first walk that stand in the second under another name, by their names in the first, with that name:
- * a fixed feat grant that a pick took in, and its own grants (BUILD-045).
+ * a fixed feat grant that a pick took in, or a permanent copy of a feat whose temporary one is what stands without
+ * anything unverified, and their own grants, those that another grant took in too (BUILD-045).
  */
 function renamed(
   first: GraphRun,
@@ -285,9 +312,23 @@ function renamed(
         : [],
     ),
   );
+  // The temporary copies that a permanent one replaces in the first walk (BUILD-058).
+  const lent = new Map<string, GrantName>();
+  for (const { name, entity, owner } of first.instances)
+    if (
+      !isRepeatable(entity) &&
+      verified.has(name) &&
+      first.state.instances?.get(instanceKey(owner))?.unapplied === true
+    )
+      lent.set(entity.id, name);
   const standsAs = new Map<GrantName, GrantName>();
-  for (const { name, parent, placement } of first.instances) {
-    if (verified.has(name)) continue;
+  const follow = ({ name, entity, parent, placement }: Instance): void => {
+    if (verified.has(name) || standsAs.has(name)) return;
+    const copy = lent.get(entity.id);
+    if (copy !== undefined) {
+      standsAs.set(name, copy);
+      return;
+    }
     const grantor = parent && standsAs.get(parent.name);
     const doubted = placement !== undefined && unverified.has(placement);
     const given =
@@ -296,7 +337,7 @@ function renamed(
         : grantor + name.slice(parent.name.length);
     if (verified.has(given)) {
       standsAs.set(name, given);
-      continue;
+      return;
     }
     const above = second.merged.get(given);
     if (
@@ -306,6 +347,26 @@ function renamed(
       vouching.delete(above)
     )
       standsAs.set(name, above);
+  };
+  // What is found of a grant that merged into an instance can be what the grants of that instance stand by.
+  for (let found = -1; found < standsAs.size;) {
+    for (const instance of first.instances) follow(instance);
+    found = standsAs.size;
+    if (found === 0) break;
+    for (const [own, grantor] of first.mergedUnder) {
+      const into = first.merged.get(own);
+      const under = grantor === undefined ? undefined : standsAs.get(grantor);
+      if (
+        into === undefined ||
+        grantor === undefined ||
+        under === undefined ||
+        verified.has(into) ||
+        standsAs.has(into)
+      )
+        continue;
+      const given = under + own.slice(grantor.length);
+      if (verified.has(given)) standsAs.set(into, given);
+    }
   }
   return standsAs;
 }
@@ -329,8 +390,9 @@ export function unverifiedAfter(
  *
  * Known limit: only the item itself is compared under its new address. Its Strikes, area attacks, Bulk line and
  * problems are compared by address alone, so they are marked unverified even when nothing in them differs, and an item
- * with Bulk gets a second, unverified line of 0. It takes feats that grant each other in a circle and lead to an item,
- * and a pick of one of them that applies only without what is unverified.
+ * with Bulk gets a second, unverified line of 0. It takes a feat that grants an item as a separate copy and is held both
+ * permanently, unverified, and temporarily, or feats that grant each other in a circle and lead to an item, and a pick
+ * of one of them that applies only without what is unverified.
  */
 export function movedCopies(
   first: GraphRun,

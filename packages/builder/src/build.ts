@@ -8,6 +8,7 @@ import {
   settleGear,
   sheetOf,
 } from "./assemble.ts";
+import { verifiedAccess } from "./access.ts";
 import { whileProblems } from "./activate.ts";
 import { type BoostSource, settleAttributes } from "./attributes.ts";
 import { attributeName } from "./expr.ts";
@@ -46,10 +47,11 @@ import {
   characterSlots,
   dataProblem,
   entityDataProblems,
+  possibleChoices,
   show,
   toChoices,
 } from "./slots.ts";
-import { type State } from "./state.ts";
+import type { Owner, State } from "./state.ts";
 import type {
   Attribute,
   Build,
@@ -412,8 +414,12 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
     if (settled) break;
   }
   const state = final.state;
-  problems.push(...final.problems);
-  problems.push(...placementProblems(final, fp));
+  const closed = closedChoices(final);
+  problems.push(
+    ...[...final.problems, ...placementProblems(final, fp)].filter(
+      (p) => p.key === undefined || !closed.has(p.key),
+    ),
+  );
 
   // Data problems of the granted entities, once per entity.
   const applied = final.instances.filter((i) => i.skipped !== true);
@@ -450,22 +456,40 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
   );
 
   // The sheet, and a second one without what is unverified, which says what of the first depends on that (BUILD-049).
-  const second = verifiedRun(input, final, {
-    dropped: new Set([...fp.dropped.keys(), ...final.leftOut]),
-    unverified: fp.unverified,
-  });
+  const access = verifiedAccess(
+    final,
+    final.instances.map(
+      ({ placement }) =>
+        placement !== undefined && fp.unverified.has(placement),
+    ),
+  );
+  const second = verifiedRun(
+    input,
+    final,
+    {
+      dropped: new Set([...fp.dropped.keys(), ...final.leftOut]),
+      unverified: fp.unverified,
+    },
+    access,
+  );
   const unverified = unverifiedAfter(final, second, fp.unverified);
-  const items = settleGear(final, { file, unverified, onlyVerified: false });
+  const items = settleGear(final, {
+    file,
+    unverified,
+    onlyVerified: false,
+    access,
+  });
   const sureRun = second ?? final;
   const chosen = items.placed.worn.armor;
   const sureItems =
     second !== undefined ||
     items.owned.unverified.size > 0 ||
-    picksUncommon(items)
+    picksUncommon(items, access)
       ? settleGear(sureRun, {
           file,
           unverified: [],
           onlyVerified: true,
+          access,
           first: {
             placed: new Set(
               items.placed.items.flatMap((i) => (i.placed ? [i.address] : [])),
@@ -512,7 +536,11 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
   for (const c of settled.choices) choices.set(c.key, c);
   for (const c of toChoices(characterSlots(state).defs, state))
     choices.set(c.key, c);
-  for (const c of toChoices(final.defs, state)) choices.set(c.key, c);
+  for (const c of toChoices(
+    final.defs.filter((def) => !closed.has(def.key)),
+    state,
+  ))
+    choices.set(c.key, c);
 
   // Stored choices the graph does not open.
   // Phase A reports its own stored slots, such as the ancestry's boosts that alternate boosts replace.
@@ -534,17 +562,21 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
     file.level !== 1 &&
     (c.level > 1 || (c.via ?? "").split(">").some((k) => !k.endsWith("@1")));
   // The stored picks of an item whose choice sets the graph skips stay with the owned item (BUILD-033).
-  const kept = [...(state.copies?.values() ?? [])]
+  const skipped = [...(state.copies?.values() ?? [])]
     .filter((copy) => copy.skipped)
-    .map(
-      ({ owner }) =>
-        `${owner.via === undefined ? "" : `${owner.via}>`}${owner.entityId}/`,
-    );
+    .map(({ owner }) => choicePrefix(owner));
+  // So do those in and under the choices of a temporary copy that a permanent one replaces, until it applies again (BUILD-058).
+  const replaced = [...(state.instances?.values() ?? [])]
+    .filter((i) => i.unapplied === true)
+    .flatMap(({ owner }) => possibleChoices(owner, state));
+  const isKept = (key: string): boolean =>
+    skipped.some((prefix) => key.startsWith(prefix)) ||
+    replaced.some((k) => key === k || key.startsWith(`${k}>`));
   for (const c of file.choices) {
     const key = choiceKey(c);
     if (
       choices.has(key) ||
-      kept.some((prefix) => key.startsWith(prefix)) ||
+      isKept(key) ||
       reported.has(key) ||
       c.picks.length === 0 ||
       underRefused(c.via) ||
@@ -585,6 +617,37 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
     sheet,
   };
 };
+
+/** What the keys of the choices of instance `owner`, and of those under them, begin with. */
+const choicePrefix = ({ entityId, via }: Owner): string =>
+  `${via === undefined ? "" : `${via}>`}${entityId}/`;
+
+/**
+ * The keys of the choices of temporary copies that a permanent one replaces, where no pick changes anything (BUILD-058). The choices whose picks make a copy of a repeatable feat one of its own stay open.
+ */
+function closedChoices({ defs, state }: GraphRun): ReadonlySet<string> {
+  const repeats = (id: string): boolean => {
+    const entity = state.entities.get(id);
+    return entity !== undefined && isRepeatable(entity);
+  };
+  const replaced = [...(state.instances?.values() ?? [])]
+    .filter((i) => i.unapplied === true)
+    .map(({ owner }) => ({
+      prefix: choicePrefix(owner),
+      repeatable: repeats(owner.entityId),
+    }));
+  return new Set(
+    replaced.flatMap(({ prefix, repeatable }) =>
+      defs
+        .filter(
+          (def) =>
+            def.key.startsWith(prefix) &&
+            !(repeatable && def.distinctAcrossInstances),
+        )
+        .map((def) => def.key),
+    ),
+  );
+}
 
 /** Judges the root slots' stored picks in `ROOTS` order, each on the picks before it. */
 function judgeRoots(
@@ -712,7 +775,10 @@ function placementProblems(
     const info = final.placements.get(p);
     if (info?.key === undefined) continue;
     const duplicate = final.instances.some(
-      ({ entity }) => entity.id === info.featId && !isRepeatable(entity),
+      ({ entity, temporary }) =>
+        entity.id === info.featId &&
+        !isRepeatable(entity) &&
+        (temporary === undefined) === (info.check.temporary === undefined),
     );
     report(p, duplicate ? "duplicate" : "prerequisite", false);
   }

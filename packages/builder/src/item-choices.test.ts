@@ -10,7 +10,7 @@ import {
   grantPicks,
   modifier,
 } from "../test/fixtures/build.ts";
-import { entity } from "../test/fixtures/index.ts";
+import { entity, printedInReprint } from "../test/fixtures/index.ts";
 import { itemChoices, withItemPicks } from "./item-choices.ts";
 import { type Gear, item, origin, own, upgrade } from "./owned.testing.ts";
 import { toChoices } from "./slots.ts";
@@ -98,6 +98,29 @@ describe("item choices", () => {
     });
     expect([...r.picks]).toEqual([
       ["gadget-1>item.gadget/mode@1", [{ option: "loud" }]],
+    ]);
+  });
+
+  it("[BUILD-026] an open language pick neither offers nor takes a reprinted language", () => {
+    const tongues = [
+      entity("language.hum", { language: {} }),
+      printedInReprint(entity("language.old", { language: {} })),
+    ];
+    const talk = (grantLanguage: JsonObject) => ({
+      id: "talk",
+      activation: PASSIVE,
+      grantLanguage,
+    });
+    const r = gadgetWith(
+      [talk({ choiceCount: { constant: 1 } })],
+      { talk: ["language.old"] },
+      tongues,
+    );
+    expect(r.choices.map((c) => [c.options, c.picks])).toEqual([
+      [["language.hum"], []],
+    ]);
+    expect(brief(r.problems)).toEqual([
+      ["illegal-pick", "gadget-1>item.gadget/talk@1", 0],
     ]);
   });
 

@@ -1,5 +1,7 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
+import { play } from "../test/fixtures/activate.ts";
+import { grantFixed, temporarily } from "../test/fixtures/build.ts";
 import { entity, progression, skill } from "../test/fixtures/index.ts";
 import { checkPicks, judgePicks } from "./legality.ts";
 import { inFeatPool } from "./pools.ts";
@@ -338,6 +340,82 @@ describe("pick legality", () => {
         dropped,
       ).problems,
     ).toEqual([]);
+  });
+
+  it("[BUILD-017] a repeatable feat is legal up to maxTimes, its fixed grants counted", () => {
+    const taking = (extra: Record<string, unknown>, fixed: number) => {
+      const s = state({
+        entities: [feat("feat.often", "GENERAL", extra as never)],
+        picks: { [GENERAL_1]: ["feat.often"], [GENERAL_2]: ["feat.often"] },
+        fixedFeats: Array.from({ length: fixed }, () => "feat.often"),
+      });
+      return [GENERAL_1, GENERAL_2].map((key) =>
+        checkPicks(
+          slot(openCharacterSlots(s), key),
+          ["feat.often"],
+          s,
+        ).problems.map((p) => [p.kind, p.key, p.message]),
+      );
+    };
+    const refused = (key: string, times: number) => [
+      [
+        "duplicate-feat",
+        key,
+        `Feat "feat.often" is already taken ${String(times)} times and cannot be taken again.`,
+      ],
+    ];
+    const upTo = (maxTimes: number) => ({ repeatable: true, maxTimes });
+    expect(taking(upTo(2), 0)).toEqual([[], []]);
+    expect(taking(upTo(2), 1)).toEqual([[], refused(GENERAL_2, 2)]);
+    expect(taking(upTo(3), 2)).toEqual([[], refused(GENERAL_2, 3)]);
+    expect(taking(upTo(2), 2)).toEqual([
+      refused(GENERAL_1, 2),
+      refused(GENERAL_2, 2),
+    ]);
+    expect(taking({ repeatable: true }, 5)).toEqual([[], []]);
+  });
+
+  it("[BUILD-017] a fixed grant, temporary or not, is judged by the fixed grants before it", () => {
+    const often = feat("feat.often", "GENERAL", {
+      repeatable: true,
+      maxTimes: 2,
+    });
+    const lent = temporarily(grantFixed("lent", "feat.often"));
+    const kept = ["one", "two"].map((id) => grantFixed(id, "feat.often"));
+    const given = (background: readonly JsonObject[]) =>
+      play([often], { background }).problems.map((p) => p.kind);
+    expect(given([lent, ...kept])).toEqual([]);
+    expect(given([...kept, lent])).toEqual(["data"]);
+  });
+
+  it("[BUILD-017] a temporary pick counts only the temporary picks of earlier choices", () => {
+    const slots = ["one", "two"];
+    const s = state({
+      entities: [
+        feat("feat.often", "GENERAL", { repeatable: true, maxTimes: 2 }),
+        entity("background.lender", {
+          background: {},
+          effects: slots.map((id) =>
+            temporarily({
+              id,
+              activation: PASSIVE,
+              grantFeatSlot: { level: 1, category: "FEAT_CATEGORY_GENERAL" },
+            }),
+          ),
+        }),
+      ],
+      picks: Object.fromEntries(
+        slots.map((id) => [`background.lender/${id}@1`, ["feat.often"]]),
+      ),
+      fixedFeats: ["feat.often"],
+    });
+    const { defs } = entitySlots("background.lender", s);
+    const judged = { ...s, openDefs: new Map(defs.map((d) => [d.key, d])) };
+    expect(
+      openSlotsFor("background.lender", judged).map((choice) =>
+        checkPicks(choice, ["feat.often"], judged).problems.map((p) => p.kind),
+      ),
+    ).toEqual([[], ["duplicate-feat"]]);
   });
 
   it("[BUILD-016] a distinct_across_instances pick repeated by another instance is illegal-pick", () => {

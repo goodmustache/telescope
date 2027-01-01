@@ -28,7 +28,10 @@ This log is the project's single record of rulings against the official rules, f
 
 - For every entry: the Player Core errata and FAQ, the Galaxy Guide errata and the Winter 2025 errata post listed above, and Archives of Nethys for both games, <https://2e.aonsrd.com> and <https://2e.aonprd.com>. Paizo's FAQ page has Second Edition entries only for Player Core and Galaxy Guide.
 - Not read: the Paizo forums (search was unavailable, and threads were seen only as search excerpts), the Pathfinder Remaster FAQ page and the Society character options pages (refused), and Reddit (blocked). A developer's answer may exist there. None was found for any of these entries.
+
 - Pathfinder shares the rules engine, so its text counts as an analogy, never as the rule. Its errata were read in secondary copies. RULING-072 is the exception: Pathfinder Player Core (second printing, 2026) is a source for the entries that a Starfinder book names but doesn't print.
+
+**Player Core sources**, for RULING-081 to RULING-087, and for what they add to RULING-012, RULING-021, RULING-072 and RULING-074, searched on 2026-12-30: the corpus of every Starfinder book, the Player Core errata and FAQ, the Galaxy Guide errata and the Winter 2025 errata post listed above. An entry names any other source it used; without one, no website or forum was searched for it.
 
 ### RULING-001
 
@@ -175,28 +178,28 @@ Backgrounds that read the character's deity require a deity.
 
 ### RULING-012
 
-Access to uncommon options is not checked; such picks stand, flagged unverified.
+Access to uncommon options is not checked; such picks stand, flagged unverified, unless a character option itself gives access to the item.
 
 - **Question:** Does the builder enforce access to uncommon ancestries, languages, gear and other options?
-- **Official text:** "Uncommon options are available only to those who have special training, grew up in a certain culture, or come from a particular part of the galaxy. This can be explained with an "Access" entry, explaining criteria for characters to choose it as a common option." (Starfinder Player Core p. 11). "A character hailing from one of the worlds listed automatically has access to that language." (Starfinder Player Core p. 97). "Items with an uncommon rarity can be purchased only if you have special access from abilities you selected during character creation or your GM gives you permission to purchase them." (Starfinder Player Core p. 233).
+- **Official text:** "Uncommon options are available only to those who have special training, grew up in a certain culture, or come from a particular part of the galaxy. This can be explained with an "Access" entry, explaining criteria for characters to choose it as a common option." (Starfinder Player Core p. 11). "A character hailing from one of the worlds listed automatically has access to that language." (Starfinder Player Core p. 97). "Items with an uncommon rarity can be purchased only if you have special access from abilities you selected during character creation or your GM gives you permission to purchase them." (Starfinder Player Core p. 233). "You gain access to all uncommon weapons with the kasatha trait." (Starfinder Player Core p. 56; p. 76 says the same for the vesk trait, and the feats of pp. 52, 53 and 69 give access to one chosen weapon). "You gain access to weapons in the sniper group and all uncommon weapons with the sarcesian trait." (Starfinder Galaxy Guide p. 164). Starfinder Tech Core p. 69 names the uncommon weapons of the knife group, and Starfinder Galactic Ancestries pp. 9 and 146 give access to a chosen weapon and name a rarity for one of two kinds each: on p. 9 a simple or martial weapon must be uncommon and an advanced one has no rarity named, on p. 146 (Vali Maraquoi) an advanced weapon must be uncommon and an archaic or analog one has no rarity named. The Multilingual feat lets its languages be common ones, uncommon ones, and others that the character has access to (Starfinder Player Core p. 224).
 - **Status:** deviation
-- **Ruling:** Access is not modelled: a legal-in-every-other-way uncommon pick stands and is flagged unverified, never rejected, since access depends on criteria and GM permission the file does not record. This covers buying gear. A filter that names a rarity still limits the picks, as with "Choose an uncommon simple or martial weapon" (Starfinder Galactic Ancestries p. 9).
-- **Decided by:** default, no official answer found (2026-12-12); buying gear: recorded default, no answer in the errata or FAQ (2026-12-19)
-- **Evidence searched:** Standard sources: access is criteria-based (Access entries, home world) or the GM's call. Gear sources, for buying gear: no entry on access.
-- **Implemented in:** BUILD-017, BUILD-026, BUILD-033, BUILD-056; MODEL-057 (rarity filters).
+- **Ruling:** Access is not modelled: a legal-in-every-other-way uncommon pick stands and is flagged unverified, never rejected, since access depends on criteria and GM permission the file does not record. This covers buying gear. A filter that names a rarity still limits the picks, as with "Choose an uncommon simple or martial weapon" (Starfinder Galactic Ancestries p. 9). The exception is access that an option of the character gives to items by name, by trait, by weapon group or by another printed statistic, because the file does record that option: an uncommon item it covers is verified, when bought and when picked. A rare item stays unverified: in Starfinder Player Core (pp. 52, 53, 56, 69, 76) such options speak of uncommon ones, and where another book names no rarity this is the project's default. So does everything that rests on an option that is itself unverified. Known limit: an uncommon language picked for Multilingual stands but is flagged unverified like any other, although the feat itself allows it.
+- **Decided by:** default, no official answer found (2026-12-12); buying gear: recorded default, no answer in the errata or FAQ (2026-12-19); access that an option gives: user (2026-12-30)
+- **Evidence searched:** Standard sources: access is criteria-based (Access entries, home world) or the GM's call. Gear sources, for buying gear: no entry on access. Player Core sources, for access that an option gives: nothing beyond the options themselves.
+- **Implemented in:** BUILD-017, BUILD-026, BUILD-033, BUILD-056, BUILD-059; MODEL-057 (rarity filters), MODEL-069.
 - **Revisit when:** the character file records access (home world, GM permissions).
 
 ### RULING-013
 
-A feat can be taken only once unless it is repeatable.
+A feat can be taken only once unless it is repeatable, and a repeatable one at most as often as its text says.
 
-- **Question:** Can a character take the same feat twice?
+- **Question:** Can a character take the same feat twice, and what counts toward a limit that its text gives?
 - **Official text:** "Special Any special qualities of the rule are explained in this section. Usually this section appears in feats you can select more than once, explaining what happens when you do." (Starfinder Player Core p. 16).
 - **Status:** rules-silent
-- **Ruling:** A feat without `repeatable` is legal at most once per character; a second pick is a `duplicate-feat` problem. The rule is inferred from p. 16; no explicit rule states it.
-- **Decided by:** user (design approval, 2026-12-12)
+- **Ruling:** A feat without `repeatable` is legal at most once per character; a second pick is a `duplicate-feat` problem. The rule is inferred from p. 16; no explicit rule states it. A repeatable feat whose text gives a number has that limit (`maxTimes`; pp. 76, 86, 87), and "a second time" is a limit of 2, unless the text names more levels for it: Adaptive Talent (p. 175) can be taken a second time as a 10th-level and as a 16th-level feat, so its limit is 3 with the first. Copies that another entity grants count toward it like picks: two granted copies leave one of three. A temporary copy never counts against a permanent one (`RULING-086`), but a temporary pick beyond the limit, counting the permanent copies, is refused. A copy that another entity grants is judged only by the granted copies that come before it. A limit without a fixed number, such as one for each attack of an ancestry (Galactic Ancestries p. 8), stays in the text and isn't enforced.
+- **Decided by:** user (design approval, 2026-12-12); what counts toward a printed limit: recorded default, no answer in the errata or FAQ (2026-12-30)
 - **Evidence searched:** Standard sources: forum consensus matches the inference; no explicit rule.
-- **Implemented in:** BUILD-017; sf2e-schema `FeatBody.repeatable` annotation.
+- **Implemented in:** BUILD-017; sf2e-schema MODEL-077, `FeatBody.repeatable` and `FeatBody.maxTimes` annotations.
 - **Revisit when:** a book states the rule or an exception.
 
 ### RULING-014
@@ -302,6 +305,7 @@ A stowed item stops all but its passive effects, and `ACTIVATION_WHILE_EQUIPPED`
   - Activated: "You can Activate an Item with the invested trait only if it's invested by you." … "If the activation entry for an item has the manipulate trait, you can activate it only if you're holding the item or touching it with a free hand." (Starfinder Player Core p. 282).
   - Stowed: "A stowed or removed stone remains invested, but its effects are suppressed" (Starfinder Player Core p. 283, of an aeon stone). "These items are considered stowed and must be drawn in order to be used." (Starfinder Galactic Ancestries p. 89, of what a foot orb in the body holds).
   - Extradimensional: "An item inside the null space chamber provides no benefits unless it's retrieved first." (Starfinder Player Core p. 284). The null-space holster "functions as a commercial null-space chamber" (Starfinder Tech Core p. 133), and so does the extradimensional cavity (Starfinder Tech Core p. 117). "An extradimensional effect placed inside another extradimensional space ceases to function until it's removed." (Starfinder Player Core p. 447).
+  - Printed exceptions: "While you possess the weapon with an aeon stone in its indentation, you gain all the benefits of the aeon stone as if it were orbiting your head." (Starfinder Player Core p. 255). "While an item is stored in your core, it provides no benefits except for the constant effects of invested items and augmentations." (Starfinder Tech Core p. 9, virtual storage). "Usage held, stowed, or within arm's reach" (Starfinder Player Core p. 285, Programmer's Plushie). "You can use your vitality network as an extradimensional storage space, sliding items into and out of thin air as if it were a null space chamber" (Starfinder Player Core p. 123, Cloud Storage).
 - **Status:** deviation
 - **Ruling:** Each activation applies as follows.
   - **Stowed** is an item in a slot of kind `STORAGE`, of an item or of the body, or in or installed in a stowed item, so a built-in part of one too. Its state stays `carried`, which is what a `GEAR` term reads.
@@ -313,24 +317,25 @@ A stowed item stops all but its passive effects, and `ACTIVATION_WHILE_EQUIPPED`
   - **Lent upgrades.** An item with the invested trait lends its upgrades to other weapons and unarmed attacks (`upgrades_apply_to`) only while it is invested and worn, held, wielded or implanted, as for `WHILE_INVESTED`, since lending them is a benefit of the item and not a mundane one (Starfinder Player Core pp. 282, 284). Lending has no `when`, so it goes by the activation alone: held, wielded and implanted count as well as worn, whatever the item's printed usage. The upgrades affect the item itself, and can be installed in it, whether or not it is invested.
   - **`TOGGLED`** applies while its toggle is on, and not while the item is stowed or `elsewhere`. On stowing, the books say so of what a foot orb holds; no general rule does. A toggled effect of an item with the invested trait also needs the item to be invested and worn, held, wielded or implanted, since such an item can be activated only while it is invested (Starfinder Player Core p. 282). This goes for each of its toggled effects, one for a mundane benefit included. An activation with the manipulate trait needs the item held, or touched with a free hand (p. 282); the player judges that.
   - **Printed usage.** An item with the invested trait whose printed usage is worn or held has a `GEAR` term for that usage in the `when` of its `WHILE_INVESTED` and `TOGGLED` effects, except in a `GrantSlot`, a `GrantHands` or a `ModifyItem` with `grade`, whose `when` can't read gear (BUILD-034, BUILD-048). Without the term, another of the states would keep the effect on.
-  - **`PASSIVE`** still applies while the item is stowed, but nothing works in an extradimensional space of an item: a storage slot whose printed `ignoredBulk` equals its `capacityBulk`, at any depth. The exception is what the grant graph took from a granted item, such as trainings, feat slots, size, hands and entities, which stays (BUILD-029). The null space chamber, the null-space holster and the extradimensional cavity print this; for other such items it is an inference. The cavity is in the body, but its space is a slot of an item, the augmentation, and not of the body. An aeon weapon in such a space gives nothing either: that nothing works there wins over the weapon's own rule (Starfinder Player Core p. 255).
-  - **Spaces of the body.** Storage in the body with the two Bulk values equal is only storage, since the books don't say there that nothing works (Starfinder Galactic Ancestries pp. 53, 160, 161). An item in it is stowed and keeps its passive effects. An extradimensional item in it, such as a null space chamber, keeps its passive effects too, which departs from the rule that it ceases to function (Starfinder Player Core p. 447). RULING-050 covers the Bulk and the capacity of such a space.
-  - **Narrower states.** `WHILE_HELD` applies held or wielded, `WHILE_WIELDED` wielded. For any other state, the effect stays `WHILE_EQUIPPED` and its `when` has a `GEAR` term that names the item itself in `item_ids`, the effect's grade in `grades` if the item has grades, and the state in `states`. An armor upgrade's effect needs the upgrade `worn` this way: the upgrade takes its armor's state, so it does nothing while the armor is only carried, and one in a body slot that stands for armor is `worn` with no host (Starfinder Player Core pp. 43, 268).
+  - **`PASSIVE`** still applies while the item is stowed, but nothing works in an extradimensional space of an item: a storage slot whose printed `ignoredBulk` equals its `capacityBulk`, at any depth. The exception is what the grant graph took from a granted item, such as trainings, feat slots, size, hands and entities, which stays (BUILD-029). The null space chamber, the null-space holster and the extradimensional cavity print this; for other such items it is an inference. The cavity is in the body, but its space is a slot of an item, the augmentation, and not of the body. An aeon weapon in such a space gives nothing either: that nothing works there wins over the weapon's own rule. This is a default, since the books pull both ways (Starfinder Player Core p. 284 against p. 255).
+  - **Spaces of the body.** Storage in the body with the two Bulk values equal is only storage, since the books don't say there that nothing works (Starfinder Galactic Ancestries pp. 53, 160, 161), unless its data says what works in it, as for Cloud Storage below. An item in it is stowed and keeps its passive effects. An extradimensional item in it, such as a null space chamber, keeps its passive effects too, which departs from the rule that it ceases to function (Starfinder Player Core p. 447). RULING-050 covers the Bulk and the capacity of such a space.
+  - **Narrower states.** `WHILE_HELD` applies held or wielded, `WHILE_WIELDED` wielded. A usage of "held in 2 hands" means wielded only, because an item that needs two hands can be carried in one but not used that way (Starfinder Player Core pp. 235, 238). For any other state, the effect stays `WHILE_EQUIPPED` and its `when` has a `GEAR` term that names the item itself in `item_ids`, the effect's grade in `grades` if the item has grades, and the state in `states`. An armor upgrade's effect needs the upgrade `worn` this way: the upgrade takes its armor's state, so it does nothing while the armor is only carried, and one in a body slot that stands for armor is `worn` with no host (Starfinder Player Core pp. 43, 268).
   - **Pouches.** Items in pockets, belt pouches, bandoliers and sheaths are worn, so data gives those no `STORAGE` slot; that a pouch is also listed among containers speaks against it (Starfinder Galactic Ancestries p. 25). The null-space holster is the exception: it works as a null space chamber does, so it has a `STORAGE` slot. Where an entry says that its items are stored or stowed, as cheek pouches (Starfinder Player Core p. 80) and the armpit pocket (Starfinder Galactic Ancestries p. 95), the slot is `STORAGE`. Hideaway Limb, which "holds" an item (Starfinder Player Core p. 290), is treated alike.
   - **Aeon armor** needs no exception: it gives the stone's benefits only while the armor is worn (Starfinder Tech Core p. 88), and the stone has the armor's state.
   - **The tactical smuggler's grip** pulls its own weapon "into an extradimensional space" (Starfinder Player Core p. 274). No slot shows that space, so the builder doesn't apply the rule for such spaces to the weapon.
-  - **Printed exceptions without a field.** The schema has no field for these three, so the builder applies the general rule there: the invested and toggled effects are off, and the passive ones stay on.
-    - Programmer's Plushie works "held, stowed, or within arm's reach" (Starfinder Player Core p. 285), so while stowed or only carried too.
-    - An aeon stone works in an aeon weapon that the character possesses (Starfinder Player Core p. 255), so whether the weapon is held, wielded, stowed or only carried. In the builder its invested and toggled effects are off in a held or wielded weapon too, because the stone takes the weapon's state and its `GEAR` term asks for `worn`.
-    - In virtual storage "the constant effects of invested items and augmentations" work, and nothing else (Starfinder Tech Core p. 9). The builder departs from this both ways: the invested effects that should work are off, and the passive effects of an uninvested item, which shouldn't work, stay on.
+  - **Printed exceptions with a field.** An effect can say that it works while its item is stowed, and a slot can say what works in it.
+    - Programmer's Plushie works while stowed or only carried too (`while_stowed`).
+    - An aeon stone works in an aeon weapon that the character possesses, whether the weapon is held, wielded, stowed or only carried, as if the stone were worn (`SLOT_CONTENTS_EVERYTHING`). It still has to be invested.
+    - In virtual storage only the constant effects of invested items and of augmentations work (`SLOT_CONTENTS_CONSTANT_EFFECTS`). A toggled effect isn't constant.
+    - In a null space chamber nothing works (`SLOT_CONTENTS_NOTHING`), as in any other extradimensional space of an item.
+    - In Cloud Storage nothing works either (`SLOT_CONTENTS_NOTHING`), though it is storage in the body. This is a default: "as if it were a null space chamber" can also be read to cover only how items go in and out.
   - **Other printed exceptions**, which the data of these entries has to express:
     - A serum in a foot orb works with Serum Sponge (Starfinder Galactic Ancestries p. 91).
     - The null-space pocket is an extradimensional space that the two Bulk values don't show (Starfinder Absalom Station p. 122).
-    - Cloud Storage is storage in the body that works "as if it were a null space chamber" (Starfinder Player Core p. 123), so the rule for body slots doesn't settle it.
-- **Decided by:** user (design approval, 2026-12-12; 2026-12-24: what stops while an item is stowed, and that an invested item that is only carried is off; 2026-12-25: that an item marked `invested` counts toward the limit in every state, and when a toggled effect of an item with the invested trait applies). Recorded defaults: `WHILE_HELD`, implanted items, the `GEAR` term and `elsewhere` (2026-12-19); cheek pouches, Hideaway Limb, extradimensional items that don't print the rule, toggled effects of a stowed item, and what is in an item that is `elsewhere` (2026-12-24); when an item with the invested trait lends its upgrades (2026-12-25).
-- **Evidence searched:** Standard sources: no general rule for what a stowed item still does, and no general rules for an item left behind, apart from those on investiture (Starfinder Player Core p. 282). No search is recorded for `WHILE_HELD`, implanted items or the `GEAR` term.
-- **Implemented in:** sf2e-schema annotations of the `ACTIVATION_*` values, `ITEM_STATE_CARRIED` and `ITEM_STATE_ELSEWHERE`; MODEL-055, MODEL-057, MODEL-062, BUILD-029, BUILD-034, BUILD-040, BUILD-048.
-- **Revisit when:** a book or an FAQ says what a stowed or left-behind item still does, the schema gets a field for one of the three printed exceptions without one, or data for one of the printed exceptions is entered.
+- **Decided by:** user (design approval, 2026-12-12; 2026-12-24: what stops while an item is stowed, and that an invested item that is only carried is off; 2026-12-25: that an item marked `invested` counts toward the limit in every state, and when a toggled effect of an item with the invested trait applies). Recorded defaults: `WHILE_HELD`, implanted items, the `GEAR` term and `elsewhere` (2026-12-19); cheek pouches, Hideaway Limb, extradimensional items that don't print the rule, toggled effects of a stowed item, and what is in an item that is `elsewhere` (2026-12-24); when an item with the invested trait lends its upgrades (2026-12-25); an aeon weapon in a null space chamber, and Cloud Storage (2026-12-30).
+- **Evidence searched:** Player Core sources, for the aeon weapon and Cloud Storage: no answer. Standard sources: no general rule for what a stowed item still does, and no general rules for an item left behind, apart from those on investiture (Starfinder Player Core p. 282). No search is recorded for `WHILE_HELD`, implanted items or the `GEAR` term.
+- **Implemented in:** sf2e-schema annotations of the `ACTIVATION_*` values, `ITEM_STATE_CARRIED` and `ITEM_STATE_ELSEWHERE`; MODEL-055, MODEL-057, MODEL-062, MODEL-070, BUILD-029, BUILD-034, BUILD-040, BUILD-048, BUILD-060.
+- **Revisit when:** a book or an FAQ says what a stowed or left-behind item still does, or data for one of the other printed exceptions is entered.
 
 ### RULING-022
 
@@ -1004,16 +1009,16 @@ An urog's Ancestral Cantrip is primal with an empirical approach and arcane othe
 
 ### RULING-072
 
-A spell that a list names but no source prints is recorded by name, without a reference.
+An entry that a Starfinder book names and only Pathfinder Player Core prints is entered with a citation of that book; one that no source prints is recorded by name, without a reference.
 
-- **Question:** How is a listed spell recorded when no Starfinder book has its entry?
-- **Official text:** "Urgathoa's cleric spells (page 38) are as follows: 1st: goblin pox, 2nd: false vitality, 7th: mask of terror"; "Pharasma's cleric spells (page 37) are as follows: 1st: mindlink, 3rd: ghostly weapon, 4th: vision of death" (Starfinder Player Core Errata). "9th: unfathomable song" (Starfinder Player Core p. 120, the rhythm connection).
+- **Question:** How is a spell, a feat or another entry recorded when a Starfinder book names it but no Starfinder book prints it?
+- **Official text:** the errata list _goblin pox_ among Urgathoa's cleric spells (1st rank) and _ghostly weapon_ among Pharasma's (3rd rank) (Starfinder Player Core Errata). "9th: unfathomable song" (Starfinder Player Core p. 120, the rhythm connection). Backgrounds of Starfinder Galaxy Guide p. 98 give feats by name, and no Starfinder book prints two of these feats.
 - **Status:** rules-silent
-- **Ruling:** The names the errata and the book give stand. A spell that Pathfinder Player Core prints refers to that entry, as _goblin pox_, _ghostly weapon_ and _unfathomable song_ do; the book is a source only for what a Starfinder book names and doesn't print. For a spell that no source prints, the data leaves out the spell's reference and names the spell in a note with its rank, and the sheet shows the note among the entry's spells. _Ghostly weapon_ gives a rune's effects, and runes work only on archaic weapons (Starfinder GM Core p. 136; p. 244 warns of such spells); that limits what the spell does, not who can cast it. The spells printed before the errata, _grim tendrils_ for Urgathoa and _ghost killer weapon_ for Pharasma, do have entries but don't come back.
-- **Decided by:** user (2026-12-28)
+- **Ruling:** The names the errata and the book give stand. A spell that Pathfinder Player Core prints refers to that entry, as _goblin pox_, _ghostly weapon_ and _unfathomable song_ do; the book is a source only for what a Starfinder book names and doesn't print. This holds for every kind of entry, not only spells. Such an entry is entered when it is on the project's list of Pathfinder entries (`tools/extract/books.yaml` in sf2e-data), belongs to the Starfinder book that names it, and cites the Pathfinder book and its page as where it is printed. One that isn't on the list, as the two feats of Galaxy Guide p. 98, stays a note. For a spell that no source prints, the data leaves out the spell's reference and names the spell in a note with its rank, and the sheet shows the note among the entry's spells. _Ghostly weapon_ gives a rune's effects, and runes work only on archaic weapons (Starfinder GM Core p. 136; p. 244 warns of such spells); that limits what the spell does, not who can cast it. The spells printed before the errata, _grim tendrils_ for Urgathoa and _ghost killer weapon_ for Pharasma, do have entries but don't come back.
+- **Decided by:** user (2026-12-28; 2026-12-30: entries other than spells, and the citation)
 - **Evidence searched:** Spellcasting sources, and the corpus of every Starfinder book: no entry for _goblin pox_, _ghostly weapon_ or _unfathomable song_. Archives of Nethys links all three to its Pathfinder pages, and Pathfinder Player Core has them (pp. 333, 364). GM Core p. 241 calls the two games compatible.
-- **Implemented in:** BUILD-053; sf2e-schema MODEL-064 and MODEL-067; sf2e-data DATA-041.
-- **Revisit when:** a Starfinder book prints one of these spells, or errata changes the lists.
+- **Implemented in:** BUILD-053, RULESET-013; sf2e-schema MODEL-064, MODEL-067 and MODEL-072; sf2e-data DATA-041.
+- **Revisit when:** a Starfinder book prints one of these entries, or errata changes the lists.
 
 ### RULING-073
 
@@ -1030,16 +1035,16 @@ A spell headed "Cantrip" is a cantrip, also when it lacks the cantrip trait.
 
 ### RULING-074
 
-Starship station spells aren't on the tradition lists, so no choice offers them.
+Starship station spells, and Pathfinder spells that only one ancestry, class or the like gives, aren't on the tradition lists, so no choice offers them.
 
-- **Question:** The starship spells print four traditions, but no tradition's list has them. Can a character pick one?
-- **Official text:** "The starship has a spell repository containing starship spells." and "You can only cast a starship spell from the repository if your spellcasting feature allows you to learn spells of the same tradition." (Starfinder Tech Core p. 180). "This entry lists the magical traditions the spell belongs to." (Starfinder Player Core p. 301, of a spell's Tradition entry).
+- **Question:** The starship spells print four traditions, but no tradition's list has them. The same goes for most spells that Starfinder names and only Pathfinder Player Core prints (RULING-072). Can a character pick one?
+- **Official text:** "The starship has a spell repository containing starship spells." and "You can only cast a starship spell from the repository if your spellcasting feature allows you to learn spells of the same tradition." (Starfinder Tech Core p. 180). "This entry lists the magical traditions the spell belongs to." (Starfinder Player Core p. 301, of a spell's Tradition entry). Of the Pathfinder spells, the primal list has _wrathful storm_ (Starfinder Player Core p. 312). Entries of one kind of character name the others: _divine decree_ (Starfinder Player Core p. 81), _unfathomable song_ (p. 120), _ghostly weapon_ and _goblin pox_ (Starfinder Player Core Errata, two deities' cleric spells). A vesk feat printed _blessed boundary_ and _divine decree_ (Starfinder Player Core p. 77), but the errata give it _rocket dash_ and _haste_ instead. So no entry gives _blessed boundary_ any more.
 - **Status:** ambiguous
-- **Ruling:** No. These spells come from the ship's own repository, and their traditions say who can cast them there. They have the station trait, whose actions need a battle station (Starfinder Tech Core p. 179), and learning a spell needs one that is on your tradition's list (Starfinder Player Core p. 189). That a character can't learn them is inferred, not printed. Against: the Tradition entry, read by itself, says they belong to those traditions. The data gives them no traditions. This is about station spells only: another spell left off a list keeps its printed traditions.
-- **Decided by:** user (design approval, 2026-12-28)
-- **Evidence searched:** Spellcasting sources: no answer. Pathfinder has no such spells.
+- **Ruling:** No. These spells come from the ship's own repository, and their traditions say who can cast them there. They have the station trait, whose actions need a battle station (Starfinder Tech Core p. 179), and learning a spell needs one that is on your tradition's list (Starfinder Player Core p. 189). That a character can't learn them is inferred, not printed. Against: the Tradition entry, read by itself, says they belong to those traditions. The data gives them no traditions. A spell that only Pathfinder prints has its traditions in the data only when Starfinder makes it generally available, as the primal list does with _wrathful storm_. When Starfinder gives it only through the entries of one ancestry, class or the like, the data gives it no traditions, because the builder offers every spell of a tradition to all casters of that tradition. What such an entry gives stays available through it. That a deity counts as such an entry is the project's reading: a feat gives any follower the deity's 1st-rank spell (Starfinder Player Core p. 218), but only a follower. Any other spell that a Starfinder book prints and a list leaves out keeps its printed traditions.
+- **Decided by:** user (design approval, 2026-12-28; 2026-12-30: spells that only Pathfinder prints)
+- **Evidence searched:** Spellcasting sources: no answer. Pathfinder has no such spells. Player Core sources, for spells that only Pathfinder prints: no answer.
 - **Implemented in:** sf2e-schema `SpellBody.traditions` annotation and MODEL-067; BUILD-056.
-- **Revisit when:** errata or a FAQ covers Tech Core pp. 180–181, or a spell list names a starship spell.
+- **Revisit when:** errata or a FAQ covers Tech Core pp. 180–181, or a spell list names a starship spell or one of the spells that only Pathfinder prints.
 
 ### RULING-075
 
@@ -1118,3 +1123,114 @@ A spell rank of "half your level" with no printed rounding is rounded down, exce
 - **Evidence searched:** Spellcasting sources: no answer. The Galaxy Guide errata change another sentence of Press-Gang the Soul. A search of every Starfinder book in the corpus found no fourth option of this kind, but an unusual wording can be missed.
 - **Implemented in:** the data of each option; no code, because all three are above 1st level.
 - **Revisit when:** errata or a FAQ covers one of the three options, or another option leaves the rounding out.
+
+### RULING-081
+
+Ancestry and regional languages are common, and extraplanar ones uncommon, as the titles of the tables say.
+
+- **Question:** Which languages of Starfinder Player Core p. 97 are common? The titles of the tables and the text under them disagree about the regional languages, and three ancestry languages are in no table.
+- **Official text:** the tables are titled "Common Ancestry Languages", "Common Regional Languages" and "Uncommon Extraplanar Languages". Below them: "The tables above list the regional languages of the Starfinder setting and where they're spoken. These languages are uncommon. A character hailing from one of the worlds listed automatically has access to that language." (Starfinder Player Core p. 97). The Multilingual feat lets its languages be common ones, uncommon ones, and others that the character has access to (p. 224).
+- **Status:** sources-conflict
+- **Ruling:** The titles decide. The ancestry languages and the nine regional ones (Akitonian, Brethedan, Castrovelian, Diasporan, Draconic, Eoxian, Trinary, Vercite and Vesk) are common, and the extraplanar ones uncommon. Shirren, Ysoki and Morandomandranan, which are in no table, are common like the other ancestries' languages. The regional languages of the Pathfinder setting stay uncommon, and no open pick offers or accepts one: an effect has to name it. No Starfinder book names one as a language; Golarion Survivor (Starfinder Player Core p. 51) only points to Pathfinder Player Core p. 34, by which they are uncommon outside their own region and a character from the region has access. That holds for Multilingual too: the languages it speaks of are the ones listed on p. 97. Its uncommon picks stand but stay flagged unverified (`RULING-012`). Against: "These languages are uncommon" most plainly speaks of the regional languages.
+- **Decided by:** user (2026-12-30)
+- **Evidence searched:** Player Core sources: neither the errata nor the FAQ has an entry on languages.
+- **Implemented in:** the rarity of each language in the data; BUILD-016, BUILD-026; sf2e-schema MODEL-072.
+- **Revisit when:** errata or a FAQ covers p. 97.
+
+### RULING-082
+
+A lashunta heritage's barred attribute can't be raised by either of the two free boosts taken in place of the ancestry's boosts.
+
+- **Question:** A lashunta heritage bars one attribute for "the free ancestry boost". Does the bar still hold when the player replaces the ancestry's boosts and flaws with two free boosts?
+- **Official text:** "you gain an attribute boost to Intelligence and an attribute flaw to Constitution, but the free ancestry boost can't also be Intelligence." (Starfinder Player Core p. 59, Damaya; p. 60 has the same for Strength, Korasha). "You always have the option to replace your ancestry's listed attribute boosts and attribute flaws entirely and instead select two free attribute boosts when creating your character." (Starfinder Player Core p. 24). "When you gain multiple attribute boosts at the same time, you must apply each one to a different modifier." (Starfinder Player Core p. 23).
+- **Status:** ambiguous
+- **Ruling:** Yes, for both. The two boosts stand in for the ancestry's, so each is a free ancestry boost, and the heritage's own boost still applies beside them. Without the bar one attribute would get two boosts at the ancestry step, which the heritage's text rules out, as does the general rule of p. 23. The bar covers nothing else: the free boosts of the last step, the background and the class can raise the attribute. Against: the text speaks of one boost, and the option replaces what the ancestry lists.
+  - **The heritage's own boost.** Against: two other entries drop their extra boost beside the two free ones, the Deep Space Hryngar dwarf, whose changed boost and flaw don't apply then (Starfinder Galactic Ancestries p. 57), and the urog's Epistemological Approach, whose boost is lost (p. 199). But each says so itself, and the lashunta heritages don't.
+  - **Open:** Junker Goblin (Starfinder Galactic Ancestries p. 69) has the same bar for Intelligence, but its Intelligence boost replaces the ancestry's Charisma boost. Whether it applies beside the two free boosts is decided when that book's data is entered.
+- **Decided by:** user (2026-12-30)
+- **Evidence searched:** Player Core sources: neither errata nor FAQ covers it. Other Starfinder books: Galactic Ancestries pp. 57 and 199, as given under Ruling. Archives of Nethys and Demiplane repeat the book, and the forum and issue threads found don't cover the question (2026-12-30).
+- **Implemented in:** BUILD-009; sf2e-schema MODEL-074.
+- **Revisit when:** errata or a FAQ covers the lashunta heritages or the alternate boosts of p. 24, or the data of Galactic Ancestries is entered (Junker Goblin).
+
+### RULING-083
+
+A boosted weapon keeps its charge until the end of the wielder's next turn, as the errata say.
+
+- **Question:** When does the charge of the boost trait end? The errata and the blog post that announces them differ.
+- **Official text:** the errata on p. 255 add the damage to the next attack that deals damage with the weapon, if it comes before your next turn ends (Starfinder Player Core Errata). The Winter 2025 errata post says that the charge lasts only until your next turn.
+- **Status:** sources-conflict
+- **Ruling:** At the end of the next turn. The errata change the book's text, and the post only summarises them.
+- **Decided by:** user (2026-12-30)
+- **Evidence searched:** Player Core sources: these two texts, and nothing else on the trait's duration.
+- **Implemented in:** the text of the trait in the data; no code, because the builder computes no turns.
+- **Revisit when:** the errata's text of p. 255 changes.
+
+### RULING-084
+
+The errata's "once per day" for All Hands on Deck is about the skittermander's feat, on p. 73.
+
+- **Question:** The errata give the skittermander feat All Hands on Deck a frequency but name p. 57, which has the kasatha's feat of the same name. Which feat do they change?
+- **Official text:** the errata give the skittermander feat, which they place on p. 57, a frequency of once per day (Starfinder Player Core Errata). The feats print "Frequency once per day" (Starfinder Player Core p. 57, kasatha) and "Frequency once every 10 minutes" (Starfinder Player Core p. 73, skittermander).
+- **Status:** sources-conflict
+- **Ruling:** The skittermander's, on p. 73. The errata name that ancestry, and the feat on p. 57 already has the frequency they give, so for that one the entry would change nothing. The page number is the mistake. The kasatha's feat stays as printed.
+- **Decided by:** user (2026-12-30)
+- **Evidence searched:** Player Core sources: no other entry. Archives of Nethys applies the change to the skittermander's feat.
+- **Implemented in:** the errata's entry for the feat in the data; no code.
+- **Revisit when:** the errata correct the page or the ancestry.
+
+### RULING-085
+
+A temporary gain never supports anything permanent, a skill increase included, even where its text gives no limit.
+
+- **Question:** Some entries give a training, a higher proficiency rank or a feat for a time and say what it can't be a prerequisite for; others say nothing. What can the latter support?
+- **Official text:** by what it settles.
+  - With a limit: "Since this proficiency is temporary, you can't use it as a prerequisite for a skill increase or a permanent character option like a feat." (Starfinder Player Core p. 44). "Since this training is temporary, you can't use it as a prerequisite for a permanent character option like a feat or a skill increase." (p. 56). "Since you have this feat temporarily, you can't use it as a prerequisite for a permanent character option." and "You can use feats that you temporarily gain through adaptive talent as a prerequisite for other feats that you temporarily gain through adaptive talent, but you still can't use them as prerequisites for permanent character options." (p. 106). "Since both the feat and proficiency are temporary, you can't use them to satisfy a prerequisite for a skill increase or permanent character option (like a feat)." (Starfinder Galaxy Guide p. 165, Student of the Unseen, whose rule Manifold Masters on p. 167 shares). "Since this feat is temporary, you can't use it as a prerequisite for any character option." (Starfinder Galactic Ancestries p. 62).
+  - Without one: "Until the beginning of your next turn, you become trained in the chosen skill." (Starfinder Player Core p. 87). "During your daily preparations, choose a skill you're trained in. You gain Assurance in that skill. If you're expert in that skill, and the skill has the Recall Knowledge action, you gain Automatic Knowledge in that skill." (p. 168). "You gain that feat until your next daily preparations." (p. 172). _Akashic fount_ gives its target the caster's own rank in Occultism in a skill for 1 minute, so expert or higher too (p. 375). "You temporarily increase your proficiency rank with that skill by one step for 1 minute" (Starfinder Galactic Ancestries p. 49, Memories of Valor). "Until the end of your turn, you gain a single spellshape feat" (Starfinder Tech Core p. 61, Script Kiddie). Also Starfinder Galactic Ancestries pp. 74 and 75 (Homegrown Skills, which prints no duration), Starfinder Galaxy Guide p. 167 (Energy Consumption) and Starfinder Absalom Station p. 155.
+  - A choice that can change every day: "You can retrain the selected feat once per day during your daily preparations." (Starfinder Player Core p. 49). Voracious Reader keeps its Additional Lore feat and swaps the Lore, but "Since the proficiency from this selection is temporary, you can't use it to satisfy a prerequisite for a permanent character option (like a feat)." (Starfinder Galactic Ancestries p. 66). Theory of Everything lets the Lore topics change "unless they're being used as a prerequisite for a permanent character option that your new Lore skill won't satisfy" (Starfinder Galactic Ancestries p. 173), so they can support one.
+  - Permanent entries that give more to a character who is trained already: "If you were already trained in Crafting, you become an expert instead." (Starfinder Galactic Ancestries p. 24, Technomagical Scrapper). "You become trained in Piloting, or if you're already trained in Piloting, you instead become expert in Piloting." (Starfinder Tech Core p. 24, Talented Pilot). "You become trained in Society or become an expert in it if you were already trained." (Starfinder Absalom Station p. 139, Peacekeeper Dedication). None says whether a temporary training counts.
+- **Status:** rules-silent
+- **Ruling:** The same as with the usual limit. Where a book gives one, it gives it as a consequence of the gain being temporary, so it holds for every temporary gain, a higher proficiency rank included. There are two limits:
+  - **Permanent options**, for every entry that gives no wider one: the gain supports no permanent option, but can support any other temporary one. The second half is an inference: p. 106 says it only of the feats of adaptive talent, and the other limits speak only of permanent options. A skill increase is a permanent option, as p. 56 says, so an entry that doesn't name skill increases bars them too.
+  - **Any option**, only where the text says so (Starfinder Galactic Ancestries p. 62, Ivairan Elf).
+  - **What the gain brings itself** is temporary too and stays. Starfinder Galaxy Guide p. 165 calls both the feat and the proficiency it brings temporary. A temporary Additional Lore feat (Starfinder Player Core p. 215) so brings its own increases of that Lore, as Starfinder Galactic Ancestries p. 66 has it.
+  - **How long.** Core Memories (p. 168) prints no duration: its feats, Assurance and Automatic Knowledge, last until the next daily preparations, like the gain of Starfinder Galactic Ancestries p. 62. In Another Life (p. 172) lasts as long, Intuitive Talent (p. 87) until the start of the next turn, and _akashic fount_ (p. 375) 1 minute, which is 10 rounds.
+  - **A daily choice isn't a temporary gain by itself**, unless its text says the gain is temporary. A feat that can be retrained during daily preparations (Starfinder Player Core p. 49) is permanent, and so are the Lore topics of Theory of Everything. The Lore of Voracious Reader is temporary, though its feat is permanent.
+  - **Items.** An item that a temporary gain grants is temporary too, and so is what it gives. This entry leaves out what any other item gives, whether bought, found or granted; RULING-057 covers that.
+  - **Already trained.** What a permanent entry gives for good, a temporary gain doesn't raise or change: with only a temporary training, the three entries above give the trained rank and not expert. This follows from the decision that a temporary gain can't give anything permanent. An entry that is itself held for a time does read temporary gains, since what it gives is temporary too.
+- **Decided by:** user (2026-12-30)
+- **Evidence searched:** Player Core sources: neither errata nor FAQ covers temporary gains.
+- **Implemented in:** BUILD-058; sf2e-schema MODEL-068.
+- **Revisit when:** errata or a FAQ covers one of these entries, or a book lets a temporary gain support something permanent.
+
+### RULING-086
+
+A temporary training or feat never stands in the way of a permanent one of the same thing.
+
+- **Question:** A character has a training or a feat for a time. Does that make a permanent one of the same skill redundant, or keep the player from picking the feat for good? What applies while both are held?
+- **Official text:** "Each time after the first that you'd become trained in a given skill, you instead allocate the trained proficiency to any other skill of your choice" (Starfinder Player Core p. 183). "You can select this feat multiple times. Each time, choose a different skill and gain the benefits for that skill." (p. 216, Assurance). In Another Life gives an ancestry feat that you "don't already have" (p. 172).
+- **Status:** ambiguous
+- **Ruling:** Neither. The permanent training stays and opens no replacement, whichever comes first, and the permanent feat can be picked while the temporary one lasts, also for the same skill where each copy of the feat needs a different one. A feat held both ways applies once, as the permanent one. Otherwise a permanent choice would be lost when the temporary one changes the next day. Two permanent ones, and two temporary ones, follow the printed rules. Known limit: the builder doesn't refuse a feat of In Another Life that the character already has. Against: read literally, "after the first" and "a different skill" make no difference between permanent and temporary.
+- **Decided by:** user (2026-12-30)
+- **Evidence searched:** Player Core sources: no answer.
+- **Implemented in:** BUILD-013, BUILD-014, BUILD-016, BUILD-017, BUILD-058; sf2e-schema MODEL-068.
+- **Revisit when:** errata or a FAQ covers a training or feat that is held both ways.
+
+### RULING-087
+
+"A skill feat for" a skill is a skill feat whose prerequisites name that skill and no other skill.
+
+- **Question:** An operative's specialization gives "a skill feat for" its skill. Which feats are for a skill?
+- **Official text:** "This specialization grants you training in one skill, a skill feat for that skill, and an exploit."; "You gain a skill feat for Deception." (Starfinder Player Core p. 128; p. 129 has the like for other skills). "This feat must be for the trained skill from your operative's specialization." (p. 130). "You gain a skill feat associated with that skill." (p. 177). Against: "You gain Assurance (Stealth) as a bonus feat." (p. 105, From the Shadows). On which feats belong to a skill:
+  - "In addition to the skill feats specifically associated with each skill, there are some that can be taken with various skills or even all skills, like Assurance." (Starfinder Player Core p. 211). Its table lists the feats under each skill, and apart from them the "Varying Skill Feats": Assurance and Dubious Knowledge, but also feats whose prerequisites name several skills, such as Trick Magic Item and Without a Trace.
+  - For leaving out Assurance: a variant rule gives "all common general skill feats that specifically requires proficiency in the chosen skill as a prerequisite", and Assurance only as a substitute (Starfinder GM Core p. 87). An entry that gives a skill feat for a skill adds "You also gain Assurance in that skill." (Starfinder Galactic Ancestries p. 83).
+  - Against: beside Assurance, "an additional skill feat that you qualify for in that same skill" (Starfinder Galactic Ancestries p. 75).
+  - Prerequisites of two general cases: "trained in at least one skill" (Starfinder Player Core p. 216, Assurance); "trained in a skill with the Recall Knowledge action" (p. 219, Dubious Knowledge). Automatic Knowledge (p. 216) names no skill either.
+- **Status:** ambiguous
+- **Ruling:** A feat whose prerequisites name the skill and no other skill. Prerequisites other than skills (a feat, a class, a level) play no part.
+  - **Assurance and Dubious Knowledge** are left out, because their prerequisites name no skill. Against: a leadership perk gives Assurance for one skill by name (p. 105), which shows that the feat can belong to a skill, but there the text names the feat itself; and p. 211 says that it can be taken with all skills.
+  - **Several skills.** A feat whose prerequisites name several skills, joined by "or" or by "and", is a skill feat for none of them: p. 211 sets the feats "that can be taken with various skills" apart from those "specifically associated with each skill", and p. 177 uses the same word. Against: a character trained in the skill meets such a feat's prerequisites by it. For the skills of the printed specializations (Deception, Computers, Acrobatics, Stealth, Athletics) this affects only one feat of Starfinder Player Core, Without a Trace (p. 231, "trained in Deception, Stealth, or Underworld Lore").
+  - **Specialized Operative** (p. 177): its skill feat is always for the specialization's own skill. Against: a character already trained in that skill becomes trained in another skill of their choice, and the skill feat in the next sentence, for "that skill", can then be read as one for this replacement skill.
+- **Decided by:** user (2026-12-30; several skills and Specialized Operative: 2026-12-31)
+- **Evidence searched:** Player Core sources: neither errata nor FAQ covers it, and the books' own passages pull both ways.
+- **Implemented in:** BUILD-016; sf2e-schema MODEL-073.
+- **Revisit when:** errata or a FAQ says which feats are for a skill.

@@ -10,6 +10,7 @@ import {
   grantFixed,
   modifier,
   PASSIVE,
+  temporarily,
 } from "../test/fixtures/build.ts";
 import { sized } from "../test/fixtures/bulk.ts";
 import { kinds } from "../test/fixtures/credits.ts";
@@ -1098,5 +1099,87 @@ describe("a value that gear gives", () => {
         ),
       );
     expect([pick("club"), pick("maul")]).toEqual([[], ["illegal-pick"]]);
+  });
+
+  it("[BUILD-058] minRank reads a temporary training only for a temporary choice", () => {
+    const train = temporarily({
+      id: "train",
+      activation: "ACTIVATION_PASSIVE",
+      grantProficiency: {
+        selector: {
+          target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+          key: "WEAPON_CATEGORY_MARTIAL",
+        },
+        rank: "PROFICIENCY_RANK_TRAINED",
+        onRedundant: "ON_REDUNDANT_NONE",
+      },
+    });
+    const which = choose("which", "ITEM", {
+      item: { weapon: [{}] },
+      minRank: "PROFICIENCY_RANK_TRAINED",
+    });
+    const picked = (choice: JsonObject, by = [train]): string[] =>
+      kinds(
+        whole([blade("maul", { category: "WEAPON_CATEGORY_MARTIAL" })], {
+          background: [...by, choice],
+          choices: [
+            {
+              slot: "background.fixture/which",
+              level: 1,
+              picks: ["item.maul"],
+            },
+          ],
+        }),
+      );
+    expect(picked(which)).toEqual(["illegal-pick"]);
+    expect(picked(temporarily(which))).toEqual([]);
+    const any = temporarily(train, "ANY_OPTION");
+    expect(picked(temporarily(which), [any])).toEqual(["illegal-pick"]);
+    const passive = { activation: "ACTIVATION_PASSIVE" };
+    const simple: JsonObject = {
+      id: "simple",
+      ...passive,
+      grantProficiency: {
+        selector: {
+          target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+          key: "WEAPON_CATEGORY_SIMPLE",
+        },
+        rank: "PROFICIENCY_RANK_TRAINED",
+        onRedundant: "ON_REDUNDANT_NONE",
+      },
+    };
+    const familiar: JsonObject = {
+      id: "familiar",
+      ...passive,
+      weaponFamiliarity: { weapon: [{ itemIds: ["item.maul"] }] },
+    };
+    const known = (id: string): JsonObject => ({
+      id: "known",
+      ...passive,
+      grantEntity: { entityId: id },
+    });
+    const at = (choice: JsonObject, grant: JsonObject): string[] =>
+      kinds(
+        whole(
+          [
+            blade("maul", { category: "WEAPON_CATEGORY_MARTIAL" }),
+            feat("feat.known", "SKILL", {}, [familiar]),
+          ],
+          {
+            background: [simple, grant, choice],
+            choices: [
+              {
+                slot: "background.fixture/which",
+                level: 1,
+                picks: ["item.maul"],
+              },
+            ],
+          },
+        ),
+      );
+    const lent = temporarily(known("feat.known"));
+    expect(at(which, lent)).toEqual(["illegal-pick"]);
+    expect(at(temporarily(which), lent)).toEqual([]);
+    expect(at(which, known("feat.known"))).toEqual([]);
   });
 });

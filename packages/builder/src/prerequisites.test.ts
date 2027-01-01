@@ -512,6 +512,8 @@ describe("prerequisite fixed point [BUILD-019]", () => {
           },
         },
         grantedIds: new Map(),
+        trainings: [],
+        featPoolTraits: new Set(),
       }) as unknown as State;
     const started = Date.now();
     const r = fixedPoint(

@@ -30,6 +30,7 @@ import {
   type ItemMatch,
   ItemMatchSchema,
   type Slot,
+  SlotContents,
   SlotKind,
   SlotSchema,
   WeaponMatchSchema,
@@ -73,16 +74,24 @@ import {
 import type { BuildProblem } from "./types.ts";
 
 /**
- * What an item in a storage slot is (BUILD-029). `sealed`: in an extradimensional slot of an item, at any depth, where
- * nothing works.
+ * What an item in a storage slot is (BUILD-029). `sealed`: nothing of the item works, as in an extradimensional slot of
+ * an item, at any depth. That can be in a slot of any kind, by its `contentsWork` (BUILD-060).
  */
 export type Stowed = "stowed" | "sealed";
 
-/** An owned item with its place (BUILD-034). */
-export interface PlacedItem extends OwnedItem {
-  readonly effectiveState: ItemState;
-  /** Unset on one that isn't in a storage slot at any depth, or is elsewhere. */
+/** What the slots that an item is in, one inside another, make of its effects (BUILD-029, BUILD-060). */
+interface Surroundings {
+  /** Unset on one that isn't in a storage slot at any depth and isn't sealed, or is elsewhere. */
   readonly stowed?: Stowed;
+  /** The slot it is in keeps its effects on, as if it were used the way they ask. */
+  readonly keptOn?: true;
+  /** One of the slots stops its toggled effects. */
+  readonly constantOnly?: true;
+}
+
+/** An owned item with its place (BUILD-034). */
+export interface PlacedItem extends OwnedItem, Surroundings {
+  readonly effectiveState: ItemState;
   /** False: it has no place (`bad-placement`), so it counts as `carried` and gives nothing but its Bulk. */
   readonly placed: boolean;
   /** The address of the item it is in, or `body`. */
@@ -159,6 +168,18 @@ interface Host {
   placed: boolean;
   /** The slot it is in itself; a built-in part's is its host's. */
   inside?: Room;
+  /** What `inside` and the slots around it do to the effects of what is in them. */
+  around?: Limits;
+}
+
+/** What slots, one inside another, do to the effects of what is in the innermost. */
+interface Limits {
+  /** One of them is a storage slot. */
+  readonly storage: boolean;
+  /** In one of them nothing works. */
+  readonly nothing: boolean;
+  /** In one of them only constant effects work. */
+  readonly constant: boolean;
 }
 
 /** A `GrantSlot` that applies, with the instance or item that has it. */
@@ -302,34 +323,46 @@ const STATES: Partial<Record<Activation, readonly ItemState[]>> = {
 };
 
 /**
- * Whether the effects of an item with this activation apply where the item is (BUILD-029).
+ * Whether an effect of an item applies where the item is (BUILD-029, BUILD-060).
  *
  * Rules: Starfinder Player Core › Equipment › Magic Items › Investing Magic Items
  * Rules: Starfinder Player Core › Equipment › Magic Items › Activating Items › Activating Invested Items
+ * Rules: Starfinder Player Core › Equipment › Magic Items › Specific Magic Items › Programmer’s Plushie
  * Modelling choice: what is in a storage slot is neither worn nor held, so only its passive effects apply, and none do
- * in an extradimensional space (RULING-021).
+ * in an extradimensional space, unless the effect or the slot says otherwise (RULING-021).
  */
 export const isActive = (
-  activation: Activation,
+  {
+    activation,
+    whileStowed,
+  }: Pick<Effect, "activation"> & Partial<Pick<Effect, "whileStowed">>,
   {
     effectiveState,
     invested,
     needsInvesting,
     stowed,
-  }: Pick<
-    PlacedItem,
-    "effectiveState" | "invested" | "needsInvesting" | "stowed"
-  >,
+    keptOn,
+    constantOnly,
+  }: Pick<PlacedItem, "effectiveState" | "invested" | "needsInvesting"> &
+    Surroundings,
 ): boolean => {
   const rule =
     activation === Activation.TOGGLED && needsInvesting
       ? Activation.WHILE_INVESTED
       : activation;
+  const states = STATES[rule];
+  if (
+    states === undefined ||
+    stowed === "sealed" ||
+    (rule === Activation.WHILE_INVESTED && !invested) ||
+    (constantOnly && activation === Activation.TOGGLED)
+  )
+    return false;
+  // What is stowed is carried.
+  if (keptOn || (whileStowed && effectiveState === "carried")) return true;
   return (
-    STATES[rule]?.includes(effectiveState) === true &&
-    (rule !== Activation.WHILE_INVESTED || invested) &&
-    (stowed === undefined ||
-      (stowed === "stowed" && rule === Activation.PASSIVE))
+    states.includes(effectiveState) &&
+    (stowed === undefined || rule === Activation.PASSIVE)
   );
 };
 
@@ -349,13 +382,50 @@ const isExtradimensional = ({ capacityBulk, ignoredBulk }: Slot): boolean =>
 export const hidesContents = (slot: Slot): boolean =>
   slot.bulkIncluded || isExtradimensional(slot);
 
-/** What the slot itself makes of an item in it. */
-const stowedIn = ({ slot, host }: Room): Stowed | undefined =>
-  slot.kind !== SlotKind.STORAGE
-    ? undefined
-    : host.item !== undefined && isExtradimensional(slot)
-      ? "sealed"
-      : "stowed";
+/** Whether nothing in the slot works, at any depth. */
+const stopsAll = ({ slot, host }: Room): boolean =>
+  slot.contentsWork === SlotContents.UNSPECIFIED
+    ? slot.kind === SlotKind.STORAGE &&
+      host.item !== undefined &&
+      isExtradimensional(slot)
+    : slot.contentsWork === SlotContents.NOTHING;
+
+/** Whether the slot keeps the effects of the items right in it on, wherever its host is. */
+const keepsOn = ({ slot }: Pick<Room, "slot">): boolean =>
+  slot.contentsWork === SlotContents.CONSTANT_EFFECTS ||
+  slot.contentsWork === SlotContents.EVERYTHING;
+
+/** What the slot does to effects, with what those around it do: `around`. */
+const limitsOf = (room: Room, around?: Limits): Limits => ({
+  storage: room.slot.kind === SlotKind.STORAGE || around?.storage === true,
+  nothing: stopsAll(room) || around?.nothing === true,
+  constant:
+    room.slot.contentsWork === SlotContents.CONSTANT_EFFECTS ||
+    around?.constant === true,
+});
+
+/**
+ * What the slots around an item make of it. `keptOn`: the slot it is right in keeps its effects on, which one further out
+ * can't do.
+ *
+ * Rules: Starfinder Player Core › Equipment › Weapons › Weapon Traits
+ * Rules: Starfinder Player Core › Equipment › Magic Items › Specific Magic Items › Null Space Chamber
+ * Rules: Starfinder Tech Core › Tech Ancestries › Living Hologram › Traits
+ * Modelling choice: where nothing works, a slot inside that keeps effects on doesn't change that (RULING-021).
+ */
+function surroundingsIn(
+  { body, invested }: Pick<OwnedItem, "body" | "invested">,
+  { storage, nothing, constant }: Limits,
+  keptOn: boolean,
+): Surroundings {
+  if (nothing || (constant && !invested && body?.augmentation !== true))
+    return { stowed: "sealed" };
+  return {
+    ...(storage ? { stowed: "stowed" } : {}),
+    ...(keptOn ? { keptOn } : {}),
+    ...(constant ? { constantOnly: constant } : {}),
+  };
+}
 
 /** Whether the effect applies only while an item is worn, wielded, held or invested. */
 export const isWhile = ({ activation }: Effect): boolean =>
@@ -513,9 +583,8 @@ class Placer {
   private readonly hosts = new Map<Address, Host>();
   private readonly byAddress = new Map<Address, number>();
   private readonly results: (
-    | (Pick<PlacedItem, "effectiveState" | "stowed" | "placed" | "host"> & {
-        readonly room?: Room;
-      })
+    | (Pick<PlacedItem, "effectiveState" | "placed" | "host"> &
+        Surroundings & { readonly room?: Room })
     | undefined
   )[];
   /** The items not yet placed, by the address they go in. */
@@ -717,7 +786,7 @@ class Placer {
         return this.refusing(maker).filter(
           ({ host }) => this.silencing(effect, item, host) !== undefined,
         );
-      if (!isActive(effect.activation, { ...item, ...result })) {
+      if (!isActive(effect, { ...item, ...result })) {
         const host = this.hosts.get(item.address);
         const innermost = host && this.silencing(effect, item, host)?.[0];
         if (innermost === undefined) return [];
@@ -746,33 +815,41 @@ class Placer {
    */
   private silencing(
     effect: Effect,
-    { invested, needsInvesting }: OwnedItem,
+    item: OwnedItem,
     host: Host,
   ): readonly Room[] | undefined {
+    const { address, invested, needsInvesting } = item;
     const outer = host.item && this.stateOf(host.item.address);
     // What is in something elsewhere is elsewhere too.
     if (outer === "elsewhere") return undefined;
     const found: Room[] = [];
+    // Whatever slot around it only stows the item, its own keeps its effects on.
+    const own = host.item?.address === address ? host.inside : undefined;
+    let keptOn = own !== undefined && keepsOn(own);
+    const carried = {
+      effectiveState: "carried",
+      invested,
+      needsInvesting,
+    } as const;
     for (let room = host.inside; room !== undefined; room = room.host.inside) {
-      const stowed = stowedIn(room);
-      const there = {
-        effectiveState: "carried",
-        invested,
-        needsInvesting,
-        ...(stowed === undefined ? {} : { stowed }),
-      } as const;
-      if (isActive(effect.activation, there)) continue;
-      if (this.standing(room) !== undefined) found.push(room);
-      else if (stowed !== undefined) return undefined;
+      const around = surroundingsIn(item, limitsOf(room), keptOn);
+      const there = { ...carried, ...around };
+      if (isActive(effect, there)) continue;
+      if (this.standing(room) !== undefined) {
+        found.push(room);
+        // Without the replacement, the slot that the host has by itself decides what those further out do.
+        if (room === own) {
+          const printed = room.host.item?.body?.slots.findLast(
+            ({ id }) => id === room.slot.id,
+          );
+          keptOn = printed !== undefined && keepsOn({ slot: printed });
+        }
+      } else if (around.stowed !== undefined) return undefined;
     }
     // What is in something carried is only carried.
     return found.length === 0 &&
       outer === "carried" &&
-      !isActive(effect.activation, {
-        effectiveState: outer,
-        invested,
-        needsInvesting,
-      })
+      !isActive(effect, { ...carried, ...(keptOn ? { keptOn } : {}) })
       ? undefined
       : found;
   }
@@ -967,26 +1044,18 @@ class Placer {
     const item = this.items[index];
     if (item === undefined) return;
     const effectiveState = this.stateIn(item, host, room?.slot);
-    const stowed =
-      effectiveState === "elsewhere" ? undefined : this.stowedAt(host, room);
+    // A built-in part has no slot of its own, so it is where its host is.
+    const own = room ?? host?.inside;
+    const around = room ? limitsOf(room, room.host.around) : host?.around;
     this.results[index] = {
       placed: true,
       effectiveState,
-      ...(stowed === undefined ? {} : { stowed }),
+      ...(effectiveState === "elsewhere" || !own || !around
+        ? {}
+        : surroundingsIn(item, around, keepsOn(own))),
       ...(host === undefined ? {} : { host: host.item?.address ?? "body" }),
       ...(room === undefined ? {} : { room }),
     };
-  }
-
-  /** What an item in `room` is, by that slot and by where its host is; a built-in part has only the host. */
-  private stowedAt(
-    host: Host | undefined,
-    room: Room | undefined,
-  ): Stowed | undefined {
-    const outer = this.byAddress.get(host?.item?.address ?? "");
-    const around = this.results[outer ?? -1]?.stowed;
-    const own = room && stowedIn(room);
-    return around === "sealed" ? around : (own ?? around);
   }
 
   /**
@@ -1422,7 +1491,9 @@ class Placer {
 
   private putInside(item: OwnedItem, room: Room): void {
     const own = this.hosts.get(item.address);
-    if (own !== undefined) own.inside = room;
+    if (own === undefined) return;
+    own.inside = room;
+    own.around = limitsOf(room, room.host.around);
   }
 
   // ---- What effects grant ----------------------------------------------------------------------------------------
@@ -1482,7 +1553,7 @@ class Placer {
     for (const effect of item.effects) {
       const { activation, kind } = effect;
       if (
-        !isActive(activation, place) ||
+        !isActive(effect, place) ||
         (item.viaGraph &&
           kind.case === "grantHands" &&
           activation === Activation.PASSIVE)

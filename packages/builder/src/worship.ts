@@ -3,7 +3,7 @@
 import type { GrantEntity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
 import { CHARACTER, effectApplies } from "./slots.ts";
-import type { State } from "./state.ts";
+import { type State, standingInstances } from "./state.ts";
 
 /**
  * The worshipped deities and philosophies in worship order, and the patron deity: the one deity, or the
@@ -56,15 +56,7 @@ export function deityReads(state: State): {
 } {
   let deity = false;
   let skill = false;
-  const owners =
-    state.instances === undefined
-      ? [...state.granted.values()].map(({ entity, via }) =>
-          via === undefined
-            ? { entityId: entity.id }
-            : { entityId: entity.id, via },
-        )
-      : [...state.instances.values()].map((i) => i.owner);
-  for (const owner of owners) {
+  for (const { owner } of standingInstances(state)) {
     const entity = state.entities.get(owner.entityId);
     for (const effect of entity?.effects ?? []) {
       if (!effectApplies(effect, state, owner)) continue;

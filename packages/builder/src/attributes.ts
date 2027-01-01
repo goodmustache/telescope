@@ -131,6 +131,7 @@ interface Adjustment {
  * Modelling choice: phase A applies in the order of the creation steps (RULING-014).
  * Modelling choice: alternate ancestry boosts combine with voluntary flaws (RULING-005).
  * Modelling choice: legal picks apply in stored order up to the count, the rest are too many (RULING-016).
+ * Modelling choice: a heritage's bar on the ancestry's free boost covers both alternate boosts (RULING-082).
  */
 export const settleAttributes = (
   input: AttributeInput,
@@ -150,6 +151,17 @@ export const settleAttributes = (
   const storedPicks = (slot: string): readonly Pick[] =>
     input.picks.get(slot) ?? [];
 
+  const barred = new Set(
+    input.sources
+      .filter((s) => s.role === "heritage")
+      .flatMap(({ entity }) => boostEffects(entity))
+      .flatMap(({ kind }) =>
+        kind.value.barredAncestryBoosts.map((a) => attributeOf(a)),
+      ),
+  );
+  /** What a free boost of the ancestry can raise. */
+  const ancestryFree = ATTRIBUTES.filter((a) => !barred.has(a));
+
   const altCount = Math.max(0, input.alternateAncestryFreeBoosts);
   // The alternate boosts replace the ancestry's effect only through legal picks, so one bad pick cascades nowhere.
   const alternateAdjustments =
@@ -157,7 +169,7 @@ export const settleAttributes = (
       ? engineSlot(
           ALTERNATE_ANCESTRY_BOOSTS,
           altCount,
-          ATTRIBUTES,
+          ancestryFree,
           false,
           "Alternate ancestry boost",
           "empty-or-full",
@@ -279,9 +291,8 @@ export const settleAttributes = (
             ? deityAttributes
             : c.attributes.flatMap((a) => attributeOf(a) ?? []),
         ),
-        ...Array.from(
-          { length: Math.max(0, boosts.freeCount) },
-          () => ATTRIBUTES,
+        ...Array.from({ length: Math.max(0, boosts.freeCount) }, () =>
+          role === "ancestry" ? ancestryFree : ATTRIBUTES,
         ),
       ];
       if (positions.length > 0) {
@@ -422,7 +433,9 @@ export const settleAttributes = (
             ? `${show(attribute)} is already picked here`
             : offered.includes(attribute)
               ? undefined
-              : `${show(attribute)} already has the ancestry's flaw`;
+              : flaw
+                ? `${show(attribute)} already has the ancestry's flaw`
+                : `the heritage bars ${show(attribute)} from the ancestry's free boosts`;
       if (attribute === undefined || why !== undefined) {
         problems.push({
           ...where,

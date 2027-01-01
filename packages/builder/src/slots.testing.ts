@@ -18,7 +18,7 @@ export interface StateInput {
   readonly trainings?: readonly Training[];
   readonly attributes?: Partial<Record<Attribute, number>>;
   readonly featPoolTraits?: readonly string[];
-  /** The feats a fixed grant gave (`State.fixedFeats`). */
+  /** The feats that permanent fixed grants gave, once per grant (`State.fixedFeats`). */
   readonly fixedFeats?: readonly string[];
 }
 
@@ -59,6 +59,13 @@ export function testState(input: StateInput): State {
     featPoolTraits: new Set(input.featPoolTraits ?? []),
     ...(input.fixedFeats === undefined
       ? {}
-      : { fixedFeats: new Set(input.fixedFeats) }),
+      : {
+          fixedFeats: new Map(
+            input.fixedFeats.map((id, _, all) => [
+              id,
+              { permanent: all.filter((x) => x === id).length, temporary: 0 },
+            ]),
+          ),
+        }),
   };
 }

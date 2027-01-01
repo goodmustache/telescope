@@ -255,8 +255,29 @@ export const computeSheet: (
   const alwaysOn = live.filter(isAlwaysOn);
 
   const speedBases = collectSpeeds(alwaysOn, value);
-  // The speeds with an always-on value: only they take `SPEED` modifiers.
-  const speedIds = [...speedBases.keys()].toSorted(compareStrings);
+  // A toggled or situational `setSpeed` is listed as situational on its speed, never summed (BUILD-020).
+  const otherSpeeds = new Map<string, ModifierLine[]>();
+  /** The highest known value of those lines. */
+  const highestOther = new Map<string, number>();
+  for (const s of live) {
+    if (s.effect.kind.case !== "setSpeed" || !isSituational(s)) continue;
+    const v = value(s.effect.kind.value.value, s);
+    if (v === undefined) continue;
+    const id = s.effect.kind.value.movementId;
+    if ("value" in v)
+      highestOther.set(id, Math.max(highestOther.get(id) ?? v.value, v.value));
+    add(otherSpeeds, id, {
+      value: "value" in v ? v.value : 0,
+      bonusType: "untyped",
+      source: s.source,
+      effectId: s.effect.id,
+      status: "situational",
+      ...(s.unverified ? { unverified: true } : {}),
+    });
+  }
+  const speedIds = [
+    ...new Set([...speedBases.keys(), ...otherSpeeds.keys()]),
+  ].toSorted(compareStrings);
   const { stats: bases, index } = baseStats(
     extras.ranks ?? state,
     extras.ancestry,
@@ -291,22 +312,6 @@ export const computeSheet: (
       selector?.target === SelectorTarget.SPEED;
     const map = isPenalty ? speedPenalties : reaching;
     for (const id of ids) add(map, id, s);
-  }
-
-  // A toggled or situational `setSpeed` is listed as situational on its speed, never summed (BUILD-020).
-  const otherSpeeds = new Map<string, ModifierLine[]>();
-  for (const s of live) {
-    if (s.effect.kind.case !== "setSpeed" || !isSituational(s)) continue;
-    const v = value(s.effect.kind.value.value, s);
-    if (v === undefined) continue;
-    add(otherSpeeds, s.effect.kind.value.movementId, {
-      value: "value" in v ? v.value : 0,
-      bonusType: "untyped",
-      source: s.source,
-      effectId: s.effect.id,
-      status: "situational",
-      ...(s.unverified ? { unverified: true } : {}),
-    });
   }
 
   const finish = (
@@ -348,14 +353,13 @@ export const computeSheet: (
   }
 
   const speeds = new Map<string, SpeedStat>();
-  const allSpeedIds = [
-    ...new Set([...speedIds, ...otherSpeeds.keys()]),
-  ].toSorted(compareStrings);
   // Modelling choice: a speed that only a situational or toggled effect sets has base 0 and lists that effect as a
   // situational line, so a reader sees the speed it would have instead of a missing entry; `situationalOnly` marks
-  // that the total is not a speed (BUILD-026).
-  for (const id of allSpeedIds) {
+  // that the total is not a speed (BUILD-026). What always applies changes the speeds of those lines too, so such a
+  // speed takes it, and a Speed penalty leaves 5 feet of the highest of them, without a limit when none is known.
+  for (const id of speedIds) {
     const b = speedBases.get(id);
+    const beside = b === undefined ? (highestOther.get(id) ?? Infinity) : 0;
     const base: Part[] = [
       b === undefined
         ? { label: "speed", value: 0 }
@@ -374,7 +378,10 @@ export const computeSheet: (
       const before = own;
       const full = finish(id, base, [...before, penalty]);
       // Rules: Starfinder Player Core › Equipment › Armor › Armor Statistics › Speed Penalty
-      const tooSlow = Math.max(0, Math.min(5, speed.total) - full.total);
+      const tooSlow = Math.max(
+        0,
+        Math.min(5, beside + speed.total) - (beside + full.total),
+      );
       own = [...before, { ...penalty, value: penalty.value + tooSlow }];
       speed = finish(id, base, own);
     }

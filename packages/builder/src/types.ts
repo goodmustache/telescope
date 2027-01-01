@@ -145,8 +145,8 @@ export interface InitiativeLine extends Omit<ModifierLine, "unverified"> {
 /** A speed: a `Stat` keyed by movement id (BUILD-026). */
 export interface SpeedStat extends Stat {
   /**
-   * No always-on effect sets this speed: the base is 0 and the total is not a speed. The situational lines say what the
-   * speed would be.
+   * No always-on effect sets this speed: the base is 0 and the total is not a speed, only what always changes the
+   * speeds that the situational lines give.
    */
   readonly situationalOnly: boolean;
 }

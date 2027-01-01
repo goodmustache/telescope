@@ -1,3 +1,4 @@
+import type { JsonObject } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { breaksRule } from "../test/breaks-rule.ts";
 import { character } from "../test/fixtures/activate.ts";
@@ -703,9 +704,16 @@ describe("computeSheet", () => {
     });
     expect(stat(sheet, "movement.fly")).toEqual({
       id: "movement.fly",
-      total: 0,
+      total: 5,
       base: [{ label: "speed", value: 0 }],
       modifiers: [
+        {
+          value: 5,
+          bonusType: "status",
+          source: "feat.c",
+          effectId: "quick",
+          status: "applied",
+        },
         {
           value: 20,
           bonusType: "untyped",
@@ -1352,6 +1360,55 @@ describe("computeSheet", () => {
         [heavy(-5)],
       );
       expect(total(stuck, "movement.land")).toBe(2);
+    });
+
+    it("[BUILD-020] [BUILD-026] [BUILD-041] a toggled Speed lists what every Speed takes, and its penalty leaves 5 feet of it", () => {
+      // The ids the builder gives an item's own lines.
+      breaksRule("string.pattern");
+      const limbs = (value: JsonObject, movementId = "movement.swim") =>
+        src(
+          "feat.a",
+          eff({
+            id: "limbs",
+            activation: "ACTIVATION_TOGGLED",
+            toggleId: "t",
+            label: "T",
+            setSpeed: { movementId, value },
+          }),
+        );
+      const swim = (
+        sources: readonly ModifierSource[],
+        own: readonly ModifierSource[],
+        id = "movement.swim",
+      ) => {
+        const { total: sum, modifiers } = stat(wearing(sources, own), id);
+        return [
+          sum,
+          modifiers.map((m) => `${m.effectId} ${m.value} ${m.status}`),
+        ];
+      };
+      const quick = src("feat.b", modifier("quick", "SPEED", 5));
+      const LIMBS = "limbs 20 situational";
+      expect(swim([limbs({ constant: 20 }), quick], [heavy(-10)])).toEqual([
+        -5,
+        ["quick 5 applied", LIMBS, "item:speed-penalty -10 applied"],
+      ]);
+      // 5 feet are left of 10, then of the higher of 10 and 15.
+      const ten = limbs({ constant: 10 });
+      expect(swim([ten], [heavy(-10)])[0]).toBe(-5);
+      expect(swim([ten, limbs({ constant: 15 })], [heavy(-20)])[0]).toBe(-10);
+      expect(swim([limbs({ constant: 15 }), ten], [heavy(-20)])[0]).toBe(-10);
+      // Nobody knows what is left of a speed whose value only play gives.
+      const unknown = limbs({ ref: { kind: "REF_KIND_FREE_HANDS" } });
+      expect(swim([unknown], [heavy(-10)])[0]).toBe(-10);
+      // A speed that always applies keeps its one penalty, judged on that speed.
+      expect(
+        swim(
+          [land(10), limbs({ constant: 20 }, "movement.land")],
+          [heavy(-10)],
+          "movement.land",
+        ),
+      ).toEqual([5, [LIMBS, "item:speed-penalty -5 applied"]]);
     });
 
     it("[BUILD-023] [BUILD-049] a Speed penalty from an item that stands unverified is a marked line, and one that holds only sometimes isn't counted", () => {

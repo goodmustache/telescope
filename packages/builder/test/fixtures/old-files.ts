@@ -821,7 +821,7 @@ export const oldSheet: Readonly<Record<string, unknown>> = {
   speeds: {
     "movement.fly": {
       id: "movement.fly",
-      total: 0,
+      total: 5,
       base: [
         {
           label: "speed",
@@ -829,6 +829,13 @@ export const oldSheet: Readonly<Record<string, unknown>> = {
         },
       ],
       modifiers: [
+        {
+          value: 5,
+          bonusType: "untyped",
+          source: "feat.ancestral",
+          effectId: "quick",
+          status: "applied",
+        },
         {
           value: 20,
           bonusType: "untyped",

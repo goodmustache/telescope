@@ -322,8 +322,9 @@ export const reachesAc = ({ target }: Selector): boolean =>
 /**
  * The stat ids a modifier's selector reaches; speeds are keyed by movement id. Targets with no stat here
  * reach nothing: AC is `armorClass`'s, Strikes are `strikes`', and gear proficiency has none. `speeds` are the
- * speeds with an always-on value; `ownLores` the Lore stat ids the modifier's own `allowLoreTopic` choices picked,
- * which a `SKILL` selector keyed to the Lore template reaches (sf2e-schema model.md "Selector.key").
+ * speeds on the sheet, also those that only a situational effect gives; `ownLores` the Lore stat ids the modifier's
+ * own `allowLoreTopic` choices picked, which a `SKILL` selector keyed to the Lore template reaches (sf2e-schema
+ * model.md "Selector.key").
  *
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 10: Finishing Details › Class DC
  * Rules: Starfinder Player Core › Conditions Appendix › List of Conditions › Frightened

@@ -13,6 +13,7 @@ import {
   SelectorTarget,
 } from "@goodmustache/sf2e-schema/ts/sf2e/v1/selector_pb.js";
 import {
+  AREA_ACTION,
   attackCondition,
   type AttackCondition,
   type ReadyAttack,
@@ -121,7 +122,7 @@ function areaAttacks(
   const notes: Granted[] = [];
   let charges: readonly ReadyAttack[] | undefined;
   for (const [item, attacks] of Map.groupBy(
-    readyAttacks(gear),
+    readyAttacks(gear, AREA_ACTION),
     (attack) => attack.item,
   )) {
     const { launches } = item.body.weapon ?? {};
@@ -147,7 +148,7 @@ interface Run extends DamageRun {
   /** The class DC without modifiers. */
   readonly base: readonly Part[];
   readonly sources: readonly DcSource[];
-  /** Of every mode so far: each launcher of a grenade deals the same. */
+  /** Of every mode so far: each launcher of a grenade deals the same, and each attack here is an area action. */
   readonly damage: Map<ReadyAttack["mode"], AreaAttack["damage"]>;
   /** The problems of areas without a size, by the item or the effect that has the area. */
   readonly unsized: Reports;
@@ -380,7 +381,13 @@ function chargesOf(gear: Gear): readonly ReadyAttack[] {
     for (const mode of item.modes) {
       const view = attackViewOf(item, mode);
       if (view === undefined || mode.area === undefined) continue;
-      const charge: ReadyAttack = { item, mode, kind: mode.kind, view };
+      const charge: ReadyAttack = {
+        item,
+        mode,
+        kind: mode.kind,
+        view,
+        actionTraits: AREA_ACTION,
+      };
       if (attackCondition(gear, charge).truth !== false) out.push(charge);
     }
   }

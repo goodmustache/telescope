@@ -891,6 +891,46 @@ describe("modes", () => {
   });
 });
 
+describe("what depends on the action", () => {
+  const area = { term: { kind: "TERM_KIND_ACTION_TRAIT", value: "area" } };
+  const other = { term: { kind: "TERM_KIND_ACTION_TRAIT", value: "attack" } };
+  const shot = (when: JsonObject) =>
+    only(gun(), {
+      background: [
+        modifier("hit", "STRIKE_ATTACK", 1, { when }),
+        change("more", { extraDamage: [{ dice: 1, die: 4 }] }, undefined, {
+          when,
+        }),
+      ],
+    });
+
+  it("[BUILD-020][BUILD-042] a Strike is no area action", () => {
+    const plain = shot({ not: area });
+    expect(lines(plain.attack)).toEqual(["hit 1 applied"]);
+    expect(plain.damage.extra).toMatchObject([
+      { dice: 1, die: 4, situational: false },
+    ]);
+    const never = shot(area);
+    expect(lines(never.attack)).toEqual([]);
+    expect(never.damage.extra).toEqual([]);
+  });
+
+  it("[BUILD-020][BUILD-042] any other trait of the action stays situational", () => {
+    const open = shot(other);
+    expect(lines(open.attack)).toEqual(["hit 1 situational"]);
+    expect(open.damage.extra).toMatchObject([{ situational: true }]);
+  });
+
+  it("[BUILD-020][BUILD-042] a condition on the action decides whether there is a Strike", () => {
+    const given = (strikeWhen: JsonObject) =>
+      strikesOf(gun(), {
+        background: [change("limit", { strikeWhen })],
+      }).map((s) => s.situational);
+    expect(given({ not: area })).toEqual([false]);
+    expect(given(area)).toEqual([]);
+  });
+});
+
 describe("damage that effects add", () => {
   const add = (extraDamage: JsonObject, extra: JsonObject = {}) =>
     change("more", { extraDamage: [extraDamage] }, undefined, extra);

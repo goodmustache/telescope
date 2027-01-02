@@ -20,6 +20,7 @@ import {
   type AttackCondition,
   type ReadyAttack,
   readyAttacks,
+  STRIKE_ACTION,
 } from "./attacks.ts";
 import { sizeAt } from "./body.ts";
 import {
@@ -73,7 +74,7 @@ interface Run extends DamageRun {
  * Modelling choice: a mode that may not be usable gives no Strike for certain, so it hides none.
  */
 function strikingAttacks(gear: Gear): readonly ReadyAttack[] {
-  const ready = readyAttacks(gear).filter(
+  const ready = readyAttacks(gear, STRIKE_ACTION).filter(
     ({ item }) => item.body.weapon?.launches === undefined,
   );
   const byItem = Map.groupBy(ready, ({ item }) => item);

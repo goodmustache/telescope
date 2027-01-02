@@ -69,8 +69,8 @@ export const choicesRead = (value: unknown): readonly string[] =>
  * as a `data` problem (BUILD-027). An unset predicate, an unknown term kind or an unspecified proficiency rank is
  * situational, so data faults and data from a newer schema minor leave their pick standing, flagged unverified.
  *
- * `ctx` has the loadout and the attack that the gear, armor and attack terms read; without what it reads, such a term
- * is situational, as in a prerequisite (RULING-060).
+ * `ctx` has the loadout, the attack and its action's traits that the gear, armor, attack and action trait terms read;
+ * without what it reads, such a term is situational, as in a prerequisite (RULING-060).
  */
 export const evaluate = (
   p: Predicate,
@@ -186,6 +186,9 @@ function termKeys(
   return key === undefined ? [] : [key];
 }
 
+/** The trait of the actions that make an area attack. */
+const AREA_TRAIT = "area";
+
 function evaluateTerm(
   term: Term,
   state: State,
@@ -260,14 +263,18 @@ function evaluateTerm(
         ? "situational"
         : `WEAPON_CATEGORY_${WeaponCategory[ctx.attack.category]}` ===
             term.value;
+    case TermKind.ACTION_TRAIT:
+      // Modelling choice: of an action's traits an attack knows only `area`, so any other one stays open.
+      return term.value === AREA_TRAIT
+        ? (ctx.actionTraits?.includes(AREA_TRAIT) ?? "situational")
+        : "situational";
     case TermKind.UNSPECIFIED:
     case TermKind.SELF_CONDITION:
     case TermKind.EFFECT_TRAIT:
-    case TermKind.ACTION_TRAIT:
     case TermKind.TARGET_TRAIT:
     case TermKind.TOGGLE_ACTIVE:
     default:
-      // SELF_CONDITION, TOGGLE_ACTIVE and the effect, action and target trait terms depend on the moment of play.
+      // SELF_CONDITION, TOGGLE_ACTIVE and the effect and target trait terms depend on the moment of play.
       return "situational";
   }
 }

@@ -385,6 +385,20 @@ describe("loadout terms", () => {
     ).toBe(false);
   });
 
+  it("[BUILD-020] an action trait term for area reads the action of a known attack, and any other stays open", () => {
+    const reads = (value: string, actionTraits?: readonly string[]) =>
+      truth(
+        { kind: "TERM_KIND_ACTION_TRAIT", value },
+        equip([]),
+        actionTraits === undefined ? {} : { actionTraits },
+      );
+    expect(reads("area", ["area"])).toBe(true);
+    expect(reads("area", [])).toBe(false);
+    expect(reads("area")).toBe("situational");
+    for (const known of [["area"], [], ["attack"], undefined])
+      expect(reads("attack", known)).toBe("situational");
+  });
+
   it("[BUILD-020][BUILD-036] ARMOR_CATEGORY is situational in an attack", () => {
     const at = equip([gun(), vest()], {
       inventory: [entry("gun-1", wielded), entry("vest-1", worn)],

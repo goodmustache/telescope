@@ -23,27 +23,51 @@ export interface ReadyAttack {
   readonly mode: EffectiveMode;
   readonly view: AttackView;
   readonly kind: "melee" | "ranged" | "thrown";
+  /** Those of the action that makes it, as in `EvalContext`. */
+  readonly actionTraits: readonly string[];
 }
+
+/**
+ * The traits of the action that makes an area attack, and of the one that makes a Strike, as far as terms read them.
+ *
+ * Rules: Starfinder Player Core › Playing the Game › Actions › Basic Actions › Specialty Basic Actions › Area Fire
+ * Rules: Starfinder Player Core › Playing the Game › Actions › Basic Actions › Specialty Basic Actions › Auto-Fire
+ */
+export const AREA_ACTION: readonly string[] = ["area"];
+export const STRIKE_ACTION: readonly string[] = [];
 
 /** What the predicates and values that this attack decides read. */
 export const attackContext = (
   gear: Gear,
-  { view, mode }: ReadyAttack,
+  { view, mode, actionTraits }: ReadyAttack,
 ): EvalContext => ({
   loadout: gear.loadout,
   attack: view,
   weaponDice: mode.damage?.dice ?? 0,
+  actionTraits,
 });
 
-/** Every mode of every item that can attack, but those whose conditions are false, in the order of the items. */
-export function readyAttacks(gear: Gear): readonly ReadyAttack[] {
+/**
+ * Every mode of every item that can attack with an action of these traits, but those whose conditions are false, in the
+ * order of the items.
+ */
+export function readyAttacks(
+  gear: Gear,
+  actionTraits: readonly string[],
+): readonly ReadyAttack[] {
   const out: ReadyAttack[] = [];
   for (const item of gear.items.values()) {
     if (!canAttack(item, gear)) continue;
     for (const mode of item.modes) {
       const view = attackViewOf(item, mode);
       if (view === undefined) continue;
-      const attack: ReadyAttack = { item, mode, kind: mode.kind, view };
+      const attack: ReadyAttack = {
+        item,
+        mode,
+        kind: mode.kind,
+        view,
+        actionTraits,
+      };
       if (attackCondition(gear, attack).truth !== false) out.push(attack);
     }
   }

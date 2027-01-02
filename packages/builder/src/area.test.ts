@@ -896,6 +896,80 @@ describe("the damage", () => {
   });
 });
 
+describe("what depends on the action", () => {
+  const area = { term: { kind: "TERM_KIND_ACTION_TRAIT", value: "area" } };
+  const d4 = { extraDamage: [{ dice: 1, die: 4 }] };
+  const dice = (damage?: { extra: readonly { die: number }[] }) =>
+    damage?.extra.map((e) => e.die);
+
+  // Rules: Starfinder Player Core › Classes › Operative › Class Features › Aim
+  it("[BUILD-020][BUILD-043] damage for Strikes only isn't on Auto-Fire, and a module's is on both", () => {
+    const machineGun = gun(
+      "gun",
+      {
+        category: "WEAPON_CATEGORY_MARTIAL",
+        range: 40,
+        damage: { dice: 1, die: 8, damageTypeId: "damage-type.piercing" },
+      },
+      { traits: ["analog", "automatic"] },
+    );
+    const b = wield(
+      [machineGun],
+      [
+        change("aim", d4, undefined, { when: { not: area } }),
+        change("module", { extraDamage: [{ dice: 1, die: 6 }] }),
+      ],
+    );
+    expect(b.sheet.strikes.map((s) => dice(s.damage))).toEqual([[4, 6]]);
+    expect(b.sheet.areaAttacks.map((a) => [a.action, dice(a.damage)])).toEqual([
+      ["auto", [6]],
+    ]);
+  });
+
+  it("[BUILD-020][BUILD-043] an area attack meets a condition on the area trait, on its DC and damage", () => {
+    const at = (when: JsonObject) => {
+      const a = only(
+        wield(
+          [cone()],
+          [
+            modifier("dc", "AREA_DC", 1, { when }),
+            change("more", d4, undefined, { when }),
+          ],
+        ),
+      );
+      return [a.dc?.total, a.damage?.extra.map((e) => e.situational)];
+    };
+    expect(at(area)).toEqual([18, [false]]);
+    expect(at({ not: area })).toEqual([17, []]);
+    expect(
+      at({ term: { kind: "TERM_KIND_ACTION_TRAIT", value: "attack" } }),
+    ).toEqual([17, [true]]);
+  });
+
+  it("[BUILD-020][BUILD-043] firing a launched grenade is an area action", () => {
+    const at = (when: JsonObject) => {
+      const a = only(
+        wield(
+          [launcher(), grenade()],
+          [
+            modifier("dc", "AREA_DC", 1, { when }),
+            change("more", d4, { itemIds: ["item.grenade"] }, { when }),
+            change(
+              "limit",
+              { strikeWhen: when },
+              { itemIds: ["item.grenade"] },
+            ),
+          ],
+          [entry("launcher-1", wielded), entry("grenade-1", worn)],
+        ),
+      );
+      return [a.dc?.total, dice(a.damage), a.notes];
+    };
+    expect(at(area)).toEqual([18, [4], []]);
+    expect(() => at({ not: area })).toThrow("0 area attacks");
+  });
+});
+
 describe("launchers", () => {
   const armory = [
     launcher(),

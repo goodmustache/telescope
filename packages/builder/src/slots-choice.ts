@@ -38,6 +38,7 @@ import {
 } from "./predicate.ts";
 import {
   dataProblem,
+  effectApplies,
   entitiesOfKind,
   evalCount,
   grantedSkills,
@@ -45,6 +46,7 @@ import {
   isSkillEntity,
   kindOf,
   ownLimit,
+  redundantBefore,
   REPRINTED_LANGUAGE,
   type SlotDef,
   show,
@@ -64,6 +66,7 @@ import {
   type State,
   stricter,
   supporting,
+  type Training,
 } from "./state.ts";
 import { gearRank, trainingsOf, withoutChoice } from "./training.ts";
 import type { BuildProblem, ChoiceKind, Pick } from "./types.ts";
@@ -279,35 +282,42 @@ const readsFor = (state: State, owner: Owner, choiceId: string): State => {
 };
 
 /**
- * `state` without the skill trainings that the instance `owner` gives only because of its picks in choice `choiceId`.
- * One it gives anyway, or that another instance gives, stays.
+ * `state` without the skill trainings and mirrors that the instance `owner` gives only because of its picks in choice
+ * `choiceId`. One it gives anyway, or that another instance gives, stays.
  */
 function withoutPicked(state: State, owner: Owner, choiceId: string): State {
   const entity = state.entities.get(owner.entityId);
   if (entity === undefined || picksAt(state, owner, choiceId).length === 0)
     return state;
-  const given = (read: State): ReadonlySet<string> =>
-    new Set(
-      entity.effects.flatMap(({ kind }) =>
-        kind.case === "grantProficiency"
-          ? grantedSkills(kind.value, entity, read, owner).map(
-              (key) => `${key}:${trainingRank(kind.value.rank)}`,
-            )
-          : [],
-      ),
-    );
   const choicePicks = new Map(state.choicePicks);
   choicePicks.delete(ownerChoiceKey(owner, choiceId));
-  const anyway = given({ ...state, choicePicks });
-  const picked = [...given(state)].filter((training) => !anyway.has(training));
-  if (picked.length === 0) return state;
+  const trainings: Training[] = [];
+  // Each training is judged on those kept before it, as what replaces a redundant one depends on them.
+  const unpicked: State = { ...state, choicePicks, trainings };
   const order = instanceOrder(state, owner);
-  return {
-    ...state,
-    trainings: state.trainings.filter(
-      (t) => t.order !== order || !picked.includes(`${t.selector}:${t.rank}`),
-    ),
+  const given = ({ selector, effect: id, choice }: Training): boolean => {
+    const effect = entity.effects.find((e) => e.id === id);
+    if (effect?.kind.case !== "grantProficiency") return true;
+    const grant = effect.kind.value;
+    if (!effectApplies(effect, unpicked, owner)) return false;
+    if (grant.selector?.target !== SelectorTarget.SKILL) return true;
+    return choice === undefined
+      ? grantedSkills(grant, entity, unpicked, owner).includes(selector)
+      : redundantBefore(grant, entity, unpicked, owner).length > 0;
   };
+  for (const t of state.trainings)
+    if (t.order !== order || given(t)) trainings.push(t);
+  const mirrors = (state.mirrors ?? []).filter((m) => {
+    const effect =
+      m.order === order
+        ? entity.effects.find(
+            ({ kind }) =>
+              kind.case === "mirrorProficiency" && kind.value.from === m.from,
+          )
+        : undefined;
+    return effect === undefined || effectApplies(effect, unpicked, owner);
+  });
+  return { ...state, trainings, mirrors };
 }
 
 /**
@@ -328,11 +338,11 @@ function reachesRank(
   choiceId: string,
 ): boolean {
   if (filter.minRank === ProficiencyRank.UNSPECIFIED) return true;
-  const read = readsFor(state, owner, choiceId);
   let rank: number | undefined;
   if (typeof subject === "string") {
+    // A temporary training is left out last: a grant that it lets apply, or makes redundant, still gives what it gave.
     const trainings = trainingsOf(
-      withoutPicked(read, owner, choiceId),
+      readsFor(withoutPicked(state, owner, choiceId), owner, choiceId),
       subject,
     );
     rank = Math.max(0, ...trainings.map((t) => t.rank));
@@ -343,7 +353,7 @@ function reachesRank(
           w.includeUnarmed || w.categories.includes(WeaponCategory.UNARMED),
       ) === true;
     rank = gearRank(
-      withoutChoice(read, owner, choiceId),
+      withoutChoice(readsFor(state, owner, choiceId), owner, choiceId),
       subject,
       namesUnarmed,
     );

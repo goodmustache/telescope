@@ -517,6 +517,21 @@ describe("minRank", () => {
       ).options,
     ).toEqual(["item.claw"]);
   });
+
+  it("[BUILD-016][BUILD-058] a temporary training supports only a temporary pick of an item", () => {
+    const offered = (temporary: boolean) =>
+      favorite(
+        { ...TRAINED, item: weapons("ADVANCED") },
+        {
+          before: [
+            temporarily(train("weapon", weapons("ADVANCED").weapon[0] ?? {})),
+          ],
+          temporary,
+        },
+      ).options;
+    expect(offered(true)).toEqual(["item.cannon"]);
+    expect(offered(false)).toEqual([]);
+  });
 });
 
 describe("minRank on skills", () => {
@@ -673,11 +688,158 @@ describe("minRank on skills", () => {
     expect(
       favorite(SKILL, {
         ...pick,
-        items: [...items, feat("feat.tutor", "SKILL", {}, [guile])],
+        items: [
+          ...items,
+          feat("feat.tutor", "SKILL", {}, [{ ...guile, id: "train-pick" }]),
+        ],
         after: [grantFixed("tutor", "feat.tutor"), trainPick()],
       }),
       "another entity",
     ).toMatchObject(kept);
+  });
+
+  const when = (effect: JsonObject, term: JsonObject) => ({
+    ...effect,
+    when: { term },
+  });
+  const ifPicked = (effect: JsonObject, id: string) =>
+    when(effect, {
+      kind: "TERM_KIND_CHOICE_EQUALS",
+      choiceId: "favorite",
+      value: id,
+    });
+  const ifHeld = (effect: JsonObject, id: string) =>
+    when(effect, { kind: "TERM_KIND_HAS_ENTITY", value: id });
+  const mirrorTo = (key: string) => ({
+    id: "mirror",
+    activation: PASSIVE,
+    mirrorProficiency: {
+      from: { target: "SELECTOR_TARGET_SKILL", key: "skill.brawn" },
+      to: { target: "SELECTOR_TARGET_SKILL", key },
+      minRank: "PROFICIENCY_RANK_TRAINED",
+    },
+  });
+
+  it.each<[string, JsonObject[]]>([
+    ["a grant that doesn't apply", [ifHeld(guile, "feat.spare"), trainPick()]],
+    ["a grant that the pick lets apply", [ifPicked(guile, "skill.guile")]],
+    ["a temporary grant", [temporarily(guile), trainPick()]],
+    [
+      "a mirror that the pick lets apply",
+      [ifPicked(mirrorTo("skill.guile"), "skill.guile")],
+    ],
+  ])("[BUILD-064] %s does not support the choice's own pick", (_, after) => {
+    expect(
+      favorite(SKILL, {
+        pick: "skill.guile",
+        items: [...items, feat("feat.spare", "SKILL")],
+        after,
+      }),
+    ).toMatchObject({
+      options: KNOWN,
+      problems: [["illegal-pick", "skill.guile"]],
+    });
+  });
+
+  it("[BUILD-064] a grant of the same entity whose when is true without the pick counts", () => {
+    const kept = { picks: ["skill.guile"], problems: [] };
+    for (const grant of [
+      ifHeld(guile, HERITAGE),
+      {
+        ...guile,
+        when: { not: ifPicked({}, "skill.brawn").when },
+      },
+      ifHeld(mirrorTo("skill.guile"), HERITAGE),
+    ])
+      expect(
+        favorite(SKILL, {
+          pick: "skill.guile",
+          items,
+          after: [grant, trainPick()],
+        }),
+      ).toMatchObject(kept);
+  });
+
+  it("[BUILD-064] a mirror reads what the same entity trains beside the pick", () => {
+    const selector = (target: string) => ({
+      target: `SELECTOR_TARGET_${target}`,
+    });
+    expect(
+      favorite(SKILL, {
+        pick: "skill.guile",
+        items,
+        after: [
+          {
+            id: "notice",
+            activation: PASSIVE,
+            grantProficiency: {
+              selector: selector("PERCEPTION"),
+              rank: "PROFICIENCY_RANK_MASTER",
+            },
+          },
+          {
+            id: "mirror",
+            activation: PASSIVE,
+            mirrorProficiency: {
+              from: selector("PERCEPTION"),
+              to: { ...selector("SKILL"), key: "skill.guile" },
+              minRank: "PROFICIENCY_RANK_MASTER",
+            },
+          },
+        ],
+      }),
+    ).toMatchObject({ picks: ["skill.guile"], problems: [] });
+  });
+
+  it("[BUILD-058][BUILD-064] a temporary grant of the same entity supports a temporary pick, whatever lets it apply", () => {
+    expect(
+      favorite(SKILL, {
+        pick: "skill.guile",
+        items: [...items, item("club"), feat("feat.spare", "SKILL")],
+        heritage: [
+          choose("favorite", "ITEM"),
+          temporarily(grantFixed("spare", "feat.spare"), "ANY_OPTION"),
+        ],
+        after: [temporarily(ifHeld(guile, "feat.spare"))],
+        temporary: true,
+      }),
+    ).toMatchObject({ picks: ["skill.guile"], problems: [] });
+  });
+
+  it("[BUILD-064] what replaces a training counts only if it is redundant without the pick", () => {
+    const replaced = (id: string, effect: JsonObject) =>
+      favorite(SKILL, {
+        pick: "skill.brawn",
+        items,
+        after: [
+          {
+            ...effect,
+            grantProficiency: {
+              ...(effect["grantProficiency"] as JsonObject),
+              onRedundant: "ON_REDUNDANT_CHOOSE_SKILL",
+            },
+          },
+        ],
+        choices: [
+          {
+            slot: `${DRILL}/${id}`,
+            level: 1,
+            picks: ["skill.guile"],
+          },
+        ],
+      });
+    expect(replaced("train-pick", trainPick())).toMatchObject({
+      options: KNOWN,
+      picks: ["skill.brawn"],
+      problems: [],
+    });
+    expect(
+      replaced("train-brawn", trainSkill("train-brawn", "skill.brawn")),
+    ).toMatchObject({
+      options: ["skill.brawn", "skill.finesse", "skill.guile", "skill.insight"],
+      picks: ["skill.brawn"],
+      problems: [],
+    });
   });
 
   it("[BUILD-064] Lore topics need the rank, listed ones to be offered too", () => {

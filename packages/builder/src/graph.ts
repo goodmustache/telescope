@@ -1651,6 +1651,7 @@ class Walk {
         rank,
         source: inst.entity.id,
         order: inst.order,
+        effect: effect.id,
         ...(choice === undefined ? {} : { choice }),
         ...limitedTo(stricter(limit, topic)),
       });

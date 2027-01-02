@@ -26,6 +26,8 @@ export interface Training {
   readonly rank: number;
   readonly source: string;
   readonly order: number;
+  /** The id of the effect of `source` that gave it; unset for the class's additional skills (BUILD-013). */
+  readonly effect?: string;
   /** The key of the skill slot whose pick gave it (BUILD-013, BUILD-014); unset for any other training. */
   readonly choice?: string;
   /** What gives it is unverified (BUILD-049). */

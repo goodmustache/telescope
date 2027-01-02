@@ -264,7 +264,8 @@ function evaluateTerm(
         : `WEAPON_CATEGORY_${WeaponCategory[ctx.attack.category]}` ===
             term.value;
     case TermKind.ACTION_TRAIT:
-      // Modelling choice: of an action's traits an attack knows only `area`, so any other one stays open.
+      // Modelling choice: of an action's traits an attack carries only `area`, the one that tells a Strike from an area
+      // attack. The attack trait is on both, and the others are on neither, so a term for one stays open.
       return term.value === AREA_TRAIT
         ? (ctx.actionTraits?.includes(AREA_TRAIT) ?? "situational")
         : "situational";

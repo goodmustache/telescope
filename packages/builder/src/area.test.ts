@@ -904,7 +904,7 @@ describe("what depends on the action", () => {
   const dice = (damage?: { extra: readonly { die: number }[] }) =>
     damage?.extra.map((e) => e.die);
 
-  // Rules: Starfinder Player Core › Classes › Operative › Class Features › Aim
+  // Rules: Starfinder Player Core › Classes › Operative › Class Features › Sharpshooter › Aim
   it("[BUILD-020][BUILD-043] damage for Strikes only isn't on Auto-Fire, and a module's is on both", () => {
     const machineGun = gun(
       "gun",

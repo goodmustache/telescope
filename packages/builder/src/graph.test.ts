@@ -2612,6 +2612,25 @@ describe("languages already known", () => {
 
   const offered = (b: Build, slot: string) => choice(b, `${slot}@1`)?.options;
 
+  it("[BUILD-058] [BUILD-063] a pick stored for a temporary copy that a permanent one replaces makes no language known", () => {
+    const via = "background.fixture/guest-0@1";
+    const b = speaker(
+      [
+        { ...pickIn("feat.guest/more", "language.hum"), via },
+        pickIn("feat.guest-2/more", "language.hum"),
+      ],
+      {
+        guests: [[talk("more", one)], [talk("more", one)]],
+        background: [grantFixed("own", "feat.guest")],
+      },
+    );
+    expect(b.problems).toEqual([]);
+    const copies = b.choices.filter((c) => c.slot === "feat.guest/more");
+    expect(copies.map((c) => c.via)).not.toContain(via);
+    expect(offered(b, "feat.guest-2/more")).toContain("language.hum");
+    expect(known(b)).toContain("language.hum");
+  });
+
   it("[BUILD-063] a slot offers no language of a fixed grant or of another slot, whichever comes first", () => {
     const more = "background.fixture/more";
     const b = speaker(

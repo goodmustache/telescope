@@ -226,6 +226,10 @@ export function knownLanguages(
   for (const [key, picks] of state.choicePicks) {
     const other = state.openDefs?.get(key);
     if (other?.languageGrant === undefined || key === def.key) continue;
+    // The picks of a temporary copy that a permanent one replaces give nothing (BUILD-058).
+    const owner = askerOf(other, state)?.owner;
+    if (owner && state.instances?.get(instanceKey(owner))?.unapplied === true)
+      continue;
     const counts = isItemSlot(other, state)
       ? offered && !ofItem && !isLent
       : (offered || ofItem || comesBefore(key, def.key, state)) &&

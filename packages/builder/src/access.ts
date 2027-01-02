@@ -142,7 +142,10 @@ function grantedGrades(
 
 /**
  * Whether `pick`, in the choice `def`, is of an uncommon or rarer entity (RULING-012), other than an item that
- * `access` covers at the grade of each grant of the choice's picks that applies.
+ * `access` covers at the grade of each grant of the choice's picks that applies, and a language that the effect of the
+ * choice allows.
+ *
+ * Rules: Starfinder Player Core › Feats › Multilingual
  */
 export function isUnverifiedPick(
   at: State,
@@ -150,7 +153,8 @@ export function isUnverifiedPick(
   pick: Pick,
   def?: SlotDef,
 ): boolean {
-  if (!isUncommon(at, pick)) return false;
+  if (def?.languageGrant?.allowsUncommon === true || !isUncommon(at, pick))
+    return false;
   const entry =
     typeof pick === "object" && "owned" in pick
       ? at.owned?.get(pick.owned)

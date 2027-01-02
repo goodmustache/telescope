@@ -155,6 +155,50 @@ describe("item choices", () => {
       ).toEqual([]);
     });
 
+    it("[BUILD-063] an item offers no permanent language that the character knows or picks, and one that another item picks", () => {
+      const offered = (...args: Parameters<typeof beside>) =>
+        beside(...args).choices.map((c) => c.options);
+      const both = ["language.hum", "language.tap"];
+      expect(offered([talk("gift", { fixed: ["language.hum"] })])).toEqual([
+        ["language.tap"],
+      ]);
+      expect(offered([talk("more", one)], "language.tap")).toEqual([
+        ["language.hum"],
+      ]);
+      expect(offered([])).toEqual([both]);
+      expect(
+        offered(
+          [temporarily(grantFixed("guest", "feat.guest"))],
+          "language.tap",
+          [talk("more", one)],
+        ),
+      ).toEqual([both]);
+    });
+
+    it("[BUILD-026] [BUILD-049] an uncommon pick of an item is verified where the effect allows it", () => {
+      const verified = (grant: JsonObject) => {
+        const r = own(
+          [
+            gadget([talk("talk", { ...one, ...grant })]),
+            entity("language.secret", {
+              language: {},
+              rarity: "RARITY_UNCOMMON",
+            }),
+          ],
+          {
+            inventory: [
+              bought("gadget-1", "gadget", { talk: ["language.secret"] }),
+            ],
+          },
+        );
+        return withItemPicks(r.items, r.run.state, true).choicePicks.get(
+          "gadget-1>item.gadget/talk@1",
+        );
+      };
+      expect(verified({ allowsUncommon: true })).toEqual(["language.secret"]);
+      expect(verified({})).toEqual([]);
+    });
+
     it("[BUILD-063] a temporary language refuses no item's pick", () => {
       const guest = [temporarily(grantFixed("guest", "feat.guest"))];
       for (const lent of [

@@ -989,6 +989,35 @@ describe("computeSheet", () => {
     ]);
   });
 
+  it("[BUILD-026] an uncommon pick that the effect allows is only as unverified as the effect's source", () => {
+    const state = sampleState({
+      entities: [
+        ancestry,
+        klass,
+        ...skills,
+        loreTemplate,
+        ent("language.odd-tongue", {
+          language: {},
+          rarity: "RARITY_UNCOMMON",
+        }),
+      ],
+      choicePicks: new Map([
+        ["c/d@1>ancestry.sample/langs@1", ["language.odd-tongue"]],
+      ]),
+    });
+    const langs = eff({
+      id: "langs",
+      grantLanguage: { choiceCount: { constant: 1 }, allowsUncommon: true },
+    });
+    for (const unverified of [false, true])
+      expect(
+        sheetOf(
+          [src("ancestry.sample", langs, { via: "c/d@1", unverified })],
+          state,
+        ).languages.map((l) => l.unverified),
+      ).toEqual([unverified]);
+  });
+
   it("[BUILD-052] the sheet holds the resolved entries and focus pool", () => {
     const entry: SpellcastingEntry = {
       id: "sample-casting",

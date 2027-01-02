@@ -449,17 +449,14 @@ describe("pick legality", () => {
           entity(`language.${name}`, { language: {} }),
         ),
       ],
-    });
-    const known: State = {
-      ...s,
       fixedLanguages: {
-        permanent: new Set(["language.hum"]),
-        temporary: new Set(["language.tap"]),
+        permanent: ["language.hum"],
+        temporary: ["language.tap"],
       },
-    };
-    const choices = openSlotsFor("background.speaker", known);
+    });
+    const choices = openSlotsFor("background.speaker", s);
     const judge = (key: string, ...picks: string[]) => {
-      const r = checkPicks(slot(choices, key), picks, known);
+      const r = checkPicks(slot(choices, key), picks, s);
       return [r.legal, r.problems.map((p) => [p.kind, p.pick])];
     };
     expect(

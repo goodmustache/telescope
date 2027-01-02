@@ -2593,6 +2593,104 @@ describe("languages already known", () => {
     }
   });
 
+  const offered = (b: Build, slot: string) => choice(b, `${slot}@1`)?.options;
+
+  it("[BUILD-063] a slot offers no language of a fixed grant or of another slot, whichever comes first", () => {
+    const more = "background.fixture/more";
+    const b = speaker(
+      [pickIn(ANCESTRY, "language.hum"), pickIn(REGION, { option: "tap" })],
+      { ancestry: regional, background: [talk("more", one)] },
+    );
+    expect(offered(b, ANCESTRY)).toEqual(["language.hum"]);
+    expect(offered(b, more)).toEqual([]);
+    const later = speaker([pickIn(more, "language.hum")], {
+      background: [talk("more", one)],
+    });
+    expect(offered(later, ANCESTRY)).toEqual(["language.tap"]);
+    expect(offered(later, more)).toEqual(["language.hum", "language.tap"]);
+  });
+
+  it("[BUILD-063] temporary languages take none from a permanent slot's offer, and the other way round", () => {
+    const b = speaker(
+      [
+        pickIn(ANCESTRY, "language.hum"),
+        pickIn("feat.guest/more", "language.tap"),
+      ],
+      { guests: [[talk("more", one)]] },
+    );
+    const all = ["language.common", "language.hum", "language.tap"];
+    expect(offered(b, "feat.guest/more")).toEqual(all);
+    expect(offered(b, ANCESTRY)).toEqual(all.slice(1));
+  });
+
+  it("[BUILD-063] any offered language can be picked without a problem", () => {
+    const slots = [ANCESTRY, "background.fixture/more", "feat.guest/more"];
+    const extra = {
+      background: [talk("more", one)],
+      guests: [[talk("more", one)]],
+    };
+    const names = ["common", "hum", "tap"].map((name) => `language.${name}`);
+    for (const slot of slots)
+      for (const other of slots.filter((s) => s !== slot))
+        for (const held of names) {
+          const before = [pickIn(other, held)];
+          const open = speaker(before, extra);
+          if (open.problems.length > 0) continue;
+          const options = offered(open, slot) ?? [];
+          expect(options).not.toEqual([]);
+          expect(
+            names.filter(
+              (pick) =>
+                speaker([...before, pickIn(slot, pick)], extra).problems
+                  .length === 0,
+            ),
+          ).toEqual(options);
+        }
+  });
+
+  it("[BUILD-026] an uncommon language is verified only in a slot that allows it, and a rare one is refused", () => {
+    const picking = (grant: JsonObject, language: string) => {
+      const b = run(
+        [
+          ...starterEntities().map((e) =>
+            e["id"] === "background.fixture"
+              ? {
+                  ...e,
+                  effects: [
+                    ...((e["effects"] ?? []) as []),
+                    talk("more", { ...one, ...grant }),
+                  ],
+                }
+              : e,
+          ),
+          entity("language.secret", {
+            language: {},
+            rarity: "RARITY_UNCOMMON",
+          }),
+          entity("language.lost", { language: {}, rarity: "RARITY_RARE" }),
+        ],
+        [pickIn("background.fixture/more", language)],
+      );
+      expect(offered(b, "background.fixture/more")).toEqual([
+        "language.secret",
+      ]);
+      return [kinds(b), b.sheet.languages.map((l) => [l.id, l.unverified])];
+    };
+    const allows = { allowsUncommon: true };
+    expect(picking(allows, "language.secret")).toEqual([
+      [],
+      [["language.secret", false]],
+    ]);
+    expect(picking({}, "language.secret")).toEqual([
+      [],
+      [["language.secret", true]],
+    ]);
+    expect(picking(allows, "language.lost")).toEqual([
+      [["illegal-pick", "background.fixture/more@1"]],
+      [],
+    ]);
+  });
+
   it("[BUILD-058] [BUILD-063] a slot that a temporary choice opens is judged as temporary", () => {
     const mood = temporarily({
       id: "mood",

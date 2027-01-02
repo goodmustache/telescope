@@ -206,16 +206,18 @@ const isItemSlot = (def: SlotDef, state: State): boolean =>
 
 /**
  * Whether the character already knows `language` where language slot `def` picks it. Items teach no language here, and
- * an item's own slot comes after every permanent language of the character.
+ * an item's own slot comes after every permanent language of the character. `anywhere` also counts the picks of later
+ * slots, which a pick of `language` here would make repeats.
  *
  * Rules: Starfinder Player Core › Feats › Multilingual
  * Modelling choice: a fixed grant comes before a pick, and the later of two picks is the repeat (RULING-096).
  * Modelling choice: a permanent language may repeat a temporary one, and the other way round (RULING-086).
  */
-function isKnownLanguage(
+export function isKnownLanguage(
   language: string,
   def: SlotDef,
   state: State,
+  anywhere = false,
 ): boolean {
   const ofItem = isItemSlot(def, state);
   const isLent = !ofItem && pickLimit(def, state) !== undefined;
@@ -226,7 +228,9 @@ function isKnownLanguage(
     return (
       other !== undefined &&
       picks.includes(language) &&
-      (ofItem || comesBefore(key, def.key, state)) &&
+      (anywhere
+        ? key !== def.key
+        : ofItem || comesBefore(key, def.key, state)) &&
       !isItemSlot(other, state) &&
       other.languageGrant !== undefined &&
       (pickLimit(other, state) !== undefined) === isLent

@@ -2321,6 +2321,61 @@ describe("choice sets", () => {
     });
   });
 
+  it("[BUILD-063] a language slot offers no language that is known or picked elsewhere, and still its own picks", () => {
+    const language = { kind: "ENTITY_KIND_LANGUAGE" };
+    const one = { choiceCount: { constant: 1 } };
+    const s = testState({
+      entities: [
+        entity("background.speaker", {
+          background: {},
+          effects: [
+            { id: "talk-1", activation: PASSIVE, grantLanguage: one },
+            { id: "talk-2", activation: PASSIVE, grantLanguage: one },
+            {
+              id: "favorite",
+              activation: PASSIVE,
+              choiceSet: {
+                id: "favorite",
+                count: { constant: 1 },
+                filter: language,
+              },
+            },
+          ],
+        }),
+        ...["hum", "pop", "tap", "zip"].map((name) =>
+          entity(`language.${name}`, { language: {} }),
+        ),
+      ],
+      picks: {
+        "background.speaker/talk-1@1": ["language.pop"],
+        "background.speaker/talk-2@1": ["language.zip"],
+      },
+      fixedLanguages: {
+        permanent: ["language.hum"],
+        temporary: ["language.tap"],
+      },
+    });
+    const { defs } = entitySlots("background.speaker", s);
+    const judged = { ...s, openDefs: new Map(defs.map((d) => [d.key, d])) };
+    expect(
+      Object.fromEntries(
+        openSlotsFor("background.speaker", judged).map((c) => [
+          c.slot,
+          c.options,
+        ]),
+      ),
+    ).toEqual({
+      "background.speaker/talk-1": ["language.pop", "language.tap"],
+      "background.speaker/talk-2": ["language.tap", "language.zip"],
+      "background.speaker/favorite": [
+        "language.hum",
+        "language.pop",
+        "language.tap",
+        "language.zip",
+      ],
+    });
+  });
+
   describe("reprinted languages", () => {
     const WHY =
       "it is a reprinted language, which only an effect that names it gives";

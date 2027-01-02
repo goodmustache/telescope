@@ -20,6 +20,11 @@ export interface StateInput {
   readonly featPoolTraits?: readonly string[];
   /** The feats that permanent fixed grants gave, once per grant (`State.fixedFeats`). */
   readonly fixedFeats?: readonly string[];
+  /** The languages that fixed grants gave (`State.fixedLanguages`). */
+  readonly fixedLanguages?: {
+    readonly permanent?: readonly string[];
+    readonly temporary?: readonly string[];
+  };
 }
 
 export function testState(input: StateInput): State {
@@ -66,6 +71,14 @@ export function testState(input: StateInput): State {
               { permanent: all.filter((x) => x === id).length, temporary: 0 },
             ]),
           ),
+        }),
+    ...(input.fixedLanguages === undefined
+      ? {}
+      : {
+          fixedLanguages: {
+            permanent: new Set(input.fixedLanguages.permanent),
+            temporary: new Set(input.fixedLanguages.temporary),
+          },
         }),
   };
 }

@@ -28,6 +28,7 @@ import {
 import { stepOf } from "./effect-steps.ts";
 import { evalExpr } from "./expr.ts";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
+import { isKnownLanguage } from "./legality.ts";
 import { inFeatPool, traitNames } from "./pools.ts";
 import { evaluate, readsLoadout, trainingRank } from "./predicate.ts";
 import { characterSlots } from "./slots-character.ts";
@@ -910,12 +911,12 @@ export const REPRINTED_LANGUAGE =
 
 /**
  * The language slot of a `grantLanguage` effect with a `choiceCount` (BUILD-026): that many languages, common or
- * uncommon, other than the effect's fixed ones.
+ * uncommon, other than the effect's fixed ones. It offers none that the character knows or picks elsewhere (BUILD-063).
  *
  * Rules: Starfinder Player Core › Ancestries & Backgrounds › Ancestry Entries › Languages
  * Rules: Starfinder Player Core › Ancestries & Backgrounds › Languages
  * Modelling choice: uncommon access is not checked, so an uncommon language is offered and its pick stands, flagged
- * unverified (RULING-012).
+ * unverified unless the effect allows it (RULING-012).
  */
 export function languageDef(
   effect: Effect,
@@ -945,7 +946,7 @@ export function languageDef(
     if (isReprintedLanguage(e)) return REPRINTED_LANGUAGE;
     return gl.fixed.includes(e.id) ? "the effect already grants it" : undefined;
   };
-  return {
+  const def: SlotDef = {
     key,
     slot,
     ...(owner.via === undefined ? {} : { via: owner.via }),
@@ -961,9 +962,14 @@ export function languageDef(
     accept,
     options: () =>
       entitiesOfKind(state, EntityKind.LANGUAGE)
-        .filter((e) => accept(e.id) === undefined)
+        .filter(
+          (e) =>
+            accept(e.id) === undefined &&
+            !isKnownLanguage(e.id, def, state, true),
+        )
         .map((e) => e.id),
   };
+  return def;
 }
 
 const effectsBySlotCache = new WeakMap<

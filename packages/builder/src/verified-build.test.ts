@@ -930,35 +930,44 @@ describe("the second build", () => {
     expect(statOf(b, "hp.max").unverified).toBe(true);
   });
 
-  it("[BUILD-035] [BUILD-045] [BUILD-049] is there for an uncommon pick of a common item alone", () => {
+  it("[BUILD-035] [BUILD-045] [BUILD-049] is there for an uncommon pick of a common item alone, unless its effect allows it", () => {
     const tongue = entity("language.secret", { language: {}, ...UNCOMMON });
-    const charm = item(
-      "charm",
-      {},
-      {
-        effects: [
-          {
-            id: "l",
-            activation: PASSIVE,
-            grantLanguage: { choiceCount: { constant: 1 } },
-          },
-        ],
-      },
-    );
-    const sheets = vi.spyOn(assemble, "sheetOf");
-    const b = play([tongue, charm], {
-      inventory: [
-        entry("charm-1", {
-          ...WORN,
-          choices: [
-            { slot: "item.charm/l", level: 0, picks: ["language.secret"] },
+    for (const [allowsUncommon, builds, unverified] of [
+      [false, 2, true],
+      [true, 1, false],
+    ] as const) {
+      const charm = item(
+        "charm",
+        {},
+        {
+          effects: [
+            {
+              id: "l",
+              activation: PASSIVE,
+              grantLanguage: { choiceCount: { constant: 1 }, allowsUncommon },
+            },
           ],
-        }),
-      ],
-    });
-    expect(sheets.mock.calls).toHaveLength(2);
-    vi.restoreAllMocks();
-    expect(b.sheet.languages.filter((l) => l.unverified)).toHaveLength(1);
+        },
+      );
+      const sheets = vi.spyOn(assemble, "sheetOf");
+      const b = play([tongue, charm], {
+        inventory: [
+          entry("charm-1", {
+            ...WORN,
+            choices: [
+              { slot: "item.charm/l", level: 0, picks: ["language.secret"] },
+            ],
+          }),
+        ],
+      });
+      expect(sheets.mock.calls).toHaveLength(builds);
+      vi.restoreAllMocks();
+      expect(
+        b.sheet.languages
+          .filter((l) => l.id === "language.secret")
+          .map((l) => l.unverified),
+      ).toEqual([unverified]);
+    }
   });
 
   it("[BUILD-030] [BUILD-049] lists each problem of spellcasting once, and marks one that only unverified content has", () => {

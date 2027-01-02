@@ -1,5 +1,5 @@
 // The choices of an owned item and the stored picks that answer them (BUILD-035).
-import { type AccessGrant, isUnverifiedPick } from "./access.ts";
+import { type AccessGrant, isUnverifiedItemPick } from "./access.ts";
 import { choiceKey, compareChoices, ownerChoiceKey } from "./keys.ts";
 import { judgePicks } from "./legality.ts";
 import type { OwnedItem } from "./owned.ts";
@@ -64,10 +64,8 @@ export function withItemPicks(
   access: readonly AccessGrant[] = [],
 ): State {
   const work = workOn(state);
-  const kept = (pick: Pick, { languageGrant }: SlotDef): boolean =>
-    !onlyVerified ||
-    languageGrant?.allowsUncommon === true ||
-    !isUnverifiedPick(work, access, pick);
+  const kept = (pick: Pick, def: SlotDef): boolean =>
+    !onlyVerified || !isUnverifiedItemPick(work, access, pick, def);
   for (const item of items.toSorted(compareChoices)) settle(item, work, kept);
   return work;
 }

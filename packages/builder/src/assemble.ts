@@ -1,7 +1,7 @@
 // One graph run's owned items, and the sheet they make with what the run granted (BUILD-001, BUILD-033).
 import { Activation } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import type { Entity } from "@goodmustache/sf2e-schema/ts/sf2e/v1/entity_pb.js";
-import { type AccessGrant, isUnverifiedPick } from "./access.ts";
+import { type AccessGrant, isUnverifiedItemPick } from "./access.ts";
 import { activate, applyLoadout } from "./activate.ts";
 import { attacks } from "./area.ts";
 import { armorClass } from "./armor.ts";
@@ -454,7 +454,10 @@ function alikeMoved(
   );
 }
 
-/** Whether a choice of an owned item has a pick of an uncommon or rarer entity that `access` doesn't cover. */
+/**
+ * Whether a choice of an owned item has a pick of an uncommon or rarer entity that neither `access` nor the effect of
+ * the choice covers.
+ */
 export const picksUncommon = (
   { itemState }: SettledItems,
   access: readonly AccessGrant[],
@@ -462,7 +465,14 @@ export const picksUncommon = (
   [...(itemState.itemAddresses?.keys() ?? [])].some((key) =>
     itemState.choicePicks
       .get(key)
-      ?.some((p) => isUnverifiedPick(itemState, access, p)),
+      ?.some((p) =>
+        isUnverifiedItemPick(
+          itemState,
+          access,
+          p,
+          itemState.openDefs?.get(key),
+        ),
+      ),
   );
 
 /** One graph run's items, chosen and placed. */

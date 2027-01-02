@@ -480,6 +480,73 @@ describe("minRank", () => {
     ).toMatchObject({ options: ["item.blade"], picks: ["item.blade"] });
   });
 
+  const weaponOf = (category: string) => weapons(category).weapon[0] ?? {};
+  const weaponSelector = (category: string) => ({
+    target: "SELECTOR_TARGET_WEAPON_PROFICIENCY",
+    weapon: weaponOf(category),
+  });
+  it.each<[string, JsonObject, string?]>([
+    ["training", train("weapon", weaponOf("ADVANCED"))],
+    [
+      "armor familiarity",
+      {
+        id: "familiar",
+        activation: PASSIVE,
+        armorFamiliarity: { armor: [{ itemIds: ["item.plate"] }] },
+      },
+      "item.plate",
+    ],
+    [
+      "weapon familiarity",
+      {
+        id: "familiar",
+        activation: PASSIVE,
+        weaponFamiliarity: { weapon: [{ itemIds: ["item.cannon"] }] },
+      },
+    ],
+    [
+      "a mirror",
+      {
+        id: "mirror",
+        activation: PASSIVE,
+        mirrorProficiency: {
+          from: weaponSelector("MARTIAL"),
+          to: weaponSelector("ADVANCED"),
+          minRank: "PROFICIENCY_RANK_TRAINED",
+        },
+      },
+    ],
+  ])(
+    "[BUILD-016][BUILD-064] %s that only the choice's own pick lets apply does not count",
+    (_, effect, pick = "item.cannon") => {
+      const judged = (when: JsonObject) =>
+        favorite(TRAINED, {
+          pick,
+          before: [
+            { ...martial, id: "martial" },
+            train("armor", { categories: ["ARMOR_CATEGORY_MEDIUM"] }),
+          ],
+          after: [{ ...effect, when }],
+        });
+      const picked = (value: string) => ({
+        term: {
+          kind: "TERM_KIND_CHOICE_EQUALS",
+          choiceId: "favorite",
+          value,
+        },
+      });
+      expect(judged(picked(pick))).toMatchObject({
+        options: ["item.blade"],
+        problems: [["illegal-pick", pick]],
+      });
+      expect(judged({ not: picked("item.blade") })).toMatchObject({
+        options: ["item.blade", pick],
+        picks: [pick],
+        problems: [],
+      });
+    },
+  );
+
   it("[BUILD-016] the training another feature's choice of the same id gives counts", () => {
     const heritage = [
       {
@@ -840,6 +907,29 @@ describe("minRank on skills", () => {
       picks: ["skill.brawn"],
       problems: [],
     });
+  });
+
+  it("[BUILD-064] what replaces a fixed skill counts only if it is redundant without the pick", () => {
+    const replaced = (before: JsonObject[]) =>
+      favorite(SKILL, {
+        pick: "skill.stealthy",
+        items: [...items, skill("stealthy", "ATTRIBUTE_DEXTERITY")],
+        before,
+        after: [
+          trainPick(),
+          trainSkill("ts", "skill.stealthy", "ON_REDUNDANT_CHOOSE_SKILL"),
+        ],
+        choices: [{ slot: `${DRILL}/ts`, level: 1, picks: ["skill.guile"] }],
+      });
+    // The fixed grant itself still trains the pick.
+    expect(replaced([])).toMatchObject({
+      options: [...KNOWN, "skill.stealthy"],
+      picks: ["skill.stealthy"],
+      problems: [],
+    });
+    expect(replaced([trainSkill("first", "skill.stealthy")]).options).toContain(
+      "skill.guile",
+    );
   });
 
   it("[BUILD-064] Lore topics need the rank, listed ones to be offered too", () => {

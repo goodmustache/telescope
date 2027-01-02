@@ -1482,12 +1482,17 @@ class Walk {
         ))
           this.weaponFamiliarity.push({
             ...given,
+            effect: effect.id,
             matches,
             ...limitedTo(limit),
           });
         break;
       case "armorFamiliarity":
-        this.armorFamiliarity.push({ matches: k.value.armor, ...given });
+        this.armorFamiliarity.push({
+          matches: k.value.armor,
+          effect: effect.id,
+          ...given,
+        });
         break;
       case "mirrorProficiency": {
         const { from, to, minRank, classFeaturesOnly } = k.value;
@@ -1497,6 +1502,7 @@ class Walk {
           to,
           minRank: trainingRank(minRank) ?? 1,
           classFeaturesOnly,
+          effect: effect.id,
           ...given,
         });
         break;
@@ -1664,6 +1670,7 @@ class Walk {
         rank,
         source: inst.entity.id,
         order: inst.order,
+        effect: effect.id,
         owner: inst.owner,
         ...limitedTo(limit),
       });

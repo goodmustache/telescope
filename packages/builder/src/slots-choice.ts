@@ -281,9 +281,16 @@ const readsFor = (state: State, owner: Owner, choiceId: string): State => {
   return supporting(state, stricter(held, limit));
 };
 
+/** What tells which effect gave an entry of the state. */
+interface Given {
+  readonly order: number;
+  readonly effect?: string;
+}
+
 /**
- * `state` without the skill trainings and mirrors that the instance `owner` gives only because of its picks in choice
- * `choiceId`. One it gives anyway, or that another instance gives, stays.
+ * `state` without the trainings, familiarity and mirrors that the instance `owner` gives only because of its picks in
+ * choice `choiceId`. One it gives anyway, or that another instance gives, stays, and so does a gear entry whose match reads
+ * the picks: `withoutChoice` leaves it out.
  */
 function withoutPicked(state: State, owner: Owner, choiceId: string): State {
   const entity = state.entities.get(owner.entityId);
@@ -295,29 +302,44 @@ function withoutPicked(state: State, owner: Owner, choiceId: string): State {
   // Each training is judged on those kept before it, as what replaces a redundant one depends on them.
   const unpicked: State = { ...state, choicePicks, trainings };
   const order = instanceOrder(state, owner);
-  const given = ({ selector, effect: id, choice }: Training): boolean => {
-    const effect = entity.effects.find((e) => e.id === id);
+  /** The effect of this instance that gave an entry; undefined for an entry from elsewhere. */
+  const ownEffect = (t: Given): Effect | undefined =>
+    t.order === order
+      ? entity.effects.find((e) => e.id === t.effect)
+      : undefined;
+  const applies = (t: Given): boolean => {
+    const effect = ownEffect(t);
+    return effect === undefined || effectApplies(effect, unpicked, owner);
+  };
+  const given = (t: Training): boolean => {
+    if (!applies(t)) return false;
+    const { selector, choice } = t;
+    const effect = ownEffect(t);
     if (effect?.kind.case !== "grantProficiency") return true;
     const grant = effect.kind.value;
-    if (!effectApplies(effect, unpicked, owner)) return false;
     if (grant.selector?.target !== SelectorTarget.SKILL) return true;
+    // The grant's own trainings stand before what replaces them, and don't make it redundant.
     return choice === undefined
       ? grantedSkills(grant, entity, unpicked, owner).includes(selector)
-      : redundantBefore(grant, entity, unpicked, owner).length > 0;
+      : redundantBefore(
+          grant,
+          entity,
+          {
+            ...unpicked,
+            trainings: trainings.filter((kept) => ownEffect(kept) !== effect),
+          },
+          owner,
+        ).length > 0;
   };
-  for (const t of state.trainings)
-    if (t.order !== order || given(t)) trainings.push(t);
-  const mirrors = (state.mirrors ?? []).filter((m) => {
-    const effect =
-      m.order === order
-        ? entity.effects.find(
-            ({ kind }) =>
-              kind.case === "mirrorProficiency" && kind.value.from === m.from,
-          )
-        : undefined;
-    return effect === undefined || effectApplies(effect, unpicked, owner);
-  });
-  return { ...state, trainings, mirrors };
+  for (const t of state.trainings) if (given(t)) trainings.push(t);
+  return {
+    ...state,
+    trainings,
+    gearTrainings: (state.gearTrainings ?? []).filter(applies),
+    weaponFamiliarity: (state.weaponFamiliarity ?? []).filter(applies),
+    armorFamiliarity: (state.armorFamiliarity ?? []).filter(applies),
+    mirrors: (state.mirrors ?? []).filter(applies),
+  };
 }
 
 /**
@@ -338,13 +360,11 @@ function reachesRank(
   choiceId: string,
 ): boolean {
   if (filter.minRank === ProficiencyRank.UNSPECIFIED) return true;
+  // What is temporary is left out last: a grant that it lets apply, or makes redundant, still gives what it gave.
+  const held = readsFor(withoutPicked(state, owner, choiceId), owner, choiceId);
   let rank: number | undefined;
   if (typeof subject === "string") {
-    // A temporary training is left out last: a grant that it lets apply, or makes redundant, still gives what it gave.
-    const trainings = trainingsOf(
-      readsFor(withoutPicked(state, owner, choiceId), owner, choiceId),
-      subject,
-    );
+    const trainings = trainingsOf(held, subject);
     rank = Math.max(0, ...trainings.map((t) => t.rank));
   } else {
     const namesUnarmed =
@@ -353,7 +373,7 @@ function reachesRank(
           w.includeUnarmed || w.categories.includes(WeaponCategory.UNARMED),
       ) === true;
     rank = gearRank(
-      withoutChoice(readsFor(state, owner, choiceId), owner, choiceId),
+      withoutChoice(held, owner, choiceId),
       subject,
       namesUnarmed,
     );

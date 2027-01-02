@@ -151,6 +151,9 @@ const KINDS: Readonly<Record<NonNullable<Entity["body"]["case"]>, EntityKind>> =
     deity: EntityKind.DEITY,
     philosophy: EntityKind.PHILOSOPHY,
     armorGroup: EntityKind.ARMOR_GROUP,
+    ritual: EntityKind.RITUAL,
+    action: EntityKind.ACTION,
+    material: EntityKind.MATERIAL,
   };
 
 /** The `EntityKind` of an entity's body. */

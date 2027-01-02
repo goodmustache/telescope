@@ -502,6 +502,18 @@ function isFeatFor({ body }: Entity, skillId: string): boolean {
   return asked.length > 0 && asked.every((id) => id === skillId);
 }
 
+/**
+ * Why a filter refuses an entity of this kind, whether or not it names the kind.
+ *
+ * Modelling choice: these entries are text to read, with nothing that a pick would add to the character, so a filter
+ * without a kind doesn't mean them.
+ */
+const NEVER_OFFERED: ReadonlyMap<EntityKind, string> = new Map([
+  [EntityKind.RITUAL, "it is a ritual, which no filter offers"],
+  [EntityKind.ACTION, "it is an action, which no filter offers"],
+  [EntityKind.MATERIAL, "it is a material, which no filter offers"],
+]);
+
 function filterAccepts(
   filter: ChoiceFilter,
   candidate: Candidate,
@@ -519,6 +531,8 @@ function filterAccepts(
   if (e.body.case === "skill" && e.body.value.isLoreTemplate)
     return "a Lore is picked as a topic";
   if (isReprintedLanguage(e)) return REPRINTED_LANGUAGE;
+  const neverOffered = NEVER_OFFERED.get(kindOf(e));
+  if (neverOffered !== undefined) return neverOffered;
   if (
     filter.prerequisiteSkillId !== "" &&
     !isFeatFor(e, filter.prerequisiteSkillId)

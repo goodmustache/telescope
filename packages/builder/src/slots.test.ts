@@ -2391,6 +2391,66 @@ describe("choice sets", () => {
     });
   });
 
+  describe("rituals, actions and materials", () => {
+    const WHY = {
+      ritual: "it is a ritual, which no filter offers",
+      action: "it is an action, which no filter offers",
+      material: "it is a material, which no filter offers",
+    };
+    const all = Object.keys(WHY).map((body) => [
+      body,
+      `ENTITY_KIND_${body.toUpperCase()}`,
+    ]);
+
+    it.each([
+      ["a filter without a kind", () => ({}), ["feat.plain"]],
+      ["a filter that names the kind", (kind: string) => ({ kind }), []],
+      [
+        "an alternative that names the kind",
+        (kind: string) => ({ anyOf: [{ kind }, { kind: "ENTITY_KIND_FEAT" }] }),
+        ["feat.plain"],
+      ],
+    ])(
+      "[BUILD-016] %s neither offers nor accepts one",
+      (_name, filterOf, offered) => {
+        for (const [body, kind] of all) {
+          const s = state({
+            extra: [
+              ...all.map(([b]) => entity(`${b!}.sample`, { [b!]: {} })),
+              feat("feat.plain", "GENERAL"),
+              entity("background.chooser", {
+                background: {},
+                effects: [
+                  {
+                    id: "any",
+                    activation: PASSIVE,
+                    choiceSet: {
+                      id: "any",
+                      filter: filterOf(kind!),
+                    },
+                  },
+                ],
+              }),
+            ],
+          });
+          const slot = must(openSlotsFor("background.chooser", s)[0]);
+          expect(
+            slot.options?.filter(
+              (id) => typeof id === "string" && /\.(sample|plain)$/.test(id),
+            ),
+          ).toEqual(offered);
+          expect(
+            checkPicks(slot, [`${body!}.sample`], s).problems.map(
+              (p) => p.message,
+            ),
+          ).toEqual([
+            `Pick "${body!}.sample" is not legal in slot "background.chooser/any": ${WHY[body as keyof typeof WHY]}.`,
+          ]);
+        }
+      },
+    );
+  });
+
   describe("spell filters", () => {
     const PICKER = "background.spell-picker";
     const SPELL = { kind: "ENTITY_KIND_SPELL" };

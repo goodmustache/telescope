@@ -216,6 +216,7 @@ function lineOf(
         bonusType: bonusTypeName(modifier.bonusType),
         source: s.source,
         effectId: s.effect.id,
+        fromItem: state.entities.get(s.source)?.body.case === "item",
         situational: isSituational(s) || !("value" in v),
         unverified: v.unverified,
       };

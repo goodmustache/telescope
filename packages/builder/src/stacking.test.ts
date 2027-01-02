@@ -9,6 +9,17 @@ const c = (
   situational = false,
 ): Candidate => ({ value, bonusType, source, effectId, situational });
 
+/** An untyped modifier that an item carries. */
+const ofItem = (
+  value: number,
+  source = "item.a",
+  effectId = "e",
+  situational = false,
+): Candidate => ({
+  ...c(value, "untyped", source, effectId, situational),
+  fromItem: true,
+});
+
 const statuses = (cands: Candidate[]) =>
   stack(cands).map((l) => [l.value, l.status]);
 
@@ -118,6 +129,69 @@ describe("stack", () => {
         effectId: "bless",
         status: "applied",
       },
+    ]);
+  });
+
+  it("[BUILD-023] of one item's effect only the highest untyped bonus applies, in either order (RULING-004)", () => {
+    expect(statuses([ofItem(1), ofItem(2)])).toEqual([
+      [1, "suppressed"],
+      [2, "applied"],
+    ]);
+    expect(statuses([ofItem(2), ofItem(1)])).toEqual([
+      [2, "applied"],
+      [1, "suppressed"],
+    ]);
+  });
+
+  it("[BUILD-023] of two equal ones of one item's effect one applies, a verified one first", () => {
+    expect(statuses([ofItem(1), ofItem(1)])).toEqual([
+      [1, "applied"],
+      [1, "suppressed"],
+    ]);
+    const doubted = { ...ofItem(1), unverified: true };
+    expect(statuses([doubted, ofItem(1)])).toEqual([
+      [1, "suppressed"],
+      [1, "applied"],
+    ]);
+  });
+
+  it("[BUILD-023] untyped bonuses of different items, or of different effects of one item, add", () => {
+    expect(
+      statuses([ofItem(1), ofItem(2, "item.b"), ofItem(3, "item.a", "f")]),
+    ).toEqual([
+      [1, "applied"],
+      [2, "applied"],
+      [3, "applied"],
+    ]);
+  });
+
+  it("[BUILD-023] two untyped penalties of one item's effect add", () => {
+    expect(statuses([ofItem(-1), ofItem(-2)])).toEqual([
+      [-1, "applied"],
+      [-2, "applied"],
+    ]);
+  });
+
+  it("[BUILD-023] situational untyped bonuses of one item's effect are all listed, and suppress none", () => {
+    expect(
+      statuses([
+        ofItem(3, "item.a", "e", true),
+        ofItem(2, "item.a", "e", true),
+        ofItem(1),
+      ]),
+    ).toEqual([
+      [3, "situational"],
+      [2, "situational"],
+      [1, "applied"],
+    ]);
+  });
+
+  it("[BUILD-023] one effect of one feat twice adds, as no item carries it", () => {
+    expect(
+      statuses([c(1, "untyped", "feat.a"), c(1, "untyped", "feat.a")]),
+    ).toEqual([
+      [1, "applied"],
+      [1, "applied"],
     ]);
   });
 });

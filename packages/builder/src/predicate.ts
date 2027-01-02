@@ -265,7 +265,7 @@ function evaluateTerm(
             term.value;
     case TermKind.ACTION_TRAIT:
       // Modelling choice: of an action's traits an attack carries only `area`, the one that tells a Strike from an area
-      // attack. The attack trait is on both, and the others are on neither, so a term for one stays open.
+      // attack. A term for another trait could be decided too, but stays open as a simplification: no entry needs one.
       return term.value === AREA_TRAIT
         ? (ctx.actionTraits?.includes(AREA_TRAIT) ?? "situational")
         : "situational";

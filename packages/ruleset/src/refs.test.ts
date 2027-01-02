@@ -58,6 +58,7 @@ describe("referenceFields", () => {
   // model.md "Reference closure" names each of these by its JSON key. The one
   // closure key missing here is `targetId`, which is on Override, not Entity.
   const FIELDS: Readonly<Record<string, string>> = {
+    "ActionBody.skillIds": "skillIds",
     "ArmorMatch.itemIds": "itemIds",
     "ArmorStats.groupId": "groupId",
     "BuiltIn.itemId": "itemId",
@@ -120,6 +121,7 @@ describe("referenceFields", () => {
     "overrides",
     "prerequisiteSkillId",
     "senseId",
+    "skillIds",
     "spellId",
     "spellIds",
     "traditionId",
@@ -388,6 +390,29 @@ describe("entityRefs of a body", () => {
       [],
     ],
     armorGroup: [{}, []],
+    ritual: [
+      {
+        rank: 1,
+        cast: { kind: "ACTION_KIND_ACTIVITY", activityText: "1 day" },
+        cost: tb("item.a"),
+        requirements: tb("feat.a"),
+        secondaryCasters: tb("feat.b"),
+        primaryCheck: tb("skill.a"),
+        secondaryChecks: tb("skill.b"),
+      },
+      [],
+    ],
+    action: [
+      {
+        skillIds: ["skill.b", "skill.a"],
+        trainedOnly: true,
+        prerequisitesText: tb("feat.a"),
+        trigger: tb("feat.b"),
+        requirements: tb("skill.c"),
+      },
+      ["skill.a", "skill.b"],
+    ],
+    material: [{ grades: [{ grade: "MATERIAL_GRADE_LOW", level: 1 }] }, []],
   };
 
   it("[RULESET-009] has a case per body kind", () => {

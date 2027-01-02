@@ -9,6 +9,8 @@ export interface Candidate {
   readonly bonusType: string;
   readonly source: string;
   readonly effectId: string;
+  /** `source` is an item, so another copy or grade of it is the same thing (BUILD-023). */
+  readonly fromItem?: boolean;
   /** Situational or toggled: listed, never applied. */
   readonly situational: boolean;
   /** What gives it is unverified (BUILD-049). */
@@ -22,37 +24,48 @@ export interface Candidate {
  * Rules: Starfinder Player Core › Playing the Game › Checks › Step 1: Roll d20 › Bonuses
  * Rules: Starfinder Player Core › Playing the Game › Checks › Step 1: Roll d20 › Penalties
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 9: Calculate Modifiers
- * Modelling choice: untyped bonuses add like untyped penalties (RULING-004).
+ * Rules: Starfinder Player Core › Playing the Game › Rules Overview › Game Conventions › Duplicate Effects
+ * Modelling choice: untyped bonuses add like untyped penalties, but one effect of one item gives only its highest
+ * bonus and its worst penalty, however many copies or grades give it (RULING-004).
  * Modelling choice: among equal values of one type a verified one applies before an unverified one, then the first by
  * (source id, effect id), so the breakdown is deterministic; the total is the same whichever applies.
  */
 export function stack(candidates: readonly Candidate[]): ModifierLine[] {
-  // The applied candidate per typed bonus type and sign.
+  // The applied candidate of each slot.
   const best = new Map<string, Candidate>();
   for (const cand of candidates) {
-    if (cand.situational || cand.bonusType === "untyped") continue;
-    const slot = `${cand.bonusType}:${cand.value < 0 ? "penalty" : "bonus"}`;
+    const slot = slotOf(cand);
+    if (cand.situational || slot === undefined) continue;
     const current = best.get(slot);
     if (current === undefined || beats(cand, current)) best.set(slot, cand);
   }
-  return candidates.map((cand) => ({
-    value: cand.value,
-    bonusType: cand.bonusType,
-    source: cand.source,
-    effectId: cand.effectId,
-    status: cand.situational
-      ? "situational"
-      : cand.bonusType === "untyped" ||
-          best.get(
-            `${cand.bonusType}:${cand.value < 0 ? "penalty" : "bonus"}`,
-          ) === cand
-        ? "applied"
-        : "suppressed",
-    ...(cand.unverified === true ? { unverified: true } : {}),
-  }));
+  return candidates.map((cand) => {
+    const slot = slotOf(cand);
+    return {
+      value: cand.value,
+      bonusType: cand.bonusType,
+      source: cand.source,
+      effectId: cand.effectId,
+      status: cand.situational
+        ? "situational"
+        : slot === undefined || best.get(slot) === cand
+          ? "applied"
+          : "suppressed",
+      ...(cand.unverified === true ? { unverified: true } : {}),
+    };
+  });
 }
 
-/** Whether `a` should apply instead of `b`, two candidates of one type and sign. */
+/** What a candidate competes in, where only one applies; undefined when it adds to all others. */
+function slotOf(cand: Candidate): string | undefined {
+  const sign = cand.value < 0 ? "penalty" : "bonus";
+  if (cand.bonusType !== "untyped") return `${cand.bonusType}:${sign}`;
+  return cand.fromItem === true
+    ? JSON.stringify([cand.source, cand.effectId, sign])
+    : undefined;
+}
+
+/** Whether `a` should apply instead of `b`, two candidates of one slot. */
 function beats(a: Candidate, b: Candidate): boolean {
   if (a.value !== b.value) return Math.abs(a.value) > Math.abs(b.value);
   const isDoubted = a.unverified === true;

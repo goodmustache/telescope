@@ -45,13 +45,17 @@ import {
 } from "./state.ts";
 import type { Pick as Picked } from "./types.ts";
 
-/** A granted rank with the weapons or the armor `match` selects. `rank`, `source` and `order` are as in `Training`. */
+/**
+ * A granted rank with the weapons or the armor `match` selects. `rank`, `source`, `order` and `effect` are as in
+ * `Training`.
+ */
 export interface GearTraining {
   readonly target: "weapon" | "armor";
   readonly match: WeaponMatch | ArmorMatch;
   readonly rank: number;
   readonly source: string;
   readonly order: number;
+  readonly effect?: string;
   /** The instance whose choices `match.fromChoice` names; without it, such a match selects nothing. */
   readonly owner?: Owner;
   /** What gives it is unverified (BUILD-049). */
@@ -65,6 +69,8 @@ interface Familiarity<M> {
   readonly matches: readonly M[];
   readonly source: string;
   readonly order: number;
+  /** As in `Training`. */
+  readonly effect?: string;
   readonly owner: Owner;
   /** What gives it is temporary, with this limit (BUILD-058). */
   readonly temporary?: TemporaryLimit;
@@ -81,6 +87,8 @@ export interface Mirror {
   readonly classFeaturesOnly: boolean;
   readonly source: string;
   readonly order: number;
+  /** As in `Training`. */
+  readonly effect?: string;
   readonly owner: Owner;
   /** What gives it is unverified (BUILD-049). */
   readonly unverified?: boolean;

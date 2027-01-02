@@ -38,15 +38,19 @@ import {
 } from "./predicate.ts";
 import {
   dataProblem,
+  effectApplies,
   entitiesOfKind,
   evalCount,
+  grantedSkills,
   isReprintedLanguage,
   isSkillEntity,
   kindOf,
   ownLimit,
+  redundantBefore,
   REPRINTED_LANGUAGE,
   type SlotDef,
   show,
+  skillPickKey,
   type Waits,
 } from "./slots.ts";
 import {
@@ -56,13 +60,15 @@ import {
 } from "./spell-reads.ts";
 import {
   instanceKey,
+  instanceOrder,
   limitedTo,
   type Owner,
   type State,
   stricter,
   supporting,
+  type Training,
 } from "./state.ts";
-import { gearRank, withoutChoice } from "./training.ts";
+import { gearRank, trainingsOf, withoutChoice } from "./training.ts";
 import type { BuildProblem, ChoiceKind, Pick } from "./types.ts";
 import { divineSkill } from "./worship.ts";
 
@@ -275,30 +281,103 @@ const readsFor = (state: State, owner: Owner, choiceId: string): State => {
   return supporting(state, stricter(held, limit));
 };
 
+/** What tells which effect gave an entry of the state. */
+interface Given {
+  readonly order: number;
+  readonly effect?: string;
+}
+
 /**
- * Whether the character has the filter's `minRank` with `item`. What the choice's own pick trains does not count, and
- * while the graph still grants, every item may yet reach the rank (RULING-007).
+ * `state` without the trainings, familiarity and mirrors that the instance `owner` gives only because of its picks in
+ * choice `choiceId`. One it gives anyway, or that another instance gives, stays, and so does a gear entry whose match reads
+ * the picks: `withoutChoice` leaves it out.
+ */
+function withoutPicked(state: State, owner: Owner, choiceId: string): State {
+  const entity = state.entities.get(owner.entityId);
+  if (entity === undefined || picksAt(state, owner, choiceId).length === 0)
+    return state;
+  const choicePicks = new Map(state.choicePicks);
+  choicePicks.delete(ownerChoiceKey(owner, choiceId));
+  const trainings: Training[] = [];
+  // Each training is judged on those kept before it, as what replaces a redundant one depends on them.
+  const unpicked: State = { ...state, choicePicks, trainings };
+  const order = instanceOrder(state, owner);
+  /** The effect of this instance that gave an entry; undefined for an entry from elsewhere. */
+  const ownEffect = (t: Given): Effect | undefined =>
+    t.order === order
+      ? entity.effects.find((e) => e.id === t.effect)
+      : undefined;
+  const applies = (t: Given): boolean => {
+    const effect = ownEffect(t);
+    return effect === undefined || effectApplies(effect, unpicked, owner);
+  };
+  const given = (t: Training): boolean => {
+    if (!applies(t)) return false;
+    const { selector, choice } = t;
+    const effect = ownEffect(t);
+    if (effect?.kind.case !== "grantProficiency") return true;
+    const grant = effect.kind.value;
+    if (grant.selector?.target !== SelectorTarget.SKILL) return true;
+    // The grant's own trainings stand before what replaces them, and don't make it redundant.
+    return choice === undefined
+      ? grantedSkills(grant, entity, unpicked, owner).includes(selector)
+      : redundantBefore(
+          grant,
+          entity,
+          {
+            ...unpicked,
+            trainings: trainings.filter((kept) => ownEffect(kept) !== effect),
+          },
+          owner,
+        ).length > 0;
+  };
+  for (const t of state.trainings) if (given(t)) trainings.push(t);
+  return {
+    ...state,
+    trainings,
+    gearTrainings: (state.gearTrainings ?? []).filter(applies),
+    weaponFamiliarity: (state.weaponFamiliarity ?? []).filter(applies),
+    armorFamiliarity: (state.armorFamiliarity ?? []).filter(applies),
+    mirrors: (state.mirrors ?? []).filter(applies),
+  };
+}
+
+/**
+ * Whether the character has the filter's `minRank` with `subject`: an item, or the key of a skill or a Lore topic. What
+ * the choice's own pick trains does not count, and while the graph still grants, every subject may yet reach the rank
+ * (RULING-007).
  *
  * Rules: Starfinder Absalom Station: Center of the Galaxy › Factions › Stewards › Peacekeeper › Peacekeeper’s Armory
+ * Rules: Starfinder Player Core › Feats › Assurance
+ * Rules: Starfinder Player Core › Classes › Witchwarper › Anchors › Core Memories
  * Modelling choice: an unarmed attack counts as a weapon only for a filter that asks for one (RULING-029).
  */
 function reachesRank(
   filter: ChoiceFilter,
-  item: ItemView,
+  subject: ItemView | string,
   state: State,
   owner: Owner,
   choiceId: string,
 ): boolean {
   if (filter.minRank === ProficiencyRank.UNSPECIFIED) return true;
-  const namesUnarmed =
-    filter.item?.weapon.some(
-      (w) => w.includeUnarmed || w.categories.includes(WeaponCategory.UNARMED),
-    ) === true;
-  const rank = gearRank(
-    withoutChoice(readsFor(state, owner, choiceId), owner, choiceId),
-    item,
-    namesUnarmed,
-  );
+  // What is temporary is left out last: a grant that it lets apply, or makes redundant, still gives what it gave.
+  const held = readsFor(withoutPicked(state, owner, choiceId), owner, choiceId);
+  let rank: number | undefined;
+  if (typeof subject === "string") {
+    const trainings = trainingsOf(held, subject);
+    rank = Math.max(0, ...trainings.map((t) => t.rank));
+  } else {
+    const namesUnarmed =
+      filter.item?.weapon.some(
+        (w) =>
+          w.includeUnarmed || w.categories.includes(WeaponCategory.UNARMED),
+      ) === true;
+    rank = gearRank(
+      withoutChoice(held, owner, choiceId),
+      subject,
+      namesUnarmed,
+    );
+  }
   if (rank === undefined) return false;
   return (
     state.ranksPending === true || rank >= (trainingRank(filter.minRank) ?? 0)
@@ -502,6 +581,20 @@ function isFeatFor({ body }: Entity, skillId: string): boolean {
   return asked.length > 0 && asked.every((id) => id === skillId);
 }
 
+/**
+ * Why a filter refuses an entity of this kind, whether or not it names the kind.
+ *
+ * Modelling choice: these entries are text to read, with nothing that a pick would add to the character, so a filter
+ * without a kind doesn't mean them.
+ */
+const NEVER_OFFERED: ReadonlyMap<EntityKind, string> = new Map([
+  [EntityKind.RITUAL, "it is a ritual, which no filter offers"],
+  [EntityKind.ACTION, "it is an action, which no filter offers"],
+  [EntityKind.MATERIAL, "it is a material, which no filter offers"],
+]);
+
+const LACKS_RANK = "the character lacks the proficiency rank it needs";
+
 function filterAccepts(
   filter: ChoiceFilter,
   candidate: Candidate,
@@ -519,6 +612,8 @@ function filterAccepts(
   if (e.body.case === "skill" && e.body.value.isLoreTemplate)
     return "a Lore is picked as a topic";
   if (isReprintedLanguage(e)) return REPRINTED_LANGUAGE;
+  const neverOffered = NEVER_OFFERED.get(kindOf(e));
+  if (neverOffered !== undefined) return neverOffered;
   if (
     filter.prerequisiteSkillId !== "" &&
     !isFeatFor(e, filter.prerequisiteSkillId)
@@ -543,6 +638,11 @@ function filterAccepts(
     return "its level is above the slot's";
   const tooHigh = featLevelReason(e, state);
   if (tooHigh !== undefined) return tooHigh;
+  if (
+    e.body.case === "skill" &&
+    !reachesRank(filter, e.id, state, owner, choiceId)
+  )
+    return LACKS_RANK;
   if (
     filter.traditionId !== "" &&
     !(
@@ -569,8 +669,7 @@ function filterAccepts(
       !itemMatches(filter.item, item, { characterLevel: state.level })
     )
       return "it is not an item the slot takes";
-    if (!reachesRank(filter, item, state, owner, choiceId))
-      return "the character lacks the proficiency rank it needs";
+    if (!reachesRank(filter, item, state, owner, choiceId)) return LACKS_RANK;
   }
   // Rules: Starfinder Galactic Ancestries › New Ancestries › Entu Colony › Entu Ancestry Feats › 1st Level › Psychic Fungus
   const fitsOne = (f: ChoiceFilter): boolean =>
@@ -773,6 +872,15 @@ export function choiceSetDef(
       (_, i) => ({ spell: id, rank: own + i }),
     );
   };
+  /**
+   * Whether the character has the rank the slot's filter asks for in the Lore topic `pick`.
+   *
+   * Known limit: an `anyOf` alternative's own `minRank` judges no topic. That would matter for a choice that takes a
+   * topic and ranks only an alternative.
+   */
+  const loreReaches = (pick: { readonly lore: string }): boolean =>
+    opts.case !== "filter" ||
+    reachesRank(opts.value, skillPickKey(pick) ?? "", state, owner, cs.id);
   const option = (id: string) =>
     opts.case === "optionList"
       ? opts.value.options.find((o) => o.id === id)
@@ -869,9 +977,9 @@ export function choiceSetDef(
         );
       if ("lore" in pick) {
         if (!cs.allowLoreTopic) return "the slot does not take a Lore topic";
-        return topics.size === 0 || topics.has(loreTopicKey(pick.lore))
-          ? undefined
-          : "the Lore topic is not offered";
+        if (topics.size > 0 && !topics.has(loreTopicKey(pick.lore)))
+          return "the Lore topic is not offered";
+        return loreReaches(pick) ? undefined : LACKS_RANK;
       }
       if ("option" in pick) {
         if (opts.case !== "optionList")
@@ -923,7 +1031,7 @@ export function choiceSetDef(
           }
         }
       }
-      out.push(...cs.loreTopics.map((lore) => ({ lore })));
+      out.push(...cs.loreTopics.map((lore) => ({ lore })).filter(loreReaches));
       return out;
     },
   };

@@ -15,7 +15,7 @@ import { evaluate, type Truth } from "./predicate.ts";
 import { predicateError } from "./problems.ts";
 import { dataProblem, show } from "./slots.ts";
 import { instanceOrder } from "./state.ts";
-import type { BuildProblem } from "./types.ts";
+import type { BuildProblem, PrintedAmmunition } from "./types.ts";
 
 /** One attack the character can make now: a Strike, or an area attack when its mode has `area`. */
 export interface ReadyAttack {
@@ -23,31 +23,85 @@ export interface ReadyAttack {
   readonly mode: EffectiveMode;
   readonly view: AttackView;
   readonly kind: "melee" | "ranged" | "thrown";
+  /** Those of the action that makes it, as in `EvalContext`. */
+  readonly actionTraits: readonly string[];
 }
+
+/**
+ * The traits of the action that makes an area attack, and of the one that makes a Strike, as far as terms read them.
+ *
+ * Rules: Starfinder Player Core › Playing the Game › Actions › Basic Actions › Specialty Basic Actions › Area Fire
+ * Rules: Starfinder Player Core › Playing the Game › Actions › Basic Actions › Specialty Basic Actions › Auto-Fire
+ * Modelling choice: an undermounted launcher's Launch counts as an area action (RULING-035).
+ */
+export const AREA_ACTION: readonly string[] = ["area"];
+export const STRIKE_ACTION: readonly string[] = [];
 
 /** What the predicates and values that this attack decides read. */
 export const attackContext = (
   gear: Gear,
-  { view, mode }: ReadyAttack,
+  { view, mode, actionTraits }: ReadyAttack,
 ): EvalContext => ({
   loadout: gear.loadout,
   attack: view,
   weaponDice: mode.damage?.dice ?? 0,
+  actionTraits,
 });
 
-/** Every mode of every item that can attack, but those whose conditions are false, in the order of the items. */
-export function readyAttacks(gear: Gear): readonly ReadyAttack[] {
+/**
+ * Every mode of every item that can attack with an action of these traits, but those whose conditions are false, in the
+ * order of the items.
+ */
+export function readyAttacks(
+  gear: Gear,
+  actionTraits: readonly string[],
+): readonly ReadyAttack[] {
   const out: ReadyAttack[] = [];
   for (const item of gear.items.values()) {
     if (!canAttack(item, gear)) continue;
     for (const mode of item.modes) {
       const view = attackViewOf(item, mode);
       if (view === undefined) continue;
-      const attack: ReadyAttack = { item, mode, kind: mode.kind, view };
+      const attack: ReadyAttack = {
+        item,
+        mode,
+        kind: mode.kind,
+        view,
+        actionTraits,
+      };
       if (attackCondition(gear, attack).truth !== false) out.push(attack);
     }
   }
   return out;
+}
+
+/**
+ * What a ranged attack shows of its weapon's magazine and expend, as a field to spread: the mode's own, else the
+ * weapon's. An unset number is 0. `uses` says what the attack expends.
+ *
+ * Rules: Starfinder Player Core › Equipment › Weapons › Weapon Statistics › Magazine
+ * Rules: Starfinder Player Core › Equipment › Weapons › Weapon Statistics › Expend
+ * Rules: Starfinder Player Core › Playing the Game › Actions › Basic Actions › Specialty Basic Actions › Auto-Fire
+ * Modelling choice: these are the printed numbers, not what is loaded or what a better battery holds (RULING-100).
+ */
+export function printedAmmunition(
+  { item, mode, kind }: ReadyAttack,
+  uses: "expend" | "per-target" | "nothing",
+): { readonly printedAmmunition?: PrintedAmmunition } {
+  const { weapon } = item.body;
+  if (kind !== "ranged" || weapon === undefined) return {};
+  const own = weapon.modes.find((m) => m.id === mode.id);
+  const magazine = own?.magazine || weapon.magazine;
+  const expend = own?.expend || weapon.expend;
+  const used = {
+    expend: expend === 0 ? {} : { expend },
+    "per-target": magazine === 0 && expend === 0 ? {} : { expendPerTarget: 2 },
+    nothing: {},
+  }[uses];
+  const printed = { ...(magazine === 0 ? {} : { magazine }), ...used };
+  return Object.keys(printed).length === 0
+    ? {}
+    : { printedAmmunition: printed };
 }
 
 export interface AttackCondition {

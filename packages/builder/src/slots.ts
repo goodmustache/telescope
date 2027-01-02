@@ -28,6 +28,7 @@ import {
 import { stepOf } from "./effect-steps.ts";
 import { evalExpr } from "./expr.ts";
 import { compareStrings, loreTopicKey, ownerChoiceKey } from "./keys.ts";
+import { knownLanguages } from "./legality.ts";
 import { inFeatPool, traitNames } from "./pools.ts";
 import { evaluate, readsLoadout, trainingRank } from "./predicate.ts";
 import { characterSlots } from "./slots-character.ts";
@@ -79,8 +80,11 @@ export interface SlotDef {
   readonly optional: boolean;
   readonly freeLore: boolean;
   readonly loreTopics: readonly string[];
-  /** The legal options, in a stable order. */
-  readonly options: () => Pick[];
+  /**
+   * The legal options, in a stable order. `held`, by default the state of the slot, has the picks that a language slot
+   * doesn't offer, and can hold those of owned items too.
+   */
+  readonly options: (held?: State) => Pick[];
   /** Why the slot refuses `pick` at stored position `index`, or undefined when it accepts it. */
   readonly accept: (pick: Pick, index: number) => string | undefined;
   /** A pick's cost against `budget`. */
@@ -94,6 +98,8 @@ export interface SlotDef {
     /** The key of the choice the picks come from. */
     readonly reads?: string;
   };
+  /** The grant that the slot picks languages for; only a language slot has one. */
+  readonly languageGrant?: GrantLanguage;
   /** Why a pick of an owned item does not reach `accept`: its entry is gone, or its item is a fault reported elsewhere. */
   readonly absent?: (pick: Pick) => "orphaned" | "reported" | undefined;
   /** With no option to pick, and none to come from the choice it waits for, the choice is complete. */
@@ -151,6 +157,9 @@ const KINDS: Readonly<Record<NonNullable<Entity["body"]["case"]>, EntityKind>> =
     deity: EntityKind.DEITY,
     philosophy: EntityKind.PHILOSOPHY,
     armorGroup: EntityKind.ARMOR_GROUP,
+    ritual: EntityKind.RITUAL,
+    action: EntityKind.ACTION,
+    material: EntityKind.MATERIAL,
   };
 
 /** The `EntityKind` of an entity's body. */
@@ -905,12 +914,12 @@ export const REPRINTED_LANGUAGE =
 
 /**
  * The language slot of a `grantLanguage` effect with a `choiceCount` (BUILD-026): that many languages, common or
- * uncommon, other than the effect's fixed ones.
+ * uncommon, other than the effect's fixed ones. It offers none that the character knows or picks elsewhere (BUILD-063).
  *
  * Rules: Starfinder Player Core › Ancestries & Backgrounds › Ancestry Entries › Languages
  * Rules: Starfinder Player Core › Ancestries & Backgrounds › Languages
  * Modelling choice: uncommon access is not checked, so an uncommon language is offered and its pick stands, flagged
- * unverified (RULING-012).
+ * unverified unless the effect allows it (RULING-012).
  */
 export function languageDef(
   effect: Effect,
@@ -940,7 +949,7 @@ export function languageDef(
     if (isReprintedLanguage(e)) return REPRINTED_LANGUAGE;
     return gl.fixed.includes(e.id) ? "the effect already grants it" : undefined;
   };
-  return {
+  const def: SlotDef = {
     key,
     slot,
     ...(owner.via === undefined ? {} : { via: owner.via }),
@@ -951,13 +960,17 @@ export function languageDef(
     freeLore: false,
     loreTopics: [],
     distinctAcrossInstances: false,
+    languageGrant: gl,
     cost: () => 1,
     accept,
-    options: () =>
-      entitiesOfKind(state, EntityKind.LANGUAGE)
-        .filter((e) => accept(e.id) === undefined)
-        .map((e) => e.id),
+    options: (held = state) => {
+      const known = knownLanguages(def, held, true);
+      return entitiesOfKind(state, EntityKind.LANGUAGE)
+        .filter((e) => accept(e.id) === undefined && !known.has(e.id))
+        .map((e) => e.id);
+    },
   };
+  return def;
 }
 
 const effectsBySlotCache = new WeakMap<
@@ -1237,18 +1250,20 @@ const NO_WAITS: Waits = { groups: [], unnamed: false };
 
 /**
  * The open choices of `defs`, which hold every choice that one of them can wait for; `state.openDefs` holds those
- * their presets read. The picks of each are the preset's, or the legal picks `state.choicePicks` holds.
+ * their presets read. The picks of each are the preset's, or the legal picks `state.choicePicks` holds. `held` is what
+ * their options are offered beside, such as `state` with the picks of the owned items.
  */
 export function toChoices(
   defs: readonly SlotDef[],
   state: State,
+  held = state,
 ): OpenChoice[] {
   const byKey = new Map(defs.map((def) => [def.key, def]));
   const openDef = (key: string): SlotDef | undefined =>
     byKey.get(key) ?? state.openDefs?.get(key);
   const offered = new Map<SlotDef, readonly Pick[]>();
   const optionsOf = (def: SlotDef): readonly Pick[] => {
-    const known = offered.get(def) ?? def.preset?.picks ?? def.options();
+    const known = offered.get(def) ?? def.preset?.picks ?? def.options(held);
     offered.set(def, known);
     return known;
   };

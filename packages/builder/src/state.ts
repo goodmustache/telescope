@@ -26,6 +26,11 @@ export interface Training {
   readonly rank: number;
   readonly source: string;
   readonly order: number;
+  /**
+   * The id of the effect of `source` that gave it; unset for the class's additional skills (BUILD-013) and for what an
+   * owned item gives.
+   */
+  readonly effect?: string;
   /** The key of the skill slot whose pick gave it (BUILD-013, BUILD-014); unset for any other training. */
   readonly choice?: string;
   /** What gives it is unverified (BUILD-049). */
@@ -68,6 +73,12 @@ export interface Owner {
 export interface FeatCopies {
   readonly permanent: number;
   readonly temporary: number;
+}
+
+/** Languages by whether they are held for good or only temporarily (BUILD-058). */
+export interface FixedLanguages {
+  readonly permanent: ReadonlySet<string>;
+  readonly temporary: ReadonlySet<string>;
 }
 
 /**
@@ -131,6 +142,8 @@ export interface State {
    * The duplicate and lineage checks read it (BUILD-017).
    */
   readonly fixedFeats?: ReadonlyMap<string, FeatCopies>;
+  /** The languages that fixed grants gave, those of items left out (BUILD-063). */
+  readonly fixedLanguages?: FixedLanguages;
   /**
    * Every granted instance by `instanceKey`, with its owner, its application-order index and, when its grant is
    * temporary, the limit (BUILD-058). An instance's own effects

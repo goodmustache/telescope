@@ -2,7 +2,9 @@ import type { JsonObject } from "@bufbuild/protobuf";
 import type { CharacterFile } from "@telescope/character";
 import { describe, expect, it } from "vitest";
 import type { Play } from "../test/fixtures/activate.ts";
+import { build } from "./build.ts";
 import { feat, grantFixed, modifier, PASSIVE } from "../test/fixtures/build.ts";
+import { character } from "../test/fixtures/activate.ts";
 import {
   bulk,
   carry,
@@ -1660,5 +1662,106 @@ describe("load", () => {
     expect(of([...inventory.slice(3), ...inventory.slice(0, 3)])).toEqual(
       expected,
     );
+  });
+});
+
+describe("two of one item", () => {
+  /** An upgrade that raises both limits, by 1 as printed and by 2 at the tactical grade. */
+  const limitsBy = (grade: string, n: number): JsonObject[] =>
+    ["encumbered", "maximum"].map((key) =>
+      modifier(
+        key,
+        "BULK_LIMIT",
+        n,
+        {
+          activation: "ACTIVATION_WHILE_EQUIPPED",
+          when: {
+            term: {
+              kind: "TERM_KIND_GEAR",
+              items: {
+                itemIds: ["item.lifter"],
+                grades: [`ITEM_GRADE_${grade}`],
+              },
+              states: ["ITEM_STATE_WORN"],
+            },
+          },
+        },
+        key,
+      ),
+    );
+  const lifter = item(
+    "lifter",
+    {
+      installsInto: ["SLOT_KIND_UPGRADE"],
+      installHost: [{ armor: [{}] }],
+      variants: [
+        variant("COMMERCIAL"),
+        variant("TACTICAL", { effects: limitsBy("TACTICAL", 2) }),
+      ],
+    },
+    { effects: limitsBy("COMMERCIAL", 1) },
+  );
+
+  /** A character with Strength +0: no class, and no boost to it. */
+  const unboosted = (grades: readonly string[]): Build => {
+    const { file, ruleset } = character(
+      [suit(bulk(1), { upgradeSlots: 2 }), lifter],
+      {
+        inventory: [
+          entry("suit-1", WORN),
+          ...grades.map((grade, i) =>
+            entry(`lifter-${i}`, { in: "suit-1", grade }),
+          ),
+        ],
+      },
+    );
+    const choices = file.choices
+      .filter((c) => c.slot !== "character/class")
+      .map((c) => ({
+        ...c,
+        picks: c.picks.map((p) =>
+          typeof p === "object" &&
+          "attribute" in p &&
+          p.attribute === "strength"
+            ? { attribute: "charisma" as const }
+            : p,
+        ),
+      }));
+    return build({ ...file, choices }, ruleset);
+  };
+
+  it("[BUILD-023] two load lifters raise each limit by the higher one only", () => {
+    const b = unboosted(["commercial", "tactical"]);
+    expect(b.sheet.attributes.strength.modifier).toBe(0);
+    expect(limits(b)).toEqual([7, 12]);
+    expect(
+      b.sheet.bulk.encumbered.modifiers.map((m) => [m.value, m.status]),
+    ).toEqual([
+      [1, "suppressed"],
+      [2, "applied"],
+    ]);
+    expect(limits(unboosted(["tactical", "commercial"]))).toEqual([7, 12]);
+    expect(limits(unboosted(["commercial", "commercial"]))).toEqual([6, 11]);
+  });
+
+  it("[BUILD-023] a granted copy counts as the same item as one from the inventory", () => {
+    const charm = item(
+      "charm",
+      {},
+      {
+        effects: [modifier("more", "BULK_LIMIT", 1, {}, "encumbered")],
+      },
+    );
+    const b = carry([charm], {
+      background: [grantFixed("charm", "item.charm")],
+      inventory: [entry("charm-1", WORN)],
+    });
+    expect(b.problems).toEqual([]);
+    expect(
+      b.sheet.bulk.encumbered.modifiers.map((m) => [m.source, m.status]),
+    ).toEqual([
+      ["item.charm", "applied"],
+      ["item.charm", "suppressed"],
+    ]);
   });
 });

@@ -2321,6 +2321,61 @@ describe("choice sets", () => {
     });
   });
 
+  it("[BUILD-063] a language slot offers no language that is known or picked elsewhere, and still its own picks", () => {
+    const language = { kind: "ENTITY_KIND_LANGUAGE" };
+    const one = { choiceCount: { constant: 1 } };
+    const s = testState({
+      entities: [
+        entity("background.speaker", {
+          background: {},
+          effects: [
+            { id: "talk-1", activation: PASSIVE, grantLanguage: one },
+            { id: "talk-2", activation: PASSIVE, grantLanguage: one },
+            {
+              id: "favorite",
+              activation: PASSIVE,
+              choiceSet: {
+                id: "favorite",
+                count: { constant: 1 },
+                filter: language,
+              },
+            },
+          ],
+        }),
+        ...["hum", "pop", "tap", "zip"].map((name) =>
+          entity(`language.${name}`, { language: {} }),
+        ),
+      ],
+      picks: {
+        "background.speaker/talk-1@1": ["language.pop"],
+        "background.speaker/talk-2@1": ["language.zip"],
+      },
+      fixedLanguages: {
+        permanent: ["language.hum"],
+        temporary: ["language.tap"],
+      },
+    });
+    const { defs } = entitySlots("background.speaker", s);
+    const judged = { ...s, openDefs: new Map(defs.map((d) => [d.key, d])) };
+    expect(
+      Object.fromEntries(
+        openSlotsFor("background.speaker", judged).map((c) => [
+          c.slot,
+          c.options,
+        ]),
+      ),
+    ).toEqual({
+      "background.speaker/talk-1": ["language.pop", "language.tap"],
+      "background.speaker/talk-2": ["language.tap", "language.zip"],
+      "background.speaker/favorite": [
+        "language.hum",
+        "language.pop",
+        "language.tap",
+        "language.zip",
+      ],
+    });
+  });
+
   describe("reprinted languages", () => {
     const WHY =
       "it is a reprinted language, which only an effect that names it gives";
@@ -2389,6 +2444,66 @@ describe("choice sets", () => {
         "feat.plain",
       ]);
     });
+  });
+
+  describe("rituals, actions and materials", () => {
+    const WHY = {
+      ritual: "it is a ritual, which no filter offers",
+      action: "it is an action, which no filter offers",
+      material: "it is a material, which no filter offers",
+    };
+    const all = Object.keys(WHY).map((body) => [
+      body,
+      `ENTITY_KIND_${body.toUpperCase()}`,
+    ]);
+
+    it.each([
+      ["a filter without a kind", () => ({}), ["feat.plain"]],
+      ["a filter that names the kind", (kind: string) => ({ kind }), []],
+      [
+        "an alternative that names the kind",
+        (kind: string) => ({ anyOf: [{ kind }, { kind: "ENTITY_KIND_FEAT" }] }),
+        ["feat.plain"],
+      ],
+    ])(
+      "[BUILD-016] %s neither offers nor accepts one",
+      (_name, filterOf, offered) => {
+        for (const [body, kind] of all) {
+          const s = state({
+            extra: [
+              ...all.map(([b]) => entity(`${b!}.sample`, { [b!]: {} })),
+              feat("feat.plain", "GENERAL"),
+              entity("background.chooser", {
+                background: {},
+                effects: [
+                  {
+                    id: "any",
+                    activation: PASSIVE,
+                    choiceSet: {
+                      id: "any",
+                      filter: filterOf(kind!),
+                    },
+                  },
+                ],
+              }),
+            ],
+          });
+          const slot = must(openSlotsFor("background.chooser", s)[0]);
+          expect(
+            slot.options?.filter(
+              (id) => typeof id === "string" && /\.(sample|plain)$/.test(id),
+            ),
+          ).toEqual(offered);
+          expect(
+            checkPicks(slot, [`${body!}.sample`], s).problems.map(
+              (p) => p.message,
+            ),
+          ).toEqual([
+            `Pick "${body!}.sample" is not legal in slot "background.chooser/any": ${WHY[body as keyof typeof WHY]}.`,
+          ]);
+        }
+      },
+    );
   });
 
   describe("spell filters", () => {

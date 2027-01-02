@@ -106,9 +106,13 @@ export type CharacterSheet = Omit<
   "wealth" | "bulk" | "hands" | "limits" | "strikes" | "areaAttacks"
 >;
 
-/** A line of an item's own statistics; `unverified` when what granted the item is. */
+/**
+ * A line of an item's own statistics; `unverified` when what granted the item is, `fromItem` when another copy of the
+ * item is the same thing to the stacking rules.
+ */
 export interface OwnLine extends Omit<ModifierLine, "unverified"> {
   readonly unverified?: boolean;
+  readonly fromItem?: boolean;
 }
 
 /** A modifier line before stacking, remembering whether its source is unverified. */
@@ -216,6 +220,7 @@ function lineOf(
         bonusType: bonusTypeName(modifier.bonusType),
         source: s.source,
         effectId: s.effect.id,
+        fromItem: state.entities.get(s.source)?.body.case === "item",
         situational: isSituational(s) || !("value" in v),
         unverified: v.unverified,
       };
@@ -481,6 +486,7 @@ function ownLine(
     bonusType: bonusTypeName(s.effect.kind.value.bonusType),
     source: s.source,
     effectId: s.effect.id,
+    fromItem: true,
     status: isSituational(s) ? "situational" : "applied",
     unverified: v.unverified,
   };
@@ -617,24 +623,25 @@ function highestPerType(
 
 /**
  * The fixed languages of a `grantLanguage` effect, then the picks of its slot; a picked language that is not common
- * is unverified, since access is not checked.
+ * is unverified, since access is not checked, unless the effect allows uncommon ones.
  *
  * Rules: Starfinder Player Core › Ancestries & Backgrounds › Ancestry Entries › Languages
  * Rules: Starfinder Player Core › Ancestries & Backgrounds › Languages
+ * Rules: Starfinder Player Core › Feats › Multilingual
  * Modelling choice: uncommon access is not checked, so such picks stand, flagged unverified (RULING-012).
  */
 function languages(state: State, s: ModifierSource): Granted[] {
   if (s.effect.kind.case !== "grantLanguage") return [];
-  const fixed = s.effect.kind.value.fixed.map((id) =>
-    granted(id, s, undefined),
-  );
+  const { allowsUncommon, fixed: given } = s.effect.kind.value;
+  const fixed = given.map((id) => granted(id, s, undefined));
   const picks =
     state.choicePicks.get(ownerChoiceKey(ownerOf(s), s.effect.id)) ?? [];
   const picked = picks
     .filter((p): p is string => typeof p === "string")
     .map((id) => {
       const rarity = state.entities.get(id)?.rarity ?? Rarity.UNSPECIFIED;
-      return granted(id, s, undefined, s.unverified || rarity > Rarity.COMMON);
+      const doubted = !allowsUncommon && rarity > Rarity.COMMON;
+      return granted(id, s, undefined, s.unverified || doubted);
     });
   return [...fixed, ...picked];
 }

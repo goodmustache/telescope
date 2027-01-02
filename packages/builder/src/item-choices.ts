@@ -1,5 +1,5 @@
 // The choices of an owned item and the stored picks that answer them (BUILD-035).
-import { type AccessGrant, isUnverifiedPick } from "./access.ts";
+import { type AccessGrant, isUnverifiedItemPick } from "./access.ts";
 import { choiceKey, compareChoices, ownerChoiceKey } from "./keys.ts";
 import { judgePicks } from "./legality.ts";
 import type { OwnedItem } from "./owned.ts";
@@ -55,7 +55,7 @@ export function itemChoices(item: OwnedItem, state: State): ItemChoices {
 /**
  * `state` with the picks that apply in the choices of `items`, in the order of choices: an item's address sorts before
  * those of its parts, so a part's preset reads its host's choice. `onlyVerified` leaves out the uncommon picks
- * (BUILD-049), other than those that `access` covers.
+ * (BUILD-049), other than those that `access` covers and the languages that their effect allows.
  */
 export function withItemPicks(
   items: readonly OwnedItem[],
@@ -64,8 +64,8 @@ export function withItemPicks(
   access: readonly AccessGrant[] = [],
 ): State {
   const work = workOn(state);
-  const kept = (pick: Pick): boolean =>
-    !onlyVerified || !isUnverifiedPick(work, access, pick);
+  const kept = (pick: Pick, def: SlotDef): boolean =>
+    !onlyVerified || !isUnverifiedItemPick(work, access, pick, def);
   for (const item of items.toSorted(compareChoices)) settle(item, work, kept);
   return work;
 }
@@ -90,7 +90,7 @@ const workOn = (state: State): Work => ({
 function settle(
   item: OwnedItem,
   work: Work,
-  kept: (pick: Pick) => boolean,
+  kept: (pick: Pick, def: SlotDef) => boolean,
 ): Judged {
   const { entity, address } = item;
   if (entity === undefined || item.viaGraph || item.notComputed)
@@ -197,7 +197,7 @@ function judgeAll(
   owner: Owner,
   sets: readonly OpenSet[],
   work: Work,
-  kept: (pick: Pick) => boolean,
+  kept: (pick: Pick, def: SlotDef) => boolean,
 ): Judged {
   const defs: SlotDef[] = [];
   const problems: BuildProblem[] = [];
@@ -216,7 +216,10 @@ function judgeAll(
         (c) => c.via === undefined && c.level === 0 && c.slot === def.slot,
       )?.picks ?? [];
     const result = judgePicks(def, answer, work);
-    work.choicePicks.set(key, result.legal.filter(kept));
+    work.choicePicks.set(
+      key,
+      result.legal.filter((pick) => kept(pick, def)),
+    );
     defs.push(def);
     problems.push(...result.problems);
   }

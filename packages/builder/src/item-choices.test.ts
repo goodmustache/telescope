@@ -9,6 +9,7 @@ import {
   grantFixed,
   grantPicks,
   modifier,
+  temporarily,
 } from "../test/fixtures/build.ts";
 import { entity, printedInReprint } from "../test/fixtures/index.ts";
 import { itemChoices, withItemPicks } from "./item-choices.ts";
@@ -99,6 +100,135 @@ describe("item choices", () => {
     expect([...r.picks]).toEqual([
       ["gadget-1>item.gadget/mode@1", [{ option: "loud" }]],
     ]);
+  });
+
+  describe("languages already known", () => {
+    const talk = (id: string, grantLanguage: JsonObject): JsonObject => ({
+      id,
+      activation: PASSIVE,
+      grantLanguage,
+    });
+    const one = { choiceCount: { constant: 1 } };
+    /** The choices of one gadget whose language pick is Hum, beside a background with `effects` and a feat's `guest`. */
+    const beside = (
+      effects: JsonObject[],
+      picked = "language.hum",
+      guest: JsonObject[] = [],
+      gadgetBody: JsonObject = {},
+      gadgetEffects = [talk("talk", one)],
+      entry: object = {},
+    ) =>
+      choicesOf(
+        [
+          origin(...effects),
+          feat("feat.guest", "SKILL", {}, guest),
+          gadget(gadgetEffects, gadgetBody),
+          item("radio", {}, { effects: [talk("talk", one)] }),
+          ...["hum", "tap"].map((name) =>
+            entity(`language.${name}`, { language: {} }),
+          ),
+        ],
+        {
+          inventory: [
+            bought("a-radio", "radio", { talk: ["language.hum"] }),
+            bought("gadget-1", "gadget", { talk: ["language.hum"] }, entry),
+          ],
+          choices: [
+            {
+              slot:
+                guest.length === 0 ? "background.gear/more" : "feat.guest/more",
+              level: 1,
+              picks: [picked],
+            },
+          ],
+        },
+      );
+    const refused = [["illegal-pick", "gadget-1>item.gadget/talk@1", 0]];
+
+    it("[BUILD-063] an item's pick is refused when a fixed grant or a pick gives the language for good", () => {
+      const fixed = beside([talk("gift", { fixed: ["language.hum"] })]);
+      expect(brief(fixed.problems)).toEqual(refused);
+      expect(fixed.choices.map((c) => c.picks)).toEqual([[]]);
+      expect(brief(beside([talk("more", one)]).problems)).toEqual(refused);
+      expect(
+        brief(beside([talk("more", one)], "language.tap").problems),
+      ).toEqual([]);
+    });
+
+    it("[BUILD-063] an item offers no permanent language that the character knows or picks, and one that another item picks", () => {
+      const offered = (...args: Parameters<typeof beside>) =>
+        beside(...args).choices.map((c) => c.options);
+      const both = ["language.hum", "language.tap"];
+      expect(offered([talk("gift", { fixed: ["language.hum"] })])).toEqual([
+        ["language.tap"],
+      ]);
+      expect(offered([talk("more", one)], "language.tap")).toEqual([
+        ["language.hum"],
+      ]);
+      expect(offered([])).toEqual([both]);
+      expect(
+        offered(
+          [temporarily(grantFixed("guest", "feat.guest"))],
+          "language.tap",
+          [talk("more", one)],
+        ),
+      ).toEqual([both]);
+    });
+
+    it("[BUILD-026] [BUILD-049] an uncommon pick of an item is verified where the effect allows it", () => {
+      const verified = (grant: JsonObject) => {
+        const r = own(
+          [
+            gadget([talk("talk", { ...one, ...grant })]),
+            entity("language.secret", {
+              language: {},
+              rarity: "RARITY_UNCOMMON",
+            }),
+          ],
+          {
+            inventory: [
+              bought("gadget-1", "gadget", { talk: ["language.secret"] }),
+            ],
+          },
+        );
+        return withItemPicks(r.items, r.run.state, true).choicePicks.get(
+          "gadget-1>item.gadget/talk@1",
+        );
+      };
+      expect(verified({ allowsUncommon: true })).toEqual(["language.secret"]);
+      expect(verified({})).toEqual([]);
+    });
+
+    it("[BUILD-063] a temporary language refuses no item's pick", () => {
+      const guest = [temporarily(grantFixed("guest", "feat.guest"))];
+      for (const lent of [
+        talk("gift", { fixed: ["language.hum"] }),
+        talk("more", one),
+      ])
+        expect(brief(beside(guest, "language.hum", [lent]).problems)).toEqual(
+          [],
+        );
+    });
+
+    it("[BUILD-063] a language slot of the item's grade is judged too", () => {
+      const graded = beside(
+        [talk("gift", { fixed: ["language.hum"] })],
+        "language.tap",
+        [],
+        {
+          variants: [
+            {
+              grade: "ITEM_GRADE_ADVANCED",
+              level: 1,
+              effects: [talk("talk", one)],
+            },
+          ],
+        },
+        [],
+        { grade: "advanced" },
+      );
+      expect(brief(graded.problems)).toEqual(refused);
+    });
   });
 
   it("[BUILD-026] an open language pick neither offers nor takes a reprinted language", () => {

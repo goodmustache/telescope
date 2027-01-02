@@ -18,6 +18,8 @@ import {
   modifier,
   PASSIVE,
 } from "../test/fixtures/build.ts";
+import { bulk } from "../test/fixtures/bulk.ts";
+import { slot } from "../test/fixtures/gear.ts";
 import { entity } from "../test/fixtures/index.ts";
 import { entry } from "../test/fixtures/loadout.ts";
 import {
@@ -893,6 +895,80 @@ describe("the damage", () => {
     const b = wield([cone()], [bad]);
     expect(errors(b)).toHaveLength(1);
     expect(only(b).damage?.extra).toEqual([]);
+  });
+});
+
+describe("what depends on the action", () => {
+  const area = { term: { kind: "TERM_KIND_ACTION_TRAIT", value: "area" } };
+  const d4 = { extraDamage: [{ dice: 1, die: 4 }] };
+  const dice = (damage?: { extra: readonly { die: number }[] }) =>
+    damage?.extra.map((e) => e.die);
+
+  // Rules: Starfinder Player Core › Classes › Operative › Class Features › Sharpshooter › Aim
+  it("[BUILD-020][BUILD-043] damage for Strikes only isn't on Auto-Fire, and a module's is on both", () => {
+    const machineGun = gun(
+      "gun",
+      {
+        category: "WEAPON_CATEGORY_MARTIAL",
+        range: 40,
+        damage: { dice: 1, die: 8, damageTypeId: "damage-type.piercing" },
+      },
+      { traits: ["analog", "automatic"] },
+    );
+    const b = wield(
+      [machineGun],
+      [
+        change("aim", d4, undefined, { when: { not: area } }),
+        change("module", { extraDamage: [{ dice: 1, die: 6 }] }),
+      ],
+    );
+    expect(b.sheet.strikes.map((s) => dice(s.damage))).toEqual([[4, 6]]);
+    expect(b.sheet.areaAttacks.map((a) => [a.action, dice(a.damage)])).toEqual([
+      ["auto", [6]],
+    ]);
+  });
+
+  it("[BUILD-020][BUILD-043] an area attack meets a condition on the area trait, on its DC and damage", () => {
+    const at = (when: JsonObject) => {
+      const a = only(
+        wield(
+          [cone()],
+          [
+            modifier("dc", "AREA_DC", 1, { when }),
+            change("more", d4, undefined, { when }),
+          ],
+        ),
+      );
+      return [a.dc?.total, a.damage?.extra.map((e) => e.situational)];
+    };
+    expect(at(area)).toEqual([18, [false]]);
+    expect(at({ not: area })).toEqual([17, []]);
+    expect(
+      at({ term: { kind: "TERM_KIND_ACTION_TRAIT", value: "attack" } }),
+    ).toEqual([17, [true]]);
+  });
+
+  it("[BUILD-020][BUILD-043] firing a launched grenade is an area action", () => {
+    const at = (when: JsonObject) => {
+      const a = only(
+        wield(
+          [launcher(), grenade()],
+          [
+            modifier("dc", "AREA_DC", 1, { when }),
+            change("more", d4, { itemIds: ["item.grenade"] }, { when }),
+            change(
+              "limit",
+              { strikeWhen: when },
+              { itemIds: ["item.grenade"] },
+            ),
+          ],
+          [entry("launcher-1", wielded), entry("grenade-1", worn)],
+        ),
+      );
+      return [a.dc?.total, dice(a.damage), a.notes];
+    };
+    expect(at(area)).toEqual([18, [4], []]);
+    expect(() => at({ not: area })).toThrow("0 area attacks");
   });
 });
 
@@ -1802,6 +1878,251 @@ describe("what makes a DC unverified", () => {
     expect(of("launcher", "tracking")).toEqual([17, true, 1, false]);
     expect(of("grenade", "tracking")).toEqual([18, false, 1, false]);
     expect(of("grenade", "kickback")).toEqual([18, false, 0, true]);
+  });
+});
+
+describe("the notes of a grenade that a launcher fires from a container", () => {
+  const says = (
+    markdown: string,
+    activation = "ACTIVATION_WHILE_EQUIPPED",
+    more: JsonObject = {},
+  ): JsonObject => ({
+    id: markdown.toLowerCase().replaceAll(/[ .]+/g, "-").replace(/-$/, ""),
+    activation,
+    note: {
+      selector: {
+        target: "SELECTOR_TARGET_AREA_DC",
+        weapon: { itemIds: ["item.grenade"] },
+      },
+      text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown },
+    },
+    ...more,
+  });
+  /** A container; nothing works in the chamber. */
+  const container = (name: string, ignored: number): JsonObject =>
+    entity(`item.${name}`, {
+      item: {
+        slots: [
+          slot("main", "STORAGE", {
+            capacityBulk: bulk(4),
+            ignoredBulk: bulk(ignored),
+          }),
+        ],
+      },
+    });
+  const fire = (
+    effects: readonly JsonObject[],
+    grenades: Inventory,
+    background: readonly JsonObject[] = [],
+  ) =>
+    wield(
+      [
+        launcher(),
+        grenade("grenade", {}, { rest: { effects: [...effects] } }),
+        container("pack", 2),
+        container("chamber", 4),
+      ],
+      background,
+      [
+        entry("launcher-1", wielded),
+        entry("pack-1", worn),
+        entry("chamber-1", worn),
+        ...grenades,
+      ],
+    );
+  const notes = (b: ReturnType<typeof wield>) =>
+    b.sheet.areaAttacks.map((a) => a.dc?.notes);
+  /** Each with the number of its own notes that the sheet has apart from the attack. */
+  const PLACES: readonly (readonly [string, JsonObject, number])[] = [
+    ["worn", worn, 2],
+    ["in a pack", { in: "pack-1" }, 1],
+    ["in a chamber", { in: "chamber-1" }, 0],
+  ];
+
+  it.each(PLACES)(
+    "[BUILD-043] its own notes are on the DC once: %s",
+    (_, place, general) => {
+      const effects = [
+        says("It dazzles."),
+        says("It is loud.", PASSIVE),
+        says("It hums.", "ACTIVATION_WHILE_HELD"),
+      ];
+      const b = fire(effects, [entry("grenade-1", place)]);
+      expect(errors(b)).toEqual([]);
+      expect(notes(b).map((n) => n?.toSorted())).toEqual([
+        ["It dazzles.", "It is loud."],
+      ]);
+      expect(
+        b.sheet.notes.filter((n) => n.source === "item.grenade"),
+      ).toHaveLength(general);
+      expect(statOf(b, "class-dc").notes).toEqual([]);
+    },
+  );
+
+  it.each(PLACES.slice(1))(
+    "[BUILD-043] no modifier and no other note of it applies %s",
+    (_, place) => {
+      const on = (id: string, target: string) => ({
+        ...modifier(id, target, 1),
+        activation: "ACTIVATION_WHILE_EQUIPPED",
+      });
+      const note = says("It is heavy.");
+      const b = fire(
+        [
+          on("dc", "AREA_DC"),
+          on("class", "CLASS_DC"),
+          {
+            ...note,
+            note: {
+              ...(note["note"] as JsonObject),
+              selector: { target: "SELECTOR_TARGET_CLASS_DC" },
+            },
+          },
+        ],
+        [entry("grenade-1", place)],
+      );
+      expect(only(b).dc).toMatchObject({ total: 17, modifiers: [], notes: [] });
+      expect(statOf(b, "class-dc")).toMatchObject({ total: 17, notes: [] });
+      expect(b.sheet.notes).toEqual([]);
+    },
+  );
+
+  it("[BUILD-043] each copy has its own notes, at its own grade", () => {
+    const variants = [
+      { grade: "ITEM_GRADE_COMMERCIAL" },
+      {
+        grade: "ITEM_GRADE_TACTICAL",
+        effects: [says("Burns for 2.")],
+      },
+    ];
+    const b = wield(
+      [
+        launcher(),
+        grenade(
+          "grenade",
+          {},
+          { body: { variants }, rest: { effects: [says("Burns for 1.")] } },
+        ),
+        container("pack", 2),
+      ],
+      [],
+      [
+        entry("launcher-1", wielded),
+        entry("pack-1", worn),
+        entry("grenade-1", worn),
+        entry("grenade-2", { in: "pack-1" }),
+        entry("grenade-3", { in: "pack-1", grade: "tactical" }),
+      ],
+    );
+    expect(notes(b)).toEqual([
+      ["Burns for 1."],
+      ["Burns for 1."],
+      ["Burns for 2."],
+    ]);
+  });
+
+  it("[BUILD-043] the condition of such a note is judged with the attack, and a failing one is one problem", () => {
+    const at = (when: JsonObject) =>
+      fire(
+        [says("It dazzles.", undefined, { when })],
+        [entry("grenade-1", { in: "pack-1" })],
+      );
+    const trait = (value: string) => ({
+      term: { kind: "TERM_KIND_ITEM_TRAIT", value },
+    });
+    expect(notes(at(trait("grenade")))).toEqual([["It dazzles."]]);
+    expect(notes(at(trait("analog")))).toEqual([[]]);
+    expect(notes(at(NEVER))).toEqual([[]]);
+    const failing = at({
+      compare: {
+        lhs: {
+          op: {
+            operator: "OPERATOR_DIV_FLOOR",
+            args: [{ constant: 1 }, { constant: 0 }],
+          },
+        },
+        op: "COMPARE_OP_GE",
+        rhs: { constant: 1 },
+      },
+    });
+    expect(notes(failing)).toEqual([[]]);
+    expect(errors(failing)).toHaveLength(1);
+  });
+
+  it("[BUILD-043] a granted grenade has each of its notes once too", () => {
+    const b = fire(
+      [says("It dazzles."), says("It is loud.", PASSIVE)],
+      [],
+      [grantFixed("gift", "item.grenade")],
+    );
+    expect(notes(b)).toEqual([
+      expect.arrayContaining(["It dazzles.", "It is loud."]),
+    ]);
+    expect(only(b).dc?.notes).toHaveLength(2);
+  });
+});
+
+describe("the printed ammunition of an area attack", () => {
+  const PRINTED = { magazine: 10, expend: 2 };
+  const printed = (b: ReturnType<typeof wield>) =>
+    b.sheet.areaAttacks.map((a) => a.printedAmmunition);
+
+  it("[BUILD-062] is the weapon's for Area Fire, or the mode's own", () => {
+    expect(printed(wield([cone(PRINTED)]))).toEqual([PRINTED]);
+    expect(only(wield([cone()]))).not.toHaveProperty("printedAmmunition");
+    const modes = [
+      mode("wide", { area: CONE, range: 30, expend: 4 }),
+      mode("narrow", { area: CONE, range: 60 }),
+    ];
+    expect(printed(wield([gun("gun", { ...PRINTED, modes })]))).toEqual([
+      { magazine: 10, expend: 4 },
+      PRINTED,
+    ]);
+    expect(
+      printed(wield([gun("gun", PRINTED)], [added({ ...CONE, size: 20 })])),
+    ).toEqual([PRINTED]);
+  });
+
+  it("[BUILD-062] has 2 for each target in place of the expend for Auto-Fire", () => {
+    const auto = (weapon: JsonObject) =>
+      wield([gun("gun", weapon, { traits: ["automatic"] })]);
+    expect(printed(auto({ magazine: 20, expend: 1 }))).toEqual([
+      { magazine: 20, expendPerTarget: 2 },
+    ]);
+    expect(printed(auto({ expend: 1 }))).toEqual([{ expendPerTarget: 2 }]);
+    expect(only(auto({}))).not.toHaveProperty("printedAmmunition");
+  });
+
+  it("[BUILD-062] is on no area attack of a melee or thrown weapon", () => {
+    for (const weapon of [
+      blade("blade", PRINTED),
+      grenade("blade", PRINTED, { traits: ["thrown"] }),
+    ])
+      for (const attack of wield([weapon], [added(BURST)]).sheet.areaAttacks)
+        expect(attack).not.toHaveProperty("printedAmmunition");
+  });
+
+  it("[BUILD-062] is the launcher's for a launched grenade", () => {
+    const fired = (weapon: JsonObject) =>
+      printed(
+        wield(
+          [launcher("launcher", weapon), grenade("grenade", { magazine: 3 })],
+          [],
+          [entry("launcher-1", wielded), entry("grenade-1", worn)],
+        ),
+      );
+    expect(fired({ range: 280, magazine: 6, expend: 1 })).toEqual([
+      { magazine: 6, expend: 1 },
+    ]);
+    expect(
+      fired({
+        range: 20,
+        magazine: 1,
+        expend: 1,
+        launches: { items: { traits: [{ name: "grenade" }] }, actions: 1 },
+      }),
+    ).toEqual([{ magazine: 1, expend: 1 }]);
+    expect(fired({})).toEqual([undefined]);
   });
 });
 

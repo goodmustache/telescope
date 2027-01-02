@@ -316,6 +316,16 @@ export interface DamagePart {
   readonly unverified: boolean;
 }
 
+/** The ammunition printed for a weapon, which says nothing of what is loaded or left. An app names it "printed". */
+export interface PrintedAmmunition {
+  /** How much the weapon holds. */
+  readonly magazine?: number;
+  /** What one attack uses. */
+  readonly expend?: number;
+  /** What Auto-Fire uses for each target, in place of `expend`. */
+  readonly expendPerTarget?: number;
+}
+
 /** One Strike the character can make. */
 export interface Strike {
   /** The item's address. */
@@ -340,6 +350,8 @@ export interface Strike {
   readonly traits: readonly string[];
   /** In feet. */
   readonly rangeIncrement?: number;
+  /** Without `expend` for the Strike of an area weapon, which uses no more. */
+  readonly printedAmmunition?: PrintedAmmunition;
   /** Only something in play decides whether it can be made. */
   readonly situational: boolean;
   /** Without what is unverified it is missing, or its own numbers or traits differ; its stats and extra damage say it themselves. */
@@ -371,6 +383,8 @@ export interface AreaAttack {
   /** In feet, like `range`. */
   readonly size: number;
   readonly range?: number;
+  /** The launcher's for a grenade that one fires. */
+  readonly printedAmmunition?: PrintedAmmunition;
   readonly damage?: {
     readonly dice: number;
     readonly die: number;

@@ -33,6 +33,8 @@ import { activate, applyLoadout } from "./activate.ts";
 import { build } from "./build.ts";
 import { type GraphRun, runGraph } from "./graph.ts";
 import { unverifiedAfter, verifiedRun } from "./graph-second.ts";
+import { withItemPicks } from "./item-choices.ts";
+import { collectOwned } from "./owned.ts";
 import { item, upgrade } from "./owned.testing.ts";
 import { fixedPoint } from "./prerequisites.ts";
 import { effectLimit } from "./slots.ts";
@@ -390,6 +392,89 @@ describe("the second walk", () => {
     expect(second.state.grantedIds?.has("language.rare")).toBe(false);
     expect(second.state.grantedIds?.has("language.common")).toBe(true);
     expect(w.allMarks).not.toContain(true);
+  });
+
+  describe("languages", () => {
+    const speak = (grant: JsonObject = {}) => ({
+      id: "speak",
+      activation: "ACTIVATION_PASSIVE",
+      grantLanguage: { choiceCount: { constant: 1 }, ...grant },
+    });
+    const allowing = speak({ allowsUncommon: true });
+    const secret = entity("language.secret", { language: {}, ...UNCOMMON });
+    const marks = (w: Walks) =>
+      w.sheet.languages.map((l) => [l.id, l.unverified]);
+
+    it("[BUILD-026] [BUILD-045] an uncommon language that the effect allows asks for no second walk, and stays in one", () => {
+      const how = {
+        background: [allowing],
+        choices: [
+          {
+            slot: "background.fixture/speak",
+            level: 1,
+            picks: ["language.secret"],
+          },
+        ],
+      };
+      const w = run([secret], how);
+      expect(w.second).toBeUndefined();
+      expect(marks(w)).toEqual([["language.secret", false]]);
+      const doubted = run([secret, doubt()], {
+        ...how,
+        background: [allowing, DOUBT],
+      });
+      expect(
+        secondOf(doubted).state.choicePicks.get("background.fixture/speak@1"),
+      ).toEqual(["language.secret"]);
+      expect(marks(doubted)).toEqual([["language.secret", false]]);
+    });
+
+    it("[BUILD-026] an allowed uncommon language of an unverified feat is unverified", () => {
+      const w = run([secret, doubt([allowing])], {
+        background: [DOUBT],
+        choices: [
+          { slot: "feat.doubt/speak", level: 1, picks: ["language.secret"] },
+        ],
+      });
+      expect(secondOf(w).state.grantedIds?.has("language.secret")).toBe(false);
+      expect(marks(w)).toEqual([["language.secret", true]]);
+    });
+
+    it("[BUILD-049] [BUILD-063] a language of an unverified feat alone refuses an item's pick only in the first state", () => {
+      const { file, ruleset } = character(
+        [
+          entity("language.hum", { language: {} }),
+          doubt([
+            {
+              id: "gift",
+              activation: "ACTIVATION_PASSIVE",
+              grantLanguage: { fixed: ["language.hum"] },
+            },
+          ]),
+          item("charm", {}, { effects: [speak()] }),
+        ],
+        {
+          background: [DOUBT],
+          inventory: [
+            entry("charm-1", {
+              choices: [
+                { slot: "item.charm/speak", level: 0, picks: ["language.hum"] },
+              ],
+            }),
+          ],
+        },
+      );
+      const w = walks(file, ruleset);
+      expect(w.problems.map((p) => p.kind)).toContain("illegal-pick");
+      const picked = ({ state }: GraphRun, onlyVerified: boolean) =>
+        withItemPicks(
+          collectOwned(file, state).items,
+          state,
+          onlyVerified,
+        ).choicePicks.get("charm-1>item.charm/speak@1");
+      expect(picked(w.first, false)).toEqual([]);
+      expect(picked(secondOf(w), true)).toEqual(["language.hum"]);
+    });
   });
 
   it("[BUILD-045] an uncommon class goes with the additional skills, an uncommon deity with its divine skill", () => {

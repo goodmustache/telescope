@@ -539,6 +539,7 @@ export const build = (file: CharacterFile, ruleset: Ruleset): Build => {
   for (const c of toChoices(
     final.defs.filter((def) => !closed.has(def.key)),
     state,
+    items.itemState,
   ))
     choices.set(c.key, c);
 

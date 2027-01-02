@@ -140,9 +140,26 @@ function grantedGrades(
   });
 }
 
+const allowsUncommon = (def: SlotDef | undefined): boolean =>
+  def?.languageGrant?.allowsUncommon === true;
+
+/**
+ * `isUnverifiedPick` for a choice `def` of an owned item, which reads a picked item at its default grade: what gives
+ * the picks is the item, not a grant of the graph.
+ */
+export const isUnverifiedItemPick = (
+  at: State,
+  access: readonly AccessGrant[],
+  pick: Pick,
+  def: SlotDef | undefined,
+): boolean => !allowsUncommon(def) && isUnverifiedPick(at, access, pick);
+
 /**
  * Whether `pick`, in the choice `def`, is of an uncommon or rarer entity (RULING-012), other than an item that
- * `access` covers at the grade of each grant of the choice's picks that applies.
+ * `access` covers at the grade of each grant of the choice's picks that applies, and a language that the effect of the
+ * choice allows.
+ *
+ * Rules: Starfinder Player Core › Feats › Multilingual
  */
 export function isUnverifiedPick(
   at: State,
@@ -150,7 +167,7 @@ export function isUnverifiedPick(
   pick: Pick,
   def?: SlotDef,
 ): boolean {
-  if (!isUncommon(at, pick)) return false;
+  if (allowsUncommon(def) || !isUncommon(at, pick)) return false;
   const entry =
     typeof pick === "object" && "owned" in pick
       ? at.owned?.get(pick.owned)

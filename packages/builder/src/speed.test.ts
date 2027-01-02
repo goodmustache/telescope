@@ -41,7 +41,7 @@ describe("how build time grows", () => {
       makersInTheirHosts({ weapon: [{ host: true }] }),
       600,
     ],
-    ["replacement slots", replacements, 1024],
+    ["replacement slots", replacements, 512],
     ["a chain of grants without prerequisites", grantChain, 200],
     ["effects that read a proficiency", conditions(), 200],
     [

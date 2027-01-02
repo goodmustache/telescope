@@ -44,6 +44,8 @@ export interface EvalContext {
   readonly attack?: AttackView;
   /** The attack's number of weapon damage dice. */
   readonly weaponDice?: number;
+  /** The traits of the action that makes the attack; unset while the action is unknown. Only `area` is listed. */
+  readonly actionTraits?: readonly string[];
 }
 
 /**

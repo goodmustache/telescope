@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { play } from "../test/fixtures/activate.ts";
 import { grantFixed, temporarily } from "../test/fixtures/build.ts";
 import { entity, progression, skill } from "../test/fixtures/index.ts";
-import { checkPicks, judgePicks } from "./legality.ts";
+import { checkPicks, judgePicks, pickLimit } from "./legality.ts";
 import { inFeatPool } from "./pools.ts";
 import {
   entitySlots,
@@ -416,6 +416,175 @@ describe("pick legality", () => {
         checkPicks(choice, ["feat.often"], judged).problems.map((p) => p.kind),
       ),
     ).toEqual([[], ["duplicate-feat"]]);
+  });
+
+  it("[BUILD-063] a known language takes none of the count and is refused only in a language slot", () => {
+    const s = state({
+      entities: [
+        entity("background.speaker", {
+          background: {},
+          effects: [
+            {
+              id: "talk",
+              activation: PASSIVE,
+              grantLanguage: { choiceCount: { constant: 1 } },
+            },
+            {
+              id: "pick-favorite",
+              activation: PASSIVE,
+              choiceSet: {
+                id: "favorite",
+                count: { constant: 1 },
+                filter: { kind: "ENTITY_KIND_LANGUAGE" },
+              },
+            },
+            {
+              id: "favorite",
+              activation: PASSIVE,
+              grantLanguage: { fixed: ["language.hum"] },
+            },
+          ],
+        }),
+        ...["hum", "tap"].map((name) =>
+          entity(`language.${name}`, { language: {} }),
+        ),
+      ],
+      fixedLanguages: {
+        permanent: ["language.hum"],
+        temporary: ["language.tap"],
+      },
+    });
+    const choices = openSlotsFor("background.speaker", s);
+    const judge = (key: string, ...picks: string[]) => {
+      const r = checkPicks(slot(choices, key), picks, s);
+      return [r.legal, r.problems.map((p) => [p.kind, p.pick])];
+    };
+    expect(
+      judge("background.speaker/talk@1", "language.hum", "language.tap"),
+    ).toEqual([["language.tap"], [["illegal-pick", 0]]]);
+    expect(judge("background.speaker/favorite@1", "language.hum")).toEqual([
+      ["language.hum"],
+      [],
+    ]);
+  });
+
+  it("[BUILD-058] [BUILD-063] a temporary fixed language with the id of a choice leaves the picks of the choice permanent", () => {
+    const s = state({
+      entities: [
+        entity("background.speaker", {
+          background: {},
+          effects: [
+            {
+              id: "pick-favorite",
+              activation: PASSIVE,
+              choiceSet: {
+                id: "favorite",
+                count: { constant: 1 },
+                filter: { kind: "ENTITY_KIND_LANGUAGE" },
+              },
+            },
+            temporarily({
+              id: "mood",
+              activation: PASSIVE,
+              choiceSet: {
+                id: "mood",
+                count: { constant: 1 },
+                optionList: { options: [{ id: "on", label: "On" }] },
+              },
+            }),
+            {
+              id: "favorite",
+              activation: PASSIVE,
+              grantLanguage: { fixed: ["language.hum"] },
+              when: {
+                term: {
+                  kind: "TERM_KIND_CHOICE_OPTION",
+                  choiceId: "mood",
+                  value: "on",
+                },
+              },
+            },
+          ],
+        }),
+        entity("language.hum", { language: {} }),
+      ],
+    });
+    const { defs } = entitySlots("background.speaker", s);
+    expect(
+      defs.map((def) => [def.slot, pickLimit(def, s) === undefined]),
+    ).toEqual([
+      ["background.speaker/favorite", true],
+      ["background.speaker/mood", false],
+    ]);
+  });
+
+  it("[BUILD-063] a language picked in a choice that is no language slot is not known", () => {
+    const favorite = "background.speaker/favorite@1";
+    const s = state({
+      entities: [
+        entity("background.speaker", {
+          background: {},
+          effects: [
+            {
+              id: "favorite",
+              activation: PASSIVE,
+              choiceSet: {
+                id: "favorite",
+                count: { constant: 1 },
+                filter: { kind: "ENTITY_KIND_LANGUAGE" },
+              },
+            },
+            {
+              id: "talk",
+              activation: PASSIVE,
+              grantLanguage: { choiceCount: { constant: 1 } },
+            },
+          ],
+        }),
+        entity("language.hum", { language: {} }),
+      ],
+      picks: { [favorite]: ["language.hum"] },
+    });
+    const { defs } = entitySlots("background.speaker", s);
+    const judged = { ...s, openDefs: new Map(defs.map((d) => [d.key, d])) };
+    expect(
+      checkPicks(
+        slot(
+          openSlotsFor("background.speaker", judged),
+          "background.speaker/talk@1",
+        ),
+        ["language.hum"],
+        judged,
+      ).problems,
+    ).toEqual([]);
+  });
+
+  it("[BUILD-063] only the later of two language slots is refused the same pick", () => {
+    const keys = ["background.speaker/talk-1@1", "background.speaker/talk-2@1"];
+    const s = state({
+      entities: [
+        entity("background.speaker", {
+          background: {},
+          effects: ["talk-1", "talk-2"].map((id) => ({
+            id,
+            activation: PASSIVE,
+            grantLanguage: { choiceCount: { constant: 1 } },
+          })),
+        }),
+        entity("language.hum", { language: {} }),
+      ],
+      picks: Object.fromEntries(keys.map((key) => [key, ["language.hum"]])),
+    });
+    const { defs } = entitySlots("background.speaker", s);
+    const judged = { ...s, openDefs: new Map(defs.map((d) => [d.key, d])) };
+    const choices = openSlotsFor("background.speaker", judged);
+    expect(
+      keys.map((key) =>
+        checkPicks(slot(choices, key), ["language.hum"], judged).problems.map(
+          (p) => p.kind,
+        ),
+      ),
+    ).toEqual([[], ["illegal-pick"]]);
   });
 
   it("[BUILD-016] a distinct_across_instances pick repeated by another instance is illegal-pick", () => {

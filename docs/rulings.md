@@ -31,7 +31,7 @@ This log is the project's single record of rulings against the official rules, f
 
 - Pathfinder shares the rules engine, so its text counts as an analogy, never as the rule. Its errata were read in secondary copies. RULING-072 is the exception: Pathfinder Player Core (second printing, 2026) is a source for the entries that a Starfinder book names but doesn't print.
 
-**Player Core sources**, for RULING-081 to RULING-095, and for what they add to RULING-012, RULING-021, RULING-072 and RULING-074, searched on 2026-12-30 (RULING-088 to RULING-095: 2027-01-01): the corpus of every Starfinder book, the Player Core errata and FAQ, the Galaxy Guide errata and the Winter 2025 errata post listed above. An entry names any other source it used; without one, no website or forum was searched for it.
+**Player Core sources**, for RULING-081 to RULING-100, and for what they add to RULING-012, RULING-021, RULING-035, RULING-072 and RULING-074, searched on 2026-12-30 (RULING-088 to RULING-100 and RULING-035: 2027-01-01): the corpus of every Starfinder book, the Player Core errata and FAQ, the Galaxy Guide errata and the Winter 2025 errata post listed above. An entry names any other source it used; without one, no website or forum was searched for it.
 
 ### RULING-001
 
@@ -308,7 +308,7 @@ A stowed item stops all but its passive effects, and `ACTIVATION_WHILE_EQUIPPED`
   - Printed exceptions: "While you possess the weapon with an aeon stone in its indentation, you gain all the benefits of the aeon stone as if it were orbiting your head." (Starfinder Player Core p. 255). "While an item is stored in your core, it provides no benefits except for the constant effects of invested items and augmentations." (Starfinder Tech Core p. 9, virtual storage). "Usage held, stowed, or within arm's reach" (Starfinder Player Core p. 285, Programmer's Plushie). "You can use your vitality network as an extradimensional storage space, sliding items into and out of thin air as if it were a null space chamber" (Starfinder Player Core p. 123, Cloud Storage).
 - **Status:** deviation
 - **Ruling:** Each activation applies as follows.
-  - **Stowed** is an item in a slot of kind `STORAGE`, of an item or of the body, or in or installed in a stowed item, so a built-in part of one too. Its state stays `carried`, which is what a `GEAR` term reads.
+  - **Stowed** is an item in a slot of kind `STORAGE`, of an item or of the body, or in or installed in a stowed item, so a built-in part of one too. Its state stays `carried`, which is what a `GEAR` term reads. A stowed grenade that a launcher fires still has its notes on that attack (RULING-035).
   - **Elsewhere.** An item that is `elsewhere` is still owned but isn't on the character: it has no Bulk, takes no hand or slot, gives no Strike and has no effect. What is in it or installed in it, at any depth, is `elsewhere` too and not stowed, a built-in part included. The books have no general rules for an item left behind, so this is a modelling choice. The limit on invested items is the exception: the book has a rule for it, and such an item counts as the next point says.
   - **Limit on invested items.** An item that is still marked `invested` counts toward the limit in every state, stowed or `elsewhere` too (Starfinder Player Core p. 282).
   - **Investiture.** By the book, removing an item ends its investiture (Starfinder Player Core p. 282), unless the item's own rule says otherwise, as an aeon stone's does (p. 283). Here `invested` is a flag that stays until the player clears it, whatever the item's state, for an item in virtual storage too, whose rule implies that it stays invested (Starfinder Tech Core p. 9). So an item that is taken off and put on again works without a new Invest an Item.
@@ -514,10 +514,12 @@ A launched grenade uses the launcher's range, tracking and actions, and the gren
 - **Official text:** "Grenades can be launched from grenade launchers, instead of thrown, using the grenade launcher's range instead of the usual range of 70 feet." (Starfinder Player Core p. 281). "This grenade launcher has a range of 30 feet and the tracking +1 trait." (Starfinder Player Core p. 275). The grenade launcher activates with two actions (Starfinder Player Core p. 281), the undermounted one with one (p. 275) and a grenade with one (p. 280).
 - **Status:** ambiguous
 - **Ruling:** The launcher gives the range, the tracking bonus and the number of actions. The grenade gives the area, damage, traits and other effects.
-- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
+  - **Ammunition.** The launcher gives its own magazine and expend. The book prints only that the grenade launcher holds six grenades (Starfinder Player Core p. 281) and the undermounted one a single loaded grenade (p. 275). That each shot expends 1, and that the undermounted launcher's magazine is 1, is derived from that and from a grenade being used up (p. 280).
+  - **Where the grenade is.** A launched grenade counts as loaded wherever the file keeps it, so its own notes are on the DC of that attack as if it were worn, and nowhere else while it is stowed. This is a modelling choice for every container. It includes the null space chamber, though nothing in one works (Starfinder Player Core p. 284), because the sheet already shows the attack from there.
+- **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19; ammunition: 2027-01-01); where the grenade is: user (2027-01-01)
 - **Evidence searched:** Gear sources: the Player Core FAQ only keeps grenades and launchers out of the soldier's primary fire.
-- **Implemented in:** MODEL-053, BUILD-043.
-- **Revisit when:** errata or a FAQ says which statistics a launched grenade uses.
+- **Implemented in:** MODEL-053, BUILD-043, BUILD-062.
+- **Revisit when:** errata or a FAQ says which statistics a launched grenade uses; for the ammunition and the place, telescope tracks ammunition and loaded grenades.
 
 ### RULING-036
 
@@ -1369,3 +1371,18 @@ A mobility enhancer in a Mod Fanatic android's own upgrade slot reduces the Spee
 - **Evidence searched:** Player Core sources: neither errata nor FAQ covers it.
 - **Implemented in:** the enhancer's entry in the data; no code.
 - **Revisit when:** errata or a FAQ covers upgrades in the android's slot.
+
+### RULING-100
+
+An attack shows its weapon's printed magazine and expend, whatever is loaded.
+
+- **Question:** A weapon's table gives a magazine and an expend, but better batteries and chem tanks hold more than the one a weapon is sold with. Which capacity does the sheet show while it doesn't track what is loaded?
+- **Official text:** the magazine and expend entries (Starfinder Player Core pp. 254–255), the charges of batteries and chem tanks by grade (p. 267), and the spell gem, which changes the charges of a weapon with the aeon trait (p. 255).
+- **Status:** deviation
+- **Ruling:** The printed values of the weapon or its mode, named as printed. They are right with the commercial battery or tank. Reading the capacity from any battery the character owns was rejected, since owning one doesn't say that it is loaded. The sheet departs from the rules in two cases, where the weapon has more charges than it says:
+  - a better battery or chem tank is loaded (Starfinder Player Core pp. 254, 267): a tactical laser with a tactical battery holds 20 charges and the sheet says 10;
+  - a spell gem powers an aeon weapon (p. 255).
+- **Decided by:** user (2027-01-01)
+- **Evidence searched:** Player Core sources: neither errata nor FAQ covers the capacity. The FAQ's answer on additional ammunition settles only which attacks use any.
+- **Implemented in:** BUILD-062.
+- **Revisit when:** telescope tracks ammunition.

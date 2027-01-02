@@ -1,6 +1,7 @@
 /** The Area Fire and Auto-Fire attacks of the weapons that can attack, each with its breakdown (BUILD-043). */
 
 import { isFieldSet } from "@bufbuild/protobuf";
+import type { Effect } from "@goodmustache/sf2e-schema/ts/sf2e/v1/effect_pb.js";
 import {
   AreaSave,
   AreaShape,
@@ -30,10 +31,12 @@ import {
 import type { Gear } from "./gear.ts";
 import { compareStrings } from "./keys.ts";
 import { itemMatches, type MatchContext } from "./match.ts";
+import { ownerOf } from "./owned.ts";
 import { computeStat, type ModifierSource, type OwnLine } from "./pipeline.ts";
+import { isActive } from "./place.ts";
 import { traitName } from "./pools.ts";
 import { dataProblem, show } from "./slots.ts";
-import type { Owner } from "./state.ts";
+import { instanceOrder, type Owner } from "./state.ts";
 import { attributePart, proficiencyPart, TEN } from "./stats.ts";
 import {
   conditionOf,
@@ -108,6 +111,7 @@ function areaAttacks(
   notes: readonly Granted[];
   unsized: readonly BuildProblem[];
 } {
+  const dcSource = dcSourceOf(gear);
   const run: Run = {
     ...damageRun(gear, problems),
     base: [
@@ -115,7 +119,9 @@ function areaAttacks(
       attributePart(gear.state, gear.state.keyAttribute),
       proficiencyPart(gear.ranks, "class-dc"),
     ],
-    sources: dcSources(gear),
+    sources: gear.sources.flatMap(dcSource),
+    dcSource,
+    ownNotes: new Map(),
     damage: new Map(),
     unsized: new Map(),
   };
@@ -149,6 +155,9 @@ interface Run extends DamageRun {
   /** The class DC without modifiers. */
   readonly base: readonly Part[];
   readonly sources: readonly DcSource[];
+  readonly dcSource: ReturnType<typeof dcSourceOf>;
+  /** What `notesOf` gives for every charge so far. */
+  readonly ownNotes: Map<EffectiveItem, readonly DcSource[]>;
   /** Of every mode so far: each launcher of a grenade deals the same, and each attack here is an area action. */
   readonly damage: Map<ReadyAttack["mode"], AreaAttack["damage"]>;
   /** The problems of areas without a size, by the item or the effect that has the area. */
@@ -435,7 +444,8 @@ const emptyNote = (
  *
  * Rules: Starfinder Player Core › Equipment › Grenades › Grenade Launchers
  * Modelling choice: the grenade gives the save, the damage and the traits, and the launcher the DC, the actions and
- * the range (RULING-035). The notes on area DCs say what the grenade does, so those that reach it are on the DC too.
+ * the range (RULING-035). The notes on area DCs say what the grenade does, so those that reach it are on the DC too,
+ * its own wherever it is.
  */
 function launched(
   run: Run,
@@ -447,17 +457,15 @@ function launched(
   const { range } = launcher.mode;
   const added = addedShots(run, launcher);
   const dcs = new Map<string, Stat>();
-  const areaNotes: Run = {
-    ...run,
-    sources: run.sources.filter(
-      ({ source: { effect } }) =>
-        effect.kind.case === "note" &&
-        effect.kind.value.selector?.target === SelectorTarget.AREA_DC,
-    ),
-  };
+  const areaNotes = run.sources.filter(({ source }) =>
+    isAreaNote(source.effect),
+  );
   const dcFor = (charge: ReadyAttack): Stat => {
     const lines = shoddyLines(run.gear, charge);
-    const notes = sourcesOf(areaNotes, charge).filter((s) => s.truth !== false);
+    const sources = [...areaNotes, ...notesOf(run, charge)];
+    const notes = sourcesOf({ ...run, sources }, charge).filter(
+      (s) => s.truth !== false,
+    );
     const key = JSON.stringify([
       lines,
       notes.map((s) => [s.source, s.via, s.effect.id]),
@@ -476,6 +484,59 @@ function launched(
       areaAttack(run, charge, shot, fired),
     );
   });
+}
+
+const isAreaNote = ({ kind }: Effect): boolean =>
+  kind.case === "note" &&
+  kind.value.selector?.target === SelectorTarget.AREA_DC;
+
+/**
+ * The grenade's own notes on area DCs that apply while it is worn, with those that apply where it is: a DC shows each
+ * text of a source once. Only the attack that fires the grenade has the others.
+ *
+ * Modelling choice: a grenade that a launcher fires counts as loaded, whatever it is in (RULING-035).
+ */
+function notesOf(
+  { gear, dcSource, ownNotes }: Run,
+  { item }: ReadyAttack,
+): readonly DcSource[] {
+  const known = ownNotes.get(item);
+  if (known !== undefined) return known;
+  const { state, loadout } = gear;
+  const { placed } = item;
+  const { entity, invested, needsInvesting } = placed;
+  const owner = ownerOf(placed, state);
+  const order = instanceOrder(state, owner);
+  const out =
+    entity === undefined
+      ? []
+      : placed.effects
+          .filter(
+            (effect) =>
+              isAreaNote(effect) &&
+              isActive(effect, {
+                effectiveState: "worn",
+                invested,
+                needsInvesting,
+              }),
+          )
+          .flatMap((effect) =>
+            dcSource({
+              effect,
+              source: entity.id,
+              // `sourcesOf` judges `when` with the attack.
+              truth: true,
+              unverified: gear.unverifiedItems.has(placed.address),
+              order,
+              item: placed.address,
+              siblings: placed.effects,
+              ctx: { loadout },
+              ...(effect.when === undefined ? {} : { when: effect.when }),
+              ...(owner.via === undefined ? {} : { via: owner.via }),
+            }),
+          );
+  ownNotes.set(item, out);
+  return out;
 }
 
 // ---- Damage ------------------------------------------------------------------------------------------------------
@@ -527,10 +588,12 @@ const DC_TARGETS: ReadonlySet<SelectorTarget> = new Set([
   SelectorTarget.ALL_CHECKS_AND_DCS,
 ]);
 
-/** The modifiers and notes for area DCs, each with what it reaches. */
-function dcSources(gear: Gear): readonly DcSource[] {
+/** Gives for a modifier or note on area DCs what it reaches, and nothing for any other source. */
+function dcSourceOf(
+  gear: Gear,
+): (source: ModifierSource) => readonly DcSource[] {
   const reachOfHost = hostReach(gear.loadout.entries, gear.state);
-  return gear.sources.flatMap((source) => {
+  return (source) => {
     const { kind } = source.effect;
     if (kind.case !== "modifier" && kind.case !== "note") return [];
     const { selector } = kind.value;
@@ -548,7 +611,7 @@ function dcSources(gear: Gear): readonly DcSource[] {
         ),
       },
     ];
-  });
+  };
 }
 
 function reachOf(

@@ -32,6 +32,7 @@ export interface ReadyAttack {
  *
  * Rules: Starfinder Player Core › Playing the Game › Actions › Basic Actions › Specialty Basic Actions › Area Fire
  * Rules: Starfinder Player Core › Playing the Game › Actions › Basic Actions › Specialty Basic Actions › Auto-Fire
+ * Modelling choice: an undermounted launcher's Launch counts as an area action (RULING-035).
  */
 export const AREA_ACTION: readonly string[] = ["area"];
 export const STRIKE_ACTION: readonly string[] = [];

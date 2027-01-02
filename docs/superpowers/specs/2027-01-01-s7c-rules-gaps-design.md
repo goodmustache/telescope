@@ -81,8 +81,8 @@ Prior art (Paizo forum and Pathfinder Second Edition, 2027-01-01; read from sear
 
 - **Rule:** PC p. 391, Duplicate Effects: only one instance of the same thing applies, the higher level one.
 - **Case:** `item.abadarcorp-travel-suit` has two upgrade slots. A commercial plus a tactical `item.load-lifter` (PC p. 270) give Strength +0 a limit of 8 Bulk; the book's is 7.
-- **Builder:** in `stack` (`stacking.ts:31`), of several applied untyped bonuses with the same item as source and the same effect id, only the highest counts; the others are `suppressed`. It reaches only the load lifter: the untyped bonuses of `item.cardiac-accelerator` are situational, only listed.
-- **Ruling:** an exception to `RULING-004`; different items, feats and all penalties keep adding up.
+- **Builder:** in `stack` (`stacking.ts:31`), of several applied untyped bonuses with the same item as source and the same effect id, only the highest counts, and of such penalties only the worst; the others are `suppressed`. Of the bonuses it reaches only the load lifter, and of the penalties the Speed penalty of two copies of one shield: the untyped bonuses of `item.cardiac-accelerator` are situational, only listed.
+- **Ruling:** an exception to `RULING-004`; different items and feats keep adding up.
 - **Tests:** two grades, in both orders; two of one grade; two different items; two penalties; two situational lines.
 
 ### 6. Mobility enhancer

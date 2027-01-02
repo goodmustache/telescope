@@ -31,7 +31,7 @@ This log is the project's single record of rulings against the official rules, f
 
 - Pathfinder shares the rules engine, so its text counts as an analogy, never as the rule. Its errata were read in secondary copies. RULING-072 is the exception: Pathfinder Player Core (second printing, 2026) is a source for the entries that a Starfinder book names but doesn't print.
 
-**Player Core sources**, for RULING-081 to RULING-100, and for what they add to RULING-004, RULING-012, RULING-021, RULING-035, RULING-072 and RULING-074, searched on 2026-12-30 (RULING-088 to RULING-100 and RULING-035: 2027-01-01): the corpus of every Starfinder book, the Player Core errata and FAQ, the Galaxy Guide errata and the Winter 2025 errata post listed above. An entry names any other source it used; without one, no website or forum was searched for it.
+**Player Core sources**, for RULING-081 to RULING-100, and for what they add to RULING-004, RULING-012, RULING-021, RULING-035, RULING-072 and RULING-074, searched on 2026-12-30 (RULING-088 to RULING-100, RULING-004 and RULING-035: 2027-01-01): the corpus of every Starfinder book, the Player Core errata and FAQ, the Galaxy Guide errata and the Winter 2025 errata post listed above. An entry names any other source it used; without one, no website or forum was searched for it.
 
 ### RULING-001
 
@@ -77,11 +77,11 @@ A bonus or penalty to a check also applies to the DC derived from that check.
 Untyped bonuses add together.
 
 - **Question:** How do several untyped bonuses to one statistic combine?
-- **Official text:** "If you have different types of bonuses that would apply to the same roll, you'll add them all. But if you have multiple bonuses of the same type, you can use only the highest bonus on a given roll—they aren't cumulative." (Starfinder Player Core p. 392). "Unlike bonuses, penalties can also be untyped, in which case they won't be classified as "circumstance," "item," or "status." Unlike other penalties, you always add all your untyped penalties together rather than simply taking the worst one." (Starfinder Player Core p. 393).
+- **Official text:** "If you have different types of bonuses that would apply to the same roll, you'll add them all. But if you have multiple bonuses of the same type, you can use only the highest bonus on a given roll—they aren't cumulative." (Starfinder Player Core p. 392). "Unlike bonuses, penalties can also be untyped, in which case they won't be classified as "circumstance," "item," or "status." Unlike other penalties, you always add all your untyped penalties together rather than simply taking the worst one." (Starfinder Player Core p. 393). "When you’re affected by the same thing multiple times, only one instance applies, using the higher level or rank of the effects, or the newer effect if the two are equal." (Starfinder Player Core p. 391).
 - **Status:** rules-silent
-- **Ruling:** The rules define untyped penalties only. An untyped bonus in data adds to every other untyped bonus, like untyped penalties; typed bonuses and penalties keep the highest-per-type and worst-per-type rule. Exception: the same item twice is one thing affecting the character twice, of which only one instance applies (Starfinder Player Core p. 391, Duplicate Effects). So of the untyped bonuses that one effect of one item gives from several copies or grades, only the highest counts, and of its untyped penalties only the worst. Page 393 is read as being about penalties from different things. Two held copies of one shield therefore take their Speed penalty once. Different items and feats keep adding.
+- **Ruling:** The rules define untyped penalties only. An untyped bonus in data adds to every other untyped bonus, like untyped penalties; typed bonuses and penalties keep the highest-per-type and worst-per-type rule. Exception: the same item twice is one thing affecting the character twice, of which only one instance applies (Starfinder Player Core p. 391, Duplicate Effects). So of the untyped bonuses that one effect of one item gives from several copies or grades, only the highest counts, and of its untyped penalties only the worst. Page 391 keeps the instance of the higher level; taking the highest bonus and the worst penalty instead is a simplification, like the rule for typed ones. Page 393 is read as being about penalties from different things. Two held copies of one shield therefore take their Speed penalty once. Different items and feats keep adding.
 - **Decided by:** user (2026-12-12); the exception, user (2027-01-01)
-- **Evidence searched:** Standard sources: no official ruling; forum consensus is that untyped bonuses stack. Pathfinder Second Edition, for the exception (2027-01-01): it has both rules, and no official answer was found. Players are split on two identical aeon stones (<https://paizo.com/threads/rzs6k6ix>), and most would not add a penalty that one source repeats (<https://paizo.com/threads/rzs7smug>). Against: Foundry's system adds every untyped modifier, without a check for the same source.
+- **Evidence searched:** Standard sources: no official ruling; forum consensus is that untyped bonuses stack. Pathfinder Second Edition, for the exception (2027-01-01): it has both rules, and no official answer was found. Players are split on two identical aeon stones (<https://paizo.com/threads/rzs6k6ix>), and most would not add a penalty that one source repeats (<https://paizo.com/threads/rzs7smug>). Against: Foundry's system adds every untyped modifier, without a check for the same source. Player Core sources: nothing more on two copies of one item.
 - **Implemented in:** BUILD-023; sf2e-schema `BONUS_TYPE_UNTYPED` annotation.
 - **Revisit when:** a book or errata defines untyped bonuses.
 
@@ -519,7 +519,7 @@ A launched grenade uses the launcher's range, tracking and actions, and the gren
   - **Area action.** The undermounted launcher's Launch counts as an area action, as the grenade launcher's does: it fires the same grenades in the same way, with a save and no attack roll. So what applies only to Strikes, such as the extra damage of Aim, leaves it alone.
 - **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19; ammunition: 2027-01-01); where the grenade is, and the area action: user (2027-01-01)
 - **Evidence searched:** Gear sources: the Player Core FAQ only keeps grenades and launchers out of the soldier's primary fire. Pathfinder Second Edition, for the area action (2027-01-01): no official answer. By analogy, a siege weapon's Launch in Guns & Gears has the attack trait, uses a basic save and isn't called a Strike (read from search summaries only).
-- **Implemented in:** MODEL-053, BUILD-043, BUILD-062.
+- **Implemented in:** MODEL-053, BUILD-020, BUILD-043, BUILD-062.
 - **Revisit when:** errata or a FAQ says which statistics a launched grenade uses; for the ammunition and the place, telescope tracks ammunition and loaded grenades.
 
 ### RULING-036
@@ -542,7 +542,7 @@ Armor check and Speed penalties are untyped.
 - **Question:** What type are the penalties armor gives to skill checks and Speed?
 - **Official text:** "While wearing your armor, you take this penalty to Strength- and Dexterity-based skill checks, except for those that have the attack trait." and "While wearing armor, you take the penalty listed in this entry to your Speed" (Starfinder Player Core p. 245). "Unlike bonuses, penalties can also be untyped" (Starfinder Player Core p. 393).
 - **Status:** rules-silent
-- **Ruling:** Both are untyped, since p. 245 names no type, so they add to every other penalty.
+- **Ruling:** Both are untyped, since p. 245 names no type, so they add to the penalties of every other item (RULING-004).
 - **Decided by:** recorded default, no answer in the errata or FAQ (2026-12-19)
 - **Evidence searched:** Gear sources: no entry on the type of armor penalties. Pathfinder doesn't settle it, but is consistent with the ruling: its check penalty names no type either (Pathfinder Player Core p. 271, <https://2e.aonprd.com/Rules.aspx?ID=2173>), and untyped penalties all add up (Pathfinder Player Core p. 400, <https://2e.aonprd.com/Rules.aspx?ID=2278>).
 - **Implemented in:** BUILD-041.

@@ -2042,6 +2042,10 @@ describe("validateV3 inventory", () => {
     ["with the greatest quantity", { quantity: 10_000 }],
     ["a slot without a place", { slot: "barrel" }],
     [
+      "a material whose id is of another kind",
+      { material: { id: "item.x", grade: "low" } },
+    ],
+    [
       "a custom item with an unknown slot kind",
       {
         item: undefined,

@@ -1309,6 +1309,112 @@ describe("what reaches a Strike", () => {
     ]);
   });
 
+  it("[BUILD-031] what an item carries for its own id reaches only the copy that carries it", () => {
+    const AXE = { groupIds: ["weapon-group.axe"] };
+    const both = (selector: JsonObject) => {
+      const carried = (value: number) => [
+        {
+          ...modifier("m", "STRIKE_DAMAGE", value),
+          modifier: {
+            selector: { target: "SELECTOR_TARGET_STRIKE_DAMAGE", ...selector },
+            bonusType: "BONUS_TYPE_UNTYPED",
+            value: { constant: value },
+          },
+        },
+        {
+          id: "n",
+          activation: PASSIVE,
+          note: {
+            selector: { target: "SELECTOR_TARGET_STRIKE_ATTACK", ...selector },
+            text: {
+              origin: "TEXT_ORIGIN_ORIGINAL",
+              markdown: `Burns for ${String(value)}.`,
+            },
+          },
+        },
+      ];
+      const graded = blade(
+        "blade",
+        {},
+        {
+          body: {
+            variants: [
+              { grade: "ITEM_GRADE_COMMERCIAL" },
+              { grade: "ITEM_GRADE_TACTICAL", effects: carried(2) },
+            ],
+          },
+          rest: { effects: carried(1) },
+        },
+      );
+      return armed([graded, blade("other")], {
+        hands: 3,
+        inventory: [
+          entry("blade-1", wielded),
+          entry("blade-2", { ...wielded, grade: "tactical" }),
+          entry("other-1", wielded),
+        ],
+      }).sheet.strikes.map((s) => [
+        s.item,
+        s.damage.bonus.modifiers.map((m) => m.value),
+        s.attack.notes,
+      ]);
+    };
+    const first = ["blade-1", [1], ["Burns for 1."]];
+    const second = ["blade-2", [2], ["Burns for 2."]];
+    const all = ["other-1", [1, 2], ["Burns for 1.", "Burns for 2."]];
+    const none = ["other-1", [], []];
+    const alone = [first, second, none];
+    expect(both({ key: "item.blade" })).toEqual(alone);
+    expect(both({ weapon: { itemIds: ["item.blade"] } })).toEqual(alone);
+    expect(both({ weapon: { itemIds: ["item.blade", "item.other"] } })).toEqual(
+      [first, second, all],
+    );
+    const beam = ["weapon-group.beam"];
+    expect(
+      both({ weapon: { itemIds: ["item.blade"], groupIds: beam } }),
+    ).toEqual([["blade-1", [], []], ["blade-2", [], []], none]);
+    expect(both({ weapon: AXE })).toEqual([
+      ["blade-1", ...all.slice(1)],
+      ["blade-2", ...all.slice(1)],
+      all,
+    ]);
+  });
+
+  it("[BUILD-031] so does what granted copies carry, beside a bought one and each other", () => {
+    const own = (value: number) => [
+      modifier("m", "STRIKE_DAMAGE", value, {}, "item.blade"),
+    ];
+    const variants = [
+      { grade: "ITEM_GRADE_COMMERCIAL" },
+      { grade: "ITEM_GRADE_TACTICAL", effects: own(2) },
+    ];
+    const weapon = blade(
+      "blade",
+      {},
+      { body: { variants }, rest: { effects: own(1) } },
+    );
+    const gift = (id: string, more: JsonObject = {}) =>
+      grantFixed(id, "item.blade", {
+        state: "ITEM_STATE_WIELDED",
+        separate: true,
+        ...more,
+      });
+    const tactical = gift("b", { grade: "ITEM_GRADE_TACTICAL" });
+    const at = (background: readonly JsonObject[], grades: string[] = []) =>
+      armed([weapon], {
+        hands: 3,
+        background,
+        inventory: grades.map((grade, i) =>
+          entry(`blade-${String(i)}`, { ...wielded, grade }),
+        ),
+      }).sheet.strikes.map((s) => s.damage.bonus.modifiers.map((m) => m.value));
+    expect(at([gift("a")])).toEqual([[1]]);
+    expect(at([gift("a")], ["tactical"])).toEqual([[1], [2]]);
+    expect(at([tactical], ["commercial"])).toEqual([[2], [1]]);
+    expect(at([gift("a"), tactical])).toEqual([[1], [2]]);
+    expect(at([gift("a"), gift("b")])).toEqual([[1], [1]]);
+  });
+
   it("[BUILD-042] every total is the sum of its breakdown", () => {
     const all = pair([
       modifier("a", "STRIKE_ATTACK", 2),

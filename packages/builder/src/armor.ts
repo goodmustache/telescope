@@ -1,4 +1,4 @@
-/** AC, and what the armor's and shields' own statistics do to the other stats (BUILD-038, BUILD-041). */
+/** AC, and what the armor's and shields' own statistics do to the other stats (BUILD-038, BUILD-041, BUILD-061). */
 import { create, isFieldSet } from "@bufbuild/protobuf";
 import {
   ArmorCategory,
@@ -38,6 +38,7 @@ import type { Gear } from "./gear.ts";
 import {
   type ArmorSheet,
   computeStat,
+  GREATER_COVER_STATISTIC,
   type ModifierSource,
   type OwnLine,
 } from "./pipeline.ts";
@@ -436,7 +437,62 @@ function shieldNotes(gear: Gear, item: EffectiveItem): string[] {
   return notes;
 }
 
-/** A shield's lines on AC, which only raising it or taking cover gives, its Speed penalty and its notes. */
+/**
+ * The circumstance bonus of greater cover.
+ *
+ * Rules: Starfinder Player Core › Playing the Game › Movement › Cover
+ */
+const GREATER_COVER = 4;
+
+/**
+ * Whether taking cover behind the raised shield gives greater cover, since it gives standard cover of its own.
+ *
+ * Rules: Starfinder Player Core › Equipment › Shields › Attacking with a Shield › Shield Traits
+ */
+const givesCover = (item: EffectiveItem) => has(item.traits, "hefty");
+
+/**
+ * The greater cover that taking cover behind a raised hefty shield gives, beside AC, with a note on what it applies to
+ * (BUILD-061).
+ *
+ * Rules: Starfinder Player Core › Equipment › Shields › Attacking with a Shield › Shield Traits
+ * Rules: Starfinder Player Core › Playing the Game › Actions › Basic Actions › Basic Actions › Take Cover
+ * Rules: Starfinder Player Core › Playing the Game › Movement › Cover
+ * Rules: Starfinder Player Core › Skills › Skills › Stealth (Dex) › Sneak
+ * Modelling choice: a shield that gives no cover of its own raises AC only (RULING-090).
+ */
+function greaterCover(item: EffectiveItem, doubted: boolean): ModifierSource[] {
+  if (!givesCover(item)) return [];
+  const on = (target: SelectorTarget, key: string, checks: string) => [
+    sourceOf(
+      item,
+      GREATER_COVER_STATISTIC,
+      modifierOf(target, key, BonusType.CIRCUMSTANCE, GREATER_COVER),
+      doubted,
+      "situational",
+    ),
+    sourceOf(
+      item,
+      GREATER_COVER_STATISTIC,
+      noteOf(
+        target,
+        key,
+        `Taking Cover behind ${show(item.placed.address)} helps only ${checks}.`,
+      ),
+      doubted,
+    ),
+  ];
+  return [
+    ...on(SelectorTarget.SAVE, "reflex", "Reflex saves against area effects"),
+    ...on(
+      SelectorTarget.SKILL,
+      "skill.stealth",
+      "Stealth checks to Hide or otherwise avoid detection, but not to Sneak, which gets the +2 of standard cover",
+    ),
+  ];
+}
+
+/** A shield's lines on AC, which only raising it or taking cover gives, its other lines and its notes on AC. */
 function shieldParts(
   gear: Gear,
   item: EffectiveItem,
@@ -471,12 +527,16 @@ function shieldParts(
     status: "situational",
     unverified: doubted,
   });
+  // A shield's own bonus for taking cover wins over that of greater cover (BUILD-061).
+  const cover = isFieldSet(shield, ShieldStatsSchema.field.coverAcBonus)
+    ? shield.coverAcBonus
+    : givesCover(item)
+      ? GREATER_COVER
+      : undefined;
   const bonuses = [
     // Rules: Starfinder Player Core › Equipment › Shields › Shield Statistics › AC Bonus
     ...(shield.acBonus === 0 ? [] : [line("ac-bonus", shield.acBonus)]),
-    ...(isFieldSet(shield, ShieldStatsSchema.field.coverAcBonus)
-      ? [line("cover-ac-bonus", shield.coverAcBonus)]
-      : []),
+    ...(cover === undefined ? [] : [line("cover-ac-bonus", cover)]),
   ];
   return {
     // Rules: Starfinder Player Core › Equipment › Shoddy Items
@@ -485,7 +545,7 @@ function shieldParts(
       item.placed.shoddy && bonuses.length > 0
         ? [...bonuses, line("shoddy", -2, "item")]
         : bonuses,
-    sources,
+    sources: [...sources, ...greaterCover(item, doubted)],
     notes: shieldNotes(gear, item).map((text) =>
       sourceOf(item, "shield", noteOf(SelectorTarget.AC, "", text), doubted),
     ),

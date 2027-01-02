@@ -59,6 +59,14 @@ export interface MatchContext {
   readonly self?: boolean;
   /** The picks of a choice of the effect's owner. Without it, `fromChoice` matches nothing. */
   readonly picks?: (choiceId: string) => readonly Pick[];
+  /** The owned item that carries the effect: in `itemIds`, its id names that copy only. */
+  readonly carrier?: Carrier;
+}
+
+/** An owned item by its entity id and its address. */
+export interface Carrier {
+  readonly itemId: string;
+  readonly address: string;
 }
 
 /**
@@ -86,7 +94,7 @@ export function weaponMatches(
     (m.hands === 0 || m.hands === a.hands) &&
     anyOf(m.groupIds, a.groupId) &&
     anyOf(m.damageTypeIds, a.damageTypeId) &&
-    (m.itemIds.length === 0 || isOneOf(m.itemIds, a.item)) &&
+    (m.itemIds.length === 0 || isOneOf(m.itemIds, a.item, ctx.carrier)) &&
     (m.fromChoice === "" ||
       isPicked(ctx.picks?.(m.fromChoice) ?? [], a.item)) &&
     (!m.host || ctx.self === true)
@@ -94,13 +102,17 @@ export function weaponMatches(
 }
 
 /** Whether `i` is armor that `m` selects; clothing of the unarmored category is armor here. */
-export function armorMatches(m: ArmorMatch, i: ItemView): boolean {
+export function armorMatches(
+  m: ArmorMatch,
+  i: ItemView,
+  carrier?: Carrier,
+): boolean {
   const { armor } = i.body;
   return (
     armor !== undefined &&
     anyOf(m.categories, armor.category) &&
     traitsMatch(m.traits, m.traitsMatch, i.traits) &&
-    (m.itemIds.length === 0 || isOneOf(m.itemIds, i)) &&
+    (m.itemIds.length === 0 || isOneOf(m.itemIds, i, carrier)) &&
     (!m.removable || !armor.exclusive)
   );
 }
@@ -119,9 +131,10 @@ export function itemMatches(
       attackViews(i).some((a) =>
         m.weapon.some((w) => weaponMatches(w, a, ctx)),
       )) &&
-    (m.armor.length === 0 || m.armor.some((a) => armorMatches(a, i))) &&
+    (m.armor.length === 0 ||
+      m.armor.some((a) => armorMatches(a, i, ctx.carrier))) &&
     traitsMatch(m.traits, m.traitsMatch, i.traits) &&
-    (m.itemIds.length === 0 || isOneOf(m.itemIds, i)) &&
+    (m.itemIds.length === 0 || isOneOf(m.itemIds, i, ctx.carrier)) &&
     (m.grades.length === 0 ||
       (i.grade !== undefined && m.grades.includes(i.grade))) &&
     (!isFieldSet(m, ItemMatchSchema.field.maxLevel) || i.level <= m.maxLevel) &&
@@ -246,9 +259,22 @@ const anyOf = <T>(wanted: readonly T[], value: T): boolean =>
 const intersects = <T>(wanted: readonly T[], has: ReadonlySet<T>): boolean =>
   wanted.some((value) => has.has(value));
 
-const isOneOf = (ids: readonly string[], i: ItemView): boolean =>
-  ids.includes(i.itemId) ||
-  (i.baseItemId !== undefined && ids.includes(i.baseItemId));
+/**
+ * Whether one of `ids` names the item or the one it is based on.
+ *
+ * Modelling choice: each copy of an item carries its own effects, so the id of the `carrier` of an effect names that
+ * copy only (BUILD-031).
+ */
+export const isOneOf = (
+  ids: readonly string[],
+  i: ItemView,
+  carrier?: Carrier,
+): boolean =>
+  ids.some(
+    (id) =>
+      (id === i.itemId || id === i.baseItemId) &&
+      (id !== carrier?.itemId || i.address === carrier.address),
+  );
 
 /** Whether one of `picks` is `i`: an entity pick is every copy of the item, an `{ owned }` pick that one only (BUILD-035). */
 export const isPicked = (picks: readonly Pick[], i: ItemView): boolean =>

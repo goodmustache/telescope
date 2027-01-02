@@ -1,3 +1,4 @@
+import type { JsonObject } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import { breaksRule } from "../test/breaks-rule.ts";
 import { character } from "../test/fixtures/activate.ts";
@@ -454,6 +455,43 @@ describe("computeSheet", () => {
     ]);
   });
 
+  const noted = (id: string, target: string, markdown: string, key = "") =>
+    eff({
+      id,
+      note: {
+        text: { origin: "TEXT_ORIGIN_ORIGINAL", markdown },
+        selector: {
+          target: `SELECTOR_TARGET_${target}`,
+          ...(key === "" ? {} : { key }),
+        },
+      },
+    });
+
+  it("[BUILD-021] a note on initiative is one on Perception, skills and Lores, and on the sheet", () => {
+    const sheet = sheetOf([
+      src("feat.a", noted("n", "INITIATIVE", "Go early.")),
+    ]);
+    for (const id of ["perception", "skill.brawn", "lore.spacefaring"])
+      expect(stat(sheet, id).notes).toEqual(["Go early."]);
+    expect(stat(sheet, "save.will").notes).toEqual([]);
+    expect(sheet.notes.map((n) => n.id)).toEqual(["Go early."]);
+    expect(sheet.initiative).toEqual([]);
+  });
+
+  it("[BUILD-021] the same text from one source is on a stat once", () => {
+    const sheet = sheetOf([
+      src("feat.a", noted("n", "ALL_SKILLS", "Ask a friend.")),
+      src("feat.a", noted("m", "SKILL", "Ask a friend.", "skill.brawn")),
+      src("feat.a", noted("o", "ALL_SKILLS", "Ask twice.")),
+      src("feat.b", noted("n", "SKILL", "Ask a friend.", "skill.brawn")),
+    ]);
+    expect(stat(sheet, "skill.brawn").notes).toEqual([
+      "Ask a friend.",
+      "Ask twice.",
+      "Ask a friend.",
+    ]);
+  });
+
   it("[BUILD-021] a situational initiative note says so", () => {
     const sheet = sheetOf([
       src("feat.a", modifier("m", "INITIATIVE", 2), { truth: "situational" }),
@@ -703,9 +741,16 @@ describe("computeSheet", () => {
     });
     expect(stat(sheet, "movement.fly")).toEqual({
       id: "movement.fly",
-      total: 0,
+      total: 5,
       base: [{ label: "speed", value: 0 }],
       modifiers: [
+        {
+          value: 5,
+          bonusType: "status",
+          source: "feat.c",
+          effectId: "quick",
+          status: "applied",
+        },
         {
           value: 20,
           bonusType: "untyped",
@@ -1352,6 +1397,55 @@ describe("computeSheet", () => {
         [heavy(-5)],
       );
       expect(total(stuck, "movement.land")).toBe(2);
+    });
+
+    it("[BUILD-020] [BUILD-026] [BUILD-041] a toggled Speed lists what every Speed takes, and its penalty leaves 5 feet of it", () => {
+      // The ids the builder gives an item's own lines.
+      breaksRule("string.pattern");
+      const limbs = (value: JsonObject, movementId = "movement.swim") =>
+        src(
+          "feat.a",
+          eff({
+            id: "limbs",
+            activation: "ACTIVATION_TOGGLED",
+            toggleId: "t",
+            label: "T",
+            setSpeed: { movementId, value },
+          }),
+        );
+      const swim = (
+        sources: readonly ModifierSource[],
+        own: readonly ModifierSource[],
+        id = "movement.swim",
+      ) => {
+        const { total: sum, modifiers } = stat(wearing(sources, own), id);
+        return [
+          sum,
+          modifiers.map((m) => `${m.effectId} ${m.value} ${m.status}`),
+        ];
+      };
+      const quick = src("feat.b", modifier("quick", "SPEED", 5));
+      const LIMBS = "limbs 20 situational";
+      expect(swim([limbs({ constant: 20 }), quick], [heavy(-10)])).toEqual([
+        -5,
+        ["quick 5 applied", LIMBS, "item:speed-penalty -10 applied"],
+      ]);
+      // 5 feet are left of 10, then of the higher of 10 and 15.
+      const ten = limbs({ constant: 10 });
+      expect(swim([ten], [heavy(-10)])[0]).toBe(-5);
+      expect(swim([ten, limbs({ constant: 15 })], [heavy(-20)])[0]).toBe(-10);
+      expect(swim([limbs({ constant: 15 }), ten], [heavy(-20)])[0]).toBe(-10);
+      // Nobody knows what is left of a speed whose value only play gives.
+      const unknown = limbs({ ref: { kind: "REF_KIND_FREE_HANDS" } });
+      expect(swim([unknown], [heavy(-10)])[0]).toBe(-10);
+      // A speed that always applies keeps its one penalty, judged on that speed.
+      expect(
+        swim(
+          [land(10), limbs({ constant: 20 }, "movement.land")],
+          [heavy(-10)],
+          "movement.land",
+        ),
+      ).toEqual([5, [LIMBS, "item:speed-penalty -5 applied"]]);
     });
 
     it("[BUILD-023] [BUILD-049] a Speed penalty from an item that stands unverified is a marked line, and one that holds only sometimes isn't counted", () => {

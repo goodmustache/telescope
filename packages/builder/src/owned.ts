@@ -41,7 +41,7 @@ import { type AccessGrant, isDoubtedItem } from "./access.ts";
 import { sizeAt } from "./body.ts";
 import { withItemPicks } from "./item-choices.ts";
 import { compareStrings, ownerChoiceKey } from "./keys.ts";
-import { type ItemView, itemMatches } from "./match.ts";
+import { type Carrier, type ItemView, itemMatches } from "./match.ts";
 import { evaluate, readsLoadout } from "./predicate.ts";
 import { dataProblem, ofEffect, show } from "./slots.ts";
 import {
@@ -637,6 +637,8 @@ interface GradeChange {
   readonly picks: (choiceId: string) => readonly Pick[];
   /** What has it is unverified. */
   readonly unverified: boolean;
+  /** The owned item that carries it. */
+  readonly carrier?: Carrier;
 }
 
 const changesGrade = (effect: Effect): boolean =>
@@ -656,10 +658,13 @@ function gradeChanges(
   state: State,
   picks: GradeChange["picks"],
   unverified: boolean,
+  address: Address | undefined,
 ): { changes: GradeChange[]; problems: BuildProblem[]; notes: GearNote[] } {
   const changes: GradeChange[] = [];
   const problems: BuildProblem[] = [];
   const notes: GearNote[] = [];
+  const carrier =
+    address === undefined ? undefined : { itemId: owner.entityId, address };
   for (const effect of effects) {
     if (effect.kind.case !== "modifyItem" || !changesGrade(effect)) continue;
     const { items, grade } = effect.kind.value;
@@ -692,7 +697,14 @@ function gradeChanges(
         source: owner.entityId,
         ...opt("via", owner.via),
       });
-    else changes.push({ items, grade, picks, unverified });
+    else
+      changes.push({
+        items,
+        grade,
+        picks,
+        unverified,
+        ...opt("carrier", carrier),
+      });
   }
   return { changes, problems, notes };
 }
@@ -714,14 +726,15 @@ function grantedGradeChanges(
     .toSorted((a, b) => a.order - b.order)
     .map(({ owner }) => {
       const key = instanceKey(owner);
+      const address = copies.get(key)?.address;
       const found = gradeChanges(
         state.entities.get(owner.entityId)?.effects ?? [],
         owner,
         state,
         (id) => state.choicePicks.get(ownerChoiceKey(owner, id)) ?? [],
         unverifiedOwners.has(key),
+        address,
       );
-      const address = copies.get(key)?.address;
       if (address === undefined) return found;
       if (without.has(address)) return { ...found, changes: [], notes: [] };
       if (found.changes.length > 0) regraders.push(address);
@@ -1230,6 +1243,7 @@ class Collection {
       return itemMatches(change.items, view, {
         characterLevel: this.state.level,
         picks: change.picks,
+        ...opt("carrier", change.carrier),
       })
         ? change.grade
         : current;
@@ -1480,6 +1494,7 @@ export function collectOwned(
       state,
       (id) => picks?.get(ownerChoiceKey(owner, id)) ?? [],
       node.doubted,
+      address,
     );
     problems.push(...found.problems);
     if (without.has(address)) continue;

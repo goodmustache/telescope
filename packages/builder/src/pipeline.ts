@@ -96,6 +96,10 @@ export interface ArmorSheet {
   readonly sources: readonly ModifierSource[];
 }
 
+/** The name of the lines and notes that a shield gives for greater cover (BUILD-061), and their effect id. */
+export const GREATER_COVER_STATISTIC = "greater-cover";
+const GREATER_COVER_EFFECT = `item:${GREATER_COVER_STATISTIC}`;
+
 /** The sheet without what it says of the owned items. */
 export type CharacterSheet = Omit<
   Sheet,
@@ -141,7 +145,8 @@ const NONE: ReadonlySet<string> = new Set();
 
 /**
  * One statistic: its base parts, the modifiers of `sources` whose selector `reaches` it, and the lines of an item's
- * own statistics, all stacked together. A note that reaches it is a note of the stat, and so is an initiative modifier.
+ * own statistics, all stacked together. A note that reaches it is a note of the stat, the same text from one source
+ * once, and so is an initiative modifier.
  * A source whose truth is false adds nothing; neither does one whose value is an error, which the build reports.
  * Its lines say which of their sources are unverified; only a comparison says it of the total (BUILD-049).
  *
@@ -157,6 +162,7 @@ export function computeStat(
 ): Stat {
   const lines: Line[] = [];
   const notes: string[] = [];
+  const noted = new Set<string>();
   for (const s of sources) {
     const { kind } = s.effect;
     if (s.truth === false) continue;
@@ -164,7 +170,10 @@ export function computeStat(
     const { selector } = kind.value;
     if (selector === undefined || !reaches(selector)) continue;
     if (kind.case === "note") {
-      notes.push(kind.value.text?.markdown ?? "");
+      const text = kind.value.text?.markdown ?? "";
+      const key = JSON.stringify([s.source, text]);
+      if (!noted.has(key)) notes.push(text);
+      noted.add(key);
       continue;
     }
     const line = lineOf(s, kind.value, state);
@@ -255,8 +264,29 @@ export const computeSheet: (
   const alwaysOn = live.filter(isAlwaysOn);
 
   const speedBases = collectSpeeds(alwaysOn, value);
-  // The speeds with an always-on value: only they take `SPEED` modifiers.
-  const speedIds = [...speedBases.keys()].toSorted(compareStrings);
+  // A toggled or situational `setSpeed` is listed as situational on its speed, never summed (BUILD-020).
+  const otherSpeeds = new Map<string, ModifierLine[]>();
+  /** The highest known value of those lines. */
+  const highestOther = new Map<string, number>();
+  for (const s of live) {
+    if (s.effect.kind.case !== "setSpeed" || !isSituational(s)) continue;
+    const v = value(s.effect.kind.value.value, s);
+    if (v === undefined) continue;
+    const id = s.effect.kind.value.movementId;
+    if ("value" in v)
+      highestOther.set(id, Math.max(highestOther.get(id) ?? v.value, v.value));
+    add(otherSpeeds, id, {
+      value: "value" in v ? v.value : 0,
+      bonusType: "untyped",
+      source: s.source,
+      effectId: s.effect.id,
+      status: "situational",
+      ...(s.unverified ? { unverified: true } : {}),
+    });
+  }
+  const speedIds = [
+    ...new Set([...speedBases.keys(), ...otherSpeeds.keys()]),
+  ].toSorted(compareStrings);
   const { stats: bases, index } = baseStats(
     extras.ranks ?? state,
     extras.ancestry,
@@ -282,7 +312,7 @@ export const computeSheet: (
     else if (kind.case !== "modifier") continue;
     const { selector } = kind.value;
     const ids =
-      kind.case === "modifier" && selector?.target === SelectorTarget.INITIATIVE
+      selector?.target === SelectorTarget.INITIATIVE
         ? initiative
         : reach(selector, index, speedIds, ownLores(state, s));
     const isPenalty =
@@ -291,22 +321,6 @@ export const computeSheet: (
       selector?.target === SelectorTarget.SPEED;
     const map = isPenalty ? speedPenalties : reaching;
     for (const id of ids) add(map, id, s);
-  }
-
-  // A toggled or situational `setSpeed` is listed as situational on its speed, never summed (BUILD-020).
-  const otherSpeeds = new Map<string, ModifierLine[]>();
-  for (const s of live) {
-    if (s.effect.kind.case !== "setSpeed" || !isSituational(s)) continue;
-    const v = value(s.effect.kind.value.value, s);
-    if (v === undefined) continue;
-    add(otherSpeeds, s.effect.kind.value.movementId, {
-      value: "value" in v ? v.value : 0,
-      bonusType: "untyped",
-      source: s.source,
-      effectId: s.effect.id,
-      status: "situational",
-      ...(s.unverified ? { unverified: true } : {}),
-    });
   }
 
   const finish = (
@@ -335,27 +349,40 @@ export const computeSheet: (
   }
   // Modelling choice: a DC derived from a check carries the check's always-on modifiers (RULING-003).
   // Rules: Starfinder Player Core › Playing the Game › Checks › Step 3: Compare to DC › Getting a DC from a Modifier
+  // Greater cover leaves the Reflex DC, which no area effect is rolled against (BUILD-061).
+  // Modelling choice: it stays on the Stealth DC, which Seek is rolled against, with its note (RULING-090).
+  // Rules: Starfinder Player Core › Playing the Game › Movement › Cover
+  // Rules: Starfinder Player Core › Playing the Game › Actions › Basic Actions › Basic Actions › Seek
   for (const check of checks) {
     const id = `dc.${check.id}`;
+    const noCover = check.id === "save.reflex";
+    const cover = noCover
+      ? []
+      : (reaching.get(check.id) ?? []).flatMap(({ effect: { id, kind } }) =>
+          id === GREATER_COVER_EFFECT && kind.case === "note"
+            ? [kind.value.text?.markdown ?? ""]
+            : [],
+        );
     stats.set(id, {
       id,
       total: 10 + check.total,
       base: derivedDcBase(check.base),
-      modifiers: check.modifiers,
-      notes: [],
+      modifiers: noCover
+        ? check.modifiers.filter((m) => m.effectId !== GREATER_COVER_EFFECT)
+        : check.modifiers,
+      notes: cover,
       unverified: false,
     });
   }
 
   const speeds = new Map<string, SpeedStat>();
-  const allSpeedIds = [
-    ...new Set([...speedIds, ...otherSpeeds.keys()]),
-  ].toSorted(compareStrings);
   // Modelling choice: a speed that only a situational or toggled effect sets has base 0 and lists that effect as a
   // situational line, so a reader sees the speed it would have instead of a missing entry; `situationalOnly` marks
-  // that the total is not a speed (BUILD-026).
-  for (const id of allSpeedIds) {
+  // that the total is not a speed (BUILD-026). What always applies changes the speeds of those lines too, so such a
+  // speed takes it, and a Speed penalty leaves 5 feet of the highest of them, without a limit when none is known.
+  for (const id of speedIds) {
     const b = speedBases.get(id);
+    const beside = b === undefined ? (highestOther.get(id) ?? Infinity) : 0;
     const base: Part[] = [
       b === undefined
         ? { label: "speed", value: 0 }
@@ -374,7 +401,10 @@ export const computeSheet: (
       const before = own;
       const full = finish(id, base, [...before, penalty]);
       // Rules: Starfinder Player Core › Equipment › Armor › Armor Statistics › Speed Penalty
-      const tooSlow = Math.max(0, Math.min(5, speed.total) - full.total);
+      const tooSlow = Math.max(
+        0,
+        Math.min(5, beside + speed.total) - (beside + full.total),
+      );
       own = [...before, { ...penalty, value: penalty.value + tooSlow }];
       speed = finish(id, base, own);
     }

@@ -283,7 +283,7 @@ export function sheetOf(
   });
   const computed: Sheet = {
     ...character,
-    notes: [
+    notes: eachOnce([
       ...character.notes,
       ...[...owned.notes.filter(stands), ...placed.notes].map((n) =>
         gearNote(
@@ -298,7 +298,7 @@ export function sheetOf(
         ),
       ),
       ...pieces.attacks.notes,
-    ],
+    ]),
     wealth: pieces.wealth.value,
     bulk: pieces.bulk.value,
     hands: pieces.hands.value,
@@ -350,6 +350,16 @@ const gearNote = (
   source,
   unverified,
 });
+
+/** The first of the notes with the same text from one source; the second build decides which are unverified (BUILD-049). */
+function eachOnce(notes: readonly Granted[]): readonly Granted[] {
+  const first = new Map<string, Granted>();
+  for (const note of notes) {
+    const key = JSON.stringify([note.id, note.source]);
+    if (!first.has(key)) first.set(key, note);
+  }
+  return [...first.values()];
+}
 
 /** `loadout` with the category that its armor has after every change (BUILD-036). */
 function withArmorCategory(

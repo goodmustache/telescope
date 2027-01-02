@@ -596,6 +596,37 @@ describe("owned items", () => {
     inventory: [{ id: "blade-1", item: "item.blade", state: "held" as const }],
   };
 
+  it("[BUILD-031] an item's change of grade for its own id reaches only the copy that carries it", () => {
+    const self = item(
+      "blade",
+      {
+        weapon: { category: "WEAPON_CATEGORY_SIMPLE" },
+        variants: [
+          variant("COMMERCIAL", {
+            effects: [upgrade("TACTICAL", { itemIds: ["item.blade"] })],
+          }),
+          variant("TACTICAL"),
+          variant("ADVANCED", { effects: [] }),
+        ],
+      },
+      {},
+    );
+    const grades = (gifts: number, ...bought: string[]) => {
+      const gift = (_: unknown, i: number) =>
+        grantFixed(`gift-${i}`, "item.blade", { separate: true });
+      const r = own([origin(...Array.from({ length: gifts }, gift)), self], {
+        inventory: bought.map((grade, i) =>
+          entry(`blade-${i}`, { state: "held", grade }),
+        ),
+      });
+      return r.addresses.map((a) => r.get(a).grade);
+    };
+    const { TACTICAL, ADVANCED } = ItemGrade;
+    expect(grades(0, "commercial", "advanced")).toEqual([TACTICAL, ADVANCED]);
+    expect(grades(1, "advanced")).toEqual([TACTICAL, ADVANCED]);
+    expect(grades(2)).toEqual([TACTICAL, TACTICAL]);
+  });
+
   it("[BUILD-048] a feat's grade gives a bought item everything and a granted item only its statistics", () => {
     const r = own(
       graded(upgrade("TACTICAL", { itemIds: ["item.blade"] })),

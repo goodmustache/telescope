@@ -79,8 +79,8 @@ Untyped bonuses add together.
 - **Question:** How do several untyped bonuses to one statistic combine?
 - **Official text:** "If you have different types of bonuses that would apply to the same roll, you'll add them all. But if you have multiple bonuses of the same type, you can use only the highest bonus on a given roll—they aren't cumulative." (Starfinder Player Core p. 392). "Unlike bonuses, penalties can also be untyped, in which case they won't be classified as "circumstance," "item," or "status." Unlike other penalties, you always add all your untyped penalties together rather than simply taking the worst one." (Starfinder Player Core p. 393).
 - **Status:** rules-silent
-- **Ruling:** The rules define untyped penalties only. An untyped bonus in data adds to every other untyped bonus, like untyped penalties; typed bonuses and penalties keep the highest-per-type and worst-per-type rule.
-- **Decided by:** user (2026-12-12)
+- **Ruling:** The rules define untyped penalties only. An untyped bonus in data adds to every other untyped bonus, like untyped penalties; typed bonuses and penalties keep the highest-per-type and worst-per-type rule. Exception: the same item twice is one thing affecting the character twice, of which only one instance applies (Starfinder Player Core p. 391, Duplicate Effects), so of the untyped bonuses that one effect of one item gives from several copies or grades, only the highest counts. Different items, feats and all penalties keep adding.
+- **Decided by:** user (2026-12-12); the exception, user (2027-01-01)
 - **Evidence searched:** Standard sources: no official ruling; forum consensus is that untyped bonuses stack.
 - **Implemented in:** BUILD-023; sf2e-schema `BONUS_TYPE_UNTYPED` annotation.
 - **Revisit when:** a book or errata defines untyped bonuses.

@@ -165,10 +165,31 @@ describe("stack", () => {
     ]);
   });
 
-  it("[BUILD-023] two untyped penalties of one item's effect add", () => {
+  it("[BUILD-023] of one item's effect only the worst untyped penalty applies, in either order (RULING-004)", () => {
     expect(statuses([ofItem(-1), ofItem(-2)])).toEqual([
+      [-1, "suppressed"],
+      [-2, "applied"],
+    ]);
+    expect(statuses([ofItem(-2), ofItem(-1)])).toEqual([
+      [-2, "applied"],
+      [-1, "suppressed"],
+    ]);
+  });
+
+  it("[BUILD-023] an untyped bonus and an untyped penalty of one item's effect both apply", () => {
+    expect(statuses([ofItem(2), ofItem(-1)])).toEqual([
+      [2, "applied"],
+      [-1, "applied"],
+    ]);
+  });
+
+  it("[BUILD-023] untyped penalties of different items, or of different effects of one item, add", () => {
+    expect(
+      statuses([ofItem(-1), ofItem(-2, "item.b"), ofItem(-3, "item.a", "f")]),
+    ).toEqual([
       [-1, "applied"],
       [-2, "applied"],
+      [-3, "applied"],
     ]);
   });
 

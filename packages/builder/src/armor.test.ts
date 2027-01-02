@@ -1892,7 +1892,7 @@ describe("the whole character", () => {
     expect(speedOf(wears(entities, { inventory })).total).toBe(10);
   });
 
-  it("[BUILD-041] two shields in hand each have their lines and their Speed penalty", () => {
+  it("[BUILD-023] [BUILD-041] two copies of one shield each have their lines, and take their Speed penalty once (RULING-004)", () => {
     const b = holds([board({ acBonus: 2, speedPenalty: 5 })], {
       inventory: [
         entry("board-1", { state: "wielded" }),
@@ -1900,6 +1900,21 @@ describe("the whole character", () => {
       ],
     });
     expect(own(b, "ac")).toHaveLength(2);
+    expect(speedOf(b).total).toBe(20);
+    expect(speedOf(b).modifiers.map((m) => [m.value, m.status])).toEqual([
+      [-5, "applied"],
+      [-5, "suppressed"],
+    ]);
+  });
+
+  it("[BUILD-023] [BUILD-041] the Speed penalties of two different shields add", () => {
+    const shield = { acBonus: 2, speedPenalty: 5 };
+    const b = holds([board(shield), { ...board(shield), id: "item.wall" }], {
+      inventory: [
+        entry("board-1", { state: "wielded" }),
+        entry("wall-1", { state: "wielded" }),
+      ],
+    });
     expect(speedOf(b).total).toBe(15);
   });
 

@@ -26,7 +26,7 @@ export interface Candidate {
  * Rules: Starfinder Player Core › Introduction › Character Creation › Step 9: Calculate Modifiers
  * Rules: Starfinder Player Core › Playing the Game › Rules Overview › Game Conventions › Duplicate Effects
  * Modelling choice: untyped bonuses add like untyped penalties, but one effect of one item gives only its highest
- * (RULING-004).
+ * bonus and its worst penalty, however many copies or grades give it (RULING-004).
  * Modelling choice: among equal values of one type a verified one applies before an unverified one, then the first by
  * (source id, effect id), so the breakdown is deterministic; the total is the same whichever applies.
  */
@@ -60,8 +60,8 @@ export function stack(candidates: readonly Candidate[]): ModifierLine[] {
 function slotOf(cand: Candidate): string | undefined {
   const sign = cand.value < 0 ? "penalty" : "bonus";
   if (cand.bonusType !== "untyped") return `${cand.bonusType}:${sign}`;
-  return cand.fromItem === true && sign === "bonus"
-    ? JSON.stringify([cand.source, cand.effectId])
+  return cand.fromItem === true
+    ? JSON.stringify([cand.source, cand.effectId, sign])
     : undefined;
 }
 

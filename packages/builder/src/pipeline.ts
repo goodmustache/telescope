@@ -106,9 +106,13 @@ export type CharacterSheet = Omit<
   "wealth" | "bulk" | "hands" | "limits" | "strikes" | "areaAttacks"
 >;
 
-/** A line of an item's own statistics; `unverified` when what granted the item is. */
+/**
+ * A line of an item's own statistics; `unverified` when what granted the item is, `fromItem` when another copy of the
+ * item is the same thing to the stacking rules.
+ */
 export interface OwnLine extends Omit<ModifierLine, "unverified"> {
   readonly unverified?: boolean;
+  readonly fromItem?: boolean;
 }
 
 /** A modifier line before stacking, remembering whether its source is unverified. */
@@ -482,6 +486,7 @@ function ownLine(
     bonusType: bonusTypeName(s.effect.kind.value.bonusType),
     source: s.source,
     effectId: s.effect.id,
+    fromItem: true,
     status: isSituational(s) ? "situational" : "applied",
     unverified: v.unverified,
   };

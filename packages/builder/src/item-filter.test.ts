@@ -1,13 +1,22 @@
 import type { JsonObject } from "@bufbuild/protobuf";
-import type { CharacterFile } from "@telescope/character";
+import type { CharacterFile, Choice } from "@telescope/character";
 import { describe, expect, it } from "vitest";
 import { breaksRule } from "../test/breaks-rule.ts";
-import { starterChoices, starterEntities } from "../test/fixtures/build.ts";
+import {
+  choose,
+  feat,
+  grantFixed,
+  starterChoices,
+  starterEntities,
+  temporarily,
+  trainSkill,
+} from "../test/fixtures/build.ts";
 import {
   entity,
   fixtureBundle,
   fixtureCharacter,
   fixtureRuleset,
+  skill,
 } from "../test/fixtures/index.ts";
 import { build } from "./build.ts";
 import { item } from "./owned.testing.ts";
@@ -55,8 +64,25 @@ const train = (
 });
 const TRAINED = { minRank: "PROFICIENCY_RANK_TRAINED" };
 
-/** The class feature's choice `favorite` with `filter`, after a build with `pick` in it. */
-function favorite(
+/** What a build may have beside the filter of the class feature's choice `favorite`. */
+interface Setup {
+  readonly pick?: Pick;
+  readonly before?: JsonObject[];
+  readonly after?: JsonObject[];
+  readonly inventory?: CharacterFile["inventory"];
+  readonly grantedGear?: CharacterFile["grantedGear"];
+  readonly choice?: JsonObject;
+  readonly items?: JsonObject[];
+  /** The effects of the heritage, whose own choice `favorite` has the pick `item.club`. */
+  readonly heritage?: JsonObject[];
+  /** The picks of other choices. */
+  readonly choices?: Choice[];
+  /** Whether the choice is temporary. */
+  readonly temporary?: boolean;
+}
+
+/** A build with `pick` in the class feature's choice `favorite`, which has `filter`. */
+function built(
   filter: JsonObject,
   {
     pick,
@@ -67,17 +93,9 @@ function favorite(
     choice = {},
     items = ITEMS,
     heritage,
-  }: {
-    readonly pick?: Pick;
-    readonly before?: JsonObject[];
-    readonly after?: JsonObject[];
-    readonly inventory?: CharacterFile["inventory"];
-    readonly grantedGear?: CharacterFile["grantedGear"];
-    readonly choice?: JsonObject;
-    readonly items?: JsonObject[];
-    /** The effects of the heritage, whose own choice `favorite` has the pick `item.club`. */
-    readonly heritage?: JsonObject[];
-  } = {},
+    choices = [],
+    temporary = false,
+  }: Setup = {},
 ) {
   const effects = [
     ...before,
@@ -91,6 +109,7 @@ function favorite(
           : { filter: { kind: "ENTITY_KIND_ITEM", ...filter } }),
         ...choice,
       },
+      ...(temporary ? { temporary: "TEMPORARY_LIMIT_PERMANENT_OPTIONS" } : {}),
     },
     ...after,
   ];
@@ -110,6 +129,7 @@ function favorite(
     ...fixtureCharacter(ruleset, {
       choices: [
         ...starterChoices(),
+        ...choices,
         ...(heritage === undefined
           ? []
           : [{ slot: `${HERITAGE}/favorite`, level: 1, picks: ["item.club"] }]),
@@ -121,7 +141,12 @@ function favorite(
     inventory: inventory ?? [],
     grantedGear,
   };
-  const b = build(file, ruleset);
+  return build(file, ruleset);
+}
+
+/** The class feature's choice `favorite` with `filter`, after a build with `pick` in it. */
+function favorite(filter: JsonObject, setup?: Setup) {
+  const b = built(filter, setup);
   const open = b.choices.find((c) => c.slot === `${DRILL}/favorite`);
   if (open === undefined) throw new Error("the choice is not open");
   return {
@@ -491,6 +516,250 @@ describe("minRank", () => {
         { before },
       ).options,
     ).toEqual(["item.claw"]);
+  });
+});
+
+describe("minRank on skills", () => {
+  const SKILL = { kind: "ENTITY_KIND_SKILL", ...TRAINED };
+  const items = [skill("guile", "ATTRIBUTE_CHARISMA")];
+  /** The skills the standard character is trained in. */
+  const KNOWN = ["skill.brawn", "skill.finesse", "skill.insight"];
+  const guile = trainSkill("train-guile", "skill.guile");
+  /** Trains what the choice `favorite` of its own entity picks, to `rank`. */
+  const trainPick = (rank = "TRAINED", selector: JsonObject = {}) => ({
+    id: "train-pick",
+    activation: PASSIVE,
+    grantProficiency: {
+      selector: { target: "SELECTOR_TARGET_SKILL", ...selector },
+      rank: `PROFICIENCY_RANK_${rank}`,
+      onRedundant: "ON_REDUNDANT_NONE",
+      ...("key" in selector ? {} : { choiceId: "favorite" }),
+    },
+  });
+  const LORE = { allowLoreTopic: true };
+
+  it("[BUILD-064] offers and accepts only the skills with the rank", () => {
+    expect(favorite(SKILL, { pick: "skill.guile", items })).toMatchObject({
+      options: KNOWN,
+      problems: [["illegal-pick", "skill.guile"]],
+    });
+    expect(favorite(SKILL, { pick: "skill.brawn", items })).toMatchObject({
+      options: KNOWN,
+      picks: ["skill.brawn"],
+      complete: true,
+      problems: [],
+    });
+  });
+
+  it("[BUILD-064] a higher rank needs that rank or a better one", () => {
+    const expert = { ...SKILL, minRank: "PROFICIENCY_RANK_EXPERT" };
+    const raised = (rank: string) =>
+      favorite(expert, {
+        items,
+        before: [
+          {
+            ...guile,
+            grantProficiency: {
+              ...(guile["grantProficiency"] as JsonObject),
+              rank: `PROFICIENCY_RANK_${rank}`,
+            },
+          },
+        ],
+      }).options;
+    expect(raised("TRAINED")).toEqual([]);
+    expect(raised("EXPERT")).toEqual(["skill.guile"]);
+    expect(raised("MASTER")).toEqual(["skill.guile"]);
+  });
+
+  it("[BUILD-064] a training that applies after the choice counts", () => {
+    const later = [
+      {
+        id: "other",
+        activation: PASSIVE,
+        choiceSet: {
+          id: "other",
+          explicit: { ids: ["skill.guile"] },
+        },
+      },
+      {
+        ...trainPick(),
+        grantProficiency: {
+          ...trainPick().grantProficiency,
+          choiceId: "other",
+        },
+      },
+    ];
+    const made = (picks: Pick[]) =>
+      favorite(SKILL, {
+        pick: "skill.guile",
+        items,
+        after: later,
+        choices: [{ slot: `${DRILL}/other`, level: 1, picks }],
+      });
+    expect(made(["skill.guile"])).toMatchObject({
+      options: ["skill.brawn", "skill.finesse", "skill.guile", "skill.insight"],
+      picks: ["skill.guile"],
+      problems: [],
+    });
+    expect(made([]).problems).toEqual([["illegal-pick", "skill.guile"]]);
+  });
+
+  it("[BUILD-064] a rank that a mirror gives counts", () => {
+    const mirror = {
+      id: "mirror",
+      activation: PASSIVE,
+      mirrorProficiency: {
+        from: { target: "SELECTOR_TARGET_SKILL", key: "skill.brawn" },
+        to: { target: "SELECTOR_TARGET_SKILL", key: "skill.guile" },
+        minRank: "PROFICIENCY_RANK_TRAINED",
+      },
+    };
+    expect(favorite(SKILL, { items, after: [mirror] }).options).toContain(
+      "skill.guile",
+    );
+  });
+
+  it("[BUILD-064] what the choice's own pick trains does not count", () => {
+    expect(
+      favorite(SKILL, { pick: "skill.guile", items, after: [trainPick()] }),
+    ).toMatchObject({
+      options: KNOWN,
+      problems: [["illegal-pick", "skill.guile"]],
+    });
+  });
+
+  it("[BUILD-064] what a mirror gives from the training of the choice's own pick does not count", () => {
+    const mirror = {
+      id: "mirror",
+      activation: PASSIVE,
+      mirrorProficiency: {
+        from: { target: "SELECTOR_TARGET_SKILL", key: "skill.brawn" },
+        to: { target: "SELECTOR_TARGET_SKILL", key: "skill.guile" },
+        minRank: "PROFICIENCY_RANK_EXPERT",
+      },
+    };
+    expect(
+      favorite(SKILL, {
+        pick: "skill.brawn",
+        items,
+        after: [trainPick("EXPERT"), mirror],
+      }),
+    ).toMatchObject({ options: KNOWN, picks: ["skill.brawn"], problems: [] });
+  });
+
+  it("[BUILD-064] a pick that raises its skill keeps the rank it had without it", () => {
+    const expert = { ...SKILL, minRank: "PROFICIENCY_RANK_EXPERT" };
+    const raise = { pick: "skill.brawn", items, after: [trainPick("EXPERT")] };
+    expect(favorite(SKILL, raise)).toMatchObject({
+      picks: ["skill.brawn"],
+      problems: [],
+    });
+    expect(favorite(expert, raise).problems).toEqual([
+      ["illegal-pick", "skill.brawn"],
+    ]);
+  });
+
+  it("[BUILD-064] a training that the choice's own pick only repeats counts", () => {
+    const pick = { pick: "skill.guile", items };
+    const kept = { picks: ["skill.guile"], problems: [] };
+    expect(
+      favorite(SKILL, { ...pick, after: [guile, trainPick()] }),
+      "another grant of the same entity",
+    ).toMatchObject(kept);
+    expect(
+      favorite(SKILL, { ...pick, after: [guile, trainPick("EXPERT")] }),
+      "another grant of the same entity, at a lower rank",
+    ).toMatchObject(kept);
+    expect(
+      favorite(SKILL, {
+        ...pick,
+        items: [...items, feat("feat.tutor", "SKILL", {}, [guile])],
+        after: [grantFixed("tutor", "feat.tutor"), trainPick()],
+      }),
+      "another entity",
+    ).toMatchObject(kept);
+  });
+
+  it("[BUILD-064] Lore topics need the rank, listed ones to be offered too", () => {
+    const pick = (lore: string, choice: JsonObject = LORE) =>
+      favorite(SKILL, { pick: { lore }, items, choice });
+    expect(pick("docking")).toMatchObject({
+      picks: [{ lore: "docking" }],
+      problems: [],
+    });
+    expect(pick("Baking").problems).toEqual([["illegal-pick", undefined]]);
+    const listed = { ...LORE, loreTopics: ["Baking", "Docking"] };
+    expect(pick("Docking", listed)).toMatchObject({
+      options: [...KNOWN, { lore: "Docking" }],
+      picks: [{ lore: "Docking" }],
+      problems: [],
+    });
+    expect(
+      favorite(
+        { kind: "ENTITY_KIND_SKILL" },
+        { pick: { lore: "Baking" }, items, choice: listed },
+      ).problems,
+    ).toEqual([]);
+  });
+
+  it("[BUILD-064] the training a Lore pick of the choice gives itself does not count", () => {
+    expect(
+      favorite(SKILL, {
+        pick: { lore: "Baking" },
+        items,
+        choice: LORE,
+        after: [trainPick("TRAINED", { key: "skill.lore" })],
+      }).problems,
+    ).toEqual([["illegal-pick", undefined]]);
+  });
+
+  it("[BUILD-064] a skill that a preset names is not judged", () => {
+    const assured = feat("feat.assured", "SKILL", {}, [
+      choose("skill", "SKILL", TRAINED),
+    ]);
+    const grant = grantFixed("assure", "feat.assured", {
+      presets: [
+        {
+          choiceId: "skill",
+          picks: { picks: [{ entityId: "skill.guile" }] },
+        },
+      ],
+    });
+    const { choices, problems } = built(SKILL, {
+      items: [...items, assured],
+      after: [grant],
+    });
+    expect(problems).toEqual([]);
+    expect(choices.find((c) => c.slot === "feat.assured/skill")).toMatchObject({
+      picks: ["skill.guile"],
+      complete: true,
+    });
+  });
+
+  it("[BUILD-058][BUILD-064] a temporary training supports only a temporary pick (RULING-085)", () => {
+    const judged = (
+      limit: "PERMANENT_OPTIONS" | "ANY_OPTION",
+      temporary: boolean,
+    ) =>
+      favorite(SKILL, {
+        pick: "skill.guile",
+        items,
+        before: [temporarily(guile, limit)],
+        temporary,
+      });
+    expect(judged("PERMANENT_OPTIONS", true)).toMatchObject({
+      options: ["skill.brawn", "skill.finesse", "skill.guile", "skill.insight"],
+      picks: ["skill.guile"],
+      problems: [],
+    });
+    for (const refused of [
+      judged("PERMANENT_OPTIONS", false),
+      judged("ANY_OPTION", true),
+    ])
+      expect(refused).toMatchObject({
+        options: KNOWN,
+        problems: [["illegal-pick", "skill.guile"]],
+      });
   });
 });
 

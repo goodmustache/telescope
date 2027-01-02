@@ -205,37 +205,34 @@ const isItemSlot = (def: SlotDef, state: State): boolean =>
   state.entities.get(def.grantor)?.body.case === "item";
 
 /**
- * Whether the character already knows `language` where language slot `def` picks it. Items teach no language here, and
- * an item's own slot comes after every permanent language of the character. `anywhere` also counts the picks of later
- * slots, which a pick of `language` here would make repeats.
+ * The languages that the character already knows where language slot `def` picks one. Items teach no language here, and
+ * an item's own slot comes after every permanent language of the character. `offered` also holds the picks of later
+ * slots, which a pick here would make repeats; for a permanent language those of the items in `state` too.
  *
  * Rules: Starfinder Player Core › Feats › Multilingual
  * Modelling choice: a fixed grant comes before a pick, and the later of two picks is the repeat (RULING-096).
  * Modelling choice: a permanent language may repeat a temporary one, and the other way round (RULING-086).
  */
-export function isKnownLanguage(
-  language: string,
+export function knownLanguages(
   def: SlotDef,
   state: State,
-  anywhere = false,
-): boolean {
+  offered = false,
+): ReadonlySet<Pick> {
   const ofItem = isItemSlot(def, state);
   const isLent = !ofItem && pickLimit(def, state) !== undefined;
-  const fixed = state.fixedLanguages?.[isLent ? "temporary" : "permanent"];
-  if (fixed?.has(language) === true) return true;
-  return [...state.choicePicks].some(([key, picks]) => {
+  const known = new Set<Pick>(
+    state.fixedLanguages?.[isLent ? "temporary" : "permanent"],
+  );
+  for (const [key, picks] of state.choicePicks) {
     const other = state.openDefs?.get(key);
-    return (
-      other !== undefined &&
-      picks.includes(language) &&
-      (anywhere
-        ? key !== def.key
-        : ofItem || comesBefore(key, def.key, state)) &&
-      !isItemSlot(other, state) &&
-      other.languageGrant !== undefined &&
-      (pickLimit(other, state) !== undefined) === isLent
-    );
-  });
+    if (other?.languageGrant === undefined || key === def.key) continue;
+    const counts = isItemSlot(other, state)
+      ? offered && !ofItem && !isLent
+      : (offered || ofItem || comesBefore(key, def.key, state)) &&
+        (pickLimit(other, state) !== undefined) === isLent;
+    if (counts) for (const pick of picks) known.add(pick);
+  }
+  return known;
 }
 
 /**
@@ -352,6 +349,11 @@ export function judgePicks(
       )
     : new Set<string>();
 
+  const languages =
+    def.languageGrant === undefined || picks.length === 0
+      ? new Set<Pick>()
+      : knownLanguages(def, state);
+
   const legal: Pick[] = [];
   const taken = new Set<string>();
   let spent = 0;
@@ -391,12 +393,7 @@ export function judgePicks(
       );
       return;
     }
-    if (
-      typeof pick === "string" &&
-      state.entities.get(pick)?.body.case === "language" &&
-      def.languageGrant !== undefined &&
-      isKnownLanguage(pick, def, state)
-    ) {
+    if (languages.has(pick)) {
       report(
         "illegal-pick",
         index,

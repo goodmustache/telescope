@@ -559,6 +559,34 @@ describe("pick legality", () => {
     ).toEqual([]);
   });
 
+  it("[BUILD-063] only the later of two language slots is refused the same pick", () => {
+    const keys = ["background.speaker/talk-1@1", "background.speaker/talk-2@1"];
+    const s = state({
+      entities: [
+        entity("background.speaker", {
+          background: {},
+          effects: ["talk-1", "talk-2"].map((id) => ({
+            id,
+            activation: PASSIVE,
+            grantLanguage: { choiceCount: { constant: 1 } },
+          })),
+        }),
+        entity("language.hum", { language: {} }),
+      ],
+      picks: Object.fromEntries(keys.map((key) => [key, ["language.hum"]])),
+    });
+    const { defs } = entitySlots("background.speaker", s);
+    const judged = { ...s, openDefs: new Map(defs.map((d) => [d.key, d])) };
+    const choices = openSlotsFor("background.speaker", judged);
+    expect(
+      keys.map((key) =>
+        checkPicks(slot(choices, key), ["language.hum"], judged).problems.map(
+          (p) => p.kind,
+        ),
+      ),
+    ).toEqual([[], ["illegal-pick"]]);
+  });
+
   it("[BUILD-016] a distinct_across_instances pick repeated by another instance is illegal-pick", () => {
     const first = "character/general-feat-1@1>feat.strike/attack@1";
     const second = "character/general-feat-2@1>feat.strike/attack@1";

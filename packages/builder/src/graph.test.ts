@@ -1,5 +1,5 @@
 import type { JsonObject } from "@bufbuild/protobuf";
-import type { Choice } from "@telescope/character";
+import type { Choice, InventoryEntry } from "@telescope/character";
 import { describe, expect, it } from "vitest";
 import { breaksRule } from "../test/breaks-rule.ts";
 import {
@@ -23,6 +23,7 @@ import {
   progression,
 } from "../test/fixtures/index.ts";
 import { build } from "./build.ts";
+import { item } from "./owned.testing.ts";
 import type { Build, Stat } from "./types.ts";
 
 const run = (
@@ -30,6 +31,7 @@ const run = (
   extra: Choice[] = [],
   replace: Choice[] = [],
   drop: string[] = [],
+  inventory: InventoryEntry[] = [],
 ): Build => {
   const ruleset = fixtureRuleset(fixtureBundle(entities));
   const slots = new Set([...replace.map((c) => c.slot), ...drop]);
@@ -38,7 +40,10 @@ const run = (
     ...replace,
     ...extra,
   ];
-  return build(fixtureCharacter(ruleset, { choices }), ruleset);
+  return build(
+    { ...fixtureCharacter(ruleset, { choices }), inventory },
+    ruleset,
+  );
 };
 
 const stat = (b: Build, id: string): Stat => {
@@ -2430,9 +2435,11 @@ describe("languages already known", () => {
   ];
   const ANCESTRY = "ancestry.fixture/languages";
   const REGION = "ancestry.fixture/region";
+  const CHARM = "item.charm/talk";
   /**
    * A character whose ancestry gives one language and a pick, with more effects on the ancestry and the background, and
-   * a temporary feat for each of `guests`.
+   * a temporary feat for each of `guests`. `carried` holds the picks of each charm that it carries, whose effect gives a
+   * language.
    */
   const speaker = (
     choices: Choice[],
@@ -2445,6 +2452,7 @@ describe("languages already known", () => {
       background?: JsonObject[];
       guests?: JsonObject[][];
     } = {},
+    carried: Choice["picks"][] = [],
   ) => {
     const feats = guests.map((effects, i) =>
       feat(
@@ -2479,8 +2487,17 @@ describe("languages already known", () => {
         ...["common", "hum", "tap"].map((name) =>
           entity(`language.${name}`, { language: {} }),
         ),
+        item("charm", {}, { effects: [talk("talk", one)] }),
       ],
       choices,
+      [],
+      [],
+      carried.map((picks, i) => ({
+        id: `charm-${i + 1}`,
+        item: "item.charm",
+        state: "carried",
+        choices: [{ slot: CHARM, level: 0, picks }],
+      })),
     );
   };
   const known = (b: Build) => b.sheet.languages.map((l) => l.id).toSorted();
@@ -2624,7 +2641,12 @@ describe("languages already known", () => {
   });
 
   it("[BUILD-063] any offered language can be picked without a problem", () => {
-    const slots = [ANCESTRY, "background.fixture/more", "feat.guest/more"];
+    const slots = [
+      ANCESTRY,
+      "background.fixture/more",
+      "feat.guest/more",
+      CHARM,
+    ];
     const extra = {
       background: [talk("more", one)],
       guests: [[talk("more", one)]],
@@ -2633,19 +2655,49 @@ describe("languages already known", () => {
     for (const slot of slots)
       for (const other of slots.filter((s) => s !== slot))
         for (const held of names) {
-          const before = [pickIn(other, held)];
-          const open = speaker(before, extra);
+          const picking = (picks: Record<string, string>) =>
+            speaker(
+              Object.entries(picks)
+                .filter(([at]) => at !== CHARM)
+                .map(([at, pick]) => pickIn(at, pick)),
+              extra,
+              [picks[CHARM] === undefined ? [] : [picks[CHARM]]],
+            );
+          const open = picking({ [other]: held });
           if (open.problems.length > 0) continue;
-          const options = offered(open, slot) ?? [];
+          const options =
+            (slot === CHARM
+              ? open.items[0]?.choices[0]?.options
+              : offered(open, slot)) ?? [];
           expect(options).not.toEqual([]);
           expect(
             names.filter(
               (pick) =>
-                speaker([...before, pickIn(slot, pick)], extra).problems
-                  .length === 0,
+                picking({ [other]: held, [slot]: pick }).problems.length === 0,
             ),
           ).toEqual(options);
         }
+  });
+
+  it("[BUILD-063] a slot offers no permanent language that any of the items picks, and its own pick", () => {
+    const more = { background: [talk("more", one)] };
+    const at = "background.fixture/more";
+    const lend = { guests: [[talk("more", one)]] };
+    const charms = [["language.hum"], ["language.tap"]];
+    expect(offered(speaker([], more, charms), at)).toEqual([]);
+    expect(offered(speaker([], more, charms.slice(1)), at)).toEqual([
+      "language.hum",
+    ]);
+    expect(offered(speaker([], lend, charms), "feat.guest/more")).toEqual([
+      "language.common",
+      "language.hum",
+      "language.tap",
+    ]);
+    const mine = speaker([pickIn(at, "language.hum")], more, charms);
+    expect(mine.problems).toMatchObject([
+      { kind: "illegal-pick", item: "charm-1" },
+    ]);
+    expect(offered(mine, at)).toEqual(["language.hum"]);
   });
 
   it("[BUILD-026] an uncommon language is verified only in a slot that allows it, and a rare one is refused", () => {

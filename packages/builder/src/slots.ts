@@ -94,6 +94,8 @@ export interface SlotDef {
     /** The key of the choice the picks come from. */
     readonly reads?: string;
   };
+  /** The grant that the slot picks languages for; only a language slot has one. */
+  readonly languageGrant?: GrantLanguage;
   /** Why a pick of an owned item does not reach `accept`: its entry is gone, or its item is a fault reported elsewhere. */
   readonly absent?: (pick: Pick) => "orphaned" | "reported" | undefined;
   /** With no option to pick, and none to come from the choice it waits for, the choice is complete. */
@@ -954,6 +956,7 @@ export function languageDef(
     freeLore: false,
     loreTopics: [],
     distinctAcrossInstances: false,
+    languageGrant: gl,
     cost: () => 1,
     accept,
     options: () =>

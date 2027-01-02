@@ -141,6 +141,7 @@ export function pickLimit(
   const giving = grantor.effects.filter(
     ({ id: effect, kind }) =>
       (kind.case === "grantFeatSlot" && effect === local) ||
+      (kind.case === "grantLanguage" && kind.value === def?.languageGrant) ||
       (kind.case === "grantEntity" &&
         kind.value.source.case === "choiceId" &&
         kind.value.source.value === local),
@@ -203,18 +204,6 @@ function heldBefore(featId: string, key: string, state: State): boolean {
 const isItemSlot = (def: SlotDef, state: State): boolean =>
   state.entities.get(def.grantor)?.body.case === "item";
 
-/** Whether `def` is the slot of a `grantLanguage` effect, of an item's variant too. */
-function isLanguageSlot(def: SlotDef, state: State): boolean {
-  const asker = askerOf(def, state);
-  if (asker === undefined) return false;
-  const { effects, body } = asker.grantor;
-  const ofVariants =
-    body.case === "item" ? body.value.variants.flatMap((v) => v.effects) : [];
-  return [...effects, ...ofVariants].some(
-    ({ id, kind }) => kind.case === "grantLanguage" && id === asker.local,
-  );
-}
-
 /**
  * Whether the character already knows `language` where language slot `def` picks it. Items teach no language here, and
  * an item's own slot comes after every permanent language of the character.
@@ -239,7 +228,7 @@ function isKnownLanguage(
       picks.includes(language) &&
       (ofItem || comesBefore(key, def.key, state)) &&
       !isItemSlot(other, state) &&
-      isLanguageSlot(other, state) &&
+      other.languageGrant !== undefined &&
       (pickLimit(other, state) !== undefined) === isLent
     );
   });
@@ -401,7 +390,7 @@ export function judgePicks(
     if (
       typeof pick === "string" &&
       state.entities.get(pick)?.body.case === "language" &&
-      isLanguageSlot(def, state) &&
+      def.languageGrant !== undefined &&
       isKnownLanguage(pick, def, state)
     ) {
       report(

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { play } from "../test/fixtures/activate.ts";
 import { grantFixed, temporarily } from "../test/fixtures/build.ts";
 import { entity, progression, skill } from "../test/fixtures/index.ts";
-import { checkPicks, judgePicks } from "./legality.ts";
+import { checkPicks, judgePicks, pickLimit } from "./legality.ts";
 import { inFeatPool } from "./pools.ts";
 import {
   entitySlots,
@@ -430,13 +430,18 @@ describe("pick legality", () => {
               grantLanguage: { choiceCount: { constant: 1 } },
             },
             {
-              id: "favorite",
+              id: "pick-favorite",
               activation: PASSIVE,
               choiceSet: {
                 id: "favorite",
                 count: { constant: 1 },
                 filter: { kind: "ENTITY_KIND_LANGUAGE" },
               },
+            },
+            {
+              id: "favorite",
+              activation: PASSIVE,
+              grantLanguage: { fixed: ["language.hum"] },
             },
           ],
         }),
@@ -463,6 +468,56 @@ describe("pick legality", () => {
     expect(judge("background.speaker/favorite@1", "language.hum")).toEqual([
       ["language.hum"],
       [],
+    ]);
+  });
+
+  it("[BUILD-058] [BUILD-063] a temporary fixed language with the id of a choice leaves the picks of the choice permanent", () => {
+    const s = state({
+      entities: [
+        entity("background.speaker", {
+          background: {},
+          effects: [
+            {
+              id: "pick-favorite",
+              activation: PASSIVE,
+              choiceSet: {
+                id: "favorite",
+                count: { constant: 1 },
+                filter: { kind: "ENTITY_KIND_LANGUAGE" },
+              },
+            },
+            temporarily({
+              id: "mood",
+              activation: PASSIVE,
+              choiceSet: {
+                id: "mood",
+                count: { constant: 1 },
+                optionList: { options: [{ id: "on", label: "On" }] },
+              },
+            }),
+            {
+              id: "favorite",
+              activation: PASSIVE,
+              grantLanguage: { fixed: ["language.hum"] },
+              when: {
+                term: {
+                  kind: "TERM_KIND_CHOICE_OPTION",
+                  choiceId: "mood",
+                  value: "on",
+                },
+              },
+            },
+          ],
+        }),
+        entity("language.hum", { language: {} }),
+      ],
+    });
+    const { defs } = entitySlots("background.speaker", s);
+    expect(
+      defs.map((def) => [def.slot, pickLimit(def, s) === undefined]),
+    ).toEqual([
+      ["background.speaker/favorite", true],
+      ["background.speaker/mood", false],
     ]);
   });
 

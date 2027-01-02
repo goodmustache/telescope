@@ -2593,6 +2593,55 @@ describe("languages already known", () => {
     }
   });
 
+  it("[BUILD-058] [BUILD-063] a slot that a temporary choice opens is judged as temporary", () => {
+    const mood = temporarily({
+      id: "mood",
+      activation: PASSIVE,
+      choiceSet: {
+        id: "mood",
+        count: { constant: 1 },
+        optionList: { options: [{ id: "on", label: "On" }] },
+      },
+    });
+    const more = {
+      ...talk("more", one),
+      when: {
+        term: {
+          kind: "TERM_KIND_CHOICE_OPTION",
+          choiceId: "mood",
+          value: "on",
+        },
+      },
+    };
+    const moody = (
+      effects: JsonObject[],
+      choices: Choice[] = [],
+      guests: JsonObject[][] = [],
+    ) =>
+      speaker(
+        [
+          pickIn("background.fixture/mood", { option: "on" }),
+          pickIn("background.fixture/more", "language.hum"),
+          ...choices,
+        ],
+        { background: [mood, more, ...effects], guests },
+      );
+    const gift = talk("gift", { fixed: ["language.hum"] });
+    const b = moody(
+      [talk("zmore", one)],
+      [pickIn("background.fixture/zmore", "language.hum")],
+    );
+    expect(b.problems).toEqual([]);
+    for (const id of ["more", "zmore"])
+      expect(choice(b, `background.fixture/${id}@1`)?.picks).toEqual([
+        "language.hum",
+      ]);
+    expect(moody([gift]).problems).toEqual([]);
+    expect(kinds(moody([], [], [[gift]]))).toEqual([
+      ["illegal-pick", "background.fixture/more@1"],
+    ]);
+  });
+
   it("[BUILD-063] the pick of a temporarily granted item is judged by the permanent languages", () => {
     const withCharm = (
       picked: string,

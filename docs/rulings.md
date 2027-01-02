@@ -121,7 +121,7 @@ Level-1 prerequisites and option conditions are checked on the final level-1 sta
 - **Ruling:** Prerequisites are evaluated against the final level-1 state without the feat itself. Each pass evaluates every picked feat's monotone prerequisites (positive terms only) with all surviving feats included, drops every failing feat at once and recomputes; it stops when a pass drops nothing, and a dropped feat never returns. A non-monotone prerequisite is evaluated once on the final state and, if false, is reported but does not drop the feat. Granted feats that ignore prerequisites skip the check. A choice option's condition (`ChoiceOption.when`) is evaluated on the final level-1 state without that choice's own picks and what they grant, not on the grantor's state, so a feat later in the order (Twin Weapons) can make options of an earlier class feature's choice legal. A monotone condition is checked in the same passes: picks whose condition is false are dropped with the failing feats, never return, apply nothing and are reported illegal. A non-monotone condition is evaluated once on the final state and, if false, the pick is reported illegal but not dropped. Effect activation predicates keep reading the state before their grantor.
 - **Decided by:** user (2026-12-12)
 - **Evidence searched:** Standard sources: only individual feat text such as pp. 52 and 143; no general rule.
-- **Implemented in:** BUILD-016, BUILD-017, BUILD-019, MODEL-034; sf2e-schema `ChoiceOption.when` annotation.
+- **Implemented in:** BUILD-016, BUILD-017, BUILD-019, BUILD-064, MODEL-034; sf2e-schema `ChoiceOption.when` annotation.
 - **Revisit when:** a book gives a general prerequisite order for character creation.
 
 ### RULING-008
@@ -1201,7 +1201,7 @@ A temporary gain never supports anything permanent, a skill increase included, e
   - **Already trained.** What a permanent entry gives for good, a temporary gain doesn't raise or change: with only a temporary training, the three entries above give the trained rank and not expert. This follows from the decision that a temporary gain can't give anything permanent. An entry that is itself held for a time does read temporary gains, since what it gives is temporary too.
 - **Decided by:** user (2026-12-30)
 - **Evidence searched:** Player Core sources: neither errata nor FAQ covers temporary gains.
-- **Implemented in:** BUILD-058; sf2e-schema MODEL-068.
+- **Implemented in:** BUILD-058, BUILD-064; sf2e-schema MODEL-068.
 - **Revisit when:** errata or a FAQ covers one of these entries, or a book lets a temporary gain support something permanent.
 
 ### RULING-086

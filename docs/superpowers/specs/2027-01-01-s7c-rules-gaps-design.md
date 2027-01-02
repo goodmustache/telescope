@@ -104,7 +104,7 @@ Prior art (Paizo forum and Pathfinder Second Edition, 2027-01-01; read from sear
 ### 7. Resonant aeon stones
 
 - **Rule:** PC p. 283: a resonant power works while the stone is slotted in a weapon with the aeon trait, such as `item.aeon-rifle` (level 0), or a wayfinder. D5 covers a weapon that isn't wielded.
-- **Data only:** effects `WHILE_INVESTED`, with a `GEAR` term for a weapon with the aeon trait and `hasInstalledIds` naming the stone. Trial builds gave these as D5 says, and nothing for a worn stone.
+- **Data only:** effects `WHILE_INVESTED`, with a `GEAR` term for the host (`host: true`), a weapon with the aeon trait whose `hasInstalledIds` names the stone. Trial builds gave these as D5 says, and nothing for a worn stone.
 
 | Entity                        | Effect                                                      |
 | ----------------------------- | ----------------------------------------------------------- |
@@ -114,8 +114,8 @@ Prior art (Paizo forum and Pathfinder Second Edition, 2027-01-01; read from sear
 | `item.aeon-stone-life-giving` | `spell.life-seal`, divine innate, one slot of rank 3        |
 | `item.aeon-stone-projecting`  | `spell.mind-skewer`, occult innate, one slot of rank 1      |
 
-- **Limits:** a worn, invested stone lends its investment to an uninvested one of the same kind in the rifle. Aeon armor needs its own condition.
-- **Tests:** a data probe for each stone: installed with and without investment, only worn; the rifle in a backpack (stays) and in a null space chamber (stops).
+- **Limits:** aeon armor needs its own condition.
+- **Tests:** a data probe for each stone: installed with and without investment, only worn, one copy installed and one worn; the rifle in a backpack (stays) and in a null space chamber (stops).
 
 ### 8. Printed magazine and expend (D1)
 

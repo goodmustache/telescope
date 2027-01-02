@@ -11,6 +11,7 @@ import {
   PASSIVE,
   starterChoices,
   starterEntities,
+  temporarily,
   trainSkill,
   withGeneralSlot,
 } from "../test/fixtures/build.ts";
@@ -2394,6 +2395,283 @@ describe("a slot looked up again by its id", () => {
     expect(choice(b, "class.fixture/again@1")?.picks).toEqual(["skill.other"]);
     expect(choice(b, "class.fixture/path@1")?.picks).toEqual([
       "subclass.fixture-path",
+    ]);
+  });
+});
+
+describe("languages already known", () => {
+  const talk = (id: string, grantLanguage: JsonObject): JsonObject => ({
+    id,
+    activation: PASSIVE,
+    grantLanguage,
+  });
+  const one = { choiceCount: { constant: 1 } };
+  const regional = [
+    {
+      id: "region",
+      activation: PASSIVE,
+      choiceSet: {
+        id: "region",
+        count: { constant: 1 },
+        optionList: {
+          options: [
+            { id: "hum", label: "Hum" },
+            { id: "tap", label: "Tap" },
+          ],
+        },
+      },
+    },
+    ...["hum", "tap"].map((value) => ({
+      ...talk(`region-${value}`, { fixed: [`language.${value}`] }),
+      when: {
+        term: { kind: "TERM_KIND_CHOICE_OPTION", choiceId: "region", value },
+      },
+    })),
+  ];
+  const ANCESTRY = "ancestry.fixture/languages";
+  const REGION = "ancestry.fixture/region";
+  /**
+   * A character whose ancestry gives one language and a pick, with more effects on the ancestry and the background, and
+   * a temporary feat for each of `guests`.
+   */
+  const speaker = (
+    choices: Choice[],
+    {
+      ancestry = [],
+      background = [],
+      guests = [],
+    }: {
+      ancestry?: JsonObject[];
+      background?: JsonObject[];
+      guests?: JsonObject[][];
+    } = {},
+  ) => {
+    const feats = guests.map((effects, i) =>
+      feat(
+        i === 0 ? "feat.guest" : `feat.guest-${i + 1}`,
+        "SKILL",
+        {},
+        effects,
+      ),
+    );
+    const more: Record<string, JsonObject[]> = {
+      "ancestry.fixture": [
+        talk("languages", { fixed: ["language.common"], ...one }),
+        ...ancestry,
+      ],
+      "background.fixture": [
+        ...background,
+        ...feats.map((e, i) =>
+          temporarily(grantFixed(`guest-${i}`, e["id"] as string)),
+        ),
+      ],
+    };
+    return run(
+      [
+        ...starterEntities().map((e) => ({
+          ...e,
+          effects: [
+            ...((e["effects"] ?? []) as []),
+            ...(more[e["id"] as string] ?? []),
+          ],
+        })),
+        ...feats,
+        ...["common", "hum", "tap"].map((name) =>
+          entity(`language.${name}`, { language: {} }),
+        ),
+      ],
+      choices,
+    );
+  };
+  const known = (b: Build) => b.sheet.languages.map((l) => l.id).toSorted();
+  const bothOrders = (
+    a: Choice,
+    b: Choice,
+    more: Parameters<typeof speaker>[1],
+  ) => [speaker([a, b], more), speaker([b, a], more)];
+
+  it("[BUILD-063] a pick of the regional language is refused, and the language is there once", () => {
+    for (const b of bothOrders(
+      pickIn(ANCESTRY, "language.hum"),
+      pickIn(REGION, { option: "hum" }),
+      { ancestry: regional },
+    )) {
+      expect(b.problems).toMatchObject([
+        {
+          kind: "illegal-pick",
+          key: `${ANCESTRY}@1`,
+          pick: 0,
+          entityId: "language.hum",
+          message:
+            'Pick "language.hum" of slot "ancestry.fixture/languages" is a language that the character already knows.',
+        },
+      ]);
+      expect(known(b)).toEqual(["language.common", "language.hum"]);
+      expect(choice(b, `${ANCESTRY}@1`)).toMatchObject({
+        picks: [],
+        complete: false,
+      });
+    }
+    const other = speaker(
+      [pickIn(ANCESTRY, "language.hum"), pickIn(REGION, { option: "tap" })],
+      { ancestry: regional },
+    );
+    expect(other.problems).toEqual([]);
+    expect(known(other)).toEqual([
+      "language.common",
+      "language.hum",
+      "language.tap",
+    ]);
+  });
+
+  it("[BUILD-063] a fixed grant refuses a pick, whether it comes before or after the pick", () => {
+    const after = speaker(
+      [pickIn("background.fixture/more", "language.common")],
+      {
+        background: [talk("more", one)],
+      },
+    );
+    expect(kinds(after)).toEqual([
+      ["illegal-pick", "background.fixture/more@1"],
+    ]);
+    const before = speaker([pickIn(ANCESTRY, "language.tap")], {
+      background: [talk("more", { fixed: ["language.tap"] })],
+    });
+    expect(kinds(before)).toEqual([["illegal-pick", `${ANCESTRY}@1`]]);
+    expect(known(before)).toEqual(["language.common", "language.tap"]);
+  });
+
+  it("[BUILD-063] one language in two slots stands in the first in the order of choices, whatever the file order", () => {
+    for (const b of bothOrders(
+      pickIn(ANCESTRY, "language.hum"),
+      pickIn("background.fixture/more", "language.hum"),
+      { background: [talk("more", one)] },
+    )) {
+      expect(kinds(b)).toEqual([["illegal-pick", "background.fixture/more@1"]]);
+      expect(choice(b, `${ANCESTRY}@1`)?.picks).toEqual(["language.hum"]);
+      expect(known(b)).toEqual(["language.common", "language.hum"]);
+    }
+  });
+
+  it("[BUILD-063] a temporary and a permanent language don't refuse each other", () => {
+    for (const b of bothOrders(
+      pickIn(ANCESTRY, "language.hum"),
+      pickIn("feat.guest/more", "language.hum"),
+      { guests: [[talk("more", one)]] },
+    ))
+      expect(b.problems).toEqual([]);
+    expect(
+      speaker([pickIn(ANCESTRY, "language.hum")], {
+        guests: [[talk("gift", { fixed: ["language.hum"] })]],
+      }).problems,
+    ).toEqual([]);
+    expect(
+      speaker([pickIn("feat.guest/more", "language.common")], {
+        guests: [[talk("more", one)]],
+      }).problems,
+    ).toEqual([]);
+  });
+
+  it("[BUILD-063] temporary languages refuse each other", () => {
+    const fixed = speaker([pickIn("feat.guest/more", "language.hum")], {
+      guests: [
+        [talk("more", one)],
+        [talk("gift", { fixed: ["language.hum"] })],
+      ],
+    });
+    expect(kinds(fixed)).toEqual([["illegal-pick", "feat.guest/more@1"]]);
+    for (const b of bothOrders(
+      pickIn("feat.guest/more", "language.hum"),
+      pickIn("feat.guest-2/more", "language.hum"),
+      { guests: [[talk("more", one)], [talk("more", one)]] },
+    )) {
+      const held = ["feat.guest", "feat.guest-2"].filter(
+        (id) => choice(b, `${id}/more@1`)?.picks.length === 1,
+      );
+      expect(held).toHaveLength(1);
+      expect(kinds(b).map(([kind]) => kind)).toEqual(["illegal-pick"]);
+    }
+  });
+
+  it("[BUILD-063] the pick of a temporarily granted item is judged by the permanent languages", () => {
+    const withCharm = (
+      picked: string,
+      effects: JsonObject[],
+      onSubclass: JsonObject[] = [],
+      choices: Choice[] = [],
+    ) =>
+      kinds(
+        run(
+          [
+            ...starterEntities().map((e) => {
+              const more: Record<string, JsonObject[]> = {
+                "background.fixture": [
+                  temporarily(grantFixed("charm", "item.charm")),
+                  temporarily(grantFixed("guest", "feat.guest")),
+                  ...effects,
+                ],
+                "subclass.fixture-path": onSubclass,
+              };
+              return {
+                ...e,
+                effects: [
+                  ...((e["effects"] ?? []) as []),
+                  ...(more[e["id"] as string] ?? []),
+                ],
+              };
+            }),
+            feat("feat.guest", "SKILL", {}, [
+              talk("gift", { fixed: ["language.tap"] }),
+            ]),
+            entity("item.charm", { item: {}, effects: [talk("speech", one)] }),
+            ...["hum", "tap"].map((name) =>
+              entity(`language.${name}`, { language: {} }),
+            ),
+          ],
+          [pickIn("item.charm/speech", picked), ...choices],
+        ),
+      );
+    const gift = [talk("gift", { fixed: ["language.hum"] })];
+    const refused = [["illegal-pick", "item.charm/speech@1"]];
+    expect(withCharm("language.hum", gift)).toEqual(refused);
+    expect(withCharm("language.tap", gift)).toEqual([]);
+    // A pick of something other than an item counts also where its choice sorts after the item's.
+    expect(
+      withCharm(
+        "language.hum",
+        [],
+        [talk("more", one)],
+        [pickIn("subclass.fixture-path/more", "language.hum")],
+      ),
+    ).toEqual(refused);
+  });
+
+  it("[BUILD-063] an item's language refuses no pick", () => {
+    const b = run(
+      [
+        ...starterEntities().map((e) =>
+          e["id"] === "background.fixture"
+            ? {
+                ...e,
+                effects: [
+                  ...((e["effects"] ?? []) as []),
+                  grantFixed("charm", "item.charm"),
+                  talk("more", one),
+                ],
+              }
+            : e,
+        ),
+        entity("item.charm", {
+          item: {},
+          effects: [talk("speech", { fixed: ["language.hum"] })],
+        }),
+        entity("language.hum", { language: {} }),
+      ],
+      [pickIn("background.fixture/more", "language.hum")],
+    );
+    expect(b.problems).toEqual([]);
+    expect(choice(b, "background.fixture/more@1")?.picks).toEqual([
+      "language.hum",
     ]);
   });
 });

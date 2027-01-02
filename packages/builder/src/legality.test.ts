@@ -418,6 +418,95 @@ describe("pick legality", () => {
     ).toEqual([[], ["duplicate-feat"]]);
   });
 
+  it("[BUILD-063] a known language takes none of the count and is refused only in a language slot", () => {
+    const s = state({
+      entities: [
+        entity("background.speaker", {
+          background: {},
+          effects: [
+            {
+              id: "talk",
+              activation: PASSIVE,
+              grantLanguage: { choiceCount: { constant: 1 } },
+            },
+            {
+              id: "favorite",
+              activation: PASSIVE,
+              choiceSet: {
+                id: "favorite",
+                count: { constant: 1 },
+                filter: { kind: "ENTITY_KIND_LANGUAGE" },
+              },
+            },
+          ],
+        }),
+        ...["hum", "tap"].map((name) =>
+          entity(`language.${name}`, { language: {} }),
+        ),
+      ],
+    });
+    const known: State = {
+      ...s,
+      fixedLanguages: {
+        permanent: new Set(["language.hum"]),
+        temporary: new Set(["language.tap"]),
+      },
+    };
+    const choices = openSlotsFor("background.speaker", known);
+    const judge = (key: string, ...picks: string[]) => {
+      const r = checkPicks(slot(choices, key), picks, known);
+      return [r.legal, r.problems.map((p) => [p.kind, p.pick])];
+    };
+    expect(
+      judge("background.speaker/talk@1", "language.hum", "language.tap"),
+    ).toEqual([["language.tap"], [["illegal-pick", 0]]]);
+    expect(judge("background.speaker/favorite@1", "language.hum")).toEqual([
+      ["language.hum"],
+      [],
+    ]);
+  });
+
+  it("[BUILD-063] a language picked in a choice that is no language slot is not known", () => {
+    const favorite = "background.speaker/favorite@1";
+    const s = state({
+      entities: [
+        entity("background.speaker", {
+          background: {},
+          effects: [
+            {
+              id: "favorite",
+              activation: PASSIVE,
+              choiceSet: {
+                id: "favorite",
+                count: { constant: 1 },
+                filter: { kind: "ENTITY_KIND_LANGUAGE" },
+              },
+            },
+            {
+              id: "talk",
+              activation: PASSIVE,
+              grantLanguage: { choiceCount: { constant: 1 } },
+            },
+          ],
+        }),
+        entity("language.hum", { language: {} }),
+      ],
+      picks: { [favorite]: ["language.hum"] },
+    });
+    const { defs } = entitySlots("background.speaker", s);
+    const judged = { ...s, openDefs: new Map(defs.map((d) => [d.key, d])) };
+    expect(
+      checkPicks(
+        slot(
+          openSlotsFor("background.speaker", judged),
+          "background.speaker/talk@1",
+        ),
+        ["language.hum"],
+        judged,
+      ).problems,
+    ).toEqual([]);
+  });
+
   it("[BUILD-016] a distinct_across_instances pick repeated by another instance is illegal-pick", () => {
     const first = "character/general-feat-1@1>feat.strike/attack@1";
     const second = "character/general-feat-2@1>feat.strike/attack@1";

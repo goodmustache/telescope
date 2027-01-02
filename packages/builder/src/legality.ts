@@ -200,6 +200,51 @@ function heldBefore(featId: string, key: string, state: State): boolean {
   return false;
 }
 
+const isItemSlot = (def: SlotDef, state: State): boolean =>
+  state.entities.get(def.grantor)?.body.case === "item";
+
+/** Whether `def` is the slot of a `grantLanguage` effect, of an item's variant too. */
+function isLanguageSlot(def: SlotDef, state: State): boolean {
+  const asker = askerOf(def, state);
+  if (asker === undefined) return false;
+  const { effects, body } = asker.grantor;
+  const ofVariants =
+    body.case === "item" ? body.value.variants.flatMap((v) => v.effects) : [];
+  return [...effects, ...ofVariants].some(
+    ({ id, kind }) => kind.case === "grantLanguage" && id === asker.local,
+  );
+}
+
+/**
+ * Whether the character already knows `language` where language slot `def` picks it. Items teach no language here, and
+ * an item's own slot comes after every permanent language of the character.
+ *
+ * Rules: Starfinder Player Core › Feats › Multilingual
+ * Modelling choice: a fixed grant comes before a pick, and the later of two picks is the repeat (RULING-096).
+ * Modelling choice: a permanent language may repeat a temporary one, and the other way round (RULING-086).
+ */
+function isKnownLanguage(
+  language: string,
+  def: SlotDef,
+  state: State,
+): boolean {
+  const ofItem = isItemSlot(def, state);
+  const isLent = !ofItem && pickLimit(def, state) !== undefined;
+  const fixed = state.fixedLanguages?.[isLent ? "temporary" : "permanent"];
+  if (fixed?.has(language) === true) return true;
+  return [...state.choicePicks].some(([key, picks]) => {
+    const other = state.openDefs?.get(key);
+    return (
+      other !== undefined &&
+      picks.includes(language) &&
+      (ofItem || comesBefore(key, def.key, state)) &&
+      !isItemSlot(other, state) &&
+      isLanguageSlot(other, state) &&
+      (pickLimit(other, state) !== undefined) === isLent
+    );
+  });
+}
+
 /**
  * Splits the stored `picks` of `choice` into the legal ones that apply and one problem per other pick. A picked
  * entity's kind, traits, rarity and level are read from `state.entities`. Option `when` is judged in the fixed point
@@ -350,6 +395,19 @@ export function judgePicks(
         "illegal-pick",
         index,
         `Pick ${show(pick)} of slot ${show(def.slot)} is already picked by another instance.`,
+      );
+      return;
+    }
+    if (
+      typeof pick === "string" &&
+      state.entities.get(pick)?.body.case === "language" &&
+      isLanguageSlot(def, state) &&
+      isKnownLanguage(pick, def, state)
+    ) {
+      report(
+        "illegal-pick",
+        index,
+        `Pick ${show(pick)} of slot ${show(def.slot)} is a language that the character already knows.`,
       );
       return;
     }

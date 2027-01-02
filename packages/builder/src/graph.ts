@@ -576,6 +576,10 @@ class Walk {
   private readonly loosened = new Map<GrantName, TemporaryLimit | undefined>();
   private readonly onlyTemporary = new Map<string, TemporaryLimit>();
   private readonly fixedFeats = new Map<string, FeatCopies>();
+  private readonly fixedLanguages = {
+    permanent: new Set<string>(),
+    temporary: new Set<string>(),
+  };
   /** The name of the last fixed grant of each feat that applies, by `fixedKey`. */
   private readonly fixedNames = new Map<string, GrantName>();
   private readonly redundant = new Map<string, readonly string[]>();
@@ -627,6 +631,7 @@ class Walk {
       featPoolLimits: this.featPoolLimits,
       grants: this.grants,
       fixedFeats: this.fixedFeats,
+      fixedLanguages: this.fixedLanguages,
       instances: this.byInstance,
       onlyTemporary: this.onlyTemporary,
       redundant: this.redundant,
@@ -1523,7 +1528,13 @@ class Walk {
         this.addId(k.value.movementId, given);
         break;
       case "grantLanguage":
-        for (const id of k.value.fixed) this.addId(id, given);
+        for (const id of k.value.fixed) {
+          this.addId(id, given);
+          if (entity.body.case !== "item")
+            this.fixedLanguages[
+              given.temporary === undefined ? "permanent" : "temporary"
+            ].add(id);
+        }
         for (const p of this.choicePicks.get(
           ownerChoiceKey(owner, effect.id),
         ) ?? []) {

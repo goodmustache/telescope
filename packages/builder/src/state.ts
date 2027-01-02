@@ -70,6 +70,12 @@ export interface FeatCopies {
   readonly temporary: number;
 }
 
+/** Languages by whether they are held for good or only temporarily (BUILD-058). */
+export interface FixedLanguages {
+  readonly permanent: ReadonlySet<string>;
+  readonly temporary: ReadonlySet<string>;
+}
+
 /**
  * The level-1 state after phase B (BUILD-002). Every `order` field is an application-order index; a before-state
  * term (BUILD-020) evaluated with `before` sees only the entries whose `order` is less than `before`.
@@ -131,6 +137,8 @@ export interface State {
    * The duplicate and lineage checks read it (BUILD-017).
    */
   readonly fixedFeats?: ReadonlyMap<string, FeatCopies>;
+  /** The languages that fixed grants gave, those of items left out (BUILD-063). */
+  readonly fixedLanguages?: FixedLanguages;
   /**
    * Every granted instance by `instanceKey`, with its owner, its application-order index and, when its grant is
    * temporary, the limit (BUILD-058). An instance's own effects

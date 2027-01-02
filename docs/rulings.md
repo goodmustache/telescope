@@ -1214,7 +1214,7 @@ A temporary training or feat never stands in the way of a permanent one of the s
 - **Ruling:** Neither. The permanent training stays and opens no replacement, whichever comes first, and the permanent feat can be picked while the temporary one lasts, also for the same skill where each copy of the feat needs a different one. A feat held both ways applies once, as the permanent one. Otherwise a permanent choice would be lost when the temporary one changes the next day. Two permanent ones, and two temporary ones, follow the printed rules. Known limit: the builder doesn't refuse a feat of In Another Life that the character already has. Against: read literally, "after the first" and "a different skill" make no difference between permanent and temporary.
 - **Decided by:** user (2026-12-30)
 - **Evidence searched:** Player Core sources: no answer.
-- **Implemented in:** BUILD-013, BUILD-014, BUILD-016, BUILD-017, BUILD-058; sf2e-schema MODEL-068.
+- **Implemented in:** BUILD-013, BUILD-014, BUILD-016, BUILD-017, BUILD-058, BUILD-063; sf2e-schema MODEL-068.
 - **Revisit when:** errata or a FAQ covers a training or feat that is held both ways.
 
 ### RULING-087
@@ -1345,6 +1345,19 @@ An archetype solarian's second solar weapon, from Twin Weapons, can have its own
 - **Evidence searched:** Player Core sources: the errata change another sentence of the dedication, and the FAQ covers only how many manifestations there can be and whether they can be dropped or disarmed.
 - **Implemented in:** the feat's entry in the data; no code.
 - **Revisit when:** errata or a FAQ covers solar weapons of the archetype.
+
+### RULING-096
+
+A language is learned once: a fixed grant comes before a pick, and of two picks the later in the order of choices is the repeat.
+
+- **Question:** Several sources can give a character the same language: the ancestry's list, its regional language, Intelligence, Multilingual and other options. Can a pick repeat a language that the character already has, and if not, which of the two is refused?
+- **Official text:** "You learn two new languages, chosen from common languages, uncommon languages, and any others you have access to." and "Each time, you learn additional languages." (Starfinder Player Core p. 224, Multilingual). "You gain two additional languages of your choice" (p. 68, Linguistic Prodigy). Page 97 calls the languages for Intelligence additional ones too. No page says what comes first.
+- **Status:** rules-silent
+- **Ruling:** No pick repeats a known language, as it would be neither new nor additional. A fixed grant wins over a pick, also when it comes later, because the player can change only the pick. Of two picks, the later one in the order of choices is the repeat. The regional language of a kasatha, shirren, skittermander or vesk (pp. 54, 66, 70, 74) counts as fixed: the chosen option grants it, so another pick of that language is the repeat, whatever the order. Two fixed grants of one language both stand. A temporary language and a permanent one don't stand in each other's way (`RULING-086`). An item's language refuses no pick, since some items only let their user understand it (Starfinder Tech Core p. 115), but the choice of an item can't be a language that the character has permanently from something else. Against: the book doesn't say that a player who picks a known language has to pick again.
+- **Decided by:** user (2027-01-01)
+- **Evidence searched:** Player Core sources: neither the errata nor the FAQ has an entry on languages.
+- **Implemented in:** BUILD-063.
+- **Revisit when:** errata or a FAQ covers a language that is gained twice.
 
 ### RULING-098
 

@@ -18,6 +18,7 @@ import {
   attackContext,
   conditionContext,
   type AttackCondition,
+  printedAmmunition,
   type ReadyAttack,
   readyAttacks,
   STRIKE_ACTION,
@@ -114,6 +115,11 @@ const sameDamage = (
 
 const UNTYPED = "untyped";
 
+/**
+ * Rules: Starfinder Player Core › Classes › Soldier › Class Features › Primary Target
+ * Rules: Starfinder 2nd Edition Player Core FAQ › Does Primary Fire Use Additional Ammunition? How Does Boost Interact With Primary Fire and Auto-Fire?
+ * Modelling choice: a mode with an area has a Strike only through Primary Target, so that Strike expends nothing.
+ */
 function strikeOf(run: Run, attack: ReadyAttack): Strike {
   const { gear } = run;
   const { item, mode, kind } = attack;
@@ -157,6 +163,10 @@ function strikeOf(run: Run, attack: ReadyAttack): Strike {
       t.value === "" ? traitName(t.name) : `${traitName(t.name)} ${t.value}`,
     ),
     ...(mode.range === undefined ? {} : { rangeIncrement: mode.range }),
+    ...printedAmmunition(
+      attack,
+      mode.area === undefined ? "expend" : "nothing",
+    ),
     situational: conditionOf(run, attack).truth === "situational",
     unverified: false,
     notes: [

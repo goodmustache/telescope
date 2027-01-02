@@ -1879,6 +1879,70 @@ describe("what makes a DC unverified", () => {
   });
 });
 
+describe("the printed ammunition of an area attack", () => {
+  const PRINTED = { magazine: 10, expend: 2 };
+  const printed = (b: ReturnType<typeof wield>) =>
+    b.sheet.areaAttacks.map((a) => a.printedAmmunition);
+
+  it("[BUILD-062] is the weapon's for Area Fire, or the mode's own", () => {
+    expect(printed(wield([cone(PRINTED)]))).toEqual([PRINTED]);
+    expect(only(wield([cone()]))).not.toHaveProperty("printedAmmunition");
+    const modes = [
+      mode("wide", { area: CONE, range: 30, expend: 4 }),
+      mode("narrow", { area: CONE, range: 60 }),
+    ];
+    expect(printed(wield([gun("gun", { ...PRINTED, modes })]))).toEqual([
+      { magazine: 10, expend: 4 },
+      PRINTED,
+    ]);
+    expect(
+      printed(wield([gun("gun", PRINTED)], [added({ ...CONE, size: 20 })])),
+    ).toEqual([PRINTED]);
+  });
+
+  it("[BUILD-062] has 2 for each target in place of the expend for Auto-Fire", () => {
+    const auto = (weapon: JsonObject) =>
+      wield([gun("gun", weapon, { traits: ["automatic"] })]);
+    expect(printed(auto({ magazine: 20, expend: 1 }))).toEqual([
+      { magazine: 20, expendPerTarget: 2 },
+    ]);
+    expect(printed(auto({ expend: 1 }))).toEqual([{ expendPerTarget: 2 }]);
+    expect(only(auto({}))).not.toHaveProperty("printedAmmunition");
+  });
+
+  it("[BUILD-062] is on no area attack of a melee or thrown weapon", () => {
+    for (const weapon of [
+      blade("blade", PRINTED),
+      grenade("blade", PRINTED, { traits: ["thrown"] }),
+    ])
+      for (const attack of wield([weapon], [added(BURST)]).sheet.areaAttacks)
+        expect(attack).not.toHaveProperty("printedAmmunition");
+  });
+
+  it("[BUILD-062] is the launcher's for a launched grenade", () => {
+    const fired = (weapon: JsonObject) =>
+      printed(
+        wield(
+          [launcher("launcher", weapon), grenade("grenade", { magazine: 3 })],
+          [],
+          [entry("launcher-1", wielded), entry("grenade-1", worn)],
+        ),
+      );
+    expect(fired({ range: 280, magazine: 6, expend: 1 })).toEqual([
+      { magazine: 6, expend: 1 },
+    ]);
+    expect(
+      fired({
+        range: 20,
+        magazine: 1,
+        expend: 1,
+        launches: { items: { traits: [{ name: "grenade" }] }, actions: 1 },
+      }),
+    ).toEqual([{ magazine: 1, expend: 1 }]);
+    expect(fired({})).toEqual([undefined]);
+  });
+});
+
 describe("large files", () => {
   const time = (run: () => void): number => {
     const start = Date.now();

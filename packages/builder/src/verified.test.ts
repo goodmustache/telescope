@@ -320,6 +320,47 @@ describe("an effect of an item whose grade an unverified feat raises", () => {
       { item: "club-1", traits: ["glow", "agile"], unverified: false },
     ]);
   });
+
+  it.each([
+    ["a Strike", {}],
+    ["an Area Fire", { area: CONE }],
+  ])(
+    "[BUILD-049] [BUILD-062] the printed ammunition of %s that only the grade gives marks it",
+    (_, mode) => {
+      const printed = { magazine: 10, expend: 1 };
+      const attack = (tactical: JsonObject) => {
+        const weapon = {
+          category: "WEAPON_CATEGORY_SIMPLE",
+          range: 60,
+          damage: { dice: 1, die: 6, damageTypeId: "damage-type.fire" },
+          ...mode,
+        };
+        const { strikes, areaAttacks } = wear(
+          [
+            graded(
+              "gun",
+              {},
+              { weapon: { ...weapon, ...tactical } },
+              { hands: 1, weapon: { ...weapon, ...printed } },
+            ),
+            raises("gun"),
+          ],
+          { ...RARE, inventory: [entry("gun-1", { state: "wielded" })] },
+        ).sheet;
+        return [...strikes, ...areaAttacks].map((a) => [
+          a.printedAmmunition,
+          a.unverified,
+        ]);
+      };
+      expect(attack(printed)).toEqual([[printed, false]]);
+      for (const other of [
+        { magazine: 20, expend: 1 },
+        { magazine: 10, expend: 2 },
+        { magazine: 10 },
+      ])
+        expect(attack(other)).toEqual([[other, true]]);
+    },
+  );
 });
 
 describe("what an unverified grade gives a place", () => {

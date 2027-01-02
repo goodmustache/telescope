@@ -16,6 +16,7 @@ import {
   AREA_ACTION,
   attackCondition,
   type AttackCondition,
+  printedAmmunition,
   type ReadyAttack,
   readyAttacks,
 } from "./attacks.ts";
@@ -321,6 +322,10 @@ function areaAttack(
     shape,
     size,
     ...(range === undefined || shape !== "burst" ? {} : { range }),
+    ...printedAmmunition(
+      launcher ?? attack,
+      action === "auto" ? "per-target" : "expend",
+    ),
     ...(damage === undefined ? {} : { damage }),
     traits: attack.mode.traits.map((t) =>
       t.value === "" ? traitName(t.name) : `${traitName(t.name)} ${t.value}`,

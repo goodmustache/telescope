@@ -1,6 +1,12 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
-import { linesOf, type Play, statOf } from "../test/fixtures/activate.ts";
+import { bundle, patch } from "../../ruleset/src/testing.ts";
+import {
+  character,
+  linesOf,
+  type Play,
+  statOf,
+} from "../test/fixtures/activate.ts";
 import {
   choose,
   feat,
@@ -8,9 +14,16 @@ import {
   grantPicks,
   modifier,
   PASSIVE,
+  starterEntities,
+  withGeneralSlot,
 } from "../test/fixtures/build.ts";
 import { kinds, spend } from "../test/fixtures/credits.ts";
-import { entity } from "../test/fixtures/index.ts";
+import {
+  entity,
+  FIXTURE_SOURCE,
+  fixtureBundle,
+  fixtureRuleset,
+} from "../test/fixtures/index.ts";
 import { entry } from "../test/fixtures/loadout.ts";
 import {
   armed,
@@ -24,6 +37,7 @@ import {
   nameOf,
   trained,
 } from "../test/fixtures/strikes.ts";
+import { build } from "./build.ts";
 import type { Stat, Strike } from "./types.ts";
 
 const wielded = { state: "wielded" } as const;
@@ -2911,5 +2925,113 @@ describe("an effect whose condition only an attack makes fail", () => {
       change(id, { dice: 3 }, undefined, { when, label: "Focus" });
     const { strikes } = at([more("c", bad), more("d", PLAY)], ["gun-1"]);
     expect(strikes["gun-1"]?.notes).toEqual([expect.stringContaining("Focus")]);
+  });
+});
+
+describe("the printed ammunition of a Strike", () => {
+  const allow = change("allow", { allowAreaStrike: true });
+  const PISTOL = { magazine: 10, expend: 2 };
+  const flamethrower = gun("flamethrower", {
+    ...PISTOL,
+    category: "WEAPON_CATEGORY_MARTIAL",
+    range: 0,
+    area: AREA,
+    damage: { dice: 1, die: 10, damageTypeId: FIRE },
+  });
+
+  it("[BUILD-062] is the weapon's magazine and expend, each only when it has one", () => {
+    const printed = (weapon: JsonObject) =>
+      only(gun("gun", weapon)).printedAmmunition;
+    expect(printed(PISTOL)).toEqual(PISTOL);
+    expect(printed({ magazine: 1 })).toEqual({ magazine: 1 });
+    expect(printed({ expend: 1 })).toEqual({ expend: 1 });
+    expect(only(gun())).not.toHaveProperty("printedAmmunition");
+  });
+
+  it("[BUILD-062] is the mode's own where it has one", () => {
+    const modes = [
+      mode("both", { magazine: 4, expend: 3 }),
+      mode("expend", { expend: 5 }),
+      mode("none"),
+    ];
+    const printed = (weapon: JsonObject) =>
+      strikesOf(gun("gun", { ...weapon, modes })).map(
+        (s) => s.printedAmmunition,
+      );
+    expect(printed(PISTOL)).toEqual([
+      { magazine: 4, expend: 3 },
+      { magazine: 10, expend: 5 },
+      PISTOL,
+    ]);
+    expect(printed({})).toEqual([
+      { magazine: 4, expend: 3 },
+      { expend: 5 },
+      undefined,
+    ]);
+  });
+
+  it("[BUILD-062] is on no melee or thrown Strike", () => {
+    const weapon = blade("blade", PISTOL, { traits: ["thrown:20"] });
+    expect(
+      strikesOf(weapon).map((s) => [s.kind, "printedAmmunition" in s]),
+    ).toEqual([
+      ["melee", false],
+      ["thrown", false],
+    ]);
+  });
+
+  it("[BUILD-062] has no expend for the Strike of an area weapon, and an automatic weapon's keeps it", () => {
+    const b = armed([flamethrower], {
+      background: [allow],
+      inventory: [entry("flamethrower-1", wielded)],
+    });
+    expect(b.sheet.strikes.map((s) => s.printedAmmunition)).toEqual([
+      { magazine: 10 },
+    ]);
+    expect(b.sheet.areaAttacks.map((a) => a.printedAmmunition)).toEqual([
+      PISTOL,
+    ]);
+    const automatic = gun(
+      "gun",
+      { magazine: 20, expend: 1 },
+      { traits: ["automatic"] },
+    );
+    expect(only(automatic, { background: [allow] }).printedAmmunition).toEqual({
+      magazine: 20,
+      expend: 1,
+    });
+    const bare = gun("gun", { area: AREA, expend: 2 });
+    expect(only(bare, { background: [allow] })).not.toHaveProperty(
+      "printedAmmunition",
+    );
+  });
+
+  it("[BUILD-062] is what the errata print", () => {
+    const pistol = gun("zero", PISTOL);
+    const { file, ruleset } = character([pistol], {
+      inventory: [entry("zero-1", wielded)],
+    });
+    const errata = bundle({
+      source: "fixture-errata",
+      date: "2030-02-01",
+      kind: "SOURCE_KIND_ERRATA",
+      amends: FIXTURE_SOURCE,
+      overrides: [
+        patch("item.zero", "item.weapon.magazine", {
+          item: { weapon: { magazine: 8 } },
+        }),
+      ],
+    });
+    const printed = (rules: typeof ruleset) =>
+      build(file, rules).sheet.strikes.map((s) => s.printedAmmunition);
+    expect(printed(ruleset)).toEqual([PISTOL]);
+    expect(
+      printed(
+        fixtureRuleset(
+          fixtureBundle([...withGeneralSlot(starterEntities()), pistol]),
+          errata,
+        ),
+      ),
+    ).toEqual([{ magazine: 8, expend: 2 }]);
   });
 });

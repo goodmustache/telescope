@@ -402,6 +402,7 @@ const strikes = (
             (a) => a.map,
             traitsOf,
             (a) => a.rangeIncrement,
+            (a) => a.printedAmmunition,
             (a) => a.situational,
           ),
       );
@@ -440,6 +441,7 @@ const areaAttacks = (
           (a) => a.shape,
           (a) => a.size,
           (a) => a.range,
+          (a) => a.printedAmmunition,
           traitsOf,
           isSituational,
         ),
